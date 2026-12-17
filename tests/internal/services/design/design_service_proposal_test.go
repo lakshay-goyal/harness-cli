@@ -104,8 +104,8 @@ func TestCheckProposalReportsEveryProblemInOrder(t *testing.T) {
 			proposal.Variant = designmodels.VariantLetterC
 		})}, expectedProblems: []string{`variant must be "b"`}},
 		{name: "wrong style", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
-			proposal.Style = designmodels.VariantStyleAutonomous
-		})}, expectedProblems: []string{`style must be "balanced"`}},
+			proposal.Style = designmodels.VariantStyleSimplest
+		})}, expectedProblems: []string{`style must be "cheapest"`}},
 		{name: "schema version 2", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.SchemaVersion = 2
 		})}, expectedProblems: []string{"schema_version must be 1"}},
@@ -147,13 +147,13 @@ func TestCheckProposalReportsEveryProblemInOrder(t *testing.T) {
 		})}, expectedProblems: checkSpecTexts},
 		{name: "many problems in section 4.5 order", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.SchemaVersion = 2
-			proposal.Style = designmodels.VariantStyleConservative
+			proposal.Style = designmodels.VariantStyleSimplest
 			proposal.Title = ""
 			proposal.Summary = "bad \x1b summary"
 			proposal.Tradeoffs = []string{"1", "2", "3", "4", "5", "6"}
 			proposal.Spec = nil
 		})}, expectedProblems: []string{
-			"schema_version must be 1", `style must be "balanced"`, "title must be 1 to 80 characters",
+			"schema_version must be 1", `style must be "cheapest"`, "title must be 1 to 80 characters",
 			"summary contains a control character", "tradeoffs must have 1 to 5 entries", "spec is missing",
 		}},
 		{name: "edge with three entries", reply: designCoreReply{structuredOutput: strings.Replace(validB, `["draft","guard"]`, `["draft","guard","publish"]`, 1)},
@@ -260,17 +260,17 @@ func TestProposeVariantsFailsWhenTheRepairIsAlsoBad(t *testing.T) {
 		{
 			name: "two problems",
 			repairProposal: func(proposal *designmodels.VariantProposal) {
-				proposal.Style = designmodels.VariantStyleAutonomous
+				proposal.Style = designmodels.VariantStyleSimplest
 				proposal.Tradeoffs = []string{"1", "2", "3", "4", "5", "6"}
 			},
-			expectedProblems: []string{`style must be "balanced"`, "tradeoffs must have 1 to 5 entries"},
-			expectedMessage:  `the architect gave no usable proposal for variant "b" (balanced) after 2 attempts: style must be "balanced" (and 1 more)`,
+			expectedProblems: []string{`style must be "cheapest"`, "tradeoffs must have 1 to 5 entries"},
+			expectedMessage:  `the architect gave no usable proposal for variant "b" (cheapest) after 2 attempts: style must be "cheapest" (and 1 more)`,
 		},
 		{
 			name:             "one problem",
 			repairProposal:   func(proposal *designmodels.VariantProposal) { proposal.Title = "" },
 			expectedProblems: []string{"title must be 1 to 80 characters"},
-			expectedMessage:  `the architect gave no usable proposal for variant "b" (balanced) after 2 attempts: title must be 1 to 80 characters`,
+			expectedMessage:  `the architect gave no usable proposal for variant "b" (cheapest) after 2 attempts: title must be 1 to 80 characters`,
 		},
 	}
 
@@ -286,8 +286,8 @@ func TestProposeVariantsFailsWhenTheRepairIsAlsoBad(t *testing.T) {
 			if !errors.As(err, &invalidError) {
 				t.Fatalf("expected ErrVariantProposalInvalid, got %v", err)
 			}
-			if invalidError.Letter != designmodels.VariantLetterB || invalidError.Style != designmodels.VariantStyleBalanced {
-				t.Errorf("expected letter b and style balanced, got %+v", invalidError)
+			if invalidError.Letter != designmodels.VariantLetterB || invalidError.Style != designmodels.VariantStyleCheapest {
+				t.Errorf("expected letter b and style cheapest, got %+v", invalidError)
 			}
 			if strings.Join(invalidError.Problems, "\n") != strings.Join(testCase.expectedProblems, "\n") {
 				t.Errorf("expected the problems of attempt 2 %q, got %q", testCase.expectedProblems, invalidError.Problems)

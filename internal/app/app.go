@@ -743,6 +743,7 @@ func NewLintRules(costService types.CostService, secretScanner types.SecretScann
 		lintrules.NewCostBudgetRule(costService),       // L0-08 (S22)
 		lintrules.NewDataEgressRule(),                  // L0-09 (S23)
 		lintrules.NewCanBeBuiltRule(buildChecker),      // L0-17 (feature 012)
+		lintrules.NewFieldFormatsRule(),                // L0-18 (S07 step 4)
 	}
 }
 

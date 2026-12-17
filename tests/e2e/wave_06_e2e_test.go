@@ -253,7 +253,7 @@ func waveSixDesignedProject(t *testing.T, workingDirectory string) []string {
 	gapsAnswers := waveFiveWriteAnswers(t, workingDirectory, "gaps_answers.json", waveFiveGapsAdoptAnswers)
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "gaps", "decide", "--answers", gapsAnswers)
 	designAnswers := waveFiveWriteAnswers(t, workingDirectory, "design_answers.json", waveFiveDesignPickBAnswers)
-	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--answers", designAnswers)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--variants", "3", "--answers", designAnswers)
 	return environment
 }
 

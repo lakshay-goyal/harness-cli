@@ -76,8 +76,8 @@ func TestRunDesignAsksOnceWithPickableOptionsAndPicksTheAnswer(t *testing.T) {
 		t.Errorf("unexpected question text, recommended, default or why %+v", question)
 	}
 	expectedOptions := []sharedmodels.QuestionOption{
-		{Value: "a", Label: "a conservative", Description: designPickOptionDescription("0.81")},
-		{Value: "b", Label: "b balanced", Description: designPickOptionDescription("0.88")},
+		{Value: "a", Label: "a simplest", Description: designPickOptionDescription("0.81")},
+		{Value: "b", Label: "b cheapest", Description: designPickOptionDescription("0.88")},
 	}
 	if len(question.Options) != len(expectedOptions) {
 		t.Fatalf("expected only the pickable options a and b, got %+v", question.Options)
@@ -333,7 +333,7 @@ func TestPickVariantRecordsTheGateSavesTheSpecAndCompletesThePhase(t *testing.T)
 		Decision:  sharedmodels.GateDecisionApproved,
 		DecidedBy: sharedmodels.GateDeciderUser,
 		DecidedAt: testutil.FixedTime,
-		Note:      "variant b (balanced) spec " + variantHash[:12],
+		Note:      "variant b (cheapest) spec " + variantHash[:12],
 	}
 	if len(harness.phaseService.gates) != 1 || harness.phaseService.gates[0] != expectedGate {
 		t.Errorf("expected gate %+v, got %+v", expectedGate, harness.phaseService.gates)
@@ -528,7 +528,7 @@ func TestPickVariantAfterAFailedSaveCanPickAnotherVariant(t *testing.T) {
 		t.Errorf("expected spec.yaml to be variant a's spec")
 	}
 	gates := harness.phaseService.gates
-	if len(gates) != 2 || !strings.HasPrefix(gates[0].Note, "variant b (balanced)") || !strings.HasPrefix(gates[1].Note, "variant a (conservative)") {
+	if len(gates) != 2 || !strings.HasPrefix(gates[0].Note, "variant b (cheapest)") || !strings.HasPrefix(gates[1].Note, "variant a (simplest)") {
 		t.Errorf("expected a gate for b then a gate for a, got %+v", gates)
 	}
 }

@@ -280,7 +280,7 @@ func TestDesignProposeThenPickSavesOneStartCheckWithTheRealBinary(t *testing.T) 
 	workingDirectory := t.TempDir()
 	environment := waveFiveSeedGapsAndDecide(t, workingDirectory, false)
 
-	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--no-pick")
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--variants", "3", "--no-pick")
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "pick", "b")
 
 	checks := savedFrameworkChecks(t, workingDirectory)
