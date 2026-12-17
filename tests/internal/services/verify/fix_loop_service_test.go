@@ -245,18 +245,19 @@ func TestRunFixLoopRepairsAFailingNodeAndRerunsTheFailedLayerThenTheFullRequest(
 		CurrentBody: fixLoopStartBody, CurrentPrompt: fixLoopStartPrompt, EarlierFailures: fixLoopDraftEvidence(fixLoopDraftMessage),
 	})
 	expectedBuilderRequest := types.AgentRunRequest{
-		RunID:            "run-20261128T090000-0a1b2c",
-		ProfileName:      sharedmodels.ProfileBuilder,
-		SystemPrompt:     fixLoopSystemPrompt,
-		Prompt:           expectedPrompt,
-		Model:            "claude-opus-5-5",
-		AllowedTools:     []string{"Read"},
-		WriteAllowlist:   []string{"prompts/draft.md", "src/nodes/draft/body.ts"},
-		MaxTurns:         8,
-		TokenBudget:      200000,
-		OutputSchemaJSON: assets.NodeBodySchemaJSON,
-		WorkingDirectory: fixLoopProjectDirectory,
-		ThinkingLevel:    "low",
+		RunID:              "run-20261128T090000-0a1b2c",
+		ProfileName:        sharedmodels.ProfileBuilder,
+		SystemPrompt:       fixLoopSystemPrompt,
+		Prompt:             expectedPrompt,
+		Model:              "claude-opus-5-5",
+		AllowedTools:       []string{"Read"},
+		WriteAllowlist:     []string{"prompts/draft.md", "src/nodes/draft/body.ts"},
+		MaxTurns:           8,
+		TokenBudget:        200000,
+		OutputSchemaJSON:   assets.NodeBodySchemaJSON,
+		WorkingDirectory:   fixLoopProjectDirectory,
+		ThinkingLevel:      "low",
+		ThinkingTokenLimit: 4000,
 	}
 	expectedBuilderRequest.ToolBudget = fixture.coreAdapter.requests[0].ToolBudget
 	if expectedBuilderRequest.ToolBudget == nil {

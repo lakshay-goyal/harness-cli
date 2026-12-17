@@ -256,7 +256,7 @@ func TestRunDesignOneVariantAlternativesFailureKeepsOldVariantAndPhase(t *testin
 	designRequireNotBlocked(t, harness.phaseService)
 }
 
-// M2: change failures at context, fork or proposal restore all five files of variant a and leave the phase running.
+// M2: change failures at context or proposal restore all five files of variant a and leave the phase running.
 func TestRunDesignOneVariantChangeFailureRestoresOldVariantAndPhase(t *testing.T) {
 	proposalA := designTestValidProposalJSON(t, designmodels.VariantLetterA)
 	failure := errors.New("architect unavailable")
@@ -266,9 +266,6 @@ func TestRunDesignOneVariantChangeFailureRestoresOldVariantAndPhase(t *testing.T
 	}{
 		{name: "context run", arrange: func(harness *designTestHarness) {
 			harness.coreAdapter.replies["context"] = []designCoreReply{{}, {err: failure}}
-		}},
-		{name: "fork", arrange: func(harness *designTestHarness) {
-			harness.coreAdapter.forkErrors[2] = failure
 		}},
 		{name: "proposal", arrange: func(harness *designTestHarness) {
 			harness.coreAdapter.replies[designmodels.VariantLetterA] = []designCoreReply{{structuredOutput: proposalA}, {err: failure}}

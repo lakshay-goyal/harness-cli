@@ -18,7 +18,7 @@ func TestBuildAndPortPromptsStartWithTaskCardForAllSixFrameworks(t *testing.T) {
 		spec := buildPromptTestSpec()
 		node := spec.Nodes[0]
 		nodePrompt := build.BuildNodePrompt(types.NodePromptInput{Node: node, Spec: spec, Intent: intent, CurrentBody: "// body\n"})
-		if !strings.HasPrefix(nodePrompt, "TASK: small_function: write the body of workflow node draft\n") ||
+		if !strings.HasPrefix(nodePrompt, "TASK: small_function: write one function with a sample input and output for node draft\n") ||
 			!strings.Contains(nodePrompt, "FRAMEWORK: "+framework+". Do not propose another one.") ||
 			!strings.Contains(nodePrompt, "THE USER ASKED FOR:\n  R1 \"Post my content calendar to X three times a weekday\"") {
 			t.Errorf("%s: node prompt must start with its task card, got %q", framework, nodePrompt[:min(len(nodePrompt), 300)])
