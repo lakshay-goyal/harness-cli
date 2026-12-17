@@ -12,6 +12,8 @@ type VerifyReportDTO struct {
 	BuildUSD               float64            `json:"build_usd"`
 	BuildUnknownCostTokens int                `json:"build_unknown_cost_tokens,omitempty"`
 	LegacyBuildUSD         float64            `json:"legacy_build_usd,omitempty"`
+	HasUnknownCost         bool               `json:"has_unknown_cost,omitempty"` // some run has an unknown cost, even with 0 counted tokens
+	CostIsEstimate         bool               `json:"cost_is_estimate,omitempty"` // some part of build_usd comes from a price list
 	ProjectedRunUSDMonth   float64            `json:"projected_run_usd_month"`
 	ReportPath             string             `json:"report_path"`
 	HTMLReportPath         string             `json:"html_report_path,omitempty"`

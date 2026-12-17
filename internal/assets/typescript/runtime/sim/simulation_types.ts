@@ -31,6 +31,13 @@ export interface ApprovalQuestion {
   summary: string;
 }
 
+/** The workflow step that stopped a run, and why. */
+export interface NodeFailure {
+  nodeId: string;
+  errorCode?: string; // the error's own code, when it has one
+  message: string;
+}
+
 /** The runtime objects one fire attempt uses; every one reads time from the virtual clock. */
 export interface SimulationRuntime {
   effectGate: EffectGate; // S27, mode "simulate", ledger <run dir>/ledger.jsonl
@@ -66,6 +73,8 @@ export interface SimulationRunContext {
   seed: number; // per fire (R15)
   runtime: SimulationRuntime; // every object already wrapped for faults
   decideApproval(question: ApprovalQuestion): Promise<ApprovalDecision>;
+  reportNodeStart?(nodeId: string): void; // names the step that runs now, so an injected fault can be tied to its step
+  reportNodeFailure?(failure: NodeFailure): void; // names the failed step in summary.json; the outcome itself only has a text
 }
 
 /** The kinds of fault a plan can inject. */
@@ -77,6 +86,8 @@ export interface FaultRule {
   probability?: number;
   fire?: number;
   call?: number;
+  fromFire?: number; // the rule hits no fire before this one
+  skipUnsafeWrites?: boolean; // kill only: take the first call from `call` on that is not a write with replay "unsafe"
   connector?: string;
   operation?: string;
   retryAfterSeconds?: number;
@@ -139,6 +150,17 @@ export interface TranscriptEvent extends TranscriptEventInput {
 /** Why a fire failed. */
 export type FireFailureReason = "workflow_failed" | "retry_exhausted" | "unresolved" | "uncaught_error" | "restart_limit";
 
+/** The injected fault that caused a failure: the step it hit, what it was, and the text of its error. */
+export interface FailureFault {
+  node_id?: string; // left out when the workflow does not report its steps
+  kind: FaultKind;
+  connector: string;
+  operation: string;
+  message: string;
+  replay?: "unsafe"; // kill and timeout only: the write it hit, which the retried or restarted fire refused to send again
+  idempotency_key?: string;
+}
+
 /** One failed fire in summary.json. */
 export interface FireFailure {
   fire: number;
@@ -146,6 +168,10 @@ export interface FireFailure {
   scheduled_at: string;
   reason: FireFailureReason;
   message: string;
+  node_id?: string; // the failed step and its error code, when the workflow reported them
+  error_code?: string;
+  fault_injected: boolean; // true when the injected fault itself caused the failure, so it is allowed
+  fault?: FailureFault; // that fault; left out when fault_injected is false
 }
 
 /** The ledger numbers in summary.json. */
@@ -161,13 +187,13 @@ export interface SimulationSummary {
   run_id: string;
   workflow: string;
   workflow_version: string;
-  status: "completed" | "aborted";
+  status: "completed" | "failed" | "aborted"; // failed: no fire worked, or one failed for a reason of its own
   window: string;
   start: string;
   end: string;
   time_zone: string;
   seed: number;
-  fires: { planned: number; succeeded: number; failed: number };
+  fires: { planned: number; succeeded: number; failed: number; waiting_approval: number }; // waiting_approval is part of failed
   restarts: number;
   faults_injected: { "429": number; timeout: number; kill: number };
   ledger: LedgerStats;

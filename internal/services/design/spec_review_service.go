@@ -173,6 +173,7 @@ func (service *specReviewService) buildReviewRecord(specPath string, specHash st
 		OutputTokens:      judgeResult.Usage.OutputTokens,
 		CostUSD:           judgeResult.Usage.CostUSD,
 		UnknownCostTokens: shared.UnknownCostTokensOf(judgeResult.Usage),
+		CostQuality:       shared.CostQualityOf(judgeResult.Usage),
 		ReviewedAt:        service.currentTime().UTC(),
 	}
 }

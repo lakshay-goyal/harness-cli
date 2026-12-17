@@ -432,6 +432,7 @@ func (toolbox *Toolbox) runSimulation(ctx context.Context, arguments json.RawMes
 	request := requests.SimulateRequest{Window: defaultSimulationWindow, Faults: true, Seed: simulate.DefaultSimulationSeed}
 	if strings.TrimSpace(input.Window) != "" {
 		request.Window = strings.TrimSpace(input.Window)
+		request.ExplicitWindow = true
 	}
 	if input.Faults != nil {
 		request.Faults = *input.Faults
@@ -477,7 +478,8 @@ type readProjectFileArguments struct {
 }
 
 // ReadProjectFile reads one text file inside the project, never a secret file and never outside the folder. A
-// small file comes back whole; a long one, or a read with offset or limit, comes back as a line window.
+// small file comes back whole; a long one, or a read with offset or limit, comes back as a line window. The .env
+// values in Forge's own files are hidden, because the text goes into the model's prompt.
 func (toolbox *Toolbox) ReadProjectFile(_ context.Context, arguments json.RawMessage, _ types.Prompter) (any, error) {
 	var input readProjectFileArguments
 	if err := decodeToolArguments(readProjectFileToolName, arguments, &input); err != nil {
@@ -495,6 +497,15 @@ func (toolbox *Toolbox) ReadProjectFile(_ context.Context, arguments json.RawMes
 	if err != nil {
 		return nil, err
 	}
+	text, err := readFileOrWindow(input, absolutePath, offset, limit)
+	if err != nil {
+		return nil, err
+	}
+	return toolbox.hideEnvValuesInRecord(absolutePath, text)
+}
+
+// readFileOrWindow reads the whole file when neither offset nor limit was given, else the asked lines.
+func readFileOrWindow(input readProjectFileArguments, absolutePath string, offset int, limit int) (string, error) {
 	if input.Offset == 0 && input.Limit == 0 {
 		return readWholeFileOrFirstLines(input.Path, absolutePath)
 	}

@@ -11,10 +11,6 @@ import (
 	"harness_cli/internal/types"
 )
 
-// openRouterWebSearchUSD is the fee of one search with OpenRouter's own search (Exa, up to 10 results): $0.007, from
-// https://openrouter.ai/docs/guides/features/plugins/web-search (read on 2026-12-17; three measured searches agree).
-const openRouterWebSearchUSD = 0.007
-
 type runCostService struct {
 	modelPrices types.ModelPriceLookup
 }
@@ -33,7 +29,12 @@ func (service *runCostService) PriceRun(usage types.Usage, savedRecord *types.Se
 	runModels := runModelsOf(usage, savedRecord)
 	earlierCostUSD, earlierCostSource := service.earlierSessionCost(usage, runModels, savedRecord)
 
-	// 2. Price the run. One model without a price, or a run without any token, makes the whole cost unknown.
+	// 2. A record of an older Forge after several runs cannot be subtracted, so the run is unknown too.
+	if len(usage.SessionModels) > 0 && recordMissesEarlierRuns(savedRecord) {
+		return usageWithUnknownCost(usage, runModels)
+	}
+
+	// 3. Price the run. One model without a price, or a run without any token, makes the whole cost unknown.
 	mainLoopCost := service.usableReportedCost(usage.ReportedCost)
 	helperCosts := service.usableHelperCosts(usage.HelperCosts, runModels, mainLoopCost)
 	runCostUSD, costSource := service.priceRunModels(runModels, mainLoopCost, helperCosts)
@@ -41,12 +42,12 @@ func (service *runCostService) PriceRun(usage types.Usage, savedRecord *types.Se
 		return usageWithUnknownCost(usage, runModels)
 	}
 
-	// 3. A run that ended early reported no totals. A call that was still running is missing, so it is an estimate.
+	// 4. A run that ended early reported no totals. A call that was still running is missing, so it is an estimate.
 	if len(usage.SessionModels) == 0 && costSource == types.CostSourceOpenRouterCost {
 		costSource = types.CostSourceOpenRouterListPrice
 	}
 
-	// 4. Fill in the cost of the run. The session total is only as good as its weakest run.
+	// 5. Fill in the cost of the run. The session total is only as good as its weakest run.
 	usage.CostUSD = runCostUSD
 	usage.CostSource = costSource
 	usage.SessionCostSource = weakestCostSource(earlierCostSource, costSource)
@@ -89,6 +90,9 @@ func (service *runCostService) earlierSessionCost(usage types.Usage, runModels [
 	if savedRecord != nil && savedRecord.SessionCostSource != "" {
 		return savedRecord.SessionCostUSD, savedRecord.SessionCostSource
 	}
+	if recordMissesEarlierRuns(savedRecord) {
+		return 0, types.CostSourceUnknown
+	}
 	earlierModels := earlierModelsOf(usage, runModels, savedRecord)
 	if len(earlierModels) == 0 {
 		return 0, ""
@@ -97,6 +101,15 @@ func (service *runCostService) earlierSessionCost(usage types.Usage, runModels [
 		return savedRecord.SessionCostUSD, types.CostSourceOpenRouterListPrice // an older record: take it as an estimate
 	}
 	return service.priceRunModels(earlierModels, nil, nil)
+}
+
+// recordMissesEarlierRuns reports whether the record is one of an older Forge after several runs. It holds the usage of
+// its latest run only, so the earlier runs cannot be told apart and the session cost is unknown.
+func recordMissesEarlierRuns(savedRecord *types.SessionRecord) bool {
+	if savedRecord == nil || len(savedRecord.SessionModels) > 0 || savedRecord.SessionCostUSD > 0 {
+		return false
+	}
+	return savedRecord.RunCount > 1
 }
 
 // usableReportedCost returns the reported cost, or nil when it is 0 for a model that is not free: then the provider
@@ -301,14 +314,6 @@ func mainLoopUsedTwoModels(models []types.SessionModelUsage, reportedCost *types
 	return false
 }
 
-// webSearchFeeOf returns the fee of one web search. A model without a search of its own uses OpenRouter's search.
-func webSearchFeeOf(price types.ModelListPrice) float64 {
-	if price.WebSearchUSD > 0 {
-		return price.WebSearchUSD
-	}
-	return openRouterWebSearchUSD
-}
-
 // withoutReportedTokens returns the tokens of the model that the reported cost does not cover.
 func withoutReportedTokens(model types.SessionModelUsage, reportedCost *types.ReportedCost) types.SessionModelUsage {
 	if reportedCost == nil || !isSameModel(model.Model, reportedCost.Model) {
@@ -328,11 +333,6 @@ func realToListRatio(price types.ModelListPrice, model string, reportedCost *typ
 		return 1
 	}
 	return reportedCost.CostUSD / reportedListUSD
-}
-
-// listPriceOf returns the list price of the tokens. Thinking tokens are already part of the output tokens.
-func listPriceOf(price types.ModelListPrice, model types.SessionModelUsage) float64 {
-	return priceTokens(price, model.InputTokens, model.OutputTokens, model.CacheReadTokens, model.CacheWriteTokens)
 }
 
 // reportedModelOf writes the tokens of a reported cost as one model's tokens.
