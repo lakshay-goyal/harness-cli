@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { resolveInputs } from "../../../src/forge/run_node.ts";
+import { resolveInputs } from "../../../src/forge/input_bindings.ts";
 import { isJsonObject } from "../../../src/runtime/ledger.ts";
 import { createTestContext, expectWorkflowError } from "./node_test_kit.ts";
 import type { NodeModule, NodeTestPlan } from "./node_test_kit.ts";
