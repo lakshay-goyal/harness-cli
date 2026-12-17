@@ -86,6 +86,9 @@ func TestBuildClaimRecheckRequestUsesResearcherProfileAndMarksDataUntrusted(t *t
 	if !reflect.DeepEqual(request.WriteAllowlist, []string{".forge/research/**"}) {
 		t.Errorf("expected the profile's write allowlist, got %v", request.WriteAllowlist)
 	}
+	if request.ToolBudget == nil {
+		t.Errorf("expected a tool budget on the claim recheck request")
+	}
 	if string(request.OutputSchemaJSON) != string(assets.FacetClaimsSchemaJSON) {
 		t.Errorf("expected the facet claims schema asset")
 	}

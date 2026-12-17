@@ -32,7 +32,7 @@ func TestCoreJudgeRunsFreshContextWithoutTools(t *testing.T) {
 		t.Fatalf("expected one core run, got %d", len(core.Requests))
 	}
 	run := core.Requests[0]
-	if run.RunID != "run-1" || run.ProfileName != "judge" || run.MaxTurns != 3 || run.TokenBudget != 20000 {
+	if run.RunID != "run-1" || run.ProfileName != "judge" || run.MaxTurns != 4 || run.TokenBudget != 20000 || run.ToolBudget == nil {
 		t.Errorf("unexpected run identity or limits: %+v", run)
 	}
 	if run.Model != "claude-sonnet-5-5" || run.ResumeSessionID != "" {

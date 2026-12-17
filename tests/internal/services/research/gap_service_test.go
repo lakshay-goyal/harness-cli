@@ -163,6 +163,9 @@ func TestAnalyzeGapsSendsOnlyVerifiedClaimsAsDataWithNoTools(t *testing.T) {
 	if request.AllowedTools == nil || len(request.AllowedTools) != 0 || request.WriteAllowlist == nil || len(request.WriteAllowlist) != 0 {
 		t.Errorf("expected empty, non-nil tool lists, got %#v and %#v", request.AllowedTools, request.WriteAllowlist)
 	}
+	if request.ToolBudget == nil {
+		t.Errorf("expected a tool budget on the gap request")
+	}
 	if !bytes.Equal(request.OutputSchemaJSON, assets.ReferenceAndGapsSchemaJSON) {
 		t.Errorf("expected the reference_and_gaps schema bytes as the output schema")
 	}

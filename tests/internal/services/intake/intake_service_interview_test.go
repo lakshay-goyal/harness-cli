@@ -145,6 +145,9 @@ func TestRunIntakeProposalCallUsesInterviewerProfileAndDataBlock(t *testing.T) {
 	if request.MaxTurns != 4 || request.TokenBudget != 100000 || request.WorkingDirectory != intakeTestWorkingDirectory {
 		t.Errorf("unexpected turns, budget or directory: %d %d %q", request.MaxTurns, request.TokenBudget, request.WorkingDirectory)
 	}
+	if request.ToolBudget == nil {
+		t.Errorf("expected a tool budget on the interviewer request")
+	}
 	if !bytes.Equal(request.OutputSchemaJSON, assets.IntakeQuestionsSchemaJSON) {
 		t.Errorf("expected the intake_questions schema bytes")
 	}

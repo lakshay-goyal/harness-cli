@@ -1,7 +1,11 @@
 package shared_test
 
 import (
+	"encoding/json"
 	"errors"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"reflect"
 	"strings"
 	"testing"
@@ -175,4 +179,148 @@ func TestEveryRequestBuilderRoleMatchesTheToolTableForEachFramework(t *testing.T
 			}
 		}
 	}
+}
+
+// m4 regression: an explicit profile 0 lowers the limit, a missing field uses the default, and an explicit
+// override lower cap survives the deep-research raise.
+func TestProfileExplicitZeroAndDeepResearchLowering(t *testing.T) {
+	t.Run("explicit zero lowers tool calls", func(t *testing.T) {
+		zeroed := replaceProfileLine(validBuilderProfileYAML, "max_tool_calls", "max_tool_calls: 0")
+		service := newTestProfileService(writeOverrideFilesForTest(t, map[string]string{"builder.yaml": zeroed}))
+		profile, err := service.GetProfile(sharedmodels.ProfileBuilder)
+		if err != nil {
+			t.Fatalf("expected explicit zero profile to load, got %v", err)
+		}
+		limits := shared.EffectiveTaskLimits(shared.TaskBuilderRepair, *profile, false)
+		if limits.MaxToolCalls != 0 {
+			t.Errorf("expected explicit max_tool_calls 0 to lower the repair limit, got %+v", limits)
+		}
+		budget := shared.NewTaskToolBudget(shared.TaskBudgetOptions{Task: shared.TaskBuilderRepair, Role: sharedmodels.ProfileBuilder, Profile: *profile})
+		if decision, _ := budget.CheckCall("Read", json.RawMessage(`{"file_path":"a.ts"}`)); decision.Allow {
+			t.Errorf("expected explicit max_tool_calls 0 to refuse Read, got %+v", decision)
+		}
+	})
+	t.Run("missing field uses default", func(t *testing.T) {
+		missing := replaceProfileLine(validBuilderProfileYAML, "max_tool_calls", "")
+		service := newTestProfileService(writeOverrideFilesForTest(t, map[string]string{"builder.yaml": missing}))
+		profile, err := service.GetProfile(sharedmodels.ProfileBuilder)
+		if err != nil {
+			t.Fatalf("expected profile with missing field to load, got %v", err)
+		}
+		limits := shared.EffectiveTaskLimits(shared.TaskBuilderRepair, *profile, false)
+		if limits.MaxToolCalls != 4 {
+			t.Errorf("expected missing max_tool_calls to use default 4, got %+v", limits)
+		}
+	})
+	t.Run("explicit web zero lowers research", func(t *testing.T) {
+		zeroed := replaceProfileLine(validResearcherProfileYAML, "max_web_calls", "max_web_calls: 0")
+		service := newTestProfileService(writeOverrideFilesForTest(t, map[string]string{"researcher.yaml": zeroed}))
+		profile, err := service.GetProfile(sharedmodels.ProfileResearcher)
+		if err != nil {
+			t.Fatalf("expected explicit zero web profile to load, got %v", err)
+		}
+		limits := shared.EffectiveTaskLimits(shared.TaskResearchWithoutOfficialLink, *profile, false)
+		if limits.MaxWebCalls != 0 {
+			t.Errorf("expected explicit max_web_calls 0 to lower the web limit, got %+v", limits)
+		}
+		budget := shared.NewTaskToolBudget(shared.TaskBudgetOptions{Task: shared.TaskResearchWithoutOfficialLink, Role: sharedmodels.ProfileResearcher,
+			Profile: *profile, SharedWeb: shared.NewResearchWebLimiter(6, false)})
+		if decision, _ := budget.CheckCall("WebFetch", json.RawMessage(`{"url":"https://example.com"}`)); decision.Allow {
+			t.Errorf("expected explicit max_web_calls 0 to refuse WebFetch, got %+v", decision)
+		}
+	})
+	t.Run("lower override survives deep raise", func(t *testing.T) {
+		lowered := replaceProfileLine(validResearcherProfileYAML, "max_web_calls", "max_web_calls: 2")
+		service := newTestProfileService(writeOverrideFilesForTest(t, map[string]string{"researcher.yaml": lowered}))
+		profile, err := service.GetProfile(sharedmodels.ProfileResearcher)
+		if err != nil {
+			t.Fatalf("expected lowered researcher profile to load, got %v", err)
+		}
+		limits := shared.EffectiveTaskLimits(shared.TaskResearchWithoutOfficialLink, *profile, true)
+		if limits.MaxWebCalls != 2 {
+			t.Errorf("expected the user's max_web_calls 2 to survive deep research, got %+v", limits)
+		}
+		embeddedService := newTestProfileService(storage.NewMemoryFileStore())
+		embedded, err := embeddedService.GetProfile(sharedmodels.ProfileResearcher)
+		if err != nil {
+			t.Fatalf("expected embedded researcher profile, got %v", err)
+		}
+		deepLimits := shared.EffectiveTaskLimits(shared.TaskResearchWithoutOfficialLink, *embedded, true)
+		if deepLimits.MaxWebCalls != 8 {
+			t.Errorf("expected embedded researcher deep limit 8, got %+v", deepLimits)
+		}
+	})
+}
+
+// m3 regression: every one of the 13 request builders calls ApplyTaskPolicy, so its tools, max_turns and budget
+// come from the one S10 policy instead of a fixed literal.
+func TestEveryRequestBuilderCallsApplyTaskPolicy(t *testing.T) {
+	builders := map[string][]string{
+		"../../../../internal/services/research/research_facet_service.go":  {"buildFacetRequest"},
+		"../../../../internal/services/research/gap_service.go":             {"buildGapRunRequest"},
+		"../../../../internal/services/design/design_service.go":            {"buildAgentRequest"},
+		"../../../../internal/services/build/build_service.go":              {"builderRequest"},
+		"../../../../internal/services/build/framework_export_service.go":   {"portRequest"},
+		"../../../../internal/services/intake/intake_service.go":            {"buildInterviewerRequest"},
+		"../../../../internal/services/verify/fix_loop_service.go":          {"fixBuilderRequest"},
+		"../../../../internal/services/verify/eval_set_generator.go":        {"buildGoldenCaseRunRequest"},
+		"../../../../internal/services/monitor/update_service.go":           {"runArchitect"},
+		"../../../../internal/services/monitor/claim_recheck_service.go":    {"buildClaimRecheckRequest"},
+		"../../../../internal/services/adopt/script_inference.go":           {"buildScriptRunRequest"},
+		"../../../../internal/services/shared/use_policy_service.go":        {"buildClassifierRequest"},
+		"../../../../internal/adapters/judgeadapters/core_judge_adapter.go": {"buildRunRequest"},
+	}
+	fileSet := token.NewFileSet()
+	checked := 0
+	for fileName, functionNames := range builders {
+		parsedFile, err := parser.ParseFile(fileSet, fileName, nil, 0)
+		if err != nil {
+			t.Fatalf("could not parse %s: %v", fileName, err)
+		}
+		for _, functionName := range functionNames {
+			found := false
+			for _, declaration := range parsedFile.Decls {
+				function, isFunc := declaration.(*ast.FuncDecl)
+				if !isFunc || function.Name.Name != functionName {
+					continue
+				}
+				found = true
+				checked++
+				if !functionCallsApplyTaskPolicy(function) {
+					t.Errorf("%s:%s does not call ApplyTaskPolicy", fileName, functionName)
+				}
+			}
+			if !found {
+				t.Errorf("%s: function %s not found", fileName, functionName)
+			}
+		}
+	}
+	if checked != 13 {
+		t.Errorf("expected 13 request builders, checked %d", checked)
+	}
+}
+
+// functionCallsApplyTaskPolicy reports whether the function body calls shared.ApplyTaskPolicy.
+func functionCallsApplyTaskPolicy(function *ast.FuncDecl) bool {
+	called := false
+	ast.Inspect(function.Body, func(node ast.Node) bool {
+		call, isCall := node.(*ast.CallExpr)
+		if !isCall {
+			return true
+		}
+		switch function := call.Fun.(type) {
+		case *ast.SelectorExpr:
+			if function.Sel.Name == "ApplyTaskPolicy" {
+				called = true
+				return false
+			}
+		case *ast.Ident:
+			if function.Name == "ApplyTaskPolicy" {
+				called = true
+				return false
+			}
+		}
+		return true
+	})
+	return called
 }

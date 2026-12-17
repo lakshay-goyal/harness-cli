@@ -437,7 +437,7 @@ func (service *pipelineService) runResearchStep(ctx context.Context, run *pipeli
 	if err != nil {
 		return err
 	}
-	if _, err := service.dependencies.ResearchFacetService.RunFacets(ctx, intent); err != nil {
+	if _, err := service.dependencies.ResearchFacetService.RunFacets(shared.WithPersonRequest(ctx, prompteradapters.AsksPerson(run.prompter)), intent); err != nil {
 		return err
 	}
 	// 4. Check the quote of every claim not verified yet, also those a crash left behind (D11).

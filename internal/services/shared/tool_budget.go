@@ -19,6 +19,7 @@ const (
 	ToolBudgetFailedBeforeText    = "This failed before. Use another page or answer unknown."
 	ToolBudgetLeftNoteFormat      = "%d web actions left. Prefer to answer now."
 	ToolBudgetLastTurnPrompt      = "Answer with what you have, or unknown."
+	ToolBudgetNoUsefulTextReason  = "Two web actions in a row gave no new useful text; stop searching. " + ToolBudgetLastTurnPrompt
 	ToolBudgetSimilarSearchText   = "A very similar search was already run; use these earlier results."
 	ToolBudgetRemovedReasonFormat = "%s was refused twice and is removed for this task."
 )
@@ -51,11 +52,12 @@ const (
 type ToolBudget struct {
 	MaxCallsByTool map[string]int // "search_web": 2, "read_page": 3
 	MaxWebCalls    int            // this task's web calls
-	MaxRounds      int            // 5
+	MaxRounds      int            // the task's rounds; max_turns on the wire is MaxRounds + 2
 	MaxToolCalls   int            // this task's total tool calls; 0 means only the per-tool map
 	Role           string
 	Question       string
 	SharedWeb      *WebCallLimiter // shared by the whole research run, if any
+	webCallsZero   bool            // the profile explicitly lowered the research web limit to 0
 
 	mutex             sync.Mutex
 	callsByTool       map[string]int
@@ -77,6 +79,8 @@ type ToolBudget struct {
 	uselessWebInRow   int
 	stopNoUseful      bool
 	limitReached      bool
+	limitRule         string
+	limitReason       string
 	notifiedLimits    map[string]bool
 	lastTurnTaken     bool
 	initialized       bool
@@ -112,6 +116,7 @@ type ToolBudgetOptions struct {
 	MaxRounds      int
 	MaxToolCalls   int
 	SharedWeb      *WebCallLimiter
+	WebCallsZero   bool
 	InitialState   ToolBudgetState
 }
 
@@ -209,8 +214,8 @@ func (limiter *WebCallLimiter) consumeLocked() bool {
 func NewToolBudget(options ToolBudgetOptions) *ToolBudget {
 	budget := &ToolBudget{
 		Role: options.Role, Question: options.Question, MaxCallsByTool: options.MaxCallsByTool,
-		MaxWebCalls: options.MaxWebCalls, MaxRounds: options.MaxRounds, MaxToolCalls: options.MaxToolCalls,
-		SharedWeb: options.SharedWeb,
+		MaxWebCalls: options.MaxWebCalls, MaxRounds: options.MaxRounds,
+		MaxToolCalls: options.MaxToolCalls, SharedWeb: options.SharedWeb, webCallsZero: options.WebCallsZero,
 	}
 	budget.mutex.Lock()
 	defer budget.mutex.Unlock()
@@ -247,6 +252,10 @@ func (budget *ToolBudget) restoreLocked(state ToolBudgetState) {
 	budget.webCalls = state.WebCalls
 	budget.totalToolCalls = state.TotalToolCalls
 	budget.limitReached = state.LimitReached
+	if budget.limitReached {
+		budget.limitRule = sharedmodels.RuleToolBudgetLimit
+		budget.limitReason = ToolBudgetLastTurnPrompt
+	}
 	for toolName, count := range state.CallsByTool {
 		budget.callsByTool[toolName] = count
 		budget.usedCallsByFamily[toolFamily(toolName)] += count
@@ -267,7 +276,11 @@ func (budget *ToolBudget) CheckCall(toolName string, inputJSON json.RawMessage) 
 
 	if budget.limitReached {
 		budget.refused++
-		return denyBudget(sharedmodels.RuleToolBudgetLimit, ToolBudgetLastTurnPrompt), nil
+		rule, reason := budget.limitRule, budget.limitReason
+		if rule == "" {
+			rule, reason = sharedmodels.RuleToolBudgetLimit, ToolBudgetLastTurnPrompt
+		}
+		return denyBudget(rule, reason), nil
 	}
 	if decision, notices, refused := budget.checkRemovedLocked(toolName); refused {
 		return decision, notices
@@ -282,7 +295,11 @@ func (budget *ToolBudget) CheckCall(toolName string, inputJSON json.RawMessage) 
 	if decision, notices, refused := budget.checkSimilarSearchLocked(toolName, inputJSON); refused {
 		return decision, notices
 	}
-	return budget.allowOrLimitLocked(toolName)
+	if budget.stopNoUseful && isWebTool(toolName) {
+		budget.refused++
+		return denyBudget(sharedmodels.RuleToolBudgetNoUsefulText, ToolBudgetNoUsefulTextReason), nil
+	}
+	return budget.allowOrLimitLocked(toolName, key)
 }
 
 // checkRemovedLocked refuses a tool removed after two refusals.
@@ -343,38 +360,40 @@ func (budget *ToolBudget) checkSimilarSearchLocked(toolName string, inputJSON js
 	return denyBudget(sharedmodels.RuleToolBudgetSimilarSearch, reason), notices, true
 }
 
-// allowOrLimitLocked allows a new call and adds the 2-left note, or refuses it when a limit is reached.
-func (budget *ToolBudget) allowOrLimitLocked(toolName string) (sharedmodels.ToolCallDecision, []types.ToolLimitData) {
-	if budget.stopNoUseful && isWebTool(toolName) {
-		return budget.reachLimitLocked(toolName, ToolLimitReasonNoUsefulText, budget.webCalls)
-	}
+// allowOrLimitLocked allows a new call and adds the 2-left note, or refuses it when a total limit is reached.
+func (budget *ToolBudget) allowOrLimitLocked(toolName string, key string) (sharedmodels.ToolCallDecision, []types.ToolLimitData) {
 	if !budget.perToolHasRoomLocked(toolName) {
-		budget.refused++
-		budget.limitReached = true
-		count := budget.callsByTool[toolName]
-		if family := toolFamily(toolName); family != toolName {
-			count = budget.usedCallsByFamily[family]
-		}
-		notices := budget.limitNoticeLocked(toolName+":per_tool", toolName, count, ToolLimitReasonToolCall)
-		return denyBudget(sharedmodels.RuleToolBudgetLimit, ToolBudgetLastTurnPrompt), notices
+		return budget.refusePerToolLimitLocked(toolName)
 	}
 	allowed, notices, remainingNote := budget.consumeLocked(toolName, true)
 	if !allowed {
 		return denyBudget(sharedmodels.RuleToolBudgetLimit, ToolBudgetLastTurnPrompt), notices
 	}
+	budget.inFlight[key] = true
 	reason := remainingNote
 	if budget.reachedTotalLimit(toolName) {
-		budget.limitReached = true
+		budget.setLimitReachedLocked(sharedmodels.RuleToolBudgetLimit, ToolBudgetLastTurnPrompt)
 		limitTool, limitCount, limitReason := budget.totalLimitDetails(toolName)
 		notices = append(notices, budget.limitNoticeLocked("total:"+limitReason, limitTool, limitCount, limitReason)...)
 	}
 	return sharedmodels.ToolCallDecision{Allow: true, Rule: sharedmodels.RuleAllowed, Reason: reason}, notices
 }
 
-// perToolHasRoomLocked reports whether the tool's own cap still has room.
+// refusePerToolLimitLocked denies only this tool when its own cap is full. It does not stop the task; two such
+// refusals remove the tool for this task through the ordinary refusal rule.
+func (budget *ToolBudget) refusePerToolLimitLocked(toolName string) (sharedmodels.ToolCallDecision, []types.ToolLimitData) {
+	budget.refused++
+	notices := budget.noteRefusalLocked(toolName)
+	capValue, _ := budget.perToolCap(toolName)
+	notices = append(notices, budget.limitNoticeLocked(toolName+":per_tool", toolName, capValue, ToolLimitReasonToolCall)...)
+	reason := fmt.Sprintf("%s reached its limit of %d calls. Use another tool or answer unknown.", toolName, capValue)
+	return denyBudget(sharedmodels.RuleToolBudgetLimit, reason), notices
+}
+
+// perToolHasRoomLocked reports whether the tool's own cap still has room. A named cap of 0 allows no call.
 func (budget *ToolBudget) perToolHasRoomLocked(toolName string) bool {
-	capValue := budget.perToolCap(toolName)
-	if capValue <= 0 {
+	capValue, hasCap := budget.perToolCap(toolName)
+	if !hasCap {
 		return true
 	}
 	familyCount := budget.callsByTool[toolName]
@@ -384,21 +403,24 @@ func (budget *ToolBudget) perToolHasRoomLocked(toolName string) bool {
 	return familyCount < capValue
 }
 
-// perToolCap reads the cap of a tool by exact name or by its family name.
-func (budget *ToolBudget) perToolCap(toolName string) int {
+// perToolCap reads the cap of a tool by exact name or by its family name, and whether the profile named one.
+func (budget *ToolBudget) perToolCap(toolName string) (int, bool) {
 	if value, found := budget.MaxCallsByTool[toolName]; found {
-		return value
+		return value, true
 	}
 	if value, found := budget.MaxCallsByTool[toolFamily(toolName)]; found {
-		return value
+		return value, true
 	}
-	return 0
+	return 0, false
 }
 
 // consumeLocked checks every limit and then takes one call place. countUsed is false for a repeat answer.
 func (budget *ToolBudget) consumeLocked(toolName string, countUsed bool) (bool, []types.ToolLimitData, string) {
 	remainingNote := ""
 	if isWebTool(toolName) {
+		if budget.webCallsZero {
+			return false, budget.limitOnRefusalLocked(toolName, ToolLimitReasonWebAction, budget.webCalls), ""
+		}
 		if budget.MaxWebCalls > 0 {
 			remaining := budget.MaxWebCalls - budget.webCalls
 			if remaining <= 0 {
@@ -435,15 +457,15 @@ func (budget *ToolBudget) consumeLocked(toolName string, countUsed bool) (bool, 
 // limitOnRefusalLocked marks the global limit reached when a call was refused past it.
 func (budget *ToolBudget) limitOnRefusalLocked(toolName string, reason string, count int) []types.ToolLimitData {
 	budget.refused++
-	budget.limitReached = true
+	budget.setLimitReachedLocked(sharedmodels.RuleToolBudgetLimit, ToolBudgetLastTurnPrompt)
 	return budget.limitNoticeLocked("refused:"+reason, toolName, count, reason)
 }
 
-// reachLimitLocked marks the global limit reached and returns the refusal and its notice.
-func (budget *ToolBudget) reachLimitLocked(toolName string, reason string, count int) (sharedmodels.ToolCallDecision, []types.ToolLimitData) {
-	budget.refused++
+// setLimitReachedLocked marks the total limit reached with the rule and reason later refusals return.
+func (budget *ToolBudget) setLimitReachedLocked(rule string, reason string) {
 	budget.limitReached = true
-	return denyBudget(sharedmodels.RuleToolBudgetLimit, ToolBudgetLastTurnPrompt), budget.limitNoticeLocked("stop:"+reason, toolName, count, reason)
+	budget.limitRule = rule
+	budget.limitReason = reason
 }
 
 // reachedTotalLimit reports whether the task used its last allowed call place.
@@ -548,7 +570,6 @@ func (budget *ToolBudget) observeWebTextLocked(toolName string, text string) []t
 		return nil
 	}
 	budget.stopNoUseful = true
-	budget.limitReached = true
 	return budget.limitNoticeLocked("stop:"+ToolLimitReasonNoUsefulText, toolName, budget.webCalls, ToolLimitReasonNoUsefulText)
 }
 
@@ -590,6 +611,11 @@ func (budget *ToolBudget) LastTurnTaken() bool {
 func (budget *ToolBudget) Stats() ToolBudgetStats {
 	budget.mutex.Lock()
 	defer budget.mutex.Unlock()
+	return budget.statsLocked()
+}
+
+// statsLocked copies the counters. The caller holds the mutex.
+func (budget *ToolBudget) statsLocked() ToolBudgetStats {
 	callsByTool := map[string]int{}
 	for toolName, count := range budget.callsByTool {
 		callsByTool[toolName] = count
@@ -600,13 +626,15 @@ func (budget *ToolBudget) Stats() ToolBudgetStats {
 	}
 }
 
-// Snapshot returns the counters to save, so a resumed run continues them.
+// Snapshot returns the counters to save, so a resumed run continues them, read under one lock.
 func (budget *ToolBudget) Snapshot() ToolBudgetState {
-	stats := budget.Stats()
+	budget.mutex.Lock()
+	defer budget.mutex.Unlock()
+	stats := budget.statsLocked()
 	return ToolBudgetState{
 		Used: stats.Used, Repeated: stats.Repeated, Refused: stats.Refused,
 		WebCalls: stats.WebCalls, TotalToolCalls: stats.TotalToolCalls,
-		CallsByTool: stats.CallsByTool, LimitReached: budget.LimitReached(),
+		CallsByTool: stats.CallsByTool, LimitReached: budget.limitReached,
 	}
 }
 

@@ -195,10 +195,7 @@ func buildOneScriptedToolEvent(request types.AgentRunRequest, toolCall scriptToo
 		inputJSON = json.RawMessage(`{}`)
 	}
 	decision, notices := scriptedToolDecision(request, toolCall.Tool, inputJSON)
-	events, err := appendLimitEvents(request.RunID, nil, notices)
-	if err != nil {
-		return nil, err
-	}
+	events := []types.Event{}
 	gateEvent, err := eventadapters.NewEvent(request.RunID, eventadapters.EventTypeGateDecision, types.GateDecisionData{
 		ToolName: toolCall.Tool, Decision: scriptedDecisionWord(decision), Reason: decision.Reason,
 	})
@@ -206,6 +203,14 @@ func buildOneScriptedToolEvent(request types.AgentRunRequest, toolCall scriptToo
 		return nil, err
 	}
 	events = append(events, gateEvent)
+	events, err = appendLimitEvents(request.RunID, events, notices)
+	if err != nil {
+		return nil, err
+	}
+	// A refused call never reaches the tool, so it has no tool_call or tool_result event.
+	if !decision.Allow {
+		return events, nil
+	}
 	callEvent, err := eventadapters.NewEvent(request.RunID, eventadapters.EventTypeToolCall, types.ToolCallData{
 		ToolUseID: toolUseID, ToolName: toolCall.Tool, Input: inputJSON,
 	})
@@ -213,24 +218,18 @@ func buildOneScriptedToolEvent(request types.AgentRunRequest, toolCall scriptToo
 		return nil, err
 	}
 	events = append(events, callEvent)
-	if decision.Allow && request.ToolBudget != nil {
+	if request.ToolBudget != nil {
 		request.ToolBudget.ObserveToolCall(toolUseID, toolCall.Tool, inputJSON)
 	}
-	resultText := toolCall.Result
-	resultError := toolCall.IsError
-	if !decision.Allow {
-		resultText = decision.Reason
-		resultError = true
-	}
 	resultEvent, err := eventadapters.NewEvent(request.RunID, eventadapters.EventTypeToolResult, types.ToolResultData{
-		ToolUseID: toolUseID, IsError: resultError, Text: resultText,
+		ToolUseID: toolUseID, IsError: toolCall.IsError, Text: toolCall.Result,
 	})
 	if err != nil {
 		return nil, err
 	}
 	events = append(events, resultEvent)
-	if decision.Allow && request.ToolBudget != nil {
-		resultNotices := request.ToolBudget.ObserveToolResult(toolUseID, resultError, resultText)
+	if request.ToolBudget != nil {
+		resultNotices := request.ToolBudget.ObserveToolResult(toolUseID, toolCall.IsError, toolCall.Result)
 		events, err = appendLimitEvents(request.RunID, events, resultNotices)
 	}
 	return events, err
