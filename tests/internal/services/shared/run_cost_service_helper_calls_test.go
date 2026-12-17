@@ -180,3 +180,29 @@ func TestPriceReportedUsageIsNeverExactWithAHelperCallNobodyCouldRead(t *testing
 		})
 	}
 }
+
+// D113: the sidecar can lose a helper call without noticing it, for example when Forge stops the agent before it sent
+// its last log. The run is not called exact then, although every call Forge knows about has its real cost.
+func TestPriceReportedUsageIsNeverExactWhenAHelperCallWasLost(t *testing.T) {
+	testCases := []struct {
+		name           string
+		usage          types.Usage
+		expectedSource string
+	}{
+		{name: "the run was stopped early", usage: types.Usage{Model: "qwen/qwen4-35b-a3b", InputTokens: 1000000}, expectedSource: "openrouter_list_price"},
+		{name: "the session totals hold tokens nobody reported", usage: types.Usage{SessionModels: []types.SessionModelUsage{qwenTokens(1500000, 0)}}, expectedSource: "openrouter_list_price"},
+		{name: "a normal end with nothing lost", usage: types.Usage{SessionModels: []types.SessionModelUsage{qwenTokens(1000000, 0)}}, expectedSource: "openrouter_cost"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			testCase.usage.ReportedCost = qwenReportedCost(1000000, 0, 0.2)
+			pricer := newWaitingPricer(t, &fakeGenerationCostReader{}, &testutil.RecordingEventSink{})
+
+			priced := pricer.PriceReportedUsage(context.Background(), testCase.usage, "")
+
+			if priced.CostSource != testCase.expectedSource {
+				t.Errorf("expected source %q, got %q", testCase.expectedSource, priced.CostSource)
+			}
+		})
+	}
+}
