@@ -3,6 +3,7 @@ package shared
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -170,6 +171,16 @@ func (limiter *WebCallLimiter) DeepResearch() bool {
 	return limiter != nil && limiter.deepResearch
 }
 
+// RestoreUsed seeds the shared limiter with the web actions a resumed run already used.
+func (limiter *WebCallLimiter) RestoreUsed(used int) {
+	if limiter == nil || used <= 0 {
+		return
+	}
+	limiter.mutex.Lock()
+	defer limiter.mutex.Unlock()
+	limiter.used = used
+}
+
 // hasRoomLocked reports whether the shared limiter has room, without taking its own lock twice.
 func (limiter *WebCallLimiter) hasRoomLocked() bool {
 	if limiter == nil {
@@ -261,7 +272,7 @@ func (budget *ToolBudget) CheckCall(toolName string, inputJSON json.RawMessage) 
 	if decision, notices, refused := budget.checkRemovedLocked(toolName); refused {
 		return decision, notices
 	}
-	key := toolInputKey(toolName, inputJSON)
+	key := toolCallKey(toolName, inputJSON)
 	if decision, notices, refused := budget.checkFailedLocked(toolName, key); refused {
 		return decision, notices
 	}
@@ -293,31 +304,21 @@ func (budget *ToolBudget) checkFailedLocked(toolName string, key string) (shared
 	return denyBudget(sharedmodels.RuleToolBudgetFailedBefore, ToolBudgetFailedBeforeText), notices, true
 }
 
-// checkRepeatLocked gives the saved result for the same tool and input, counts the repeat apart from used calls.
+// checkRepeatLocked gives the saved result for the same tool and input, counting the repeat apart from used calls
+// without consuming any used, web, per-tool or shared budget.
 func (budget *ToolBudget) checkRepeatLocked(toolName string, key string) (sharedmodels.ToolCallDecision, []types.ToolLimitData, bool) {
 	saved, hasSaved := budget.savedResults[key]
 	if !hasSaved && !budget.inFlight[key] {
 		return sharedmodels.ToolCallDecision{}, nil, false
 	}
-	allowed, notices, remainingNote := budget.consumeLocked(toolName, false)
-	if !allowed {
-		return denyBudget(sharedmodels.RuleToolBudgetLimit, ToolBudgetLastTurnPrompt), notices, true
-	}
-	if budget.reachedTotalLimit(toolName) {
-		budget.limitReached = true
-		limitTool, limitCount, limitReason := budget.totalLimitDetails(toolName)
-		notices = append(notices, budget.limitNoticeLocked("total:"+limitReason, limitTool, limitCount, limitReason)...)
-	}
+	budget.repeated++
 	reason := ToolBudgetRepeatText
 	if hasSaved {
 		reason += "\n" + saved
 	}
-	if remainingNote != "" {
-		reason += " " + remainingNote
-	}
 	return sharedmodels.ToolCallDecision{
 		Allow: false, Rule: sharedmodels.RuleToolBudgetRepeat, Reason: reason,
-	}, notices, true
+	}, nil, true
 }
 
 // checkSimilarSearchLocked refuses a search whose words are the same in another order and shows the earlier results.
@@ -492,7 +493,7 @@ func (budget *ToolBudget) ObserveToolCall(toolUseID string, toolName string, inp
 	budget.mutex.Lock()
 	defer budget.mutex.Unlock()
 	budget.ensureLocked()
-	budget.pendingKeys[toolUseID] = toolInputKey(toolName, inputJSON)
+	budget.pendingKeys[toolUseID] = toolCallKey(toolName, inputJSON)
 	budget.pendingTools[toolUseID] = toolName
 	budget.pendingInputs[toolUseID] = string(inputJSON)
 	budget.inFlight[budget.pendingKeys[toolUseID]] = true
@@ -637,6 +638,54 @@ func isWebTool(toolName string) bool {
 // toolInputKey is one canonical tool name and input, so the same call and input give the same key.
 func toolInputKey(toolName string, inputJSON json.RawMessage) string {
 	return toolName + "|" + canonicalToolJSON(inputJSON)
+}
+
+// toolCallKey is the dedupe key of one tool call: a WebFetch by its normalized URL, a WebSearch by its normalized
+// query (case and spacing do not matter), and every other tool by its canonical input.
+func toolCallKey(toolName string, inputJSON json.RawMessage) string {
+	switch toolFamily(toolName) {
+	case ToolBudgetReadFamily:
+		if normalizedURL := normalizedFetchURL(inputJSON); normalizedURL != "" {
+			return ToolBudgetReadFamily + "|url:" + normalizedURL
+		}
+	case ToolBudgetSearchFamily:
+		if normalizedQuery := normalizedSearchExactQuery(inputJSON); normalizedQuery != "" {
+			return ToolBudgetSearchFamily + "|query:" + normalizedQuery
+		}
+	}
+	return toolInputKey(toolName, inputJSON)
+}
+
+// normalizedFetchURL reads and normalizes the url of a WebFetch input: trimmed, lowercase scheme and host, no
+// fragment. An input without a url returns "".
+func normalizedFetchURL(inputJSON json.RawMessage) string {
+	var fields map[string]any
+	if err := json.Unmarshal(inputJSON, &fields); err != nil {
+		return ""
+	}
+	rawURL, _ := fields["url"].(string)
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return ""
+	}
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed.Host == "" {
+		return strings.ToLower(rawURL)
+	}
+	parsed.Scheme = strings.ToLower(parsed.Scheme)
+	parsed.Host = strings.ToLower(parsed.Host)
+	parsed.Fragment = ""
+	return parsed.String()
+}
+
+// normalizedSearchExactQuery is a WebSearch query with lowercase letters and single spaces, keeping word order.
+func normalizedSearchExactQuery(inputJSON json.RawMessage) string {
+	query := searchQueryText(inputJSON)
+	fields := strings.Fields(strings.ToLower(query))
+	if len(fields) == 0 {
+		return ""
+	}
+	return strings.Join(fields, " ")
 }
 
 // canonicalToolJSON gives compact JSON with sorted keys; unreadable input stays trimmed text.

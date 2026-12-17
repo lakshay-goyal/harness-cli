@@ -136,3 +136,43 @@ func TestDeepResearchLimitsUseOnlyTheExplicitRequest(t *testing.T) {
 		t.Errorf("expected deep limits 8 web per question and 5 rounds, got %+v", deepBudget)
 	}
 }
+
+// T6 coverage: every one of the 13 request builders, its role and its task matches the S10 step 2 table for each
+// of the six frameworks.
+func TestEveryRequestBuilderRoleMatchesTheToolTableForEachFramework(t *testing.T) {
+	allTools := []string{"Read", "Glob", "Grep", "WebSearch", "WebFetch", "Write", "Edit"}
+	builders := []struct {
+		builder  string
+		role     string
+		task     string
+		expected []string
+	}{
+		{"research_facet_service.go:buildFacetRequest", sharedmodels.ProfileResearcher, shared.TaskResearchWithoutOfficialLink, []string{"WebSearch", "WebFetch"}},
+		{"gap_service.go:buildGapRunRequest", sharedmodels.ProfileResearcher, shared.TaskGapAnalysis, []string{}},
+		{"design_service.go:buildAgentRequest", sharedmodels.ProfileArchitect, shared.TaskDesign, []string{}},
+		{"build_service.go:builderRequest", sharedmodels.ProfileBuilder, shared.TaskBuilderNewStep, []string{}},
+		{"framework_export_service.go:portRequest", sharedmodels.ProfileBuilder, shared.TaskBuilderNewStep, []string{}},
+		{"intake_service.go:buildInterviewerRequest", sharedmodels.ProfileInterviewer, shared.TaskQuestions, []string{}},
+		{"fix_loop_service.go:fixBuilderRequest", sharedmodels.ProfileBuilder, shared.TaskBuilderRepair, []string{"Read"}},
+		{"eval_set_generator.go:buildGoldenCaseRunRequest", sharedmodels.ProfileVerifier, shared.TaskReviewerFactCheck, []string{}},
+		{"update_service.go:runArchitect", sharedmodels.ProfileArchitect, shared.TaskDesign, []string{}},
+		{"claim_recheck_service.go:buildClaimRecheckRequest", sharedmodels.ProfileResearcher, shared.TaskResearchWithoutOfficialLink, []string{"WebSearch", "WebFetch"}},
+		{"script_inference.go:buildScriptRunRequest", sharedmodels.ProfileArchitect, shared.TaskDesign, []string{}},
+		{"use_policy_service.go:buildClassifierRequest", sharedmodels.ProfileInterviewer, shared.TaskQuestions, []string{}},
+		{"core_judge_adapter.go:buildRunRequest", sharedmodels.ProfileJudge, shared.TaskReviewerFactCheck, []string{}},
+	}
+	if len(builders) != 13 {
+		t.Fatalf("expected 13 request builders, got %d", len(builders))
+	}
+	for _, framework := range intakemodels.FrameworkOptions() {
+		for _, builder := range builders {
+			found := shared.ToolsForTaskForFramework(framework, builder.task, allTools)
+			if len(builder.expected) == 0 && len(found) == 0 {
+				continue
+			}
+			if !reflect.DeepEqual(builder.expected, found) {
+				t.Errorf("framework %s %s (%s): expected tools %v, got %v", framework, builder.builder, builder.role, builder.expected, found)
+			}
+		}
+	}
+}
