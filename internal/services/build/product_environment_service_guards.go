@@ -165,6 +165,7 @@ func pythonEnvironmentQuestion(run productEnvironmentRun) (sharedmodels.Question
 // pythonFolderQuestion is the same question for a folder that Forge did not make. It says first what gets lost.
 func pythonFolderQuestion(run productEnvironmentRun) (sharedmodels.Question, error) {
 	question, err := pythonEnvironmentQuestion(run)
+	question.ID = pythonEnvironmentFolderQuestionPrefix + run.framework
 	question.Text = compiletarget.PythonEnvironmentDirectoryOf(run.framework) + pythonFolderQuestionStart + question.Text
 	return question, err
 }
