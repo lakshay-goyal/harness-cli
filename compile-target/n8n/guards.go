@@ -171,14 +171,41 @@ func findN8nNodeProblems(node designmodels.SpecNode, nodePath string) []designmo
 // text, so without this check the instruction would be dropped and nobody would know. The rule is new in slice 8: for a
 // spec without a target the problem is only a warning.
 func findN8nOnFailProblems(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, nodePath string) []designmodels.SpecValidationProblem {
+	// Block nodes have their on_fail checked with the shared block rules (BlockProblems).
+	if node.Block != "" {
+		return nil
+	}
 	// Slice 19 wires route(x) on every n8n step through the node's error output (onError: continueErrorOutput).
 	if definitions.HasKnownOnFailForm(node.OnFail) {
-		return nil
+		routeTarget, isRoute := definitions.OnFailRouteTarget(strings.TrimSpace(node.OnFail))
+		if !isRoute || n8nDirectSuccessorExists(spec, node.ID, routeTarget) {
+			return nil
+		}
 	}
 	message := n8nNodeLabel(node) + "on_fail must be stop or route(<direct successor>); n8n would ignore any other text"
 	problem := n8nProblem(nodePath+".on_fail", message)
 	problem.Warning = definitions.IsOlderSpec(spec)
 	return []designmodels.SpecValidationProblem{problem}
+}
+
+// n8nDirectSuccessorExists reports whether to names a spec node and an edge goes from from straight to to.
+func n8nDirectSuccessorExists(spec *designmodels.WorkflowSpec, from string, to string) bool {
+	hasTarget := false
+	for _, node := range spec.Nodes {
+		if node.ID == to {
+			hasTarget = true
+			break
+		}
+	}
+	if !hasTarget {
+		return false
+	}
+	for _, edge := range spec.Edges {
+		if edge[0] == from && edge[1] == to {
+			return true
+		}
+	}
+	return false
 }
 
 // n8nNodeLabel starts a problem text with the node it is about, for example `node "guard" (check): `.

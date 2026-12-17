@@ -63,3 +63,17 @@
   ErrWritingCompiledProject; (F8) placeholder matching uses precise TODO markers and known Forge text, so a real
   TODO-list prompt/URL passes; (F9) level 1 validates workflow/mock block settings and expression bindings and scans
   all product files for secret-like values before passing.
+
+- Re-review fixes (R1-R12): (R1/R5) test copies replace the dataTable failure log with a separate Code stand-in,
+  source-fails throws in the feed stand-in and routes its error output to the failure-log node, refused-send no longer
+  marks the failure log on the send output and routes to the separate failure-log node; the scripted container now
+  follows the test copy graph and records which nodes ran; ADR 0012 records the failure-log stand-in. (R2) block
+  node on_fail routes must name an existing direct successor in BlockProblems and n8n guards, so CheckSpec/Compile
+  refuse dangling/wrong routes. (R3) approval.ask defaults a missing message and rejects an explicit empty one;
+  fields.set requires at least one field in schema and writer. (R4) container runs with `--user <uid>:<gid>` so
+  mounted files/folders work on Linux Docker. (R6) n8n report note and intake warning no longer say n8n is unverified
+  or must be installed before build; goldens updated. (R7) unchecked n8n build omits tested status/folder in result,
+  export, CLI JSON and agent run_build output. (R8) CheckN8nProduct takes a required current spec hash. (R9) level 1
+  validates workflow.mock.json as well as workflow.json. (R10) execute output parser accepts multi-line JSON and log
+  lines; real n8n output format remains unverified (S02-107). (R11) app reads pinned n8n image version from
+  versions.json and fails startup loudly if missing. (R12) list.limit uses converted settings consistently.

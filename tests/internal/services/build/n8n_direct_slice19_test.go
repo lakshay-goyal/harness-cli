@@ -20,7 +20,6 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/build"
-	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
@@ -139,11 +138,18 @@ func TestN8nDirectBuildWritesFourFilesDirectlyWithNoTypeScriptBuild(t *testing.T
 	if err := json.Unmarshal(labelText, &label); err != nil || label.Framework != "n8n" || label.SpecHash != nodeBodyTestSpecHash {
 		t.Errorf("expected n8n label with spec hash, got %s (%v)", labelText, err)
 	}
-	if result.Export.Framework != "n8n" || !result.Export.Exported || result.Export.Directory != "exports/n8n" || result.Export.Files != 4 || result.Export.TestStatus != shared.TestStatusTested || result.Export.TestedFolder != "exports/n8n" {
+	if result.Export.Framework != "n8n" || !result.Export.Exported || result.Export.Directory != "exports/n8n" || result.Export.Files != 4 || result.Export.Checked || result.Export.TestStatus != "" || result.Export.TestedFolder != "" {
 		t.Errorf("unexpected n8n export result %+v", result.Export)
 	}
-	if result.TestStatus != shared.TestStatusTested || result.TestedFolder != "exports/n8n" || !result.GateApproved {
-		t.Errorf("expected tested exports/n8n result and gate, got %+v", result)
+	if result.TestStatus != "" || result.TestedFolder != "" || !result.GateApproved {
+		t.Errorf("unchecked n8n build must not claim tested status or folder, got %+v", result)
+	}
+	encodedResult, err := json.Marshal(result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(encodedResult), `"test_status":"tested"`) || strings.Contains(string(encodedResult), `"tested_folder"`) {
+		t.Errorf("unchecked n8n build JSON must omit tested status/folder, got %s", encodedResult)
 	}
 	// Strategy registration: all six frameworks have a strategy.
 	all := buildNewStrategiesWithCompile(fixture, realCompile)

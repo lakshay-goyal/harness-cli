@@ -407,3 +407,20 @@ func TestBuildCommandPrintsTheWarnings(t *testing.T) {
 		t.Errorf("expected the warning in the JSON, got %+v", buildDTO.Warnings)
 	}
 }
+
+// R7 (slice 19 review): an n8n build whose import check has not run omits tested status in --json and text.
+func TestBuildCommandOmitsUnrunN8nTestStatus(t *testing.T) {
+	result := buildCommandSuccessResult()
+	result.Export = buildmodels.FrameworkExport{Framework: "n8n", Exported: true, Directory: "exports/n8n", Files: 4}
+	buildService := &buildCommandFakeService{result: result}
+
+	textResult := clitest.RunCommand(t, buildcommands.NewBuildCommand(buildService), "")
+	jsonResult := clitest.RunCommand(t, buildcommands.NewBuildCommand(buildService), "", "--json")
+
+	if strings.Contains(textResult.Stdout, "· tested") || !strings.Contains(textResult.Stdout, "import check not run") {
+		t.Errorf("n8n text output must say import check not run and never tested, got:\n%s", textResult.Stdout)
+	}
+	if strings.Contains(jsonResult.Stdout, `"test_status"`) || strings.Contains(jsonResult.Stdout, `"tested_folder"`) || strings.Contains(jsonResult.Stdout, `"tested"`) {
+		t.Errorf("n8n --json must omit tested status and folder, got %s", jsonResult.Stdout)
+	}
+}

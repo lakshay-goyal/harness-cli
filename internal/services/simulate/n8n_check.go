@@ -139,16 +139,11 @@ func checkN8nRulesLevel(store types.FileStore, folder string, product n8nProduct
 	if len(product.workflow.Connections) == 0 {
 		problems = append(problems, "workflow.json has no connections")
 	}
-	problems = append(problems, n8ntarget.FindEmptySettings(product.workflow)...)
-	problems = append(problems, n8ntarget.FindPlaceholders(product.workflow)...)
-	problems = append(problems, n8ntarget.FindSettingProblems(product.workflow)...)
-	problems = append(problems, n8ntarget.FindSettingProblems(product.mock)...)
+	problems = append(problems, findN8nWorkflowProblems("workflow.json", product.workflow)...)
+	problems = append(problems, findN8nWorkflowProblems("workflow.mock.json", product.mock)...)
 	problems = append(problems, findN8nSecretProblems(product)...)
 	reportSpecHash := strings.TrimSpace(product.report.SpecHash)
 	expectedSpecHash := strings.TrimSpace(currentSpecHash)
-	if expectedSpecHash == "" {
-		expectedSpecHash = reportSpecHash
-	}
 	if reportSpecHash == "" {
 		problems = append(problems, "compile-report.json has no spec hash")
 	} else if product.labelSpecHash != reportSpecHash {
@@ -174,6 +169,21 @@ func checkN8nRulesLevel(store types.FileStore, folder string, product n8nProduct
 	level.Status = N8nCheckPassed
 	level.Detail = "rules passed, framework detector n8n, no needs_setup step"
 	return level
+}
+
+// findN8nWorkflowProblems lists the empty settings, placeholders and setting problems of one workflow file.
+func findN8nWorkflowProblems(fileName string, workflow buildmodels.N8nWorkflow) []string {
+	problems := []string{}
+	for _, problem := range n8ntarget.FindEmptySettings(workflow) {
+		problems = append(problems, fileName+": "+problem)
+	}
+	for _, problem := range n8ntarget.FindPlaceholders(workflow) {
+		problems = append(problems, fileName+": "+problem)
+	}
+	for _, problem := range n8ntarget.FindSettingProblems(workflow) {
+		problems = append(problems, fileName+": "+problem)
+	}
+	return problems
 }
 
 // findN8nSecretProblems scans every product file for literal secret-like values and reports only the file name.
@@ -228,7 +238,7 @@ func valueHoldsSecretLikeString(value any) bool {
 
 // CheckN8nProduct runs the three levels of the n8n product check. A missing docker or pinned image makes level 2
 // and level 3 "not checked: <reason>", never passed. A real failure returns ErrN8nImportFailed.
-func CheckN8nProduct(ctx context.Context, store types.FileStore, folder string, container types.N8nContainerRunner, currentSpecHash ...string) (N8nCheckReport, error) {
+func CheckN8nProduct(ctx context.Context, store types.FileStore, folder string, container types.N8nContainerRunner, currentSpecHash string) (N8nCheckReport, error) {
 	report := N8nCheckReport{Levels: []N8nCheckLevel{}, RemoveDuplicatesMemory: N8nCheckNotCheckedStart + "the run check did not run", SharedBlockCases: N8nCheckNotCheckedStart + "the shared block cases are checked by the writer only; the optional n8n container check runs the product test copy"}
 	if store == nil {
 		report.Levels = append(report.Levels, N8nCheckLevel{Level: 1, Name: N8nCheckLevelRulesName, Status: N8nCheckNotChecked, Detail: N8nCheckNotCheckedStart + "no project file store is available"})
@@ -239,11 +249,7 @@ func CheckN8nProduct(ctx context.Context, store types.FileStore, folder string, 
 		report.Levels = append(report.Levels, N8nCheckLevel{Level: 1, Name: N8nCheckLevelRulesName, Status: N8nCheckFailed, Detail: err.Error()})
 		return report, err
 	}
-	specHash := ""
-	if len(currentSpecHash) > 0 {
-		specHash = currentSpecHash[0]
-	}
-	rulesLevel := checkN8nRulesLevel(store, folder, product, specHash)
+	rulesLevel := checkN8nRulesLevel(store, folder, product, strings.TrimSpace(currentSpecHash))
 	report.Levels = append(report.Levels, rulesLevel)
 	if rulesLevel.Status != N8nCheckPassed {
 		report.Levels = append(report.Levels,

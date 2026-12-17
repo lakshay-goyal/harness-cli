@@ -108,15 +108,10 @@ func n8nTestCopyOptionsForScenario(scenario ProofScenario) n8ntarget.N8nTestCopy
 	return options
 }
 
-// buildN8nTestCopy makes the test copy and replaces the dataTable failure log with a Code stand-in, because the
-// temporary container has no data table.
+// buildN8nTestCopy makes the test copy: BuildTestCopy replaces the feed, AI answer, approval, send and the
+// dataTable failure-log stand-in and wires the failure path to that stand-in node.
 func buildN8nTestCopy(mock buildmodels.N8nWorkflow, options n8ntarget.N8nTestCopyOptions) (buildmodels.N8nWorkflow, error) {
-	testCopy, err := n8ntarget.BuildTestCopy(mock, options)
-	if err != nil {
-		return buildmodels.N8nWorkflow{}, err
-	}
-	n8ntarget.ReplaceFailureLogCodeForTestCopy(&testCopy)
-	return testCopy, nil
+	return n8ntarget.BuildTestCopy(mock, options)
 }
 
 // n8nMarkers are the proof-relevant markers found in one run's output.

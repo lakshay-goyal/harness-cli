@@ -17,6 +17,9 @@ import (
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/storage"
 )
 
 // T2: every n8n block writer emits real settings, the verified type version, no empty setting and mapped status.
@@ -397,5 +400,94 @@ func TestN8nWriterAcceptsTodoTextButRefusesPlaceholderMarkers(t *testing.T) {
 	bad := blocksStep("text.write", textDef.Kind, map[string]any{"prompt": "TODO: write the prompt"})
 	if err := writer.Write(bad, newN8nOutput()); err == nil {
 		t.Error("a TODO: placeholder marker must still be refused")
+	}
+}
+
+// R3 (slice 19 review): approval.ask defaults a missing message and rejects an explicit empty one; fields.set
+// refuses an empty fields object in the block schema and the writer.
+func TestN8nApprovalMessageAndEmptyFieldsAreValidated(t *testing.T) {
+	catalogue := mustCatalogue(t)
+	writer, err := newWriter("n8n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	approvalDef, _ := catalogue.Definition("approval.ask")
+	if problems := catalogue.ValidateSettings("approval.ask", map[string]any{"channel": "email:news@example.com"}); len(problems) != 0 {
+		t.Errorf("approval.ask without message should be allowed and defaulted, got %+v", problems)
+	}
+	if problems := catalogue.ValidateSettings("approval.ask", map[string]any{"channel": "email:news@example.com", "message": ""}); len(problems) == 0 {
+		t.Error("approval.ask with an empty message must be refused by its schema")
+	}
+	missingMessage := blocksStep("approval.ask", approvalDef.Kind, map[string]any{"channel": "email:news@example.com"})
+	output := newN8nOutput()
+	if err := writer.Write(missingMessage, output); err != nil {
+		t.Fatalf("approval.ask without message should write with a default: %v", err)
+	}
+	message, _ := output.N8nNodes[0].Main.Parameters["message"].(string)
+	if strings.TrimSpace(message) == "" {
+		t.Errorf("approval.ask default message must not be empty: %+v", output.N8nNodes[0].Main.Parameters)
+	}
+	if problems := n8ntarget.FindSettingProblems(buildmodels.N8nWorkflow{Nodes: []buildmodels.N8nNode{output.N8nNodes[0].Main}}); len(problems) != 0 {
+		t.Errorf("defaulted approval node has setting problems: %v", problems)
+	}
+	emptyMessage := blocksStep("approval.ask", approvalDef.Kind, map[string]any{"channel": "email:news@example.com", "message": ""})
+	var invalid *builderrors.ErrBlockSettingsInvalid
+	if err := writer.Write(emptyMessage, newN8nOutput()); !errors.As(err, &invalid) || invalid.Setting != "message" {
+		t.Errorf("approval.ask with an explicit empty message must be refused, got %v", err)
+	}
+
+	fieldsDef, _ := catalogue.Definition("fields.set")
+	if problems := catalogue.ValidateSettings("fields.set", map[string]any{"fields": map[string]any{}}); len(problems) == 0 {
+		t.Error("fields.set with an empty fields object must be refused by its schema")
+	}
+	emptyFields := blocksStep("fields.set", fieldsDef.Kind, map[string]any{"fields": map[string]any{}})
+	if err := writer.Write(emptyFields, newN8nOutput()); !errors.As(err, &invalid) || invalid.Setting != "fields" {
+		t.Errorf("fields.set with empty fields must be refused, got %v", err)
+	}
+	blockSpec := &designmodels.WorkflowSpec{Version: 1, ID: "bad-fields", Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual},
+		Nodes: []designmodels.SpecNode{{ID: "set", Kind: designmodels.NodeKindTransform, Block: "fields.set", Settings: map[string]any{"fields": map[string]any{}}}}}
+	if problems := definitions.BlockProblems(blockSpec, "n8n"); len(problems) == 0 || !strings.Contains(problems[0].Path, "settings.fields") {
+		t.Errorf("BlockProblems must refuse empty fields.set fields, got %+v", problems)
+	}
+}
+
+// R2 (slice 19 review): a block node on_fail route must name an existing direct successor; CheckSpec, Compile and
+// BlockProblems all refuse a dangling or later route instead of emitting a dangling error-output connection.
+func TestN8nBlockOnFailRouteMustNameDirectSuccessor(t *testing.T) {
+	target, err := n8ntarget.NewTarget(assets.N8nNodeTypesJSON, func(*designmodels.WorkflowSpec) (string, error) {
+		return strings.Repeat("d", 64), nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent := &intakemodels.IntentContract{OwnerTimezone: "UTC"}
+	for _, testCase := range []struct{ name, onFail string }{
+		{"missing target", "route(ghost)"},
+		{"not a direct successor", "route(log_failure)"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			spec := &designmodels.WorkflowSpec{
+				Version: 1, ID: "route-block", Intent: ".forge/intent.yaml",
+				Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual},
+				Nodes: []designmodels.SpecNode{
+					{ID: "read", Kind: designmodels.NodeKindAction, Block: "feed.read", Settings: map[string]any{"url": "https://example.com/feed.xml"}, OnFail: testCase.onFail},
+					{ID: "fresh", Kind: designmodels.NodeKindTransform, Block: "list.new_only", Settings: map[string]any{"key": "link"}},
+					{ID: "log_failure", Kind: designmodels.NodeKindAction, Block: "log.write", Settings: map[string]any{"message": "failed"}},
+				},
+				Edges: [][2]string{{"read", "fresh"}, {"fresh", "log_failure"}},
+			}
+			spec.Target = &sharedmodels.ProductTarget{Framework: intakemodels.FrameworkN8n, Hosting: sharedmodels.HostingN8nSelfHosted}
+			problems := target.CheckSpec(spec, intent)
+			if len(problems) != 1 || problems[0].Path != "nodes[0].on_fail" || !strings.Contains(problems[0].Message, "direct successor") {
+				t.Errorf("expected one on_fail refusal for a block node, got %+v", problems)
+			}
+			if _, compileErr := target.Compile(spec, intent, storage.NewMemoryFileStore()); compileErr == nil {
+				t.Error("Compile must refuse a block on_fail route that is not a direct successor")
+			}
+			blockProblems := definitions.BlockProblems(spec, "n8n")
+			if len(blockProblems) != 1 || blockProblems[0].Path != "nodes[0].on_fail" {
+				t.Errorf("BlockProblems must refuse the block on_fail route, got %+v", blockProblems)
+			}
+		})
 	}
 }

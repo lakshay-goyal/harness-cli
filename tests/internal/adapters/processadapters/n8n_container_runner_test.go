@@ -2,6 +2,7 @@ package processadapters_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -58,6 +59,10 @@ func TestN8nContainerRunnerUsesPinnedImageNoNetworkAndTemporaryFolder(t *testing
 		if strings.Contains(line, " pull ") {
 			t.Errorf("the container runner must never pull the image, got %q", line)
 		}
+		expectedUser := fmt.Sprintf("--user %d:%d", os.Getuid(), os.Getgid())
+		if !strings.Contains(line, expectedUser) {
+			t.Errorf("container run must use the host user ids so the mounted workflow and data folder are readable and writable, want %q in %q", expectedUser, line)
+		}
 		if strings.Contains(line, ":/work") && tempDirectory == "" {
 			index := strings.Index(line, "-v ")
 			rest := line[index+len("-v "):]
@@ -72,6 +77,24 @@ func TestN8nContainerRunnerUsesPinnedImageNoNetworkAndTemporaryFolder(t *testing
 	}
 	if _, err := os.Stat(tempDirectory); !os.IsNotExist(err) {
 		t.Errorf("temporary folder %s must be removed after the check (err %v)", tempDirectory, err)
+	}
+}
+
+// R10 (slice 19 review): execute output with logs before a multi-line JSON object is parsed too.
+func TestN8nContainerRunnerParsesMultiLineJSONOutput(t *testing.T) {
+	process := testutil.NewFakeProcessRunner()
+	process.Paths["docker"] = "/usr/local/bin/docker"
+	process.Handler = func(request types.ProcessRequest) *testutil.FakeAnswer {
+		joined := strings.Join(request.Command, " ")
+		if strings.Contains(joined, "image inspect") {
+			return &testutil.FakeAnswer{Result: types.ProcessResult{ExitCode: 0}}
+		}
+		return &testutil.FakeAnswer{Result: types.ProcessResult{ExitCode: 0, Stdout: []byte("n8n log line\n{\n  \"ok\": true\n}\n")}}
+	}
+	runner := processadapters.NewN8nContainerRunner(process, "n8nio/n8n:2.50.14")
+	result, err := runner.ExecuteWorkflow(context.Background(), []byte(`{"name":"t","nodes":[],"connections":{}}`), 1)
+	if err != nil || !result.Available || len(result.Runs) != 1 || result.Runs[0]["ok"] != true {
+		t.Fatalf("expected multi-line JSON output parsed, got %+v %v", result, err)
 	}
 }
 

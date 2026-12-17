@@ -14,8 +14,12 @@ generated from it are never copied into Forge.
   `internal/assets/frameworks/versions.json` (today `2.50.14`). The image is checked locally first and is never
   pulled automatically.
 - **Temporary folder and no internet:** each check runs with `--network none` and a temporary folder removed after
-  the call. It imports `workflow.json` and runs a test copy made from `workflow.mock.json` that replaces only the feed
-  address, the AI answer, the approval and the send.
+  the call. It runs as the host user (matching uid/gid) so the temporary workflow file and n8n data folder are
+  readable and writable inside the container. It imports `workflow.json` and runs a test copy made from
+  `workflow.mock.json` that replaces only the feed address, the AI answer, the approval and the send. Because the
+  temporary container has no data table, the test copy also replaces the data table failure log with a local Code
+  stand-in; the source-fails and refused-send test copies route their failure path to that separate node, so the
+  failure-log marker appears only when that node runs.
 - **Unavailable is "not checked", never passed:** without Docker or the pinned image the check result says
   `not checked: <reason>` and the proof row says it did not run.
 - **Never the production runtime:** a finished n8n workflow is delivered as `exports/n8n/workflow.json`; the user

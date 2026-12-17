@@ -11,7 +11,8 @@
     ],
     "properties": {
       "fields": {
-        "type": "object"
+        "type": "object",
+        "minProperties": 1
       }
     }
   },
