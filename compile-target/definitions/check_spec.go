@@ -73,7 +73,6 @@ func findUnsupportedNodeParts(spec *designmodels.WorkflowSpec, node designmodels
 	return AppendRefusal(parts, nodePath+"."+nodeKindRuleField(node), checkNodeKindRules(spec, node))
 }
 
-
 // checkNonCheckOnFailSuccessor refuses route(<id>) on a step that is not a check unless <id> is a direct successor.
 func checkNonCheckOnFailSuccessor(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) error {
 	routeTarget, isRoute := OnFailRouteTarget(strings.TrimSpace(node.OnFail))
