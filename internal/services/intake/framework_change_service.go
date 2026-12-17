@@ -33,6 +33,7 @@ const (
 // frameworkChangeService compares the framework in config.json with the signed contract.
 type frameworkChangeService struct {
 	intake *intakeService // saves and signs the contract the same way the intake does
+	finder types.FrameworkFinder
 	logger *slog.Logger
 }
 
@@ -40,6 +41,7 @@ type frameworkChangeService struct {
 func NewFrameworkChangeService(dependencies types.IntakeDependencies, logger *slog.Logger, currentTime func() time.Time) types.FrameworkChangeService {
 	return &frameworkChangeService{
 		intake: &intakeService{dependencies: dependencies, logger: logger, currentTime: currentTime},
+		finder: NewFrameworkFinder(dependencies.Config, dependencies.IntentService, nil),
 		logger: logger,
 	}
 }
@@ -148,10 +150,15 @@ func FrameworkToSign(changeService types.FrameworkChangeService, intent *intakem
 // CheckFrameworkBeforeRun stops a run of the deployed workflow when config.json, the signed contract and the deployment
 // record do not name one framework. An edit of another field of the contract never stops a live workflow (D43).
 func (service *frameworkChangeService) CheckFrameworkBeforeRun(deployedFramework string) error {
-	// 1. Load the signed contract. Without one there is nothing to compare: the run itself says what is missing.
+	// 1. Load the signed contract. Without one there is nothing to compare: the run itself says what is missing. A
+	//    contract that cannot be read is a warning for a live run (D63, D75), never a reason to use an old copy.
 	intent, err := service.findSignedIntent()
-	if err != nil || intent == nil {
-		return err
+	if err != nil {
+		service.logger.Warn("intent.yaml could not be read; the run goes on without the framework check", "error", err)
+		return nil
+	}
+	if intent == nil {
+		return nil
 	}
 	// 2. A target deleted from the contract hides which framework was signed.
 	if err := service.guardTargetWasNotDeleted(intent); err != nil {
@@ -186,12 +193,12 @@ func (service *frameworkChangeService) CheckFrameworkBeforeRun(deployedFramework
 // table says a run stops: an unknown name, or another framework with a signed target. A file that cannot be read is
 // logged (D63) and counts as agreeing, as does a difference with a contract that has no target (D62).
 func (service *frameworkChangeService) compareConfigForRun(intent *intakemodels.IntentContract, signedFramework string) (frameworkVerdict, error) {
-	config, err := service.intake.dependencies.Config.LoadConfig()
+	finding, err := service.finder.FindFramework()
 	if err != nil {
 		service.logger.Warn("config.json could not be read; the run goes on with the signed framework", "error", err)
 		return frameworksAgree, nil
 	}
-	configFramework, err := optionalKnownFramework(config.Framework)
+	configFramework, err := optionalKnownFramework(finding.Config)
 	if err != nil {
 		return frameworksAgree, err
 	}
@@ -302,23 +309,26 @@ const (
 // FrameworkNotice returns the status line when config.json does not agree with the signed contract, else "". It
 // only reads, and any error means no line: the stages report their own errors.
 func (service *frameworkChangeService) FrameworkNotice() string {
+	finding, err := service.finder.FindFramework()
+	if finding.Signed == "" && err == nil {
+		return ""
+	}
+	if err != nil {
+		return service.unreadableNotice()
+	}
+	if compareFrameworks(finding.Signed, finding.Config) != configDiffersFromContract {
+		return ""
+	}
+	return fmt.Sprintf(frameworkNoticeFormat, finding.Signed, finding.Config)
+}
+
+// unreadableNotice is the notice for a config.json that cannot be read, when a contract is signed.
+func (service *frameworkChangeService) unreadableNotice() string {
 	intent, err := service.findSignedIntent()
 	if err != nil || intent == nil {
 		return ""
 	}
-	signedFramework, err := FrameworkOf(intent)
-	if err != nil {
-		return ""
-	}
-	config, err := service.intake.dependencies.Config.LoadConfig()
-	if err != nil {
-		return fmt.Sprintf(frameworkNoticeUnreadableFormat, signedFramework)
-	}
-	configFramework := strings.ToLower(strings.TrimSpace(config.Framework))
-	if compareFrameworks(signedFramework, configFramework) != configDiffersFromContract {
-		return ""
-	}
-	return fmt.Sprintf(frameworkNoticeFormat, signedFramework, configFramework)
+	return fmt.Sprintf(frameworkNoticeUnreadableFormat, rawFrameworkOf(intent))
 }
 
 // findSignedIntent loads the contract, or returns nil when there is none yet or it is not signed.
@@ -334,13 +344,14 @@ func (service *frameworkChangeService) findSignedIntent() (*intakemodels.IntentC
 	return intent, nil
 }
 
-// loadBothFrameworks returns the framework of the contract and the one in config.json ("" when none is saved).
+// loadBothFrameworks returns the framework of the signed contract and the one in config.json ("" when none is saved),
+// both from the finder, both checked against the known names.
 func (service *frameworkChangeService) loadBothFrameworks(intent *intakemodels.IntentContract) (string, string, error) {
-	config, err := service.intake.dependencies.Config.LoadConfig()
+	finding, err := service.finder.FindFramework()
 	if err != nil {
 		return "", "", err
 	}
-	configFramework, err := optionalKnownFramework(config.Framework)
+	configFramework, err := optionalKnownFramework(finding.Config)
 	if err != nil {
 		return "", "", err
 	}
@@ -366,8 +377,7 @@ func (service *frameworkChangeService) guardSignatureStillMatches(intent *intake
 	return err
 }
 
-// signatureStillMatches reports whether the contract is signed and its content is still what was signed. A contract
-// from before the target existed has the same hash as on the day it was signed.
+// signatureStillMatches reports whether the contract is signed and its content is still what was signed.
 func (service *frameworkChangeService) signatureStillMatches(intent *intakemodels.IntentContract) (bool, error) {
 	if intent.Signature == nil {
 		return false, nil
@@ -434,11 +444,7 @@ func (service *frameworkChangeService) signForFramework(ctx context.Context, int
 	if err := service.intake.dependencies.PhaseService.StartPhase(sharedmodels.PhaseIntake); err != nil {
 		return err
 	}
-	intent.Signature = &intakemodels.IntentSignature{SignedBy: signedBy, SignedAt: service.intake.currentTime().UTC(), ContentHash: contentHash}
-	if err := service.intake.saveIntent(intent); err != nil {
-		return err
-	}
-	if err := service.intake.passIntentSignedGate(contentHash); err != nil {
+	if err := service.intake.signSaveAndPassGate(intent, signedBy, contentHash); err != nil {
 		return err
 	}
 	service.logger.Info("intent signed again for another framework", "framework", framework, "content_hash", contentHash)
@@ -451,13 +457,19 @@ func (service *frameworkChangeService) emitLine(line string) error {
 	if err != nil {
 		return err
 	}
-	event, err := eventadapters.NewEvent(runID, eventadapters.EventTypeAssistantText, types.AssistantTextData{Text: line, Notice: true})
+	return EmitNotice(service.intake.dependencies.EventSink, runID, service.intake.currentTime(), line)
+}
+
+// EmitNotice sends one line that Forge itself says to the person (not a model) to the event sink. Every notice of the
+// framework check and of research uses it.
+func EmitNotice(sink types.EventSink, runID string, at time.Time, text string) error {
+	event, err := eventadapters.NewEvent(runID, eventadapters.EventTypeAssistantText, types.AssistantTextData{Text: text, Notice: true})
 	if err != nil {
 		return err
 	}
-	event.At = service.intake.currentTime()
+	event.At = at
 	event.SchemaVersion = eventadapters.CurrentEventSchemaVersion
-	return service.intake.dependencies.EventSink.Emit(event)
+	return sink.Emit(event)
 }
 
 // uncheckedFrameworkService is the explicit "no framework check": every check passes. Only a deploy that restores the

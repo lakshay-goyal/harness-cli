@@ -68,12 +68,35 @@ type LoginService interface {
 	FixedFramework() (string, bool)
 }
 
-// SignedFrameworkSource tells which framework the signed contract is for, so the login can follow it when config.json
-// has no framework. It only reads.
-type SignedFrameworkSource interface {
-	// SignedFramework returns the framework of the signed contract, and false when there is no signed contract or
-	// it cannot be read.
-	SignedFramework() (string, bool)
+// Where a found framework came from (FrameworkFinding.Source).
+const (
+	FrameworkSourceConfig   = "config.json"
+	FrameworkSourceContract = "the signed contract"
+	FrameworkSourceOldCopy  = "an old copy"
+)
+
+// FrameworkFinding is the answer to "which framework does this project use, and where does that come from" (D75).
+type FrameworkFinding struct {
+	// Framework is the answer, lower-cased but not checked against the known names; "" when nothing is known.
+	Framework string
+	// Source says where Framework came from: one of the FrameworkSource constants, or "" when it is blank.
+	Source string
+	// Config is what config.json says ("" = none). Signed is the framework of a signed contract ("" = no signed contract).
+	Config string
+	Signed string
+	// SignatureFits is true when the signed contract was not edited after signing.
+	SignatureFits bool
+	// ContractExists is true when intent.yaml exists, signed or not. Then no old copy is ever used.
+	ContractExists bool
+	// ContractError is set when intent.yaml exists but cannot be read; then only config.json counts.
+	ContractError error
+}
+
+// FrameworkFinder finds the project's framework with one rule: config.json, then the signed contract when its
+// signature fits, then an old copy (preferences, answers, credentials.json) only when no contract exists. It only
+// reads. An error means config.json cannot be read.
+type FrameworkFinder interface {
+	FindFramework() (FrameworkFinding, error)
 }
 
 // ProjectConfigService reads and updates .forge/config.json. It is the first place Forge looks before asking the

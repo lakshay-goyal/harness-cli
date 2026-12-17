@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
@@ -279,6 +280,7 @@ func TestApproveStopsAndRejectFinishesAfterAConfigChangeWithTheRealBinary(t *tes
 	workingDirectory := t.TempDir()
 	environment := waveTwelveDeployedProject(t, workingDirectory)
 	runID := frameworkWaitingRun(t, workingDirectory, environment)
+	frameworkGiveContractATarget(t, workingDirectory) // a contract without a target lets the approval go on (D62)
 	frameworkWriteConfig(t, workingDirectory, "crewai")
 	failingEnvironment := waveTwelveWithFakeNode(environment, waveTwelveNodeScript(t, workingDirectory, waveTwelveOtherFailureCode))
 
@@ -299,7 +301,10 @@ func frameworkWaitingRun(t *testing.T, workingDirectory string, environment []st
 	t.Helper()
 
 	approvalFolder := filepath.Join(workingDirectory, ".forge", "approvals")
-	entry := `{"node_id":"approve_post","status":"pending","channel":"email","summary":"post","payload":null,"requested_at":"2026-12-10T10:00:00Z","timeout_at":"2026-12-11T10:00:00Z"}`
+	// The deadline is relative to now, so the approval never expires because of the date the test runs on.
+	requestedAt := time.Now().UTC().Format(time.RFC3339)
+	timeoutAt := time.Now().UTC().Add(24 * time.Hour).Format(time.RFC3339)
+	entry := `{"node_id":"approve_post","status":"pending","channel":"email","summary":"post","payload":null,"requested_at":"` + requestedAt + `","timeout_at":"` + timeoutAt + `"}`
 	scriptText := "#!/bin/sh\nfor lastArgument; do :; done\nmkdir -p '" + approvalFolder + "'\n" +
 		`printf '{"schema_version":1,"run_id":"%s","entries":[` + entry + `]}' "$lastArgument" > '` + approvalFolder + `'/"$lastArgument".json` + "\nexit 3\n"
 	scriptPath := filepath.Join(workingDirectory, "fake-node-waiting.sh")

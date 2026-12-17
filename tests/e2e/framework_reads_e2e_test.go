@@ -112,6 +112,10 @@ func TestAnOldConfigCopyNeverBeatsTheSignedFrameworkWithTheRealBinary(t *testing
 				if exitCode == 6 || strings.Contains(errorOutput, "python") {
 					t.Errorf("runs start: exit = %d, stderr = %q; want the run to go on", exitCode, errorOutput)
 				}
+				var written sharedmodels.ProjectConfig
+				if err := json.Unmarshal(readForgeFile(t, workingDirectory, "config.json"), &written); err != nil || written.Framework != "typescript" || noticeCount(t, workingDirectory) == 0 {
+					t.Errorf("after the run: config = %s, notices = %d; want typescript written back with a notice", readForgeFile(t, workingDirectory, "config.json"), noticeCount(t, workingDirectory))
+				}
 			})
 		}
 	}
@@ -139,5 +143,121 @@ func TestStatusShowsTheFrameworkNoticeWithTheRealBinary(t *testing.T) {
 	}
 	if !strings.Contains(unreadable, "Framework  typescript") || !strings.Contains(unreadable, "cannot be read") {
 		t.Errorf("unreadable status = %q", unreadable)
+	}
+}
+
+// noticeCount counts the written-back notices in every file under .forge.
+func noticeCount(t *testing.T, workingDirectory string) int {
+	t.Helper()
+
+	count := 0
+	for _, text := range forgeFolderSnapshot(t, workingDirectory) {
+		count += strings.Count(text, "No framework was saved in .forge/config.json")
+	}
+	return count
+}
+
+// R02, D75: config.json is blank and an old copy says python. A stage writes the signed framework back and says so; a
+// second stage says nothing more. Then intent.yaml is deleted and the user interviews again: the saved framework is
+// used, the old copy is never signed.
+func TestAStageWritesTheSignedFrameworkBackAndANewIntakeNeverSignsTheOldCopy(t *testing.T) {
+	workingDirectory, environment := frameworkSignedProject(t)
+	var signed sharedmodels.ProjectConfig
+	if err := json.Unmarshal(readForgeFile(t, workingDirectory, "config.json"), &signed); err != nil || signed.Framework == "" {
+		t.Fatalf("config after signing = %+v (%v)", signed, err)
+	}
+	oldCopy := `{"schema_version":1,"preferences":{"framework":"python"},"answers":[],"decisions":[]}`
+	if err := os.WriteFile(filepath.Join(workingDirectory, ".forge", "config.json"), []byte(oldCopy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	runForgeWithInputAndEnvironment(t, workingDirectory, "", environment, "research")
+	afterFirstStage := noticeCount(t, workingDirectory)
+	runForgeWithInputAndEnvironment(t, workingDirectory, "", environment, "research")
+
+	var written sharedmodels.ProjectConfig
+	if err := json.Unmarshal(readForgeFile(t, workingDirectory, "config.json"), &written); err != nil || written.Framework != signed.Framework {
+		t.Fatalf("config after the stage = %+v (%v), want the signed %q", written, err, signed.Framework)
+	}
+	if afterFirstStage == 0 || noticeCount(t, workingDirectory) != afterFirstStage {
+		t.Errorf("notices after the first stage = %d, after the second = %d; want some, then no more", afterFirstStage, noticeCount(t, workingDirectory))
+	}
+
+	if err := os.Remove(filepath.Join(workingDirectory, ".forge", "intent.yaml")); err != nil {
+		t.Fatal(err)
+	}
+	answersPath := waveFourWriteAnswers(t, workingDirectory, waveFourFullAnswers)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "intake", waveFourGoal, "--answers", answersPath)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "intent", "sign")
+	if text := string(readForgeFile(t, workingDirectory, "intent.yaml")); strings.Contains(text, "python") {
+		t.Errorf("the new contract names python, the old copy:\n%s", text)
+	}
+}
+
+// R03, D75: a deployed project whose contract is broken (a merge marker), a blank config and an old python copy. Nothing
+// is written while the contract is broken, the run goes on, and after the repair the run still goes on and writes
+// the signed framework, never python.
+func TestABrokenContractNeverLetsAnOldCopyIntoConfigWithTheRealBinary(t *testing.T) {
+	workingDirectory := t.TempDir()
+	environment := waveTwelveDeployedProject(t, workingDirectory)
+	environment = waveTwelveWithFakeNode(environment, waveTwelveNodeScript(t, workingDirectory, waveTwelveOtherFailureCode))
+	frameworkGiveContractATarget(t, workingDirectory)
+	intentPath := filepath.Join(workingDirectory, ".forge", "intent.yaml")
+	good := readForgeFile(t, workingDirectory, "intent.yaml")
+	oldCopy := `{"schema_version":1,"preferences":{"framework":"python"},"answers":[],"decisions":[]}`
+	configPath := filepath.Join(workingDirectory, ".forge", "config.json")
+	if err := os.WriteFile(configPath, []byte(oldCopy), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(intentPath, append([]byte("<<<<<<< HEAD\n"), good...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, arguments := range [][]string{{"version"}, {"status"}, {"runs", "start"}} {
+		_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, arguments...)
+		if exitCode == 6 {
+			t.Errorf("forge %v: exit = 6, stderr = %q; want it to go on", arguments, errorOutput)
+		}
+		if string(readForgeFile(t, workingDirectory, "config.json")) != oldCopy {
+			t.Fatalf("forge %v wrote config.json while the contract was broken: %s", arguments, readForgeFile(t, workingDirectory, "config.json"))
+		}
+	}
+
+	if err := os.WriteFile(intentPath, good, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "runs", "start")
+	var config sharedmodels.ProjectConfig
+	if err := json.Unmarshal(readForgeFile(t, workingDirectory, "config.json"), &config); err != nil || exitCode == 6 || config.Framework != "typescript" {
+		t.Errorf("after the repair: exit = %d, stderr = %q, config = %s; want it to go on with typescript written", exitCode, errorOutput, readForgeFile(t, workingDirectory, "config.json"))
+	}
+}
+
+// R03, D75: a blank config and a target edited by hand in the signed contract. A stage refuses the edited contract,
+// signing asks for nothing it can answer and refuses too, and neither writes crewai anywhere.
+func TestAHandEditedTargetWithABlankConfigIsNeverSignedWithTheRealBinary(t *testing.T) {
+	workingDirectory, environment := frameworkSignedProject(t)
+	if err := os.WriteFile(filepath.Join(workingDirectory, ".forge", "config.json"), []byte(`{"schema_version":1,"answers":[],"decisions":[]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	intentPath := filepath.Join(workingDirectory, ".forge", "intent.yaml")
+	text := string(readForgeFile(t, workingDirectory, "intent.yaml"))
+	index := strings.Index(text, "target:")
+	edited := text[:index] + strings.Replace(text[index:], "framework: typescript", "framework: crewai", 1)
+	if err := os.WriteFile(intentPath, []byte(edited), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	_, researchErrors, researchExit := runForgeWithInputAndEnvironment(t, workingDirectory, "", environment, "research")
+	_, signErrors, signExit := runForgeWithEnvironment(t, workingDirectory, environment, "intent", "sign")
+
+	if researchExit == 0 || signExit != 6 {
+		t.Errorf("research exit = %d (%s), sign exit = %d (%s); want a refused stage and exit 6 for signing", researchExit, researchErrors, signExit, signErrors)
+	}
+	if string(readForgeFile(t, workingDirectory, "intent.yaml")) != edited {
+		t.Error("the refused signing changed intent.yaml")
+	}
+	if strings.Contains(string(readForgeFile(t, workingDirectory, "config.json")), "crewai") {
+		t.Errorf("config.json names crewai: %s", readForgeFile(t, workingDirectory, "config.json"))
 	}
 }
