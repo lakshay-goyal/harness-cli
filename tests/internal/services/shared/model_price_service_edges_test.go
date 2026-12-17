@@ -64,3 +64,20 @@ func TestRefreshModelPricesAcceptsAListThatIsSlightlySmaller(t *testing.T) {
 		t.Errorf("expected the list of 8 saved, got %d models (%v)", len(saved.Models), err)
 	}
 }
+
+// M10: without a fetcher downloads are off: a refresh does nothing, keeps the saved list and is not an error.
+func TestRefreshModelPricesDoesNothingWithoutAFetcher(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	seedModelPrices(t, fileStore, 30*24*time.Hour, oldQwenPrice())
+	service := newTestModelPriceService(t, fileStore, nil)
+
+	refreshError := service.RefreshModelPrices(context.Background())
+	staleError := service.RefreshModelPricesIfStale(context.Background())
+
+	if refreshError != nil || staleError != nil {
+		t.Errorf("expected no errors, got %v and %v", refreshError, staleError)
+	}
+	if _, found := service.FindModelPrice("qwen/qwen4-35b-a3b"); !found {
+		t.Error("expected the saved price still found")
+	}
+}
