@@ -2,18 +2,24 @@ package intake
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
 	"math"
+	"net/url"
+	"os/exec"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
 
+	compiletargetdefs "harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/assets"
+	"harness_cli/internal/cron"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/intakerepositories"
@@ -38,8 +44,8 @@ var intakeBudgetSuffixes = []string{"per month", "/month", "USD", "usd"}
 // goal: it is offered as the default instead, so one Enter keeps it (feature 008).
 var intakeConfirmWhenGoalChangesSlots = []string{"autonomy", "irreversible_actions"}
 
-// intakeNeverPrefilledSlots are always asked or assumed by default, never read from the goal (D03).
-var intakeNeverPrefilledSlots = []string{"framework", "autonomy", "irreversible_actions", "accounts"}
+// intakeNeverPrefilledSlots are always asked, assumed or derived, never read from the goal by a model (S03).
+var intakeNeverPrefilledSlots = []string{"framework", "autonomy", "irreversible_actions", "owner_timezone", "budget", "failure_notify"}
 
 // intakeRubricPathPattern is the shape of a judge criterion's rubric path, such as rubrics/tone.md.
 var intakeRubricPathPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9_./-]{0,199}$`)
@@ -248,7 +254,7 @@ func (service *intakeService) isPrefillAllowed(slotID string, evidence string, n
 	if shared.IsOneOf(slotID, intakeNeverPrefilledSlots) {
 		return false
 	}
-	if _, alreadyPrefilled := progress.unconfirmedPrefills[slotID]; alreadyPrefilled {
+	if progress.appliedPrefills[slotID] {
 		return false
 	}
 	// The user forgot or changed this slot's answer: the goal's old wording must not pull it back.
@@ -270,21 +276,133 @@ func (service *intakeService) isModelTextAcceptable(text string) bool {
 
 // acceptCriterion cleans one proposed criterion and returns it with true when it may be kept: text of
 // 1–300 runes, a known check, a safe rubric path for a judge check, and no rubric for any other check.
-func (service *intakeService) acceptCriterion(proposed intakeProposedCriterion) (intakemodels.SuccessCriterion, bool) {
+// It also sets Origin and Evidence: the user's words when the evidence occurs and any number is proved.
+func (service *intakeService) acceptCriterion(proposed intakeProposedCriterion, intent *intakemodels.IntentContract, inherited *intakemodels.SuccessCriterion) (intakemodels.SuccessCriterion, bool) {
 	criterion := intakemodels.SuccessCriterion{
-		ID:     proposed.ID,
-		Text:   sanitizeIntakeModelText(proposed.Text),
-		Check:  proposed.Check,
-		Rubric: proposed.Rubric,
+		ID:       proposed.ID,
+		Text:     sanitizeIntakeModelText(proposed.Text),
+		Check:    proposed.Check,
+		Rubric:   proposed.Rubric,
+		Evidence: sanitizeIntakeModelText(proposed.Evidence),
 	}
 	if !service.isModelTextAcceptable(criterion.Text) || !isKnownCriterionCheck(criterion.Check) {
 		return intakemodels.SuccessCriterion{}, false
 	}
-	if criterion.Check != intakemodels.CriterionCheckJudge {
-		return criterion, criterion.Rubric == ""
+	if criterion.Check != intakemodels.CriterionCheckJudge && criterion.Rubric != "" {
+		return intakemodels.SuccessCriterion{}, false
 	}
-	isSafeRubric := intakeRubricPathPattern.MatchString(criterion.Rubric) && !strings.Contains(criterion.Rubric, "..")
-	return criterion, isSafeRubric
+	if criterion.Check == intakemodels.CriterionCheckJudge {
+		isSafeRubric := intakeRubricPathPattern.MatchString(criterion.Rubric) && !strings.Contains(criterion.Rubric, "..")
+		if !isSafeRubric {
+			return intakemodels.SuccessCriterion{}, false
+		}
+	}
+	if criterion.Evidence == "" && inherited != nil {
+		criterion.Evidence = inherited.Evidence
+	}
+	criterion.Origin = intakeCriterionOrigin(criterion, intent, inherited)
+	return criterion, true
+}
+
+// intakeCriterionOrigin marks a criterion user when its evidence occurs in the request/answers and every number
+// is in the evidence or derivable from the schedule; else forge.
+func intakeCriterionOrigin(criterion intakemodels.SuccessCriterion, intent *intakemodels.IntentContract, inherited *intakemodels.SuccessCriterion) string {
+	if inherited != nil && inherited.Origin == intakemodels.CriterionOriginForge && criterion.Evidence == inherited.Evidence {
+		return intakemodels.CriterionOriginForge
+	}
+	if criterion.Evidence == "" || !criterionEvidenceOccurs(criterion.Evidence, intent) {
+		return intakemodels.CriterionOriginForge
+	}
+	if !criterionNumbersAreProved(criterion.Text, criterion.Evidence, intent.Trigger) {
+		return intakemodels.CriterionOriginForge
+	}
+	return intakemodels.CriterionOriginUser
+}
+
+// intakeSourceTexts lists the goal and every answer the user gave, for exact-evidence checks.
+func intakeSourceTexts(intent *intakemodels.IntentContract) []string {
+	if intent == nil {
+		return nil
+	}
+	texts := []string{intent.Goal}
+	for _, assumption := range intent.Assumptions {
+		texts = append(texts, assumption.Value)
+	}
+	return texts
+}
+
+// criterionEvidenceOccurs reports whether normalized evidence is a substring of the goal or an answer.
+func criterionEvidenceOccurs(evidence string, intent *intakemodels.IntentContract) bool {
+	normalizedEvidence := normalizeIntakeEvidence(evidence)
+	if normalizedEvidence == "" {
+		return false
+	}
+	for _, text := range intakeSourceTexts(intent) {
+		if strings.Contains(normalizeIntakeEvidence(text), normalizedEvidence) {
+			return true
+		}
+	}
+	return false
+}
+
+var criterionNumberPattern = regexp.MustCompile(`[0-9]+(?:\.[0-9]+)?`)
+
+// criterionNumbersAreProved checks the number rule: each number in the criterion occurs in the evidence or derives
+// from the schedule (for example "1 per day" with a daily schedule).
+func criterionNumbersAreProved(criterionText string, evidence string, trigger intakemodels.IntentTrigger) bool {
+	evidenceNumbers := criterionNumberPattern.FindAllString(normalizeIntakeEvidence(evidence), -1)
+	for _, number := range criterionNumberPattern.FindAllString(criterionText, -1) {
+		if shared.IsOneOf(number, evidenceNumbers) {
+			continue
+		}
+		if numberDerivesFromSchedule(number, criterionText, trigger) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// numberDerivesFromSchedule says whether the number comes from the schedule expression or its fire count.
+func numberDerivesFromSchedule(number string, criterionText string, trigger intakemodels.IntentTrigger) bool {
+	expression := strings.TrimSpace(trigger.Every)
+	if expression == "" {
+		expression = strings.TrimSpace(trigger.Cron)
+	}
+	if expression == "" {
+		return false
+	}
+	if shared.IsOneOf(number, criterionNumberPattern.FindAllString(normalizeIntakeEvidence(expression), -1)) {
+		return true
+	}
+	schedule, err := cron.Parse(normalizeScheduleText(expression))
+	if err != nil {
+		schedule, err = cron.Parse(expression)
+	}
+	if err != nil {
+		return false
+	}
+	value, parseErr := strconv.Atoi(number)
+	if parseErr != nil {
+		return false
+	}
+	from := time.Now().UTC()
+	until := from.Add(criterionSchedulePeriod(criterionText))
+	return cron.CountFireTimes(schedule, time.UTC, from, until) == value
+}
+
+// criterionSchedulePeriod picks the period named in the criterion text (hour, day, week or month).
+func criterionSchedulePeriod(criterionText string) time.Duration {
+	lower := strings.ToLower(criterionText)
+	switch {
+	case strings.Contains(lower, "hour"):
+		return time.Hour
+	case strings.Contains(lower, "week"):
+		return 7 * 24 * time.Hour
+	case strings.Contains(lower, "month"):
+		return 30 * 24 * time.Hour
+	}
+	return 24 * time.Hour
 }
 
 // collectSigningProblems lists everything that stops the intent from being signed (spec S29 §4.4):
@@ -306,7 +424,20 @@ func (service *intakeService) collectSigningProblems(intent *intakemodels.Intent
 			problems = append(problems, "slot "+state.Slot.ID+": required and still open")
 		}
 	}
+	for _, assumption := range unsigned.Assumptions {
+		if assumption.Unresolved {
+			problems = append(problems, unresolvedSlotProblem(assumption.Slot))
+		}
+	}
 	return problems
+}
+
+// unresolvedSlotProblem is the signing problem for a slot that stayed vague after its one follow-up.
+func unresolvedSlotProblem(slotID string) string {
+	if slotID == "inputs" {
+		return "slot inputs: unresolved source; signing needs a specific source"
+	}
+	return "slot " + slotID + ": unresolved after a vague follow-up"
 }
 
 // guardIntentSignable returns ErrIntentNotSignable when the intent has at least one signing problem.
@@ -384,4 +515,527 @@ func sortedSlotIDs(slotsByID map[string]intakemodels.RecipeSlot) []string {
 	}
 	sort.Strings(slotIDs)
 	return slotIDs
+}
+
+// ---- S03: specificity checks, follow-up options, contradictions and framework fit ----
+
+var intakeEmailPattern = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}`)
+var intakeURLPattern = regexp.MustCompile(`https?://[^\s)]+`)
+
+// genericSourcePhrases are answers that name no real source.
+var genericSourcePhrases = []string{
+	"news feed", "feed", "the internet", "internet", "my data", "data", "the web", "web", "online",
+	"news", "my news", "updates", "my updates", "information", "my information", "content", "my content",
+	"email", "my email", "emails", "my emails", "the news", "stuff", "things",
+}
+
+// genericSourceWords are words that add no specificity to a source answer.
+var genericSourceWords = map[string]bool{
+	"the": true, "my": true, "a": true, "an": true, "of": true, "from": true, "for": true, "me": true,
+	"news": true, "feed": true, "feeds": true, "data": true, "internet": true, "web": true, "online": true,
+	"new": true, "stuff": true, "things": true, "updates": true, "update": true, "content": true,
+	"information": true, "some": true, "all": true, "daily": true, "hourly": true, "latest": true,
+}
+
+// namedSourceSystems are systems a request can read from when it also says what to read there.
+var namedSourceSystems = []string{
+	"gmail", "slack", "sheet", "sheets", "notion", "github", "email", "inbox", "calendar", "drive",
+	"jira", "linear", "rss", "atom", "youtube", "reddit", "twitter", "x.com", "database", "folder",
+	"website", "blog", "api", "ats", "job alerts", "alerts", "mailbox", "substack", "discord",
+}
+
+// IsSpecificValue says whether an answer passes the named specificity check (source, recipient or schedule).
+func IsSpecificValue(check string, value string) bool {
+	switch check {
+	case "source":
+		return isSpecificSource(value)
+	case "recipient":
+		return isSpecificRecipient(value)
+	case "schedule":
+		return isSpecificSchedule(value)
+	}
+	return true
+}
+
+// isSpecificSource passes a URL, feed, search phrase, or a named system plus what to read; generic words fail.
+func isSpecificSource(value string) bool {
+	text := strings.TrimSpace(strings.ToLower(value))
+	if text == "" {
+		return false
+	}
+	if text == "none" || text == "nothing" || text == "no input" || text == "no inputs" {
+		return true
+	}
+	cleaned := strings.TrimSpace(strings.Trim(strings.ToLower(value), ".!?;:"))
+	if shared.IsOneOf(cleaned, genericSourcePhrases) {
+		return false
+	}
+	if intakeURLPattern.MatchString(value) {
+		return true
+	}
+	if strings.ContainsAny(value, `"“”`) && len(meaningfulSourceWords(value)) > 0 {
+		return true
+	}
+	words := meaningfulSourceWords(value)
+	if len(words) == 0 {
+		return false
+	}
+	for _, keyword := range []string{"search", "query", "look up", "google news", "bing news"} {
+		if strings.Contains(text, keyword) {
+			return true
+		}
+	}
+	if strings.ContainsAny(text, " @") && intakeEmailPattern.MatchString(value) &&
+		(strings.Contains(text, "label") || strings.Contains(text, "folder") || strings.Contains(text, "inbox")) {
+		return true
+	}
+	for _, system := range namedSourceSystems {
+		if strings.Contains(text, system) && len(words) > 1 {
+			return true
+		}
+	}
+	return len(words) >= 2
+}
+
+// meaningfulSourceWords lists the source words that are not generic filler.
+func meaningfulSourceWords(value string) []string {
+	words := strings.FieldsFunc(strings.ToLower(value), isNotLetterOrDigit)
+	meaningful := []string{}
+	for _, word := range words {
+		if !genericSourceWords[word] {
+			meaningful = append(meaningful, word)
+		}
+	}
+	return meaningful
+}
+
+// isSpecificRecipient passes an email address, a channel, or a resolvable "me".
+func isSpecificRecipient(value string) bool {
+	text := strings.TrimSpace(strings.ToLower(value))
+	if text == "" || shared.IsOneOf(text, []string{"someone", "somebody", "anyone", "everyone", "people", "them", "others"}) {
+		return false
+	}
+	if intakeEmailPattern.MatchString(value) {
+		return true
+	}
+	for _, marker := range []string{"#", "channel", "slack", "discord", "telegram"} {
+		if strings.Contains(text, marker) {
+			return true
+		}
+	}
+	for _, marker := range []string{"me", "myself", "my inbox", "my email", "my gmail", "owner"} {
+		if text == marker || strings.Contains(text, " "+marker) || strings.Contains(text, marker+" ") || strings.HasSuffix(text, "/"+marker) {
+			return true
+		}
+	}
+	for _, destination := range []string{"gmail", "inbox", "email", "mail", "slack", "sheet", "notion", "x.com", "twitter", "page", "draft", "message", "file", "log"} {
+		if strings.Contains(text, destination) {
+			return true
+		}
+	}
+	return false
+}
+
+// isSpecificSchedule passes when the schedule parses with internal/cron (common shorthands included).
+func isSpecificSchedule(value string) bool {
+	text := strings.TrimSpace(value)
+	if text == "" {
+		return false
+	}
+	if _, err := cron.Parse(text); err == nil {
+		return true
+	}
+	normalized := normalizeScheduleText(text)
+	if normalized == "" {
+		return false
+	}
+	_, err := cron.Parse(normalized)
+	return err == nil
+}
+
+// normalizeScheduleText turns a few common phrases into the forms internal/cron reads.
+func normalizeScheduleText(text string) string {
+	lower := strings.ToLower(strings.TrimSpace(text))
+	switch lower {
+	case "hourly", "every hour":
+		return "every 1 hours"
+	case "daily", "every day":
+		return "daily 09:00"
+	case "weekly", "every week":
+		return "weekday 09:00"
+	}
+	cleaned := strings.ReplaceAll(lower, " at ", " ")
+	cleaned = strings.TrimPrefix(cleaned, "every day ")
+	cleaned = strings.TrimPrefix(cleaned, "every weekday ")
+	if strings.HasPrefix(lower, "every weekday ") {
+		cleaned = "weekday " + strings.TrimPrefix(lower, "every weekday ")
+	} else if strings.HasPrefix(lower, "every day ") {
+		cleaned = "daily " + strings.TrimPrefix(lower, "every day ")
+	} else if strings.HasPrefix(lower, "weekdays ") {
+		cleaned = "weekday " + strings.TrimPrefix(lower, "weekdays ")
+	}
+	cleaned = strings.ReplaceAll(cleaned, "am", "")
+	cleaned = strings.ReplaceAll(cleaned, "pm", "")
+	cleaned = strings.Join(strings.Fields(cleaned), " ")
+	if cleaned != lower {
+		return cleaned
+	}
+	return lower
+}
+
+// FollowUpDefaultOptions are the choices a follow-up always offers when the model gave none or bad ones.
+func FollowUpDefaultOptions(slotID string) []string {
+	switch slotID {
+	case "inputs":
+		return []string{`Google News search for the topic`, `a feed address you give me`, `suggest three feeds (not checked yet)`}
+	case "outputs":
+		return []string{`me (the account owner)`, `an email address you give me`, `a channel you name`}
+	case "schedule":
+		return []string{`daily 09:00`, `every 1 hours`, `weekday 08:00`}
+	}
+	return []string{`give a specific answer`, `type the value you mean`}
+}
+
+// ValidateFollowUpOptions checks 2 to 4 clean options, each at most 120 runes, with valid http/https URLs only
+// and feed addresses from the recipe/block list or marked "not checked yet".
+func ValidateFollowUpOptions(slotID string, options []string) ([]string, bool) {
+	if len(options) < 2 || len(options) > 4 {
+		return nil, false
+	}
+	cleanedOptions := []string{}
+	for _, option := range options {
+		cleaned := strings.Join(strings.Fields(strings.TrimSpace(option)), " ")
+		if len([]rune(cleaned)) < 1 || len([]rune(cleaned)) > 120 {
+			return nil, false
+		}
+		if !followUpOptionURLsAreValid(slotID, cleaned) {
+			return nil, false
+		}
+		cleanedOptions = append(cleanedOptions, cleaned)
+	}
+	return cleanedOptions, true
+}
+
+// followUpOptionURLsAreValid checks every URL in one offered option.
+func followUpOptionURLsAreValid(slotID string, option string) bool {
+	knownFeeds := knownFeedAddresses()
+	for _, field := range strings.Fields(option) {
+		if !strings.Contains(field, "://") {
+			continue
+		}
+		rawURL := strings.Trim(field, "\"'()[]{}<>.,;")
+		parsed, err := url.Parse(rawURL)
+		if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+			return false
+		}
+		if slotID != "inputs" || strings.Contains(strings.ToLower(option), "not checked yet") {
+			continue
+		}
+		if !shared.IsOneOf(rawURL, knownFeeds) {
+			return false
+		}
+	}
+	return true
+}
+
+// FollowUpOptions picks the model's options when Go accepts them, else the default choices.
+func FollowUpOptions(slotID string, modelOptions []string) []string {
+	if validOptions, ok := ValidateFollowUpOptions(slotID, modelOptions); ok {
+		return validOptions
+	}
+	return FollowUpDefaultOptions(slotID)
+}
+
+// knownFeedAddresses collects feed URLs from embedded blocks and recipes.
+func knownFeedAddresses() []string {
+	feeds := []string{}
+	feedBlock, err := fs.ReadFile(assets.BlockFiles, "blocks/feed.read/block.json")
+	if err == nil {
+		var block struct {
+			ExampleSettings map[string]any `json:"example_settings"`
+		}
+		if json.Unmarshal(feedBlock, &block) == nil {
+			if feedURL, ok := block.ExampleSettings["url"].(string); ok && feedURL != "" {
+				feeds = append(feeds, strings.TrimRight(feedURL, ".,;"))
+			}
+		}
+	}
+	_ = fs.WalkDir(assets.RecipeFiles, assets.RecipeLibraryDirectory, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return nil
+		}
+		data, readErr := fs.ReadFile(assets.RecipeFiles, path)
+		if readErr != nil {
+			return nil
+		}
+		for _, match := range intakeURLPattern.FindAllString(string(data), -1) {
+			feeds = append(feeds, strings.TrimRight(match, ".,;"))
+		}
+		return nil
+	})
+	return feeds
+}
+
+// GuardWindowLongerThanInterval asks which meaning the user wants when a look-back window is much longer than
+// how often the workflow runs (for example a year with an hourly run).
+func GuardWindowLongerThanInterval(intent *intakemodels.IntentContract) *sharedmodels.Question {
+	windowDays, windowText := intakeGoalWindowDays(intent.Goal)
+	if windowDays == 0 {
+		return nil
+	}
+	intervalHours, intervalText := intakeScheduleIntervalHours(intent.Trigger)
+	if intervalHours == 0 || windowDays*24 < intervalHours*30 {
+		return nil
+	}
+	return &sharedmodels.Question{
+		ID:   "contradiction.window_interval",
+		Slot: "contradiction.window_interval",
+		Text: fmt.Sprintf("You asked for %q and %q. Do you want a catch-up look over that time each run, or only updates since the last run?",
+			intervalText, windowText),
+		Kind: sharedmodels.QuestionKindSingleChoice,
+		Options: []sharedmodels.QuestionOption{
+			{Value: "updates", Label: "updates", Description: "only new items each run"},
+			{Value: "catch-up", Label: "catch-up", Description: "look back over the whole window each run"},
+		},
+		Default: "updates", Recommended: "updates",
+	}
+}
+
+// intakeGoalWindowDays reads simple look-back windows such as "past year", "365 days" or "last 12 months".
+func intakeGoalWindowDays(goal string) (float64, string) {
+	lower := strings.ToLower(goal)
+	yearPattern := regexp.MustCompile(`(?:past|last)\s+(?:one\s+|a\s+)?year|year`)
+	if yearPattern.MatchString(lower) {
+		return 365, "news from the past year"
+	}
+	dayPattern := regexp.MustCompile(`(?:past|last)\s+(\d+)\s+days?`)
+	if match := dayPattern.FindStringSubmatch(lower); len(match) == 2 {
+		days, _ := strconv.ParseFloat(match[1], 64)
+		return days, match[0]
+	}
+	weekPattern := regexp.MustCompile(`(?:past|last)\s+(\d+)\s+weeks?`)
+	if match := weekPattern.FindStringSubmatch(lower); len(match) == 2 {
+		weeks, _ := strconv.ParseFloat(match[1], 64)
+		return weeks * 7, match[0]
+	}
+	monthPattern := regexp.MustCompile(`(?:past|last)\s+(\d+)\s+months?`)
+	if match := monthPattern.FindStringSubmatch(lower); len(match) == 2 {
+		months, _ := strconv.ParseFloat(match[1], 64)
+		return months * 30, match[0]
+	}
+	return 0, ""
+}
+
+// intakeScheduleIntervalHours returns how many hours between runs for an interval schedule.
+func intakeScheduleIntervalHours(trigger intakemodels.IntentTrigger) (float64, string) {
+	expression := strings.TrimSpace(trigger.Every)
+	if expression == "" {
+		expression = strings.TrimSpace(trigger.Cron)
+	}
+	if expression == "" {
+		return 0, ""
+	}
+	shorthand := normalizeScheduleText(expression)
+	schedule, err := cron.Parse(shorthand)
+	if err != nil {
+		schedule, err = cron.Parse(expression)
+	}
+	if err != nil || len(schedule.Hours) == 0 || len(schedule.Minutes) == 0 {
+		return 0, ""
+	}
+	if schedule.Form == cron.FormEveryMinutes || schedule.Form == cron.FormEveryHours {
+		lower := strings.ToLower(expression)
+		fields := strings.Fields(lower)
+		if len(fields) >= 3 {
+			amount, parseErr := strconv.ParseFloat(fields[1], 64)
+			if parseErr == nil {
+				if strings.HasPrefix(fields[2], "minute") {
+					return amount / 60, expression
+				}
+				return amount, expression
+			}
+		}
+	}
+	if len(schedule.Hours) == 0 {
+		return 0, ""
+	}
+	return float64(24 / len(schedule.Hours)), expression
+}
+
+// GuardAutonomyAgainstWording asks when the chosen autonomy contradicts the goal's words.
+func GuardAutonomyAgainstWording(intent *intakemodels.IntentContract) *sharedmodels.Question {
+	if intent.Autonomy != intakemodels.AutonomyApproveEach {
+		return nil
+	}
+	lower := strings.ToLower(intent.Goal)
+	automaticWords := strings.Contains(lower, "automatically") || strings.Contains(lower, "no approval") ||
+		strings.Contains(lower, "without approval") || strings.Contains(lower, "without asking")
+	if !automaticWords {
+		return nil
+	}
+	return &sharedmodels.Question{
+		ID:   "contradiction.autonomy_wording",
+		Slot: "contradiction.autonomy_wording",
+		Text: `You want it to run "automatically, no approval", but autonomy is L1 (ask before every send). Keep L1, or allow it to run automatically?`,
+		Kind: sharedmodels.QuestionKindSingleChoice,
+		Options: []sharedmodels.QuestionOption{
+			{Value: "keep_l1", Label: "keep L1: ask before every send"},
+			{Value: "L3", Label: "use L3: run automatically"},
+		},
+		Default: "keep_l1", Recommended: "keep_l1",
+	}
+}
+
+// GuardRecipientOutsideOnlyMe asks when a recipient is outside an "only me" constraint.
+func GuardRecipientOutsideOnlyMe(intent *intakemodels.IntentContract) *sharedmodels.Question {
+	if !intentHasOnlyMeConstraint(intent) {
+		return nil
+	}
+	recipient, found := FindAssumption(intent, "outputs")
+	if !found || IsBlank(recipient.Value) || recipientIsOnlyMe(recipient.Value) {
+		return nil
+	}
+	return &sharedmodels.Question{
+		ID:   "contradiction.recipient_only_me",
+		Slot: "contradiction.recipient_only_me",
+		Text: fmt.Sprintf("You said only me, but the result goes to %q. Send only to you, or allow that recipient?", recipient.Value),
+		Kind: sharedmodels.QuestionKindSingleChoice,
+		Options: []sharedmodels.QuestionOption{
+			{Value: "only_me", Label: "send only to me"},
+			{Value: "allow", Label: "allow " + recipient.Value},
+		},
+		Default: "only_me", Recommended: "only_me",
+	}
+}
+
+// intentHasOnlyMeConstraint reports whether a constraint says only the owner may receive the result.
+func intentHasOnlyMeConstraint(intent *intakemodels.IntentContract) bool {
+	for _, constraint := range intent.Constraints {
+		lower := strings.ToLower(constraint)
+		if strings.Contains(lower, "only me") || strings.Contains(lower, "only to me") || strings.Contains(lower, "just me") {
+			return true
+		}
+	}
+	return false
+}
+
+// recipientIsOnlyMe says whether a recipient text is the account owner.
+func recipientIsOnlyMe(value string) bool {
+	lower := strings.ToLower(value)
+	return lower == "me" || strings.Contains(lower, "my inbox") || strings.Contains(lower, "my email") ||
+		strings.Contains(lower, "myself") || strings.Contains(lower, "email me")
+}
+
+// GuardApprovalEveryRunForSoleRecipient asks when L1 asks for approval on every run and the owner is the only
+// recipient. It states the cost and keeps the stricter choice unless the user changes it.
+func GuardApprovalEveryRunForSoleRecipient(intent *intakemodels.IntentContract, framework string) *sharedmodels.Question {
+	if intent.Autonomy != intakemodels.AutonomyApproveEach {
+		return nil
+	}
+	if !intentHasOnlyMeRecipient(intent) {
+		return nil
+	}
+	text := "At L1 you approve every run: that is 168 approvals per week."
+	options := []sharedmodels.QuestionOption{
+		{Value: "keep_L1", Label: "keep L1: approve every run"},
+	}
+	if framework == intakemodels.FrameworkN8n {
+		text += " In n8n that also sends two emails per digest (the approval and the digest). Send directly instead?"
+		options = append(options, sharedmodels.QuestionOption{Value: "send_direct", Label: "send directly in n8n (no approval)"})
+	} else {
+		text += " Forge asks for the approval in Forge itself. Keep L1 or approve only the first runs?"
+		options = append(options, sharedmodels.QuestionOption{Value: "L2", Label: "approve the first few runs, then run alone"})
+	}
+	return &sharedmodels.Question{
+		ID: "contradiction.approval_sole_recipient", Slot: "contradiction.approval_sole_recipient",
+		Text: text, Kind: sharedmodels.QuestionKindSingleChoice, Options: options,
+		Default: "keep_L1", Recommended: "keep_L1",
+	}
+}
+
+// intentHasOnlyMeRecipient says whether the goal or outputs says the owner is the only recipient.
+func intentHasOnlyMeRecipient(intent *intakemodels.IntentContract) bool {
+	if intentHasOnlyMeConstraint(intent) {
+		return true
+	}
+	if strings.Contains(strings.ToLower(intent.Goal), "email me") || strings.Contains(strings.ToLower(intent.Goal), "send me") {
+		return true
+	}
+	recipient, found := FindAssumption(intent, "outputs")
+	if !found {
+		return false
+	}
+	lower := strings.ToLower(recipient.Value)
+	if strings.Contains(lower, "/me") || strings.Contains(lower, "x.com") || strings.Contains(lower, "twitter") {
+		return false
+	}
+	return recipientIsOnlyMe(recipient.Value) || intakeEmailPattern.MatchString(recipient.Value)
+}
+
+// CheckFrameworkFit returns plain warnings to show during intake before research is paid for. It checks the
+// block catalogue for webhooks and offline runs, AI need, Python fit and whether n8n is installed.
+func CheckFrameworkFit(ctx context.Context, framework string, goal string, pythonFinder types.PythonFinder, lookPath func(string) (string, error)) []string {
+	warnings := []string{}
+	catalogue, catalogueErr := compiletargetdefs.DefaultBlockCatalogue()
+	lowerGoal := strings.ToLower(goal)
+	if framework != intakemodels.FrameworkN8n {
+		needsWebhook := containsAny(lowerGoal, []string{"webhook", "when someone", "when a form", "incoming", "waits for events", "wait for events", "triggered by"})
+		needsAlwaysOn := containsAny(lowerGoal, []string{"while my computer is off", "while the computer is off", "computer is off", "24/7", "always on", "while i sleep"})
+		if needsWebhook && (catalogueErr != nil || !catalogue.FrameworkSupports(framework, "trigger.webhook")) {
+			warnings = append(warnings, fmt.Sprintf("%s cannot wait for a web address (webhook) yet; trigger.webhook needs n8n or a schedule.", framework))
+		}
+		if needsAlwaysOn {
+			warnings = append(warnings, fmt.Sprintf("%s runs on this computer, so it cannot run while this computer is off.", framework))
+		}
+	}
+	if framework == intakemodels.FrameworkCrewAI || framework == intakemodels.FrameworkAgentSDK {
+		if !goalNeedsAI(lowerGoal) {
+			warnings = append(warnings, fmt.Sprintf("%s would do nothing here: no step of this request needs AI.", framework))
+		}
+	}
+	if framework == intakemodels.FrameworkCrewAI || framework == intakemodels.FrameworkLangGraph {
+		if pythonFinder != nil {
+			if _, err := pythonFinder.FindPythonFor(ctx, framework); err != nil {
+				warnings = append(warnings, fmt.Sprintf("%s needs a fitting Python; none was found: %s", framework, err.Error()))
+			}
+		}
+	}
+	if framework == intakemodels.FrameworkN8n {
+		lookup := lookPath
+		if lookup == nil {
+			lookup = defaultLookPath
+		}
+		if _, err := lookup("n8n"); err != nil {
+			warnings = append(warnings, "n8n was not found on this computer; install n8n before the build.")
+		}
+	}
+	return warnings
+}
+
+// defaultLookPath is the real command lookup used when no lookup is injected.
+func defaultLookPath(programName string) (string, error) {
+	return exec.LookPath(programName)
+}
+
+// containsAny reports whether the lower-cased text holds one of the phrases.
+func containsAny(text string, phrases []string) bool {
+	for _, phrase := range phrases {
+		if strings.Contains(text, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
+// goalNeedsAI says whether the request asks for any AI step.
+func goalNeedsAI(lowerGoal string) bool {
+	for _, word := range splitCriterionWords(lowerGoal) {
+		if word == "ai" || word == "llm" || word == "model" || word == "agent" {
+			return true
+		}
+	}
+	return containsAny(lowerGoal, []string{
+		"summar", "draft", "write", "classif", "translat", "extract", "generate", "analy", "agent",
+		"rewrite", "score", "judge", "describe", "reply", "assistant",
+	})
 }

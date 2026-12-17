@@ -25,7 +25,7 @@ func TestRunIntakeSendsOneModelCallForEveryInterviewerCall(t *testing.T) {
 			modelCalls = append(modelCalls, call)
 		}
 	}
-	if len(allCalls) != len(harness.core.requests) || len(modelCalls) != 2 {
+	if len(allCalls) != len(harness.core.requests) || len(modelCalls) != 3 {
 		t.Fatalf("expected one model_call for each call, got %d events, %d requests, %d interviewer calls", len(allCalls), len(harness.core.requests), len(modelCalls))
 	}
 	failed, worked := modelCalls[0], modelCalls[1]

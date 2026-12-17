@@ -119,19 +119,21 @@ type FrameworkChangeService interface {
 
 // IntakeDependencies groups the services and ports the intake uses (all required, none nil).
 type IntakeDependencies struct {
-	PhaseService     PhaseService         // S03
-	UsePolicyService UsePolicyService     // S24
-	RecipeService    RecipeService        // S14
-	SlotEngine       SlotEngine           // S25
-	IntentService    IntentService        // S04: GetIntent, CheckIntent, IntentHash
-	IntentRepository IntentRepository     // S04: SaveIntent
-	ProfileService   ProfileService       // S08
-	CoreAdapter      CoreAdapter          // S07
-	EventSink        EventSink            // S07 (EventLogService in production)
-	SavedAnswers     SavedAnswerService   // .forge/answers.json: answers reused by later interviews
-	Config           ProjectConfigService // .forge/config.json: login choices and answers checked before asking
-	SpecRepository   SpecRepository       // S05: only the FrameworkChangeService reads spec.yaml; nil skips that check
-	EventRepository  EventRepository      // S07: only the FrameworkChangeService reads the saved checks, for the report
+	PhaseService     PhaseService                 // S03
+	UsePolicyService UsePolicyService             // S24
+	RecipeService    RecipeService                // S14
+	SlotEngine       SlotEngine                   // S25
+	IntentService    IntentService                // S04: GetIntent, CheckIntent, IntentHash
+	IntentRepository IntentRepository             // S04: SaveIntent
+	ProfileService   ProfileService               // S08
+	CoreAdapter      CoreAdapter                  // S07
+	EventSink        EventSink                    // S07 (EventLogService in production)
+	SavedAnswers     SavedAnswerService           // .forge/answers.json: answers reused by later interviews
+	Config           ProjectConfigService         // .forge/config.json: login choices and answers checked before asking
+	SpecRepository   SpecRepository               // S05: only the FrameworkChangeService reads spec.yaml; nil skips that check
+	EventRepository  EventRepository              // S07: only the FrameworkChangeService reads the saved checks, for the report
+	PythonFinder     PythonFinder                 // optional: framework fit check for CrewAI/LangGraph during intake
+	LookPath         func(string) (string, error) // optional: checks whether n8n is installed during intake
 }
 
 // IntakeSettings are plain values from wiring.
