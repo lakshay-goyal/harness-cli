@@ -69,6 +69,8 @@ const (
 	facetPromptSourcesLine     = "Prefer primary sources such as official API documentation or the text of the law. Copy each quote exactly as it appears on the page."
 	facetPromptFactMeaningLine = "Put the page's fact, close to its words, in fact; only fact is checked against the quotes. Put advice for this project in meaning; it is never checked."
 	facetPromptAnswerLine      = "Answer only with JSON that matches the given schema."
+	facetPromptOneQuestionLine = "Answer one question from one page: read one page, and answer only the question this facet asks from that page."
+	facetPromptClosedLine      = "Use only these facet names: best_practice, platform, legal, failure_modes, prior_art, benchmarks. If a value cannot be known, return \"unknown\": \"reason\"."
 	researchIntentDataOpenTag  = "<intent_data>"
 	researchIntentDataCloseTag = "</intent_data>"
 )
@@ -459,7 +461,7 @@ func (service *researchFacetService) planFacetRuns(progress *researchmodels.Face
 		if frameworkErr != nil {
 			return nil, frameworkErr
 		}
-		card := shared.BuildTaskCardForIntent("research_question: answer one research question about "+record.Facet,
+		card := shared.BuildTaskCardForIntent("research_question: answer one question from one page about "+record.Facet,
 			shared.FrameworkForTaskCard(intent, framework), intent,
 			"other facets, new requirements and writing files", "a page that supports no claim (return no claim)",
 			"JSON claims that match the schema")
@@ -527,8 +529,10 @@ func buildFacetPrompt(facet string, intentDataBlock string, today string, framew
 		intentDataBlock,
 		facetPromptToolLine,
 		facetPromptSourcesLine,
+		facetPromptOneQuestionLine,
 		facetPromptFactMeaningLine,
 		fmt.Sprintf("Return at most %d claims. Today is %s.", maxClaimsPerFacet, today),
+		facetPromptClosedLine,
 		facetPromptAnswerLine,
 	}
 	return shared.PrependTaskCard(card, strings.Join(lines, "\n")+"\n")

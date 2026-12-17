@@ -205,7 +205,7 @@ func TestCheckProposalReportsDecodeProblems(t *testing.T) {
 	}
 }
 
-// T16 (R10, E16, edge case E-27): a bad first answer is repaired once, in the session that answer returned.
+// T16 (R10, E16, edge case E-27, S09 step 5): a bad first answer is repaired once in a fresh session.
 func TestProposeVariantsRepairsABadProposalOnceInTheSameSession(t *testing.T) {
 	harness := newDesignTestHarness(t)
 	harness.coreAdapter.replies["context"] = []designCoreReply{{costUSD: 1}}
@@ -224,8 +224,8 @@ func TestProposeVariantsRepairsABadProposalOnceInTheSameSession(t *testing.T) {
 		t.Fatalf("expected one repair for b and none for a, got %d", len(repairRequests))
 	}
 	repairRequest := repairRequests[0]
-	if repairRequest.ResumeSessionID != "sess-b-attempt-1" || repairRequest.RunID != designTestRunID+"-b-repair" {
-		t.Errorf("expected the repair to resume sess-b-attempt-1 as %s-b-repair, got %q %q", designTestRunID, repairRequest.ResumeSessionID, repairRequest.RunID)
+	if repairRequest.ResumeSessionID != "" || repairRequest.RunID != designTestRunID+"-b-repair" {
+		t.Errorf("expected the repair to start fresh as %s-b-repair, got %q %q", designTestRunID, repairRequest.ResumeSessionID, repairRequest.RunID)
 	}
 	if !bytes.Equal(repairRequest.OutputSchemaJSON, assets.VariantProposalSchemaJSON) {
 		t.Errorf("expected the repair to use the proposal schema")
