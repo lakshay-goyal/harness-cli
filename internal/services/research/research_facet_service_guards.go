@@ -398,10 +398,10 @@ func facetRunStopFailure(stopReason string) (string, string) {
 	return failureCode, "stopped at " + stopReason
 }
 
-// GuardFrameworkPythonExists looks for a Python that fits the picked framework and returns the finder's error when
-// there is none. It calls no model. A framework that does not run on Python, or a nil finder, passes.
-func GuardFrameworkPythonExists(ctx context.Context, pythonFinder types.PythonFinder, intent *intakemodels.IntentContract) error {
-	if pythonFinder == nil {
+// GuardFrameworkPythonExists makes sure the picked framework has a Python, or a yes to download one. It calls no model. A
+// framework that does not run on Python, or a nil guard, passes.
+func GuardFrameworkPythonExists(ctx context.Context, pythonGuard types.ProductPythonGuard, intent *intakemodels.IntentContract, prompter types.Prompter) error {
+	if pythonGuard == nil {
 		return nil
 	}
 	framework, err := intake.FrameworkOf(intent)
@@ -411,14 +411,13 @@ func GuardFrameworkPythonExists(ctx context.Context, pythonFinder types.PythonFi
 	if !intake.IsPythonFamilyFramework(framework) {
 		return nil
 	}
-	_, err = pythonFinder.FindPythonFor(ctx, framework)
-	return err
+	return pythonGuard.GuardPythonCanBeUsed(ctx, framework, prompter)
 }
 
 // GuardResearchCanStart is the same check for callers that start the phase themselves. They call it before StartPhase
 // and ResetFacets, so a missing Python never throws away research that was already paid for.
-func GuardResearchCanStart(ctx context.Context, pythonFinder types.PythonFinder, intentService types.IntentService) error {
-	if pythonFinder == nil {
+func GuardResearchCanStart(ctx context.Context, pythonGuard types.ProductPythonGuard, intentService types.IntentService, prompter types.Prompter) error {
+	if pythonGuard == nil {
 		return nil
 	}
 	intent, err := intentService.GetIntent()
@@ -426,5 +425,5 @@ func GuardResearchCanStart(ctx context.Context, pythonFinder types.PythonFinder,
 		// Not lost: StartPhase, which comes next, says better why there is no intent yet, and the caller loads it again.
 		return nil //nolint:nilerr // the next steps report it
 	}
-	return GuardFrameworkPythonExists(ctx, pythonFinder, intent)
+	return GuardFrameworkPythonExists(ctx, pythonGuard, intent, prompter)
 }

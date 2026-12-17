@@ -67,6 +67,20 @@ func failureNotifyTarget(spec *designmodels.WorkflowSpec, intent *intakemodels.I
 	return ""
 }
 
+// notifyConnectorEnd ends the connector name of a notify target such as "slack:#ops".
+const notifyConnectorEnd = ":"
+
+// UsesConnectors reports whether the workflow starts an MCP server: a node uses a connector, or a failed run is
+// reported through one.
+func UsesConnectors(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) bool {
+	for _, node := range spec.Nodes {
+		if strings.TrimSpace(node.Uses) != "" {
+			return true
+		}
+	}
+	return strings.Contains(failureNotifyTarget(spec, intent), notifyConnectorEnd)
+}
+
 // buildEveryNodeTemplateData builds the template data of every node, in spec order.
 func buildEveryNodeTemplateData(spec *designmodels.WorkflowSpec, orderedNodes []designmodels.SpecNode) (map[string]types.NodeTemplateData, error) {
 	runPositions := map[string]int{}

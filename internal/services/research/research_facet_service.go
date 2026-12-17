@@ -77,7 +77,7 @@ type researchFacetService struct {
 	eventSink               types.EventSink
 	researchRepository      types.ResearchRepository
 	facetProgressRepository types.FacetProgressRepository
-	pythonFinder            types.PythonFinder
+	productPythonGuard      types.ProductPythonGuard
 	settings                types.ResearchFacetSettings
 	logger                  *slog.Logger
 	currentTime             func() time.Time
@@ -137,7 +137,7 @@ func NewResearchFacetService(dependencies types.ResearchFacetDependencies, setti
 		eventSink:               dependencies.EventSink,
 		researchRepository:      dependencies.ResearchRepository,
 		facetProgressRepository: dependencies.FacetProgressRepository,
-		pythonFinder:            dependencies.PythonFinder,
+		productPythonGuard:      dependencies.ProductPythonGuard,
 		settings:                settings,
 		logger:                  logger,
 		currentTime:             currentTime,
@@ -151,8 +151,9 @@ func (service *researchFacetService) RunFacets(ctx context.Context, intent *inta
 	if err := service.guardResearchIntentSigned(intent); err != nil {
 		return nil, service.logResearchFailure(err)
 	}
-	// 2. Make sure the picked framework has a Python to run on, so no money is spent on a product that cannot run.
-	if err := GuardFrameworkPythonExists(ctx, service.pythonFinder, intent); err != nil {
+	// 2. Make sure the picked framework has a Python to run on, so no money is spent on a product that cannot run. The
+	//    caller asked the person already when Forge may download one, so nobody is asked here.
+	if err := GuardFrameworkPythonExists(ctx, service.productPythonGuard, intent, nil); err != nil {
 		return nil, service.logResearchFailure(err)
 	}
 	// 3. Load the researcher profile and make sure it can only search, fetch and write inside research/.

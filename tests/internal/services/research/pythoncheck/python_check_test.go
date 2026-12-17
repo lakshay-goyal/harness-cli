@@ -56,24 +56,12 @@ func (core *countingCore) Run(context.Context, types.AgentRunRequest, types.Even
 	return types.AgentRunResult{}, errors.New("no model call is allowed here")
 }
 
-// stoppingPythonFinder has no fitting Python.
-type stoppingPythonFinder struct {
-	err   error
-	asked []string
-}
-
-// FindPythonFor records the framework and returns the error.
-func (finder *stoppingPythonFinder) FindPythonFor(ctx context.Context, framework string) (types.FoundPython, error) {
-	finder.asked = append(finder.asked, framework)
-	return types.FoundPython{}, finder.err
-}
-
 // T2 (S01-026, S01-132, S01-119): research looks up the Python of the chosen framework before it starts. When none
 // fits, the error comes back unchanged, no profile is loaded and not one model call is made.
 func TestRunFacetsForCrewAIWithoutAFittingPythonMakesNoModelCall(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	core := &countingCore{}
-	finder := &stoppingPythonFinder{err: errors.New("stand-in for ErrFrameworkRuntimeMissing")}
+	pythonGuard := &testutil.FakeProductEnvironmentService{GuardError: errors.New("stand-in for ErrFrameworkRuntimeMissing")}
 	service := research.NewResearchFacetService(types.ResearchFacetDependencies{
 		PhaseService:            approvedPhaseService{},
 		IntentService:           fixedHashIntentService{},
@@ -82,7 +70,7 @@ func TestRunFacetsForCrewAIWithoutAFittingPythonMakesNoModelCall(t *testing.T) {
 		EventSink:               &testutil.RecordingEventSink{},
 		ResearchRepository:      researchrepositories.NewResearchRepository(fileStore),
 		FacetProgressRepository: researchrepositories.NewFacetProgressRepository(fileStore),
-		PythonFinder:            finder,
+		ProductPythonGuard:      pythonGuard,
 	}, types.ResearchFacetSettings{WorkingDirectory: "/work/demo"}, testutil.DiscardLogger(), testutil.FixedClock())
 	intent := testutil.NewJobSearchIntent()
 	intent.Signature = &intakemodels.IntentSignature{SignedBy: "user", SignedAt: testutil.FixedTime, ContentHash: signedHash}
@@ -90,11 +78,11 @@ func TestRunFacetsForCrewAIWithoutAFittingPythonMakesNoModelCall(t *testing.T) {
 
 	_, err := service.RunFacets(context.Background(), intent)
 
-	if !errors.Is(err, finder.err) {
-		t.Errorf("expected the finder's error, got %v", err)
+	if !errors.Is(err, pythonGuard.GuardError) {
+		t.Errorf("expected the guard's error, got %v", err)
 	}
-	if len(finder.asked) != 1 || finder.asked[0] != "crewai" {
-		t.Errorf("expected one lookup for crewai, got %v", finder.asked)
+	if len(pythonGuard.GuardFrameworks) != 1 || pythonGuard.GuardFrameworks[0] != "crewai" {
+		t.Errorf("expected one lookup for crewai, got %v", pythonGuard.GuardFrameworks)
 	}
 	if core.runs != 0 {
 		t.Errorf("expected no model call before the Python check, got %d", core.runs)

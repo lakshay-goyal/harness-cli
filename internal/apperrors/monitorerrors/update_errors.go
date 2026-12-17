@@ -293,6 +293,21 @@ func (e *ErrUpdateInstallFailed) Unwrap() error     { return e.Err }
 func (e *ErrUpdateInstallFailed) ExitCode() int     { return sharederrors.ExitCodeInternalError }
 func (e *ErrUpdateInstallFailed) ErrorCode() string { return "update_install_failed" }
 
+// ErrRestoredVersionNotReady means the previous version is deployed again, but its Python environment is not ready. It
+// only adds that to the error of the failed update.
+type ErrRestoredVersionNotReady struct{ Warning string }
+
+// NewErrRestoredVersionNotReady creates an ErrRestoredVersionNotReady.
+func NewErrRestoredVersionNotReady(warning string) error {
+	return &ErrRestoredVersionNotReady{Warning: warning}
+}
+
+func (e *ErrRestoredVersionNotReady) Error() string { return e.Warning }
+func (e *ErrRestoredVersionNotReady) ExitCode() int {
+	return sharederrors.ExitCodeDependencyUnavailable
+}
+func (e *ErrRestoredVersionNotReady) ErrorCode() string { return "restored_version_not_ready" }
+
 // ErrUpdateRecoveryFailed means putting the previous version back failed, so nothing may be deployed.
 type ErrUpdateRecoveryFailed struct {
 	Step string

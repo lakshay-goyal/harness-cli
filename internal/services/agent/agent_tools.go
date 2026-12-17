@@ -294,7 +294,7 @@ func (toolbox *Toolbox) RunResearch(ctx context.Context, arguments json.RawMessa
 
 	// 3. Mark research as running; wipe the facets only after a "yes". These errors come before any research step,
 	//    so they are returned as they are (spec D10).
-	intent, err := toolbox.startResearch(ctx, input.FromScratch)
+	intent, err := toolbox.startResearch(ctx, input.FromScratch, prompter)
 	if err != nil {
 		return nil, err
 	}
@@ -345,8 +345,8 @@ func (toolbox *Toolbox) confirmResearchFromScratch(prompter types.Prompter) (boo
 
 // startResearch makes sure the picked framework has a Python to run on, marks research as running, wipes the facets
 // when the person confirmed starting over, and loads the signed intent the facets research.
-func (toolbox *Toolbox) startResearch(ctx context.Context, fromScratch bool) (*intakemodels.IntentContract, error) {
-	if err := research.GuardResearchCanStart(ctx, toolbox.dependencies.PythonFinder, toolbox.dependencies.IntentService); err != nil {
+func (toolbox *Toolbox) startResearch(ctx context.Context, fromScratch bool, prompter types.Prompter) (*intakemodels.IntentContract, error) {
+	if err := research.GuardResearchCanStart(ctx, toolbox.dependencies.ProductPythonGuard, toolbox.dependencies.IntentService, prompter); err != nil {
 		return nil, err
 	}
 	if err := toolbox.dependencies.PhaseService.StartPhase(sharedmodels.PhaseResearch); err != nil {

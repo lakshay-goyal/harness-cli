@@ -3,6 +3,7 @@ package pythonenv_test
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"harness_cli/internal/apperrors/builderrors"
@@ -38,8 +39,8 @@ func TestPrepareProductEnvironmentWithClosedInputInstallsNothing(t *testing.T) {
 
 	environment, err := fixture.service().PrepareProductEnvironment(context.Background(), "crewai", closedPrompter{})
 
-	if err != nil || environment.Status != types.ProductEnvironmentNotInstalled {
-		t.Errorf("environment = %+v, err = %v; want not installed", environment, err)
+	if err != nil || environment.Status != types.ProductEnvironmentNotAllowed {
+		t.Errorf("environment = %+v, err = %v; want not allowed", environment, err)
 	}
 	fixture.requireNothingChanged(t)
 }
@@ -47,19 +48,12 @@ func TestPrepareProductEnvironmentWithClosedInputInstallsNothing(t *testing.T) {
 // An installer that exits with 0 but leaves a package out gives an error and no ready mark.
 func TestPrepareProductEnvironmentWithAMissingPackageIsNotReady(t *testing.T) {
 	fixture := newEnvironmentFixture()
-	fixture.runner.Handler = func(request types.ProcessRequest) *testutil.FakeAnswer {
-		for _, word := range request.Command {
-			if word == "freeze" {
-				return &testutil.FakeAnswer{Result: types.ProcessResult{Stdout: []byte("mcp==1.30.0\n")}}
-			}
-		}
-		return fixture.answer(request)
-	}
+	fixture.startProblem = "crewai is not installed"
 
 	_, err := fixture.service().PrepareProductEnvironment(context.Background(), "crewai", yesPrompter())
 
 	var failedError *builderrors.ErrPythonEnvironmentFailed
-	if !errors.As(err, &failedError) {
+	if !errors.As(err, &failedError) || !strings.Contains(err.Error(), "crewai is not installed") {
 		t.Errorf("err = %v, want ErrPythonEnvironmentFailed", err)
 	}
 	if isMarked, _ := fixture.projectStore.FileExists(environmentTestReadyMarkPath); isMarked {

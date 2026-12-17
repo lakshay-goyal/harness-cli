@@ -27,6 +27,7 @@ const (
 	UpdateStatusRecoveryFailed = "recovery_failed"
 	UpdateStatusReinstalled    = "reinstalled" // --reinstall finished
 	UpdateStatusUpToDate       = "up_to_date"  // --reinstall had nothing to do (never saved)
+	UpdateStatusRepaired       = "repaired"    // --reinstall installed the deployed version's Python packages again (never saved)
 )
 
 // Update modes.
@@ -96,7 +97,8 @@ type UpdateRecord struct {
 	LiveVersion            string                     `json:"live_version"`
 	LiveSpecHash           string                     `json:"live_spec_hash"`
 	DeployTarget           string                     `json:"deploy_target"`
-	LiveFramework          string                     `json:"live_framework,omitempty"` // of deployment.json when the update started; a restore deploys it again
+	LiveFramework          string                     `json:"live_framework,omitempty"`   // of deployment.json when the update started; a restore deploys it again
+	LivePythonPath         string                     `json:"live_python_path,omitempty"` // the same for the python of a Python product
 	CandidateSpecHash      string                     `json:"candidate_spec_hash,omitempty"`
 	CandidateVersion       string                     `json:"candidate_version,omitempty"`
 	Plan                   *designmodels.ReverifyPlan `json:"plan,omitempty"` // S52, after the forge.lock and regression nodes are added
@@ -133,4 +135,5 @@ type UpdateResult struct {
 	GoodCanaryRuns     int
 	Cause              string
 	Reasons            []string
+	Warning            string // the restored version cannot run yet, why, and the command that repairs it; "" when it can
 }

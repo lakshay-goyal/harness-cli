@@ -231,8 +231,9 @@ type UpdateService interface {
 	CheckUpdate(ctx context.Context) (monitormodels.UpdateResult, error)
 	// AbortUpdate is `forge update --abort`: stop the update and put the previous version back when needed.
 	AbortUpdate(ctx context.Context) (monitormodels.UpdateResult, error)
-	// ReinstallLiveVersion is `forge update --reinstall`: deploy the version `forge rollback` made live (R44–R47).
-	ReinstallLiveVersion(ctx context.Context) (monitormodels.UpdateResult, error)
+	// ReinstallLiveVersion is `forge update --reinstall`: deploy the version `forge rollback` made live (R44–R47), or
+	// install the Python packages of the deployed version again when only those are missing.
+	ReinstallLiveVersion(ctx context.Context, prompter Prompter) (monitormodels.UpdateResult, error)
 }
 
 // UpdateDependencies are the live-side services. None may be nil, except LiveProbeService (S77 R31).
@@ -254,7 +255,8 @@ type UpdateDependencies struct {
 	WorkspaceRepository         UpdateWorkspaceRepository   // D21
 	CandidateFactory            CandidateServicesFactory
 	ShadowRunService            ShadowRunService
-	LiveProbeService            LiveProbeService // S77; optional: nil fails an update only when a read node must be probed (R31)
+	ProductEnvironmentService   ProductEnvironmentService // asks before an update installs Python packages, and repairs live's
+	LiveProbeService            LiveProbeService          // S77; optional: nil fails an update only when a read node must be probed (R31)
 	Logger                      *slog.Logger
 	CurrentTime                 func() time.Time
 	RandomSource                io.Reader

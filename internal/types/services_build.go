@@ -254,6 +254,9 @@ type PythonFinder interface {
 	// FindPythonFor returns the first fitting Python: the forced command, the project's own environment, PATH, then uv.
 	// Errors: *sharederrors.ErrFrameworkRuntimeMissing when none fits, with the command that installs one.
 	FindPythonFor(ctx context.Context, framework string) (FoundPython, error)
+	// CheckForcedPython returns the same error when FORGE_PYTHON_COMMAND is set and does not fit, and nil when it fits
+	// or is not set.
+	CheckForcedPython(ctx context.Context, framework string) error
 }
 
 // PythonFinderDependencies are what PythonFinder calls.
@@ -264,26 +267,65 @@ type PythonFinderDependencies struct {
 	Environment   []string // the whole environment of the started programs; never API keys
 }
 
-// Statuses of a product environment.
+// The three answers of CheckProductEnvironment (D85).
 const (
-	ProductEnvironmentReady        = "ready"         // the pinned packages are installed
-	ProductEnvironmentNotInstalled = "not_installed" // nobody said yes, so nothing was installed
+	ProductEnvironmentReady      = "ready"       // the install finished, the Python fits and the packages import
+	ProductEnvironmentNotReady   = "not_ready"   // something is missing; the install is allowed, so Forge may repair it
+	ProductEnvironmentNotAllowed = "not_allowed" // something is missing, and nobody said yes to installing it yet
 )
 
-// ProductEnvironment is exports/<framework>/.venv after PrepareProductEnvironment.
+// ProductEnvironment says whether a Python product can run, and with which Python.
 type ProductEnvironment struct {
-	Status        string
-	PythonPath    string // the environment's python; "" when not installed
+	Status        string // one of the ProductEnvironment constants
+	Reason        string // why it is not ready, in words; "" when ready
+	PythonPath    string // the python to start; "" when not ready
 	PythonVersion string
 	Reused        bool // true when the environment was ready before this call
 }
 
-// ProductEnvironmentService makes the Python environment of an exported product.
+// ProductEnvironmentRequest names the product CheckProductEnvironment looks at.
+type ProductEnvironmentRequest struct {
+	Framework string
+	// DeployedPython is the python saved in the deployment, for a live run or a restored version: that python is
+	// checked, whatever FORGE_PYTHON_COMMAND says by now. "" checks what a build or a deploy of today would use.
+	DeployedPython string
+}
+
+// ProductEnvironmentChecker gives the one answer to "can this Python product run?". Build, its load check, deploy,
+// update and every live run ask it, so they can never disagree.
+type ProductEnvironmentChecker interface {
+	// CheckProductEnvironment installs nothing and asks nobody. The packages come from the requirements.txt of the built
+	// product. Plain Python without packages is ready with any Python that fits.
+	// Errors: *sharederrors.ErrFrameworkRuntimeMissing when FORGE_PYTHON_COMMAND does not fit, or when a product
+	// without packages has no Python at all.
+	CheckProductEnvironment(ctx context.Context, request ProductEnvironmentRequest) (ProductEnvironment, error)
+}
+
+// ProductPythonGuard makes sure research is not paid for a product that can never run.
+type ProductPythonGuard interface {
+	// GuardPythonCanBeUsed is nil when a fitting Python exists, or when uv may download one after a recorded yes. It asks
+	// the prompter for that yes; a nil prompter asks nobody.
+	// Errors: *sharederrors.ErrFrameworkRuntimeMissing with what the user can do.
+	GuardPythonCanBeUsed(ctx context.Context, framework string, prompter Prompter) error
+}
+
+// ProductEnvironmentService checks, makes and repairs the Python environment of an exported product.
 type ProductEnvironmentService interface {
-	// PrepareProductEnvironment makes exports/<framework>/.venv with the pinned packages, after one recorded yes. A nil
-	// prompter asks nobody: only an earlier recorded yes installs. A no is the status not_installed, not an error.
+	ProductEnvironmentChecker
+	ProductPythonGuard
+	// PrepareProductEnvironment makes exports/<framework>/.venv for a build, with the packages this Forge pins, after one
+	// recorded yes. A nil prompter asks nobody: only an earlier recorded yes installs. A no is the status not_allowed,
+	// not an error.
 	// Errors: the finder's error when no Python fits; *builderrors.ErrPythonEnvironmentFailed when a step fails.
 	PrepareProductEnvironment(ctx context.Context, framework string, prompter Prompter) (ProductEnvironment, error)
+	// RepairProductEnvironment makes the environment of the built product again, in place, also while it is deployed.
+	// Nothing happens when it is ready.
+	// Errors: those of PrepareProductEnvironment, and *builderrors.ErrPythonInstallNotAllowed without a yes.
+	RepairProductEnvironment(ctx context.Context, framework string, prompter Prompter) (ProductEnvironment, error)
+	// AllowInstall gets the yes for an install that comes later, and installs nothing. A product without packages needs
+	// none.
+	// Errors: *builderrors.ErrPythonInstallNotAllowed after a no, or when there is nobody to ask.
+	AllowInstall(ctx context.Context, framework string, prompter Prompter) error
 }
 
 // ProductEnvironmentDependencies are what ProductEnvironmentService calls.
@@ -292,7 +334,13 @@ type ProductEnvironmentDependencies struct {
 	ProcessRunner ProcessRunner
 	ProjectStore  FileStore
 	Config        ProjectConfigService
-	Environment   []string // the whole environment of the started programs; never API keys
+	SpecService   SpecService   // says whether plain Python needs the connector package
+	IntentService IntentService // a failure notice can need a connector too
+	Environment   []string      // the whole environment of the started programs; never API keys
+	EventSink     EventSink     // shows the install's progress to the person; nil shows nothing
+	CurrentTime   func() time.Time
+	// ProgressInterval is how often an install says that it still runs; 0 means every 15 seconds.
+	ProgressInterval time.Duration
 	// DeploymentRepository stops a change while a deployment runs from the environment; nil skips the check.
 	DeploymentRepository DeploymentRepository
 	Logger               *slog.Logger // nil logs nothing

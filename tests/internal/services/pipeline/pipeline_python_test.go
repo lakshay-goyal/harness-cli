@@ -26,17 +26,17 @@ func newPythonPipelineFixture(t *testing.T, lastPassed sharedmodels.ProjectPhase
 	return fixture
 }
 
-// runWithPython runs the pipeline with the given finder and environment service.
-func (fixture *pipelineTestFixture) runWithPython(mode pipelinemodels.PipelineMode, finder types.PythonFinder, environmentService types.ProductEnvironmentService) error {
-	return fixture.runWithPythonAndFramework(mode, finder, environmentService, &testutil.FakeFrameworkChangeService{SignFramework: "crewai"})
+// runWithPython runs the pipeline with the given guard and environment service.
+func (fixture *pipelineTestFixture) runWithPython(mode pipelinemodels.PipelineMode, pythonGuard types.ProductPythonGuard, environmentService types.ProductEnvironmentService) error {
+	return fixture.runWithPythonAndFramework(mode, pythonGuard, environmentService, &testutil.FakeFrameworkChangeService{SignFramework: "crewai"})
 }
 
 // runWithPythonAndFramework is runWithPython with its own framework check.
-func (fixture *pipelineTestFixture) runWithPythonAndFramework(mode pipelinemodels.PipelineMode, finder types.PythonFinder,
+func (fixture *pipelineTestFixture) runWithPythonAndFramework(mode pipelinemodels.PipelineMode, pythonGuard types.ProductPythonGuard,
 	environmentService types.ProductEnvironmentService, changeService types.FrameworkChangeService) error {
 	dependencies := fixture.dependencies()
 	dependencies.FrameworkChangeService = changeService
-	dependencies.PythonFinder = finder
+	dependencies.ProductPythonGuard = pythonGuard
 	dependencies.ProductEnvironmentService = environmentService
 	service := pipeline.NewPipelineService(dependencies, types.PipelineSettings{ProjectDirectory: pipelineTestProjectDirectory})
 	_, err := service.RunPipeline(context.Background(), pipelinemodels.PipelineRequest{Mode: mode}, fixture.prompter, fixture.sink)
@@ -46,20 +46,20 @@ func (fixture *pipelineTestFixture) runWithPythonAndFramework(mode pipelinemodel
 // Behaviour 7: without a fitting Python, forge research throws no saved facet away and marks no later phase stale.
 func TestPipelineResearchWithoutAFittingPythonChangesNothing(t *testing.T) {
 	fixture := newPythonPipelineFixture(t, sharedmodels.PhaseBuild)
-	finder := &testutil.FakePythonFinder{Error: sharederrors.NewErrFrameworkRuntimeMissing("crewai", "no Python was found", "uv python install 3.12")}
+	pythonGuard := &testutil.FakeProductEnvironmentService{GuardError: sharederrors.NewErrFrameworkRuntimeMissing("crewai", "no Python was found", "uv python install 3.12")}
 
-	err := fixture.runWithPython(pipelinemodels.PipelineModeResearch, finder, nil)
+	err := fixture.runWithPython(pipelinemodels.PipelineModeResearch, pythonGuard, nil)
 
-	if !errors.Is(err, finder.Error) || !strings.Contains(err.Error(), "uv python install 3.12") {
-		t.Errorf("err = %v, want the finder's error with the install command", err)
+	if !errors.Is(err, pythonGuard.GuardError) || !strings.Contains(err.Error(), "uv python install 3.12") {
+		t.Errorf("err = %v, want the guard's error with the install command", err)
 	}
 	for _, call := range fixture.calls {
 		if strings.HasPrefix(call, "StartPhase") || call == "ResetFacets" || call == "RunFacets" {
 			t.Errorf("%s must not be reached without a Python", call)
 		}
 	}
-	if len(finder.Asked) != 1 || finder.Asked[0] != "crewai" {
-		t.Errorf("asked for %v, want crewai once", finder.Asked)
+	if len(pythonGuard.GuardFrameworks) != 1 || pythonGuard.GuardFrameworks[0] != "crewai" || pythonGuard.GuardPrompters[0] != types.Prompter(fixture.prompter) {
+		t.Errorf("asked for %v with %v, want crewai once with the run's prompter", pythonGuard.GuardFrameworks, pythonGuard.GuardPrompters)
 	}
 }
 
@@ -67,7 +67,7 @@ func TestPipelineResearchWithoutAFittingPythonChangesNothing(t *testing.T) {
 // pipeline at the build; verify and simulate do not start and nothing says finished.
 func TestPipelineAsksBeforeTheBuildAndStopsWhenBuiltNotRun(t *testing.T) {
 	fixture := newPythonPipelineFixture(t, sharedmodels.PhaseDesign)
-	fixture.buildService.notRunError = builderrors.NewErrBuiltNotRun("crewai", "exports/crewai/.venv", "python_environment.crewai")
+	fixture.buildService.notRunError = builderrors.NewErrBuiltNotRun("crewai", "exports/crewai/.venv", "python_environment.crewai", "its packages are not installed")
 	environmentService := &testutil.FakeProductEnvironmentService{OnPrepare: func() { fixture.record("PrepareProductEnvironment") }}
 
 	err := fixture.runWithPython(pipelinemodels.PipelineModeResume, nil, environmentService)
@@ -96,13 +96,13 @@ func TestPipelineStepsCheckTheFrameworkBeforeThePython(t *testing.T) {
 	}{{sharedmodels.PhaseIntake, pipelinemodels.PipelineModeResearch}, {sharedmodels.PhaseDesign, pipelinemodels.PipelineModeResume}} {
 		fixture := newPythonPipelineFixture(t, testCase.lastPassed)
 		mismatch := sharederrors.NewErrFrameworkMismatch("langgraph", "crewai")
-		finder, environmentService := &testutil.FakePythonFinder{}, &testutil.FakeProductEnvironmentService{}
+		pythonGuard, environmentService := &testutil.FakeProductEnvironmentService{}, &testutil.FakeProductEnvironmentService{}
 		changeService := &testutil.FakeFrameworkChangeService{PassingChecks: 1, CheckError: mismatch}
 
-		err := fixture.runWithPythonAndFramework(testCase.mode, finder, environmentService, changeService)
+		err := fixture.runWithPythonAndFramework(testCase.mode, pythonGuard, environmentService, changeService)
 
-		if !errors.Is(err, mismatch) || len(finder.Asked) != 0 || len(environmentService.Frameworks) != 0 {
-			t.Errorf("after %s: err = %v, finder %v, environment %v; want only the mismatch", testCase.lastPassed, err, finder.Asked, environmentService.Frameworks)
+		if !errors.Is(err, mismatch) || len(pythonGuard.GuardFrameworks) != 0 || len(environmentService.Frameworks) != 0 {
+			t.Errorf("after %s: err = %v, guard %v, environment %v; want only the mismatch", testCase.lastPassed, err, pythonGuard.GuardFrameworks, environmentService.Frameworks)
 		}
 	}
 }

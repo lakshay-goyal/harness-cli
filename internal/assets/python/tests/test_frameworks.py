@@ -1,8 +1,10 @@
 """The crewai and langgraph orchestrators, with small fakes of each framework, and their missing-framework failure."""
 
 import importlib.metadata
+import os
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
@@ -220,6 +222,19 @@ def test_crewai_llm_nodes_use_the_crew_client_built_from_the_saved_key(tmp_path,
     assert summary["status"] == "succeeded"
     assert crewai.built["llm"]["model"] == "openrouter/anthropic/claude-haiku-5.5"
     assert crewai.built["task"]["description"] == "Write it."
+
+
+def test_crewai_keeps_its_own_files_inside_the_export(monkeypatch):
+    orchestrator = load_orchestrator("crewai")
+    monkeypatch.setattr(orchestrator.importlib, "import_module", lambda name: types.ModuleType(name))
+    monkeypatch.setenv("CREWAI_STORAGE_DIR", "/somewhere/else")
+
+    orchestrator._import_crewai()
+    assert os.environ["CREWAI_STORAGE_DIR"] == "/somewhere/else"  # a folder the user picked stays
+
+    monkeypatch.delenv("CREWAI_STORAGE_DIR")
+    orchestrator._import_crewai()
+    assert Path(os.environ["CREWAI_STORAGE_DIR"]) == Path(orchestrator.__file__).resolve().parent / ".crewai"
 
 
 @pytest.mark.parametrize("framework", ["crewai", "langgraph"])
