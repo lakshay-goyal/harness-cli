@@ -22,3 +22,13 @@ Copies and probes: `/private/tmp/claude-501/s/280198371554/scratchpad/review-03-
 | N01 | major | `live_probe_service.go:171`, `simulation_service.go:502-511,690-692`, `secret_hiding_reader.go:48-51` | `HideSecrets` also masks names that nobody cut: with the value `github_pat_...`, the connector `github` is masked, the probe fails with `bad_report`, and `read_sheets` becomes `read_[REDACTED]` | Complete texts (JSON before parsing, names, codes, keys): `RedactSecretValues` only. Texts that can be cut: `HideSecrets`. A start of only lower-case letters is an ordinary word and stays (D72) |
 | N02 | minor | `run_simulation.ts:658` | "(caused by: ...)" comes after the cut, so a key start is no longer at the end | Fault text first, cut message last |
 | N03 | minor | a step that wraps the deliberate stop in its own error | Fails with exit 4. Rare, documented in S44 | Accepted |
+
+## Re-check of 835a90b6: N01 and N02 closed, 1 major (tests only), 4 minors
+
+| Id | Severity | Place | Problem | Fix |
+|---|---|---|---|---|
+| P01 | major | `live_probe_service.go:173`, `simulation_service.go:507,509-511,691-693`, `secret_hiding_reader.go:49-52` | No test fails when these lines use `HideSecrets` again | Probe test with `X_API_TOKEN=google-sheets-key-Ab12`; names with a sign for the other lines |
+| P02 | minor | `ledger_assertions.go:582,632` | A key is shortened to 15 characters before hiding. Older than this slice | Hide whole values first, then shorten |
+| P03 | minor | `secret_redaction.go:98` | A long start of only lower-case letters stays visible (15 of 16 characters of a Gmail app password) | D79 |
+| P04 | minor | `HideSecrets` | A name with a sign at the end of a text can still be masked when a value starts with it | Accepted: only shown text, never a check |
+| P05 | minor | `S44-l3-simulation-service.md:65,75` | Old message form and old helper rule | Correct |
