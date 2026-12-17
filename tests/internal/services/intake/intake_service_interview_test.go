@@ -57,11 +57,12 @@ func TestRunIntakeAsksHighLeverageSlotsFirstAndStopsAtAmbiguityZero(t *testing.T
 
 	requireNoError(t, err, "RunIntake")
 	askedSlots := harness.prompter.askedSlots()
-	if len(askedSlots) < 4 || !reflect.DeepEqual(askedSlots[:4], []string{"autonomy", "accounts", "schedule", "outputs"}) {
-		t.Fatalf("expected autonomy, accounts, schedule, outputs first, got %v", askedSlots)
+	wantSlots := []string{"autonomy", "accounts", "schedule", "outputs", "inputs", "assumption_screen"}
+	if !reflect.DeepEqual(askedSlots, wantSlots) {
+		t.Fatalf("asked %v, want exactly 5 slot questions plus the assumption screen %v", askedSlots, wantSlots)
 	}
-	if len(askedSlots) > intakeTestRoundOneLimit+1 {
-		t.Errorf("expected at most 5 slot questions plus the assumption screen, got %d: %v", len(askedSlots), askedSlots)
+	if len(askedSlots) != intakeTestRoundOneLimit+1 {
+		t.Errorf("asked %d questions, want %d", len(askedSlots), intakeTestRoundOneLimit+1)
 	}
 	if harness.prompter.askCount("framework") != 0 || harness.prompter.askCount("owner_timezone") != 0 || harness.prompter.askCount("irreversible_actions") != 0 {
 		t.Errorf("framework/timezone/irreversible actions must never be asked, got %v", askedSlots)
@@ -90,6 +91,10 @@ func TestRunIntakeNeverAsksMoreThanTheBudget(t *testing.T) {
 	}
 	if !strings.Contains(harness.logOutput.String(), "question budget spent") {
 		t.Errorf("expected a warning when must-have slots needed more than the 5-question budget")
+	}
+	wantAsked := []string{"autonomy", "accounts", "recipe_slot_01", "recipe_slot_02", "recipe_slot_03", "schedule", "outputs", "assumption_screen"}
+	if got := harness.prompter.askedSlots(); !reflect.DeepEqual(got, wantAsked) {
+		t.Errorf("asked %v, want exactly %v", got, wantAsked)
 	}
 	saved := harness.savedIntent(t)
 	assumedRecipeSlots := 0

@@ -115,6 +115,50 @@ func CountQuestionEvents(events []types.Event) int {
 	return questionCount
 }
 
+// QuestionIDs lists the question ids of question events, in event order.
+func QuestionIDs(events []types.Event) []string {
+	ids := []string{}
+	for _, event := range events {
+		if event.Type != eventadapters.EventTypeQuestion {
+			continue
+		}
+		var data types.QuestionData
+		if json.Unmarshal(event.Data, &data) != nil || data.QuestionID == "" {
+			continue
+		}
+		ids = append(ids, data.QuestionID)
+	}
+	return ids
+}
+
+// MustAskFindings reports the must_ask slots no question asked and the must_not_ask slots some question asked.
+// A follow-up id such as "inputs.followup" counts for slot "inputs".
+func MustAskFindings(task *benchmodels.BenchTask, events []types.Event) (missed []string, askedNot []string) {
+	if task == nil {
+		return nil, nil
+	}
+	questionIDs := QuestionIDs(events)
+	slotAsked := func(slotID string) bool {
+		for _, questionID := range questionIDs {
+			if questionID == slotID || strings.HasPrefix(questionID, slotID+".") {
+				return true
+			}
+		}
+		return false
+	}
+	for _, slotID := range task.MustAsk {
+		if !slotAsked(slotID) {
+			missed = append(missed, slotID)
+		}
+	}
+	for _, slotID := range task.MustNotAsk {
+		if slotAsked(slotID) {
+			askedNot = append(askedNot, slotID)
+		}
+	}
+	return missed, askedNot
+}
+
 // EventWallTime returns last At minus first At; false when there are no events.
 func EventWallTime(events []types.Event) (time.Duration, bool) {
 	if len(events) == 0 {

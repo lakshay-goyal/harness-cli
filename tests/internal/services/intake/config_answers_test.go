@@ -107,8 +107,11 @@ func TestRunIntakeFromAnAnswersFileTakesOnlyTheFrameworkFromTheConfig(t *testing
 	if frameworkErr != nil || framework != "python" || harness.prompter.askCount("framework") != 0 {
 		t.Fatalf("framework = %q, err = %v, asked %d; want python from the login, never asked", framework, frameworkErr, harness.prompter.askCount("framework"))
 	}
-	if harness.prompter.askCount("schedule") != 1 {
-		t.Errorf("schedule asked %d times, want once: the file decides every other slot", harness.prompter.askCount("schedule"))
+	if intent.Trigger.Every != "daily 09:00" {
+		t.Errorf("trigger = %+v, want daily 09:00 from the answers file", intent.Trigger)
+	}
+	if harness.prompter.askCount("schedule") != 0 {
+		t.Errorf("schedule asked %d times, want 0: the answers file applies before interview", harness.prompter.askCount("schedule"))
 	}
 	wantNotice := "Framework: python (from your login). A framework in the answers file is not used."
 	if !hasNotice(harness.sink.Events, wantNotice) {

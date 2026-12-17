@@ -64,7 +64,7 @@ const (
 	intakeRulesProposeQuestions = "In `prefills`, give a value only for an open slot that the goal states outright, and copy the exact words of the goal into `evidence`. Never pre-fill framework, autonomy, irreversible_actions, owner_timezone, budget or failure_notify. If a source answer must be specific, an input prefills only a URL, feed, search phrase or a named system plus what to read. In `questions`, rewrite each open slot's question so a non-technical person understands it at once: plain everyday words, no jargon, at most 25 words, fitted to this goal, then a short example of a good answer (\"For example: ...\"); keep the meaning. For a follow-up you may give 2 to 4 short `options`."
 	intakeRulesListQuotes       = "List what the user asked for, one ask per line, with an exact quote copied from the goal or an answer. Good example: ask \"email a daily digest\", quote \"email me a digest every day\". Bad example: ask \"send updates\", quote \"high quality updates\" (the words are not in the request)."
 	intakeRulesDraftCriteria    = "Write one check for each listed ask, 1 to 8 criteria. Each one must be checkable: `deterministic` with a number or a yes/no fact, `simulated-clock` for time and schedule behaviour, or `judge` with a `rubric` path such as `rubrics/tone.md`. Return `evidence` as the exact words from the request or an answer. Good example: text \"At most 1 digest is sent per day\", check deterministic, evidence \"email me a digest every day\". Bad example: text \"At most 2 actions per run\", evidence \"email me a digest every day\" (the number 2 is not the user's). Do not use vague words such as \"good\", \"high quality\" or \"engaging\"."
-	intakeRulesRewriteCriteria  = "Rewrite each criterion so the reason no longer applies. Keep its id, its intent and its evidence."
+	intakeRulesRewriteCriteria  = "Rewrite each criterion so the reason no longer applies. Keep its id, its intent, its evidence and its origin."
 )
 
 // The reasons logged when an interviewer call is skipped (never model text, it may hold personal data).
@@ -133,7 +133,7 @@ func (service *intakeService) RunIntake(ctx context.Context, request requests.In
 	}
 	// 7. Start the draft with only the goal and the recipe, then fill in every answer the user already gave in an
 	//    earlier interview, so it is not asked again.
-	intent, progress, err := service.startDraftWithSavedAnswers(start.goal, start.recipe, start.request)
+	intent, progress, err := service.startDraftWithSavedAnswers(start.goal, start.recipe, start.request, prompter)
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +222,7 @@ func (service *intakeService) prepareIntakePhase() error {
 // startDraftWithSavedAnswers starts the draft and the interview's progress, then reuses the saved answers. Answers
 // the user asked to forget, and answers that no longer fit their slot, are asked again. A run answered from an
 // --answers file neither reads nor writes the saved answers, so the file alone decides.
-func (service *intakeService) startDraftWithSavedAnswers(goal string, recipe *intakemodels.Recipe, request requests.IntakeRequest) (*intakemodels.IntentContract, *intakeProgress, error) {
+func (service *intakeService) startDraftWithSavedAnswers(goal string, recipe *intakemodels.Recipe, request requests.IntakeRequest, prompter types.Prompter) (*intakemodels.IntentContract, *intakeProgress, error) {
 	intent := &intakemodels.IntentContract{SchemaVersion: intakemodels.CurrentIntentSchemaVersion, Goal: goal, RecipeID: intakeRecipeID(recipe)}
 	progress, err := service.newIntakeProgress()
 	if err != nil {
@@ -237,6 +237,11 @@ func (service *intakeService) startDraftWithSavedAnswers(goal string, recipe *in
 	// and must not be asked again or overridden by an older saved answer.
 	if err := service.applyConfigAnswers(intent, recipe, request, progress); err != nil {
 		return nil, nil, err
+	}
+	if request.AnswersFlagGiven {
+		if err := service.applyAnswersFileValues(intent, recipe, request, prompter); err != nil {
+			return nil, nil, err
+		}
 	}
 	if err := service.reuseSavedAnswers(intent, recipe, request.ForgetAnswers, progress); err != nil {
 		return nil, nil, err
@@ -643,9 +648,10 @@ func (service *intakeService) askSpecificityFollowUp(ctx context.Context, intent
 		return err
 	}
 	values := intakeAnswerValues(followUp, answer)
+	answer.QuestionID = slot.ID
 	if IsSpecificValue(slot.Specific, firstAnswerText(values)) {
 		if rejectionReason := service.applyAcceptedAnswer(intent, slot, answer); rejectionReason == "" {
-			return service.rememberSlotAnswer(intent, slot.ID, originalQuestion, answer, progress)
+			return service.rememberSlotAnswer(intent, slot.ID, followUp, answer, progress)
 		}
 	}
 	upsertUnresolvedAssumption(intent, slot.ID, firstAnswerText(values))
@@ -1208,11 +1214,13 @@ type intakeRewriteCriteriaData struct {
 
 // intakeUntestableCriterionData is one criterion to rewrite, with why it cannot be tested.
 type intakeUntestableCriterionData struct {
-	ID     string `json:"id"`
-	Text   string `json:"text"`
-	Check  string `json:"check"`
-	Rubric string `json:"rubric"`
-	Reason string `json:"reason"`
+	ID       string `json:"id"`
+	Text     string `json:"text"`
+	Check    string `json:"check"`
+	Rubric   string `json:"rubric"`
+	Evidence string `json:"evidence,omitempty"`
+	Origin   string `json:"origin,omitempty"`
+	Reason   string `json:"reason"`
 }
 
 // draftCriteria drafts success criteria in two short calls: exact requested quotes, then one check each. It keeps
@@ -1346,7 +1354,8 @@ func buildIntakeRewriteData(intent *intakemodels.IntentContract, untestableCrite
 				continue
 			}
 			data.Criteria = append(data.Criteria, intakeUntestableCriterionData{
-				ID: criterion.ID, Text: criterion.Text, Check: criterion.Check, Rubric: criterion.Rubric, Reason: untestable.Reason,
+				ID: criterion.ID, Text: criterion.Text, Check: criterion.Check, Rubric: criterion.Rubric,
+				Evidence: criterion.Evidence, Origin: criterion.Origin, Reason: untestable.Reason,
 			})
 		}
 	}
@@ -1366,6 +1375,9 @@ func (service *intakeService) replaceRewrittenCriteria(intent *intakemodels.Inte
 		original := findCriterionByID(intent.SuccessCriteria, rewrite.ID)
 		criterion, isAccepted := service.acceptCriterion(rewrite, intent, &original)
 		if !isAccepted {
+			continue
+		}
+		if criterion.Origin == intakemodels.CriterionOriginForge && original.Origin != intakemodels.CriterionOriginForge {
 			continue
 		}
 		for index := range intent.SuccessCriteria {
@@ -1682,6 +1694,69 @@ type slotAnswerPeeker interface {
 	AnswerForSlot(slotID string) ([]string, bool)
 }
 
+// applyAnswersFileValues applies every answer an --answers file gives for a still-open slot before Forge derives
+// defaults or assumes accounts. A value that no longer fits its slot is left for the normal interview; an unknown
+// framework is refused.
+func (service *intakeService) applyAnswersFileValues(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, request requests.IntakeRequest, prompter types.Prompter) error {
+	peeker, canPeek := prompter.(slotAnswerPeeker)
+	if !canPeek {
+		return nil
+	}
+	for _, state := range service.interviewStates(intent, recipe) {
+		if state.Filled {
+			continue
+		}
+		slot := state.Slot
+		values, found := peeker.AnswerForSlot(slot.ID)
+		if !found || len(values) == 0 {
+			continue
+		}
+		values, err := answersFileValuesForSlot(slot, values)
+		if err != nil {
+			return err
+		}
+		replayQuestion := sharedmodels.Question{ID: slot.ID, Slot: slot.ID, Default: slot.Default}
+		answer := sharedmodels.Answer{QuestionID: slot.ID, Values: values}
+		if rejection := service.acceptAnswer(intent, slot, replayQuestion, answer); rejection != "" {
+			service.logger.Info("an answers file value no longer fits its slot; asking again", "slot", slot.ID)
+		}
+	}
+	if _, found := FindAssumption(intent, "nothing_new"); !found {
+		if values, hasAnswer := peeker.AnswerForSlot("nothing_new"); hasAnswer && len(values) > 0 && !IsBlank(values[0]) {
+			upsertAssumption(intent, "nothing_new", strings.TrimSpace(values[0]), false)
+		}
+	}
+	return nil
+}
+
+// answersFileValuesForSlot trims an --answers value, checks a framework name and matches slot options ignoring case.
+func answersFileValuesForSlot(slot intakemodels.RecipeSlot, values []string) ([]string, error) {
+	cleanedValues := []string{}
+	for _, value := range values {
+		cleaned := strings.TrimSpace(value)
+		if cleaned == "" {
+			continue
+		}
+		if slot.ID == intakemodels.FrameworkSlot {
+			framework, err := knownFramework(cleaned)
+			if err != nil {
+				return nil, err
+			}
+			cleaned = framework
+		}
+		if len(slot.Options) > 0 {
+			for _, option := range slot.Options {
+				if strings.EqualFold(option, cleaned) {
+					cleaned = option
+					break
+				}
+			}
+		}
+		cleanedValues = append(cleanedValues, cleaned)
+	}
+	return cleanedValues, nil
+}
+
 // applyDerivedAssumptions fills ask-never slots and clear values Go can derive, all recorded as assumed.
 func (service *intakeService) applyDerivedAssumptions(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, request requests.IntakeRequest, prompter types.Prompter) error {
 	states := service.interviewStates(intent, recipe)
@@ -1872,6 +1947,9 @@ func (service *intakeService) applyContradictionAnswer(intent *intakemodels.Inte
 			upsertAssumption(intent, "autonomy", "L3", false)
 		}
 	case "contradiction.recipient_only_me":
+		if value == "only_me" {
+			upsertAssumption(intent, "outputs", "me", false)
+		}
 		if value == "allow" {
 			service.allowRecipientOutsideOnlyMe(intent)
 		}
@@ -1915,7 +1993,7 @@ func (service *intakeService) askAssumptionScreen(ctx context.Context, intent *i
 	}
 	lines := []string{}
 	for _, assumption := range intent.Assumptions {
-		if assumption.Assumed && !assumption.Unresolved {
+		if assumption.Assumed && !assumption.Unresolved && assumption.Slot != intakemodels.FrameworkSlot {
 			lines = append(lines, assumption.Slot+" = "+assumption.Value)
 		}
 	}
@@ -1943,6 +2021,10 @@ func (service *intakeService) applyAssumptionScreenAnswer(ctx context.Context, i
 		return nil
 	}
 	slotID := cleanSlotName(strings.TrimSpace(strings.TrimPrefix(normalized, "change ")))
+	if slotID == intakemodels.FrameworkSlot {
+		service.logger.Info("assumption screen cannot change the framework")
+		return nil
+	}
 	states := service.interviewStates(intent, recipe)
 	for _, state := range states {
 		if state.Slot.ID != slotID {

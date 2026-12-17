@@ -79,7 +79,7 @@ func TestRunIntakeRewritesVagueCriteriaUntilTestable(t *testing.T) {
 		intakeTestCriterion{ID: "SC2", Text: "posts are engaging", Check: "deterministic", Evidence: "posts are engaging"},
 	)))
 	harness.core.script(intakeTestTaskRewrite, intakeReply(intakeCriteriaJSON(
-		intakeTestCriterion{ID: "SC2", Text: "Each post gets at least 5 likes within 24 hours", Check: "deterministic", Evidence: "posts are engaging"},
+		intakeTestCriterion{ID: "SC2", Text: "Each post gets at least 5 likes from readers", Check: "deterministic", Evidence: "At most 5 posts are published per day"},
 		intakeTestCriterion{ID: "SC1", Text: "A foreign rewrite that must be ignored", Check: "deterministic", Evidence: intakeTestGoodCriterion},
 	)))
 
@@ -108,7 +108,7 @@ func TestRunIntakeRewritesVagueCriteriaUntilTestable(t *testing.T) {
 	}
 	expected := []string{
 		"SC1|deterministic||" + intakeTestGoodCriterion,
-		"SC2|deterministic||Each post gets at least 5 likes within 24 hours",
+		"SC2|deterministic||Each post gets at least 5 likes from readers",
 	}
 	if saved := intakeSavedCriteria(harness.savedIntent(t)); !reflect.DeepEqual(saved, expected) {
 		t.Errorf("expected %v, got %v", expected, saved)

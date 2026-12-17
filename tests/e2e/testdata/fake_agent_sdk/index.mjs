@@ -9,9 +9,12 @@ const pageReadTokens = 200;
 const answers = [
   ["Classify this automation request.", { decision: "allow", category: "none", regulated_domain: "none", reasons: ["A personal weather summary."] }],
   ["Task: propose_questions.", { prefills: [], questions: [] }],
+  ["Task: list_criteria_quotes.", { quotes: [
+    { ask: "write a short weather summary every morning", quote: "Summarise the Berlin weather forecast for me every morning" },
+  ] }],
   ["Task: draft_criteria.", { criteria: [
-    { id: "SC1", text: "At most 1 weather summary is written per day", check: "deterministic" },
-    { id: "SC2", text: "The summary is written by 07:30 in the owner time zone", check: "simulated-clock" },
+    { id: "SC1", text: "At most 1 weather summary is written per day", check: "deterministic", evidence: "every morning" },
+    { id: "SC2", text: "The summary is written in the owner time zone", check: "simulated-clock", evidence: "every morning" },
   ] }],
 ];
 
