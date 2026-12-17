@@ -31,11 +31,12 @@ func (inner *reportCommandFakeInner) RenderReportFile(types.ReportRenderOptions)
 
 type reportChainChangeService struct {
 	*testutil.FakeFrameworkChangeService
-	chain intake.FrameworkChainReport
+	chain    intake.FrameworkChainReport
+	chainErr error
 }
 
 func (service *reportChainChangeService) FrameworkChain() (intake.FrameworkChainReport, error) {
-	return service.chain, nil
+	return service.chain, service.chainErr
 }
 
 // S01-070, S01-138: the report stage is checked at its start and at its end, and adds the chain of saved checks.
@@ -72,5 +73,19 @@ func TestAMismatchedReportWritesNothing(t *testing.T) {
 	var mismatch *sharederrors.ErrFrameworkMismatch
 	if !errors.As(err, &mismatch) {
 		t.Errorf("err = %v, want the framework mismatch", err)
+	}
+}
+
+// A chain error is returned, not swallowed, so the report command never exits 0 without its chain.
+func TestAReportChainErrorIsReturned(t *testing.T) {
+	inner := &reportCommandFakeInner{}
+	chainErr := errors.New("the event log cannot be read")
+	changeService := &reportChainChangeService{FakeFrameworkChangeService: &testutil.FakeFrameworkChangeService{}, chainErr: chainErr}
+	service := monitor.NewGuardedReportRenderService(inner, changeService)
+
+	_, err := service.RenderReportFile(types.ReportRenderOptions{})
+
+	if !errors.Is(err, chainErr) {
+		t.Errorf("err = %v, want the chain error", err)
 	}
 }

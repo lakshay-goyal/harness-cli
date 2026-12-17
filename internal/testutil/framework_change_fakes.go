@@ -22,6 +22,8 @@ type FakeFrameworkChangeService struct {
 	DeployedFrameworks []string
 	// GuardCalls are the calls of GuardFrameworkMatches as "<stage> <moment>", in order (slice 5).
 	GuardCalls []string
+	// ContinueCalls are the stages checked by ContinueFrameworkStage, in order.
+	ContinueCalls []string
 	// GuardErrors holds the error GuardFrameworkMatches returns for a "<stage> <moment>" key (slice 5).
 	GuardErrors map[string]error
 }
@@ -71,7 +73,16 @@ func (service *FakeFrameworkChangeService) GuardFrameworkMatches(ctx context.Con
 	return service.CheckSpecTarget()
 }
 
-// ContinueFrameworkStage records the check like GuardFrameworkMatches and lets the same errors stop the phase.
+// ContinueFrameworkStage records a continuation check without adding a start GuardCalls entry, and lets the same
+// errors stop the phase.
 func (service *FakeFrameworkChangeService) ContinueFrameworkStage(ctx context.Context, prompter types.Prompter, stage string) error {
-	return service.GuardFrameworkMatches(ctx, prompter, stage, "start")
+	service.ContinueCalls = append(service.ContinueCalls, stage)
+	key := stage + " start"
+	if err := service.GuardErrors[key]; err != nil {
+		return err
+	}
+	if err := service.CheckFrameworkBeforeStage(ctx, prompter); err != nil {
+		return err
+	}
+	return service.CheckSpecTarget()
 }

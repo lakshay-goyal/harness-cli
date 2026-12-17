@@ -119,6 +119,15 @@ func guardDesignUsesFramework(spec *designmodels.WorkflowSpec, intent *intakemod
 	return designerrors.NewErrDesignWithoutAIStep(framework)
 }
 
+// guardPickStart checks the framework before a pick: a fresh pick saves its start check, a pick of a phase that is
+// already running is a continuation and saves no second start event.
+func (service *DesignServiceImpl) guardPickStart(ctx context.Context, guardStart bool) error {
+	if guardStart {
+		return service.guardDesignFramework(ctx, intake.FrameworkCheckStart)
+	}
+	return service.frameworkChangeService.ContinueFrameworkStage(ctx, nil, intake.FrameworkStageDesign)
+}
+
 // startDesignPhase checks the framework and then starts or resumes the design phase.
 func (service *DesignServiceImpl) startDesignPhase(ctx context.Context) error {
 	if err := service.guardDesignFramework(ctx, intake.FrameworkCheckStart); err != nil {
