@@ -108,6 +108,11 @@ Example `agent.event` line:
 {"jsonrpc":"2.0","method":"agent.event","params":{"run_id":"run-20261128T090000-a1b2c3","event":{"at":"2026-11-28T09:00:01Z","run_id":"run-20261128T090000-a1b2c3","type":"assistant_text","data":{"text":"Reading the spec."}}}}
 ```
 
+A text of an `assistant_text` or `tool_result` event is cut to 8 192 characters plus `…[truncated]` in `text`.
+When it was cut, the same event also carries `full_text` with the whole text, once, up to 256 KiB of UTF-8 (the
+largest text that still fits in one protocol line of 8 MiB even when every byte is escaped). Above that limit the
+sidecar sends `text_too_long: true` instead of `full_text`; Forge then saves no full text and keeps the cut `text`.
+
 ## 3. Error codes (`error_codes.json`)
 
 | code | name | Go error (`internal/apperrors/sidecar_errors.go`) | exit |

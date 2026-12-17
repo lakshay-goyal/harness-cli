@@ -380,6 +380,7 @@ type RepositorySet struct {
 	savedAnswersRepository  types.SavedAnswersRepository
 	specRepository          types.SpecRepository
 	eventRepository         types.EventRepository
+	eventTextRepository     types.EventTextRepository
 	sessionRepository       types.SessionRepository
 	profileRepository       types.ProfileRepository
 	// Wave 2: research uses the .forge store, recipes are embedded, locks use the project store.
@@ -433,6 +434,7 @@ func NewRepositorySet(forgeFileStore types.FileStore, projectFileStore types.Fil
 		savedAnswersRepository:  intakerepositories.NewSavedAnswersRepository(forgeFileStore),
 		specRepository:          designrepositories.NewSpecRepository(forgeFileStore),
 		eventRepository:         sharedrepositories.NewEventRepository(forgeFileStore),
+		eventTextRepository:     sharedrepositories.NewEventTextRepository(forgeFileStore),
 		sessionRepository:       sharedrepositories.NewSessionRepository(forgeFileStore),
 		profileRepository:       sharedrepositories.NewProfileRepository(forgeFileStore, assets.ProfileFiles),
 
@@ -596,7 +598,7 @@ func addEventLogService(application *App, builtRepositories RepositorySet) error
 	application.EventRunID = eventRunID
 	eventLogService := shared.NewEventLogService(builtRepositories.eventRepository,
 		builtRepositories.sessionRepository, application.buildCostRecorder, scannerEventRedactor{scanner: application.SecretScanner},
-		application.Logger, application.CurrentTime)
+		builtRepositories.eventTextRepository, application.Logger, application.CurrentTime)
 	// Every later service writes through the observed log, so the agent's TUI can show their progress (ADR 0009).
 	application.EventObserver = shared.NewObservedEventLogService(eventLogService, scannerEventRedactor{scanner: application.SecretScanner})
 	application.EventLogService = application.EventObserver
@@ -1100,6 +1102,7 @@ func addSimulationService(application *App, builtRepositories RepositorySet, pro
 		PhaseService: application.PhaseService, SpecService: application.SpecService,
 		IntentService: application.IntentService, SimulationRepository: builtRepositories.simulationRepository,
 		NodeRunner: application.NodeRunner, SecretEnvFileService: application.SecretEnvFileService,
+		EventSink: application.EventLogService, EventRunID: application.eventRunID,
 	}, types.SimulationSettings{ProjectDirectory: projectDirectory, StateDirectory: forgeDirectory,
 		RandomSource: rand.Reader, NodeCommand: application.NodeConfig.Command}, application.Logger, application.CurrentTime)
 }
@@ -1126,7 +1129,7 @@ func addBuildService(application *App, builtRepositories RepositorySet, projectD
 		IntentService: application.IntentService, ProfileService: application.ProfileService,
 		CompileService: application.CompileService, TestGenerationService: application.TestGenerationService,
 		L1RunnerService: application.L1RunnerService, CoreAdapter: application.CoreAdapter,
-		EventSink: application.EventLogService, ProjectFileStore: application.ProjectFileStore,
+		EventSink: application.EventLogService, EventRunID: application.eventRunID, ProjectFileStore: application.ProjectFileStore,
 		DeploymentRepository: builtRepositories.deploymentRepository, ExportService: exportService,
 		SecretEnvFileService: application.SecretEnvFileService,
 	}, buildSettings, application.Logger, application.CurrentTime)
@@ -1320,7 +1323,8 @@ func newVerifyDependencies(application *App, builtRepositories RepositorySet,
 		HTMLWriter:             ReportPageWriter{RenderService: application.ReportRenderService},
 		AgentEvalRunner:        agentEvalRunner, // nil when the sidecar settings are bad
 		FrameworkChangeService: application.FrameworkChangeService,
-		Clock:                  application.CurrentTime, Logger: application.Logger,
+		EventSink:              application.EventLogService, EventRunID: application.eventRunID,
+		Clock: application.CurrentTime, Logger: application.Logger,
 	}
 }
 

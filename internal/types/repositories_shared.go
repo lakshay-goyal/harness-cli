@@ -48,6 +48,12 @@ type EventRepository interface {
 	FindLastSequence() (int64, error)
 }
 
+// EventTextRepository saves the full text of a long event once per run and hash.
+type EventTextRepository interface {
+	// SaveEventText writes runs/<run-id>/texts/<hash>.txt with the cleaned full text.
+	SaveEventText(runID string, hash string, text string) error
+}
+
 // CredentialsRepository saves and loads .forge/credentials.json.
 type CredentialsRepository interface {
 	// SaveCredentials makes sure git ignores the file, then writes it so only the owner can read it.

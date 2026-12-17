@@ -100,7 +100,7 @@ func choosePromotionPrompter(command *cobra.Command, answersPath string, printAs
 	if printAsJSON {
 		questionOutput = command.ErrOrStderr()
 	}
-	return sharedcommands.NewTerminalPrompter(command.InOrStdin(), questionOutput), nil
+	return sharedcommands.NewTerminalPrompter(command.Context(), command.InOrStdin(), questionOutput), nil
 }
 
 // printPromotionText prints one line per item. The last line always prints.
