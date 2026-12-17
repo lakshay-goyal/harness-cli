@@ -14,3 +14,11 @@ Copies and probes: `/private/tmp/claude-501/s/280198371554/scratchpad/review-03-
 | R07 | minor | `S44-l3-simulation-service.md:53,61` | Rules are missing: moved window, D57, faults off, count comparison, hiding starts | Add |
 | R08 | minor | cut after a backslash, in an emoji, in `ä` form | A start can be left over. Very rare | Note in the helper's comment |
 | R09 | minor | `simulation_service_test.go:518` | `if testCase.name == ...` | A `request` field in the table: `SimulateRequest{Window: "1h", ExplicitWindow: true, Seed: 1}` |
+
+## Re-check of c7f95ceb: R01 to R03 and R05 closed, 1 new major, 1 minor to fix
+
+| Id | Severity | Place | Problem | Fix |
+|---|---|---|---|---|
+| N01 | major | `live_probe_service.go:171`, `simulation_service.go:502-511,690-692`, `secret_hiding_reader.go:48-51` | `HideSecrets` also masks names that nobody cut: with the value `github_pat_...`, the connector `github` is masked, the probe fails with `bad_report`, and `read_sheets` becomes `read_[REDACTED]` | Complete texts (JSON before parsing, names, codes, keys): `RedactSecretValues` only. Texts that can be cut: `HideSecrets`. A start of only lower-case letters is an ordinary word and stays (D72) |
+| N02 | minor | `run_simulation.ts:658` | "(caused by: ...)" comes after the cut, so a key start is no longer at the end | Fault text first, cut message last |
+| N03 | minor | a step that wraps the deliberate stop in its own error | Fails with exit 4. Rare, documented in S44 | Accepted |
