@@ -17,3 +17,15 @@ Small test gap: removing the `waitLimit/2` cap on one request (`generation_cost_
 
 Not checked: `make verify`, lint and the full suites, live calls, Linux, Windows, real managed settings, and which settings
 reach the child process (taken from the author's measurement).
+
+## Round 2 (08284582)
+
+0 blockers, 0 majors, 1 new minor. F01 to F07 are closed, R1 to R3 are right under D98 and D100, the new field agrees in
+the schema, both hosts and Go, and 40 shutdowns per host under constant signals all ended with exit 0 and their answer.
+
+| id | severity | path:line | what happens | smallest fix |
+|---|---|---|---|---|
+| F08 | minor | `sidecars/python/forge_sidecar/telemetry_receiver.py:106` | An export that is reset or stalls for 5 s halfway does not mark the run; if the SDK does not send it again, a Python run is called exact without its helper cost. TypeScript marks the reset case | Catch `OSError` around `read_body()`, set the flag, raise again; test rows for reset and stall |
+
+Older than this slice: the Node host exits 1 with an uncaught `EPIPE` when its stdout reader leaves while the pipe is full.
+Not checked: `make verify`, lint, e2e, full sidecar suites, live calls, Linux, Windows.
