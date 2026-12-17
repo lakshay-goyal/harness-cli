@@ -34,9 +34,9 @@ func UpgradeClaims(data []byte) ([]byte, error) {
 
 // UpgradeClaimLine turns one version-1 claim JSON line into version 2, moving "claim" into "fact".
 func UpgradeClaimLine(line []byte) ([]byte, error) {
-	claimMap, migratable, err := readMigratableJSONObject(line, claimSchemaVersionV1)
-	if err != nil || !migratable {
-		return line, err
+	claimMap, migratable := readMigratableJSONObject(line, claimSchemaVersionV1)
+	if !migratable {
+		return line, nil
 	}
 	migrateClaimMap(claimMap)
 	return encodeCompactJSON(claimMap)
@@ -44,9 +44,9 @@ func UpgradeClaimLine(line []byte) ([]byte, error) {
 
 // UpgradeFacetOutput turns a version-1 staged facet output into version 2 with migrated claims.
 func UpgradeFacetOutput(data []byte) ([]byte, error) {
-	outputMap, migratable, err := readMigratableJSONObject(data, facetOutputSchemaVersionV1)
-	if err != nil || !migratable {
-		return data, err
+	outputMap, migratable := readMigratableJSONObject(data, facetOutputSchemaVersionV1)
+	if !migratable {
+		return data, nil
 	}
 	if claims, ok := outputMap["claims"].([]any); ok {
 		for _, claim := range claims {
@@ -60,20 +60,20 @@ func UpgradeFacetOutput(data []byte) ([]byte, error) {
 }
 
 // readMigratableJSONObject reads one JSON object and says whether its schema_version is at most oldVersion.
-func readMigratableJSONObject(data []byte, oldVersion int) (map[string]any, bool, error) {
+func readMigratableJSONObject(data []byte, oldVersion int) (map[string]any, bool) {
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
-		return nil, false, nil
+		return nil, false
 	}
 	var object map[string]any
 	if err := json.Unmarshal(trimmed, &object); err != nil {
-		return nil, false, nil // let the repository report the exact corrupt JSON
+		return nil, false // let the repository report the exact corrupt JSON
 	}
 	version, ok := storedSchemaVersion(object)
 	if !ok || version > oldVersion {
-		return object, false, nil
+		return object, false
 	}
-	return object, true, nil
+	return object, true
 }
 
 // storedSchemaVersion returns a whole non-negative schema_version, or false when it is missing, null or invalid.

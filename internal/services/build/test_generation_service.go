@@ -149,7 +149,7 @@ func (service *testGenerationService) generateNodeTests(spec *designmodels.Workf
 		return nil, service.logWriteFailure(err)
 	}
 	// 3. Build one plan per node that has a generator, the workflow trigger plan, and the fixture stubs.
-	nodePlans, stubs := service.buildNodePlans(spec, allowCheckModel, context.Background())
+	nodePlans, stubs := service.buildNodePlans(context.Background(), spec, allowCheckModel)
 	// 4. Render every test file and copy the support modules, all in memory.
 	renderedFiles, err := service.renderNodeTestFiles(nodePlans, spec)
 	if err != nil {
@@ -189,29 +189,40 @@ func (service *testGenerationService) RefreshCheckExamples(ctx context.Context, 
 		if node.ID != nodeID || node.Kind != designmodels.NodeKindCheck {
 			continue
 		}
-		options := service.checkExampleOptions()
-		plan, stubs := buildCheckPlan(node, spec, options, ctx)
-		if ctx != nil && ctx.Err() != nil {
-			return builderrors.NewErrBuildCancelled(ctx.Err())
-		}
-		templateRoot := assets.NodeTestTemplateDirectory + "/" + nodeTestKindsFolder + "/" + plan.Kind
-		renderedFiles, err := service.renderPlan(templateRoot, plan.NodeID, plan)
-		if err != nil {
-			return err
-		}
-		if err := compiletarget.GuardOneSourcePerOutputPath(renderedFiles); err != nil {
-			return err
-		}
-		fixturePlan, err := prepareFixtureWrites(stubs, out)
-		if err != nil {
-			return service.logWriteFailure(err)
-		}
-		if err := writeNodeTestFiles(renderedFiles, fixturePlan.writes, out); err != nil {
-			return service.logWriteFailure(err)
-		}
-		return nil
+		return service.refreshCheckNodeExamples(ctx, node, spec, out)
 	}
 	return nil
+}
+
+// refreshCheckNodeExamples rebuilds and writes one check node's test file and fixture files.
+func (service *testGenerationService) refreshCheckNodeExamples(ctx context.Context, node designmodels.SpecNode,
+	spec *designmodels.WorkflowSpec, out types.FileStore) error {
+	options := service.checkExampleOptions()
+	plan, stubs := buildCheckPlan(ctx, node, spec, options)
+	if ctx != nil && ctx.Err() != nil {
+		return builderrors.NewErrBuildCancelled(ctx.Err())
+	}
+	renderedFiles, err := service.renderCheckPlan(plan)
+	if err != nil {
+		return err
+	}
+	if err := compiletarget.GuardOneSourcePerOutputPath(renderedFiles); err != nil {
+		return err
+	}
+	fixturePlan, err := prepareFixtureWrites(stubs, out)
+	if err != nil {
+		return service.logWriteFailure(err)
+	}
+	if err := writeNodeTestFiles(renderedFiles, fixturePlan.writes, out); err != nil {
+		return service.logWriteFailure(err)
+	}
+	return nil
+}
+
+// renderCheckPlan renders one check plan with its kind's template.
+func (service *testGenerationService) renderCheckPlan(plan types.NodeTestPlan) ([]types.RenderedFile, error) {
+	templateRoot := assets.NodeTestTemplateDirectory + "/" + nodeTestKindsFolder + "/" + plan.Kind
+	return service.renderPlan(templateRoot, plan.NodeID, plan)
 }
 
 // sortedStrings returns a sorted copy of texts.
@@ -267,7 +278,7 @@ func readCompiledTriggerZone(out types.FileStore) (string, error) {
 
 // buildNodePlans runs the generator of every node kind that has one, in spec node order, and collects the stubs.
 // Nodes without a generator (llm, agent, branch, unknown kinds) get nothing (R02, §8).
-func (service *testGenerationService) buildNodePlans(spec *designmodels.WorkflowSpec, allowCheckModel bool, ctx context.Context) ([]types.NodeTestPlan, []types.FixtureStub) {
+func (service *testGenerationService) buildNodePlans(ctx context.Context, spec *designmodels.WorkflowSpec, allowCheckModel bool) ([]types.NodeTestPlan, []types.FixtureStub) {
 	plans := []types.NodeTestPlan{}
 	stubs := []types.FixtureStub{}
 	for _, node := range spec.Nodes {
@@ -276,7 +287,7 @@ func (service *testGenerationService) buildNodePlans(spec *designmodels.Workflow
 			if !allowCheckModel {
 				options.core = nil
 			}
-			plan, nodeStubs := buildCheckPlan(node, spec, options, ctx)
+			plan, nodeStubs := buildCheckPlan(ctx, node, spec, options)
 			plans = append(plans, plan)
 			stubs = append(stubs, nodeStubs...)
 			continue
@@ -394,35 +405,48 @@ func prepareFixtureWrites(stubs []types.FixtureStub, out types.FileStore) (fixtu
 	plan := fixtureWritePlan{writes: map[string][]byte{}}
 	seenKept := map[string]bool{}
 	for _, stub := range stubs {
-		exists, err := out.FileExists(stub.Path)
-		if err != nil {
-			return fixtureWritePlan{}, builderrors.NewErrWritingCompiledProject(stub.Path, err)
-		}
-		if !exists {
-			plan.writes[stub.Path] = stub.Content
-			continue
-		}
-		existing, err := out.ReadFile(stub.Path)
-		if err != nil {
-			return fixtureWritePlan{}, builderrors.NewErrWritingCompiledProject(stub.Path, err)
-		}
-		if shouldRegenerateFixture(stub, existing) {
-			plan.writes[stub.Path] = stub.Content
-			continue
-		}
-		if !seenKept[stub.Path] {
-			seenKept[stub.Path] = true
-			plan.keptPaths = append(plan.keptPaths, stub.Path)
-		}
-		if !stub.Generated || isLegacyFixtureStub(existing) {
-			plan.oldStubPaths = append(plan.oldStubPaths, stub.Path)
-			continue
-		}
-		if !isGeneratedFixture(existing) {
-			plan.personEditedPaths = append(plan.personEditedPaths, stub.Path)
+		if err := planFixtureWrite(&plan, seenKept, stub, out); err != nil {
+			return fixtureWritePlan{}, err
 		}
 	}
 	return plan, nil
+}
+
+// planFixtureWrite decides one fixture stub: write it, or keep the existing file and note its kind.
+func planFixtureWrite(plan *fixtureWritePlan, seenKept map[string]bool, stub types.FixtureStub, out types.FileStore) error {
+	exists, err := out.FileExists(stub.Path)
+	if err != nil {
+		return builderrors.NewErrWritingCompiledProject(stub.Path, err)
+	}
+	if !exists {
+		plan.writes[stub.Path] = stub.Content
+		return nil
+	}
+	existing, err := out.ReadFile(stub.Path)
+	if err != nil {
+		return builderrors.NewErrWritingCompiledProject(stub.Path, err)
+	}
+	if shouldRegenerateFixture(stub, existing) {
+		plan.writes[stub.Path] = stub.Content
+		return nil
+	}
+	if !seenKept[stub.Path] {
+		seenKept[stub.Path] = true
+		plan.keptPaths = append(plan.keptPaths, stub.Path)
+	}
+	recordKeptFixture(plan, stub, existing)
+	return nil
+}
+
+// recordKeptFixture notes whether a kept fixture is an old stub or a person-edited generated example.
+func recordKeptFixture(plan *fixtureWritePlan, stub types.FixtureStub, existing []byte) {
+	if !stub.Generated || isLegacyFixtureStub(existing) {
+		plan.oldStubPaths = append(plan.oldStubPaths, stub.Path)
+		return
+	}
+	if !isGeneratedFixture(existing) {
+		plan.personEditedPaths = append(plan.personEditedPaths, stub.Path)
+	}
 }
 
 // isLegacyFixtureStub reports whether existing bytes are an old stub with null inputs and no origin.
@@ -443,7 +467,7 @@ func shouldRegenerateFixture(stub types.FixtureStub, existing []byte) bool {
 	if !stub.Generated || !isGeneratedFixture(existing) {
 		return false
 	}
-	return string(existing) != string(stub.Content)
+	return !bytes.Equal(existing, stub.Content)
 }
 
 // isGeneratedFixture reports whether fixture bytes are valid JSON marked origin generated.
@@ -585,11 +609,6 @@ type mutantFixtureStubFile struct {
 // caseFixtureStub returns the case stub of one node and name (its path is set by the caller).
 func caseFixtureStub(nodeID string, name string) types.FixtureStub {
 	return types.FixtureStub{Content: IndentedStubJSON(caseFixtureStubFile{SchemaVersion: nodeTestPlanSchemaVersion, NodeID: nodeID, Name: name})}
-}
-
-// mutantFixtureStub returns the mutant stub of one node and name (its path is set by the caller).
-func mutantFixtureStub(nodeID string, name string) types.FixtureStub {
-	return types.FixtureStub{Content: IndentedStubJSON(mutantFixtureStubFile{SchemaVersion: nodeTestPlanSchemaVersion, NodeID: nodeID, Name: name})}
 }
 
 // IndentedStubJSON writes a stub as two-space JSON with a trailing newline. A stub holds only ids, names and
@@ -741,7 +760,7 @@ func (generator checkTestGenerator) Kind() string { return designmodels.NodeKind
 
 // BuildPlan resolves cases and mutants and fills their generated examples from the Go sampler.
 func (generator checkTestGenerator) BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (types.NodeTestPlan, []types.FixtureStub) {
-	return buildCheckPlan(node, spec, checkExampleOptions{}, context.Background())
+	return buildCheckPlan(context.Background(), node, spec, checkExampleOptions{})
 }
 
 // humanTestGenerator plans the payload, reject, timeout and approve test; the timeout check runs in TypeScript (R17).

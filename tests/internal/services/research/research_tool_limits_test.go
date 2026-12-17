@@ -19,11 +19,10 @@ import (
 // searchingFacetCore is a fake model that searches for ever until the budget stops it, then never answers until the
 // last turn without tools. It also feeds the budget like the sidecar gate does.
 type searchingFacetCore struct {
-	mutex          sync.Mutex
-	allowedWeb     int
-	requests       []types.AgentRunRequest
-	failLastTurns  map[string]bool
-	lastTurnAnswer string
+	mutex         sync.Mutex
+	allowedWeb    int
+	requests      []types.AgentRunRequest
+	failLastTurns map[string]bool
 }
 
 func (core *searchingFacetCore) Run(_ context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
@@ -188,13 +187,14 @@ func TestResearchResumeContinuesTheSavedToolCount(t *testing.T) {
 	fixture.coreOverride = shared.NewToolLimitCoreAdapter(fake)
 	progress := researchFacetPendingProgress()
 	for index := range progress.Facets {
-		if progress.Facets[index].Facet == researchmodels.ClaimFacetPlatform {
-			progress.Facets[index].Status = researchmodels.FacetStatusRunning
-			progress.Facets[index].Attempts = 1
-			progress.Facets[index].RunID = "run-20261128T090000-ffffff"
-			progress.Facets[index].WebCallsUsed = 2
-			progress.Facets[index].ToolCallsUsed = 2
+		if progress.Facets[index].Facet != researchmodels.ClaimFacetPlatform {
+			continue
 		}
+		progress.Facets[index].Status = researchmodels.FacetStatusRunning
+		progress.Facets[index].Attempts = 1
+		progress.Facets[index].RunID = "run-20261128T090000-ffffff"
+		progress.Facets[index].WebCallsUsed = 2
+		progress.Facets[index].ToolCallsUsed = 2
 	}
 	researchFacetSeedProgress(t, fixture.memoryStore, progress)
 

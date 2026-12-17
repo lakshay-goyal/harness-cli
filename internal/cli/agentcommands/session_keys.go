@@ -410,10 +410,10 @@ func (model *SessionModel) saveLogin(apiKey string, modelID string, framework st
 const loginKeyPurposeLine = "Forge uses this key for its own work and for the AI steps of your workflow."
 
 // handleLoginFinished reports the login, with the saved framework, and switches the session to the saved model.
-func (model *SessionModel) handleLoginFinished(message types.LoginFinishedMessage) tea.Cmd {
+func (model *SessionModel) handleLoginFinished(message types.LoginFinishedMessage) {
 	if message.Err != nil {
 		model.Print(renderErrorLine(model.styles, message.Err.Error()))
-		return nil
+		return
 	}
 	model.LoggedIn = true
 	if message.Model != "" && model.Busy {
@@ -441,7 +441,6 @@ func (model *SessionModel) handleLoginFinished(message types.LoginFinishedMessag
 	if model.Dependencies.SetupCheckService != nil {
 		model.RunSetupCheck()
 	}
-	return nil
 }
 
 // maskAPIKey keeps only the first and last characters of a key.

@@ -97,7 +97,12 @@ func fastBatchVerdict(ids []string, verdict string) types.JudgeResult {
 	for _, id := range ids {
 		items = append(items, item{ID: id, Verdict: verdict, Reason: "checked"})
 	}
-	data, _ := json.Marshal(map[string]any{"verdicts": items})
+	data, err := json.Marshal(struct {
+		Verdicts []item `json:"verdicts"`
+	}{Verdicts: items})
+	if err != nil {
+		panic(err)
+	}
 	return types.JudgeResult{VerdictJSON: data, ModelFamily: "codex"}
 }
 
@@ -382,16 +387,6 @@ func (judge *fastJudge) requestSnapshot() []types.JudgeRequest {
 	judge.mutex.Lock()
 	defer judge.mutex.Unlock()
 	return append([]types.JudgeRequest{}, judge.requests...)
-}
-
-// fastSupportsJudge answers a batch with supports for every requested id and a single request with supports.
-func fastSupportsJudge() *fastJudge {
-	return &fastJudge{answer: func(ctx context.Context, request types.JudgeRequest, callIndex int) (types.JudgeResult, error) {
-		if ids := fastBatchIDs(request); ids != nil {
-			return fastBatchVerdict(ids, "supports"), nil
-		}
-		return fastSingleVerdict("supports"), nil
-	}}
 }
 
 // T4: batches of at most 10 facts, at most 3 concurrent calls, and missing/extra ids retried one by one.

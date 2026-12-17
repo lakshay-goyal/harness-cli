@@ -145,12 +145,6 @@ func buildScriptedRun(request types.AgentRunRequest, entry scriptCoreEntry, entr
 	return buildResultRunWithTools(request, *entry.Result, entry.Events, entry.ToolCalls)
 }
 
-// buildResultRun replays a result entry: its scripted events, then its result.
-// A blank usage model takes the request's model.
-func buildResultRun(request types.AgentRunRequest, scriptedResult types.AgentRunResult, scriptedEvents []scriptEvent) (scriptedRun, error) {
-	return buildResultRunWithTools(request, scriptedResult, scriptedEvents, nil)
-}
-
 // buildResultRunWithTools replays scripted tool calls through the run's ToolBudget, then the scripted events.
 func buildResultRunWithTools(request types.AgentRunRequest, scriptedResult types.AgentRunResult, scriptedEvents []scriptEvent, toolCalls []scriptToolCall) (scriptedRun, error) {
 	result := scriptedResult

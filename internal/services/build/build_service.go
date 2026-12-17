@@ -119,12 +119,7 @@ func (service *buildService) Build(ctx context.Context) (buildmodels.BuildResult
 	run.specHash = compileResult.SpecHash
 	result := newBuildResult(run, compileResult)
 	// 6. Generate every node's L1 tests; a check node's model call waits until its earlier bodies exist.
-	var testFiles []string
-	if preparer, ok := service.testGenerationService.(buildNodeTestPreparer); ok {
-		testFiles, err = preparer.GenerateBuildNodeTests(run.spec, service.projectFileStore)
-	} else {
-		testFiles, err = service.testGenerationService.GenerateNodeTests(run.spec, service.projectFileStore)
-	}
+	testFiles, err := service.generateBuildNodeTests(run.spec)
 	if err != nil {
 		return service.finishBuild(result, err)
 	}
@@ -146,6 +141,14 @@ func (service *buildService) Build(ctx context.Context) (buildmodels.BuildResult
 	}
 	result.GateApproved = true
 	return service.finishBuild(result, nil)
+}
+
+// generateBuildNodeTests writes the first build's tests, keeping the check model call for the refresh.
+func (service *buildService) generateBuildNodeTests(spec *designmodels.WorkflowSpec) ([]string, error) {
+	if preparer, ok := service.testGenerationService.(buildNodeTestPreparer); ok {
+		return preparer.GenerateBuildNodeTests(spec, service.projectFileStore)
+	}
+	return service.testGenerationService.GenerateNodeTests(spec, service.projectFileStore)
 }
 
 // guardBuildRunCanPay runs the checks that must pass before the first paid builder run: every body path is on the
