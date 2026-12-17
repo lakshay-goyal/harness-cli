@@ -25,7 +25,9 @@ const FrameworkChangeQuestionID = "framework_change"
 const FrameworkSigningQuestionID = "framework_sign"
 
 const (
-	frameworkSigningQuestionFormat = "The contract says %[1]s, your settings say %[2]s. Sign for %[2]s?"
+	frameworkSigningQuestionFormat = "The contract says %[1]s, %[3]s %[2]s. Sign for %[2]s?"
+	signingSourceSettings          = "your settings say"
+	signingSourceContractAnswer    = "its own framework answer says"
 	frameworkSigningQuestionWhy    = "With yes, the contract is signed for the framework in your settings. With no, nothing is signed."
 )
 
@@ -413,7 +415,7 @@ func askToSignForFramework(ctx context.Context, prompter types.Prompter, signedF
 
 // askPersonToConfirm asks a yes/no question that only a person can answer yes: without one the answer is no.
 func askPersonToConfirm(ctx context.Context, prompter types.Prompter, question sharedmodels.Question) (bool, error) {
-	if !asksPerson(prompter) {
+	if !AsksPerson(prompter) {
 		return false, nil
 	}
 	answer, err := prompter.Ask(question)
@@ -427,8 +429,8 @@ func askPersonToConfirm(ctx context.Context, prompter types.Prompter, question s
 	return len(answer.Values) == 1 && answer.Values[0] == sharedmodels.ConfirmAnswerYes, nil
 }
 
-// asksPerson reports whether a person reads the prompter's questions. A prompter that does not say so has none.
-func asksPerson(prompter types.Prompter) bool {
+// AsksPerson reports whether a person reads the prompter's questions. A prompter that does not say so has none.
+func AsksPerson(prompter types.Prompter) bool {
 	personPrompter, saysWhoAnswers := prompter.(types.PersonPrompter)
 	return saysWhoAnswers && personPrompter.AsksPerson()
 }

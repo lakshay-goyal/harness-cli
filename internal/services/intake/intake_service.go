@@ -1248,7 +1248,7 @@ func (service *intakeService) writeTargetFromLogin(ctx context.Context, intent *
 	if err != nil {
 		return err
 	}
-	if err := service.confirmFrameworkAtSigning(ctx, intent, framework, request); err != nil {
+	if err := service.confirmFrameworkAtSigning(ctx, intent, framework, isSaved, request); err != nil {
 		return err
 	}
 	setFramework(intent, framework)
@@ -1259,11 +1259,16 @@ func (service *intakeService) writeTargetFromLogin(ctx context.Context, intent *
 }
 
 // confirmFrameworkAtSigning handles a contract that names another framework than the one chosen (D89): a yes the
-// person just gave counts, else the person is asked once; without a person signing is refused, naming both.
-func (service *intakeService) confirmFrameworkAtSigning(ctx context.Context, intent *intakemodels.IntentContract, chosenFramework string, request requests.SignIntentRequest) error {
+// person just gave to this framework counts, else the person is asked once; without a person signing is refused, naming both.
+func (service *intakeService) confirmFrameworkAtSigning(ctx context.Context, intent *intakemodels.IntentContract, chosenFramework string, isSaved bool, request requests.SignIntentRequest) error {
 	contractFramework := contractOwnFramework(intent)
-	if contractFramework == "" || contractFramework == chosenFramework || request.FrameworkConfirmed {
+	if contractFramework == "" || contractFramework == chosenFramework || request.ConfirmedFramework == chosenFramework {
 		return nil
+	}
+	// The chosen framework comes from config.json, or else from the contract's own answer; the text says which.
+	chosenSource := signingSourceSettings
+	if !isSaved {
+		chosenSource = signingSourceContractAnswer
 	}
 	var prompter types.Prompter
 	if request.Prompter != nil {
@@ -1272,7 +1277,7 @@ func (service *intakeService) confirmFrameworkAtSigning(ctx context.Context, int
 	approved, err := askPersonToConfirm(ctx, prompter, sharedmodels.Question{
 		ID:      FrameworkSigningQuestionID,
 		Kind:    sharedmodels.QuestionKindConfirm,
-		Text:    fmt.Sprintf(frameworkSigningQuestionFormat, contractFramework, chosenFramework),
+		Text:    fmt.Sprintf(frameworkSigningQuestionFormat, contractFramework, chosenFramework, chosenSource),
 		Why:     frameworkSigningQuestionWhy,
 		Default: sharedmodels.ConfirmAnswerNo,
 	})
@@ -1280,7 +1285,7 @@ func (service *intakeService) confirmFrameworkAtSigning(ctx context.Context, int
 		return err
 	}
 	if !approved {
-		return sharederrors.NewErrSigningFrameworkDiffers(contractFramework, chosenFramework)
+		return sharederrors.NewErrSigningFrameworkDiffers(contractFramework, chosenFramework, chosenSource)
 	}
 	return nil
 }
