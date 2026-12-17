@@ -7,17 +7,20 @@ import { dirname, join } from "node:path";
 import { hasTelemetryName } from "../../src/telemetry_settings.ts";
 import type { PolicyPlaces } from "../../src/telemetry_settings.ts";
 
-// FakeSettings are the places of one test. Every path is inside root.
-export type FakeSettings = { root: string; environment: { HOME: string }; places: PolicyPlaces; write: (path: string, text: string) => void; remove: () => void };
+// forgeProvider is what Forge gives a host (openrouteradapters.SidecarEnvironment): its own address and the user's key.
+export const forgeProvider = { ANTHROPIC_BASE_URL: "https://openrouter.ai/api", ANTHROPIC_AUTH_TOKEN: "test-key", ANTHROPIC_API_KEY: "", CLAUDE_CODE_USE_BEDROCK: "", CLAUDE_CODE_USE_VERTEX: "" };
 
-// useCleanEnvironment gives this test file a user without settings, telemetry or a proxy, so its results do not depend on
-// the computer. Node runs every test file in its own process, so the changed environment stays in that file.
+// FakeSettings are the places of one test, and the environment of a host that Forge started. Every path is inside root.
+export type FakeSettings = { root: string; environment: { HOME: string } & typeof forgeProvider; places: PolicyPlaces; write: (path: string, text: string) => void; remove: () => void };
+
+// useCleanEnvironment gives this test file a user without settings, telemetry or a proxy, and Forge's address with a test
+// key, so its results do not depend on the computer. Node runs every test file in its own process, so the changed environment stays in that file.
 export function useCleanEnvironment(home: string): void {
-  for (const name of Object.keys(process.env).filter((name) => hasTelemetryName([name]))) {
+  for (const name of Object.keys(process.env).filter((name) => hasTelemetryName([name]) || /^ANTHROPIC_|CLAUDE_CODE_/i.test(name))) {
     delete process.env[name];
   }
   delete process.env.CLAUDE_CONFIG_DIR;
-  process.env.HOME = home;
+  Object.assign(process.env, forgeProvider, { HOME: home });
 }
 
 // newFakeSettings makes empty places: an empty home, and no managed settings.
@@ -29,7 +32,7 @@ export function newFakeSettings(): FakeSettings {
   };
   return {
     root,
-    environment: { HOME: join(root, "home") },
+    environment: { ...forgeProvider, HOME: join(root, "home") },
     places: { managedFolder: join(root, "managed"), devicePolicyFolder: join(root, "device") },
     write,
     remove: () => rmSync(root, { recursive: true, force: true }),

@@ -10,7 +10,7 @@ from urllib.parse import urlsplit
 import pytest
 
 from fakes.fake_sdk import FakeAgentSdk, FakeAgentSession, RaiseStep, TelemetryStep, WaitForCancelStep, model_call_messages, result_message
-from fakes.fake_settings import EMPTY_HOME, NO_POLICY, FakeSettings
+from fakes.fake_settings import EMPTY_HOME, FORGE_PROVIDER, NO_POLICY, FakeSettings
 from fakes.fake_telemetry import api_request, post_telemetry, telemetry_body
 from fakes.host_builder import ALLOW_ANSWER, build_test_services, run_params
 from forge_sidecar.agent_runner import run_agent
@@ -29,7 +29,7 @@ TELEMETRY_VARIABLES = [
 
 def start_receiver(variables: dict | None = None) -> TelemetryReceiver | None:
     """Starts a receiver for a user who has the given variables and no settings."""
-    return start_telemetry_receiver({"HOME": EMPTY_HOME, **(variables or {})}, NO_POLICY)
+    return start_telemetry_receiver({**FORGE_PROVIDER, "HOME": EMPTY_HOME, **(variables or {})}, NO_POLICY)
 
 
 def post_in_chunks(environment: dict, parts: list[str]) -> int:
