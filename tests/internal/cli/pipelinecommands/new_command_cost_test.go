@@ -38,3 +38,34 @@ func TestNewCommandMarksAnEstimateAndAnUnknownCostWithoutTokens(t *testing.T) {
 		t.Errorf("expected %q in\n%s", expected, result.Stdout)
 	}
 }
+
+// D97: Codex calls have no price, so the line names them the way /cost does and never says $0.00 for them alone.
+// Scripted judges count nowhere, so a phase with only those really costs $0.00.
+func TestNewCommandShowsCodexCallsInsteadOfZeroDollars(t *testing.T) {
+	testCases := []struct {
+		name     string
+		data     pipelinemodels.PipelineStepData
+		expected string
+	}{
+		{"only Codex calls", pipelinemodels.PipelineStepData{PhaseCodexCalls: 14, PhaseCodexTokens: 230000, TotalCodexCalls: 15, TotalCodexTokens: 231000},
+			"phase Codex: 14 calls, 230,000 tokens, no price · total Codex: 15 calls, 231,000 tokens, no price\n"},
+		{"dollars and Codex calls", pipelinemodels.PipelineStepData{PhaseCostUSD: 0.2, TotalCostUSD: 0.5, PhaseCodexCalls: 1, PhaseCodexTokens: 900,
+			TotalCodexCalls: 1, TotalCodexTokens: 900},
+			"phase $0.20 + Codex: 1 call, 900 tokens, no price · total $0.50 + Codex: 1 call, 900 tokens, no price\n"},
+		{"an unknown run and Codex calls", pipelinemodels.PipelineStepData{PhaseHasUnknownCost: true, PhaseCodexCalls: 1, PhaseCodexTokens: 900, TotalCostUSD: 0.5},
+			"phase unknown + Codex: 1 call, 900 tokens, no price · total $0.50\n"},
+		{"no Codex call", pipelinemodels.PipelineStepData{TotalCostUSD: 0.5}, "phase $0.00 · total $0.50\n"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			testCase.data.Step, testCase.data.StepCount, testCase.data.Phase, testCase.data.Status = 5, 6, "verify", "passed"
+			service := &pipelineCommandFakeService{events: []types.Event{pipelineCommandEvent(t, pipelinemodels.PipelineEventTypeStep, testCase.data)}}
+
+			result := clitest.RunCommand(t, pipelinecommands.NewNewCommand(service), "", pipelineCommandGoal)
+
+			if expected := "[5/6] verify passed · " + testCase.expected; !strings.Contains(result.Stdout, expected) {
+				t.Errorf("expected %q in\n%s", expected, result.Stdout)
+			}
+		})
+	}
+}

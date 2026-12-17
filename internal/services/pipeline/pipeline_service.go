@@ -512,7 +512,8 @@ func (service *pipelineService) stopWhenCancelled(ctx context.Context, run *pipe
 		return nil
 	}
 	cancelledError := pipelineerrors.NewErrPipelineCancelled(string(phase))
-	total := pipelineCost{knownUSD: run.result.TotalCostUSD, unknownTokens: run.result.TotalUnknownCostTokens, quality: run.result.CostQuality}
+	total := pipelineCost{knownUSD: run.result.TotalCostUSD, unknownTokens: run.result.TotalUnknownCostTokens,
+		codexCalls: run.result.TotalCodexCalls, codexTokens: run.result.TotalCodexTokens, quality: run.result.CostQuality}
 	service.emitStepEvent(run, pipelineEndedStepData(phase, total, total, cancelledError))
 	return cancelledError
 }
@@ -549,6 +550,8 @@ func (service *pipelineService) emitPipelineFinished(run *pipelineRun, plan pipe
 		Status:                 string(plan.endStatus),
 		TotalCostUSD:           run.result.TotalCostUSD,
 		TotalUnknownCostTokens: run.result.TotalUnknownCostTokens,
+		TotalCodexCalls:        run.result.TotalCodexCalls,
+		TotalCodexTokens:       run.result.TotalCodexTokens,
 		CostQuality:            run.result.CostQuality,
 	}
 	if len(run.result.Steps) > 0 {
@@ -556,6 +559,8 @@ func (service *pipelineService) emitPipelineFinished(run *pipelineRun, plan pipe
 		data.PhaseCostUSD = lastStep.PhaseCostUSD
 		data.PhaseUnknownCostTokens = lastStep.PhaseUnknownCostTokens
 		data.PhaseHasUnknownCost = lastStep.PhaseHasUnknownCost
+		data.PhaseCodexCalls = lastStep.PhaseCodexCalls
+		data.PhaseCodexTokens = lastStep.PhaseCodexTokens
 	}
 	if plan.endStatus == pipelinemodels.PipelineStatusFinished {
 		data.Hint = pipelineFinishedHint
@@ -619,6 +624,10 @@ func pipelineStepData(phase sharedmodels.ProjectPhase, status pipelinemodels.Pip
 		PhaseUnknownCostTokens: max(0, costAfter.unknownTokens-costBefore.unknownTokens),
 		TotalUnknownCostTokens: costAfter.unknownTokens,
 		PhaseHasUnknownCost:    costAfter.unknownRuns > costBefore.unknownRuns,
+		PhaseCodexCalls:        max(0, costAfter.codexCalls-costBefore.codexCalls),
+		PhaseCodexTokens:       max(0, costAfter.codexTokens-costBefore.codexTokens),
+		TotalCodexCalls:        costAfter.codexCalls,
+		TotalCodexTokens:       costAfter.codexTokens,
 		CostQuality:            costAfter.quality,
 	}
 }
@@ -650,6 +659,8 @@ type pipelineCost struct {
 	knownUSD      float64
 	unknownTokens int
 	unknownRuns   int
+	codexCalls    int // Codex has no price, so its calls are counted next to the costs
+	codexTokens   int
 	quality       sharedmodels.CostQuality
 }
 
@@ -657,6 +668,8 @@ type pipelineCost struct {
 func (run *pipelineRun) recordTotalCost(cost pipelineCost) {
 	run.result.TotalCostUSD = cost.knownUSD
 	run.result.TotalUnknownCostTokens = cost.unknownTokens
+	run.result.TotalCodexCalls = cost.codexCalls
+	run.result.TotalCodexTokens = cost.codexTokens
 	run.result.CostQuality = cost.quality
 }
 
@@ -665,7 +678,8 @@ func pipelineTotalCost(state *sharedmodels.ProjectState) pipelineCost {
 	if state == nil {
 		return pipelineCost{}
 	}
-	return pipelineCost{knownUSD: state.BuildCostUSD, unknownTokens: state.UnknownCostTokens, unknownRuns: state.UnknownCostRuns, quality: state.CostQuality}
+	return pipelineCost{knownUSD: state.BuildCostUSD, unknownTokens: state.UnknownCostTokens, unknownRuns: state.UnknownCostRuns,
+		codexCalls: state.CodexCalls, codexTokens: state.CodexTokens, quality: state.CostQuality}
 }
 
 // pipelineSavedGoal returns the goal saved in state.json, "" without a state.
