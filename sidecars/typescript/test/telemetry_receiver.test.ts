@@ -144,6 +144,24 @@ test("closing the receiver notes an export that is still open, also one that sta
   assert.equal(noted, true);
 });
 
+test("the receiver notes an export that is reset halfway and keeps the same export when it comes again", async () => {
+  const receiver = await startReceiver();
+  assert.ok(receiver !== null);
+
+  const connection = await sendHalfAnExport(receiver.environment);
+  await waitUntilReading(receiver);
+  connection.resetAndDestroy();
+  for (let attempt = 0; attempt < 250 && receiver.openExportCount > 0; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  const notedBeforeClose = receiver.hasUnreadableCalls;
+  assert.equal(await postTelemetry(receiver.environment, telemetryBody([pageRead])), 200);
+  receiver.close();
+
+  assert.equal(notedBeforeClose, true);
+  assert.equal(receiver.helperCalls.length, 1);
+});
+
 // F08: close() between reading an export and keeping its calls must still see it as open.
 test("an export stays open until its helper calls are kept", async () => {
   const receiver = await startReceiver();
