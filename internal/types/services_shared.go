@@ -81,6 +81,28 @@ type PhaseRunReporter interface {
 	AddCandidate(candidate PhaseRunReporter)
 }
 
+// HeartbeatBeat is one heartbeat: the current label and how many silent seconds passed.
+type HeartbeatBeat struct {
+	Label          string
+	ElapsedSeconds int64
+}
+
+// Heartbeat tells when Forge should say what it is working on after a silence. It starts no goroutine: the caller
+// asks Due on its own tick. While a question waits for the user no heartbeat is due.
+type Heartbeat interface {
+	// Start begins a new piece of work with its first label.
+	Start(label string)
+	// NoteEvent notes one event: it resets the silent time and takes the label of a progress event. A wait for the
+	// user pauses the heartbeat until it ends.
+	NoteEvent(event Event)
+	// Stop ends the heartbeat; Start begins again later.
+	Stop()
+	// SetWaiting pauses the heartbeat while Forge waits for the user, and resumes the silent time afterwards.
+	SetWaiting(waiting bool)
+	// Due returns a beat when 15 silent seconds passed, and false otherwise.
+	Due() (HeartbeatBeat, bool)
+}
+
 // EventEmittingPhaseService is a PhaseService that reports its phases as events.
 type EventEmittingPhaseService interface {
 	PhaseService

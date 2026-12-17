@@ -2,7 +2,6 @@ package agentcommands
 
 import (
 	"errors"
-	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 
@@ -34,8 +33,7 @@ func (model *SessionModel) reflectionIsDue() bool {
 // startReflection runs the reflection on its own goroutine, like a turn, so Esc or Ctrl-C can stop it.
 func (model *SessionModel) startReflection(next int) tea.Cmd {
 	reflectionContext, cancel := model.Dependencies.NewTurnContext()
-	model.Busy = true
-	model.turnStartedAt = time.Now()
+	model.beginWork()
 	model.CancelTurn = cancel
 	model.Print(renderNotice(model.styles, "Reviewing this conversation for memory changes… (esc to skip)"))
 	agentService := model.Dependencies.AgentService
@@ -50,7 +48,7 @@ func (model *SessionModel) startReflection(next int) tea.Cmd {
 
 // handleReflectionFinished reports what the reflection changed, then clears or quits when that was asked.
 func (model *SessionModel) handleReflectionFinished(message types.ReflectionFinishedMessage) tea.Cmd {
-	model.Busy = false
+	model.endWork()
 	model.closeQuestion()
 	model.switchToPendingModel()
 	if model.CancelTurn != nil {

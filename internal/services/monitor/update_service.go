@@ -1285,6 +1285,11 @@ func (service *UpdateServiceImpl) installCandidate(ctx context.Context, run *upd
 		return nil, service.failUpdate(run.record, err)
 	}
 	service.logStage(run.record, updateStageInstall)
+	// Check that the state lock is free before live is touched, so a busy project stops here instead of after
+	// the live workflow was undeployed.
+	if err := shared.ChangeStateUnderLock(service.Dependencies.StateLock, service.Dependencies.Logger, func() error { return nil }); err != nil {
+		return nil, service.failUpdate(run.record, err)
+	}
 	if _, err := service.Dependencies.DeployService.Undeploy(installContext); err != nil {
 		return nil, service.failUpdate(run.record, monitorerrors.NewErrUpdateInstallFailed(updateStepUndeploy, err))
 	}

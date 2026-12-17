@@ -82,7 +82,7 @@ func NewUpdateCommand(updateService types.UpdateService) *cobra.Command {
 			}
 
 			// 2. Run the action; questions go to stderr so --json keeps stdout clean (R41).
-			prompter := sharedcommands.NewTerminalPrompter(command.InOrStdin(), command.ErrOrStderr())
+			prompter := sharedcommands.NewTerminalPrompter(command.Context(), command.InOrStdin(), command.ErrOrStderr())
 			result, err := runUpdateAction(command, updateService, action, arguments, options, prompter)
 
 			// 3. A rollback prints its result before the error; any other error prints nothing (R41).
