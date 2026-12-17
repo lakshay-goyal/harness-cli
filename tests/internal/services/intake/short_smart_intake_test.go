@@ -380,8 +380,12 @@ func TestFrameworkFitChecksCoverAllSixFrameworks(t *testing.T) {
 		t.Errorf("n8n supports webhook, got %v", warnings)
 	}
 	n8nWarnings := intake.CheckFrameworkFit(context.Background(), "n8n", "Send a report daily", failingPythonFinder{}, noLookPath)
-	if !strings.Contains(strings.Join(n8nWarnings, " "), "n8n was not found") {
-		t.Errorf("n8n missing warning expected, got %v", n8nWarnings)
+	n8nWarningText := strings.Join(n8nWarnings, " ")
+	if !strings.Contains(n8nWarningText, "n8n was not found") || !strings.Contains(n8nWarningText, "Forge builds workflow.json") || !strings.Contains(n8nWarningText, "Docker") {
+		t.Errorf("n8n missing warning should say Forge builds without local n8n and checks in Docker, got %v", n8nWarnings)
+	}
+	if strings.Contains(n8nWarningText, "install n8n before the build") {
+		t.Errorf("n8n missing warning must not tell the user to install n8n before a direct build, got %v", n8nWarnings)
 	}
 	for _, framework := range []string{"crewai", "agent-sdk"} {
 		warnings := intake.CheckFrameworkFit(context.Background(), framework, nonAIGoal, nil, noLookPath)

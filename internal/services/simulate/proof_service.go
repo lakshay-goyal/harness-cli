@@ -80,6 +80,7 @@ type ProofOutcome struct {
 	Sends          []ProofSend
 	FailureLogs    int
 	Runs           []ProofRunOutcome
+	ScheduleRuns   int
 }
 
 // ProofScenario is one fixed scenario of the S06 proof list. The same list is shared by every framework.
@@ -89,6 +90,7 @@ type ProofScenario struct {
 	Label         string
 	Case          map[string]any
 	ExpectedRuns  int
+	ScheduleRuns  int
 	SampleContent string
 }
 
@@ -134,7 +136,7 @@ type proofService struct {
 	dependencies types.ProofDependencies
 	settings     types.ProofSettings
 	logger       *slog.Logger
-	runnerFor    func(framework string, program shared.ProductProgram) ProductRunner
+	runnerFor    func(framework string, program shared.ProductProgram, specHash string) ProductRunner
 }
 
 // NewProofService is the factory for the S06 proof service.
@@ -147,7 +149,7 @@ func NewProofService(dependencies types.ProofDependencies, settings types.ProofS
 // NewProofServiceWithRunners builds a proof service with test product runners by framework.
 func NewProofServiceWithRunners(dependencies types.ProofDependencies, settings types.ProofSettings, runners map[string]ProductRunner, logger *slog.Logger, currentTime func() time.Time) types.ProofService {
 	service := &proofService{dependencies: dependencies, settings: settings, logger: logger}
-	service.runnerFor = func(framework string, _ shared.ProductProgram) ProductRunner {
+	service.runnerFor = func(framework string, _ shared.ProductProgram, _ string) ProductRunner {
 		if runner, found := runners[framework]; found {
 			return runner
 		}
@@ -175,7 +177,14 @@ func (service *proofService) RunProof(ctx context.Context) (*verifymodels.ProofS
 	if err != nil {
 		return nil, err
 	}
-	sheet, err := RunProofScenariosWithSpec(ctx, spec, intent, framework, service.runnerFor(framework, program))
+	specHash := ""
+	if framework == intakemodels.FrameworkN8n {
+		specHash, err = service.dependencies.SpecService.SpecHash(spec)
+		if err != nil {
+			return nil, err
+		}
+	}
+	sheet, err := RunProofScenariosWithSpec(ctx, spec, intent, framework, service.runnerFor(framework, program, specHash))
 	if err != nil {
 		return nil, err
 	}
@@ -211,6 +220,9 @@ func RunProofScenarios(ctx context.Context, spec *designmodels.WorkflowSpec, int
 	notDoneReason := ""
 	for _, base := range scenarios {
 		scenario := prepareProofScenario(spec, base)
+		if framework == intakemodels.FrameworkN8n && scenario.ID == "hours_24" {
+			scenario.ExpectedRuns = 2
+		}
 		if notDoneReason != "" {
 			addProofRowResult(byRow, scenario.RowID, proofRowResult{detail: notDoneReason})
 			continue
@@ -251,6 +263,7 @@ func prepareProofScenario(spec *designmodels.WorkflowSpec, base ProofScenario) P
 	scenario.Case = proofScenarioCase(spec, scenario)
 	if scenario.ID == proofScenarioHours24 {
 		scenario.ExpectedRuns = countProof24HourRuns(spec)
+		scenario.ScheduleRuns = scenario.ExpectedRuns
 	}
 	return scenario
 }
@@ -278,7 +291,7 @@ func runOneProofScenario(ctx context.Context, sheet *verifymodels.ProofSheet, in
 	}
 	frameworkErr := intake.CheckFrameworkRunProof(intent, intake.FrameworkRunProof{PrintedFramework: outcome.Framework, FrameworkSteps: outcome.FrameworkSteps})
 	if frameworkErr == nil {
-		passed, detail := judgeProofScenario(spec, scenario, outcome)
+		passed, detail := judgeProofScenario(framework, spec, scenario, outcome)
 		addProofRowResult(byRow, scenario.RowID, proofRowResult{passed: passed, detail: detail})
 		return "", nil
 	}
@@ -344,7 +357,14 @@ func setProofRowFromResults(row *verifymodels.ProofRow, results []proofRowResult
 }
 
 // judgeProofScenario judges one scenario outcome against its pass rule.
-func judgeProofScenario(spec *designmodels.WorkflowSpec, scenario ProofScenario, outcome ProofOutcome) (bool, string) {
+func judgeProofScenario(framework string, spec *designmodels.WorkflowSpec, scenario ProofScenario, outcome ProofOutcome) (bool, string) {
+	if outcome.ErrorCode == "n8n_import_failed" {
+		detail := "the n8n workflow failed its import check"
+		if outcome.Reason != "" {
+			detail = outcome.Reason
+		}
+		return false, detail
+	}
 	runs := proofRunsOf(outcome)
 	switch scenario.ID {
 	case proofScenarioFullRun:
@@ -360,7 +380,7 @@ func judgeProofScenario(spec *designmodels.WorkflowSpec, scenario ProofScenario,
 	case proofScenarioApprovalRejected, proofScenarioApprovalTimedOut:
 		return judgeProofApproval(runs)
 	case proofScenarioHours24:
-		return judgeProof24Hours(scenario, runs)
+		return judgeProof24Hours(framework, scenario, runs, outcome.ScheduleRuns)
 	}
 	return false, "unknown proof scenario " + scenario.ID
 }
@@ -512,7 +532,7 @@ func judgeProofApproval(runs []ProofRunOutcome) (bool, string) {
 	return true, "nothing sent"
 }
 
-func judgeProof24Hours(scenario ProofScenario, runs []ProofRunOutcome) (bool, string) {
+func judgeProof24Hours(framework string, scenario ProofScenario, runs []ProofRunOutcome, scheduleRuns int) (bool, string) {
 	expected := scenario.ExpectedRuns
 	if expected <= 0 {
 		expected = len(runs)
@@ -523,6 +543,17 @@ func judgeProof24Hours(scenario ProofScenario, runs []ProofRunOutcome) (bool, st
 	for _, run := range runs {
 		if run.Status != proofStatusSucceeded {
 			return false, fmt.Sprintf("%d of %d runs worked", countSucceededRuns(runs), expected)
+		}
+	}
+	if framework == "n8n" {
+		if scenario.ScheduleRuns <= 0 {
+			return false, "the 24-hour case has no planned schedule fires"
+		}
+		if scheduleRuns != scenario.ScheduleRuns {
+			return false, fmt.Sprintf("the schedule fired %d times, expected %d", scheduleRuns, scenario.ScheduleRuns)
+		}
+		if expected == 2 {
+			return true, fmt.Sprintf("schedule checked with internal/cron (%d fires); workflow ran twice (2 of 2)", scenario.ScheduleRuns)
 		}
 	}
 	return true, fmt.Sprintf("%d of %d", len(runs), expected)
@@ -900,7 +931,7 @@ func parseProofOutcome(stdout string) (ProofOutcome, bool) {
 }
 
 // productRunnerFor picks the Node or Python proof runner of one product program.
-func (service *proofService) productRunnerFor(framework string, program shared.ProductProgram) ProductRunner {
+func (service *proofService) productRunnerFor(framework string, program shared.ProductProgram, specHash string) ProductRunner {
 	switch program.Runtime {
 	case shared.RuntimeNode:
 		return &productProofRunner{
@@ -912,6 +943,10 @@ func (service *proofService) productRunnerFor(framework string, program shared.P
 			nodeRunner: service.dependencies.NodeRunner, program: program,
 			projectDirectory: service.settings.ProjectDirectory, pythonProgram: service.pythonProgramFor(framework),
 			timeout: service.settings.Timeout,
+		}
+	case shared.RuntimeN8n:
+		return &n8nProofRunner{
+			store: service.dependencies.ProjectFileStore, container: service.dependencies.N8nContainer, specHash: specHash,
 		}
 	}
 	return unavailableProofRunner{framework: framework}

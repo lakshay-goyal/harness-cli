@@ -24,9 +24,11 @@ import (
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
+	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
@@ -214,10 +216,10 @@ func TestCheckSpecReportsEveryProblemOfTheN8nTargetInAFixedOrder(t *testing.T) {
 
 	problems := target.CheckSpec(spec, testutil.NewXPostingIntent())
 
-	// 012 slice 14a (D45, D117): the map node keeps a route on_fail, and n8n now warns about a route on a step that
-	// is not a check. The warning comes right after that node's kind problem.
-	if !reflect.DeepEqual(oneCheckPaths(problems), []string{"trigger.type", "nodes[2].kind", "nodes[2].on_fail", "nodes[3].kind"}) {
-		t.Fatalf("expected four problems, trigger first and then nodes in order, got %+v", problems)
+	// 012 slice 19: n8n wires route(x) through the node error output, so the map node's on_fail route is not a
+	// problem any more; the three real problems stay in fixed order.
+	if !reflect.DeepEqual(oneCheckPaths(problems), []string{"trigger.type", "nodes[2].kind", "nodes[3].kind"}) {
+		t.Fatalf("expected three problems, trigger first and then nodes in order, got %+v", problems)
 	}
 	if !reflect.DeepEqual(problems, target.CheckSpec(spec, testutil.NewXPostingIntent())) {
 		t.Errorf("a second call must give the same problems in the same order")
@@ -453,8 +455,8 @@ func TestN8nCheckSpecRefusesAnOnFailTextItWouldDrop(t *testing.T) {
 	}{
 		{onFail: "", expectedPaths: []string{}},
 		{onFail: "stop", expectedPaths: []string{}},
-		// 012 slice 14a (D45, D117): n8n does not wire a route yet, so a route on the llm step (nodes[1]) is now a
-		// warning that names the step. Before: no problem at all. The route of the check (nodes[2]) stays silent.
+		// n8n wires route(x) through the error output, but the target must be a direct successor: draft's
+		// successor is guard, while guard's successor is approve, so only the llm node is refused.
 		{onFail: "route(approve)", expectedPaths: []string{"nodes[1].on_fail"}},
 		{onFail: "tell the owner", expectedPaths: []string{"nodes[1].on_fail", "nodes[2].on_fail"}},
 		{onFail: "route()", expectedPaths: []string{"nodes[1].on_fail", "nodes[2].on_fail"}},
@@ -474,17 +476,16 @@ func TestN8nCheckSpecRefusesAnOnFailTextItWouldDrop(t *testing.T) {
 	}
 }
 
-// 012 slice 8: forge build compiles TypeScript first for every framework, so the TypeScript problems are reported too,
-// and a part both targets refuse is reported once.
-func TestCheckSpecForFrameworkAddsTheTypeScriptProblemsOnce(t *testing.T) {
-	shared := designmodels.SpecValidationProblem{Path: "nodes[2].on_fail", Message: "n8n says no"}
+// F1 (slice 19 review): n8n is built directly, so CheckSpecForFramework("n8n") keeps the shared spec checks and the
+// n8n target's checks but never adds the TypeScript target's block or language rules.
+func TestCheckSpecForFrameworkForN8nDoesNotAddTheTypeScriptProblems(t *testing.T) {
+	n8nProblem := designmodels.SpecValidationProblem{Path: "nodes[2].on_fail", Message: "n8n says no"}
 	fixture := newCompileServiceFixture()
-	fixture.targets = []types.CompileTarget{
-		&oneCheckFakeTarget{name: "n8n", problems: []designmodels.SpecValidationProblem{shared}},
-		&oneCheckFakeTarget{name: "typescript", problems: []designmodels.SpecValidationProblem{
-			{Path: "nodes[2].on_fail", Message: "typescript says no"}, {Path: "schemas.digest", Message: "bad name"},
-		}},
-	}
+	n8nTarget := &directBuildCountingTarget{name: "n8n", problems: []designmodels.SpecValidationProblem{n8nProblem}}
+	tsTarget := &directBuildCountingTarget{name: "typescript", problems: []designmodels.SpecValidationProblem{
+		{Path: "nodes[2].on_fail", Message: "typescript says no"}, {Path: "schemas.digest", Message: "bad name"},
+	}}
+	fixture.targets = []types.CompileTarget{n8nTarget, tsTarget}
 	checker, isChecker := fixture.build(t).(types.SpecBuildChecker)
 	if !isChecker {
 		t.Fatal("expected the compile service to be the build check")
@@ -492,10 +493,61 @@ func TestCheckSpecForFrameworkAddsTheTypeScriptProblemsOnce(t *testing.T) {
 
 	problems, err := checker.CheckSpecForFramework("n8n", newXPostingCompileSpec(), testutil.NewXPostingIntent())
 
-	expectedProblems := []designmodels.SpecValidationProblem{shared, {Path: "schemas.digest", Message: "bad name"}}
+	expectedProblems := []designmodels.SpecValidationProblem{n8nProblem}
 	if err != nil || !reflect.DeepEqual(problems, expectedProblems) {
 		t.Errorf("expected %+v, got %+v and %v", expectedProblems, problems, err)
 	}
+	if tsTarget.calls != 0 {
+		t.Errorf("n8n must not call the TypeScript target check, got %d calls", tsTarget.calls)
+	}
+	if n8nTarget.calls != 1 {
+		t.Errorf("expected one n8n target check, got %d", n8nTarget.calls)
+	}
+}
+
+// F1 (slice 19 review): an n8n design with a JavaScript code.custom block passes the build check (and lint L0-17)
+// and compiles, while its CheckSpec agrees with Compile.
+func TestN8nCodeCustomJavaScriptPassesBuildCheckLintAndCompile(t *testing.T) {
+	spec := n8nSlice19Spec()
+	spec.Target = &sharedmodels.ProductTarget{Framework: "n8n", Hosting: sharedmodels.HostingN8nSelfHosted}
+	spec.Nodes = append(spec.Nodes, designmodels.SpecNode{
+		ID: "custom", Kind: designmodels.NodeKindTransform, Block: "code.custom",
+		Settings: map[string]any{"source": "function body(inputs) { return inputs; }", "language": "javascript"},
+	})
+	spec.Edges = append(spec.Edges, [2]string{"nothing", "custom"})
+	intent := n8nSlice19Intent("n8n")
+	targets := oneCheckAllTargets(t)
+	n8nTarget := targets[intakemodels.FrameworkN8n]
+	if problems := n8nTarget.CheckSpec(spec, intent); len(problems) != 0 {
+		t.Fatalf("n8n target refused JavaScript code.custom: %+v", problems)
+	}
+	if _, err := n8nTarget.Compile(spec, intent, storage.NewMemoryFileStore()); err != nil {
+		t.Fatalf("n8n target refused to compile JavaScript code.custom: %v", err)
+	}
+	checker := oneCheckMultiTargetService(t, targets[intakemodels.FrameworkTypeScript], n8nTarget)
+	problems, err := checker.CheckSpecForFramework("n8n", spec, intent)
+	if err != nil || len(problems) != 0 {
+		t.Fatalf("CheckSpecForFramework(n8n) refused JavaScript code.custom: %+v (err %v)", problems, err)
+	}
+	findings := lintrules.NewCanBeBuiltRule(checker).Check(types.LintInput{Spec: spec, Intent: intent})
+	if len(findings) != 0 {
+		t.Fatalf("L0-17 refused a design the n8n build accepts: %+v", findings)
+	}
+}
+
+// oneCheckMultiTargetService builds the real compile service with the given targets.
+func oneCheckMultiTargetService(t *testing.T, targets ...types.CompileTarget) types.SpecBuildChecker {
+	t.Helper()
+	service, err := compiletarget.NewCompileService(oneCheckSpecService(), nil, targets, storage.NewMemoryFileStore(),
+		func(string) types.FileStore { return storage.NewMemoryFileStore() }, nil, types.PythonCheckSettings{}, time.Second, testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("could not build the compile service: %v", err)
+	}
+	checker, ok := service.(types.SpecBuildChecker)
+	if !ok {
+		t.Fatal("expected the compile service to be the build check")
+	}
+	return checker
 }
 
 // 012 slice 8: the real build says "Forge bug" only for a refusal the check missed, never for a disk error or a

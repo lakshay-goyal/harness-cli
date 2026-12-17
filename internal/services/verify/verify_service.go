@@ -39,6 +39,10 @@ const (
 	verifyProgressLabel           = "verify layers"
 	verifyJudgeFellBackMetric     = "judge_fell_back"
 	verifyJudgeFellBackValue      = "true"
+	verifyN8nL1NotChecked         = "not checked: n8n products run in n8n, not with node; L1 node tests are not checked here (covered by the n8n container check/proof)"
+	verifyN8nL2NotChecked         = "not checked: n8n products run in n8n, not with node; L2 edge tests are not checked here (covered by the n8n container check/proof)"
+	verifyNotCheckedAssertion     = "not_checked"
+	verifyN8nCheckLedgerKey       = "n8n_check"
 )
 
 // verifyService is the implementation of VerifyService. It keeps the dependencies exactly as they were given.
@@ -53,6 +57,7 @@ type verifyRun struct {
 	spec            *designmodels.WorkflowSpec
 	specHash        string
 	intent          *intakemodels.IntentContract
+	runtime         string
 	topLayer        string
 	dataEdges       bool
 	fastPath        bool
@@ -160,11 +165,16 @@ func (service *verifyService) loadVerifyRun(request requests.VerifyRequest) (*ve
 	if err != nil {
 		return nil, err
 	}
+	runtime := ""
+	if program, programError := shared.ProductProgramFor(intent.Target); programError == nil {
+		runtime = program.Runtime
+	}
 	run := &verifyRun{
 		request:   request,
 		spec:      spec,
 		specHash:  specHash,
 		intent:    intent,
+		runtime:   runtime,
 		topLayer:  request.EffectiveTopLayer(),
 		dataEdges: HasDataEdges(spec),
 		layers:    map[string]verifymodels.LayerResult{},
@@ -314,6 +324,11 @@ func (service *verifyService) runNodeLayer(ctx context.Context, run *verifyRun) 
 	chosenNodes := verifyChosenNodes(run.spec, run.request)
 	carriedResults, carriedNotes := service.carryOverNodeResults(run, chosenNodes)
 
+	if run.runtime == shared.RuntimeN8n {
+		service.finishN8nNodeLayer(run, chosenNodes, carriedNotes)
+		return nil
+	}
+
 	// The runner is called once, with only the re-run nodes whose kind has S39 test files.
 	runnerResults, runnerStatus, err := service.runNodeTests(ctx, chosenNodes, carriedResults)
 	if err != nil {
@@ -343,6 +358,19 @@ func (service *verifyService) runNodeLayer(ctx context.Context, run *verifyRun) 
 	layer.Status = verifyNodeLayerStatus(runnerStatus, layer.Nodes)
 	service.finishVerifyLayer(run, verifymodels.LayerL1, layer)
 	return nil
+}
+
+// finishN8nNodeLayer records L1 for an n8n product: Node test files do not exist for it, so no runner or eval is
+// called and every node is an honest not-checked (unknown) result; the n8n container check and proof cover it.
+func (service *verifyService) finishN8nNodeLayer(run *verifyRun, chosenNodes []designmodels.SpecNode, carriedNotes []string) {
+	layer := verifymodels.LayerResult{Notes: append(append([]string{}, carriedNotes...), verifyN8nL1NotChecked)}
+	for _, node := range chosenNodes {
+		failure := sharedmodels.CheckFailure{Assertion: verifyNotCheckedAssertion, Message: verifyN8nL1NotChecked, NodeID: node.ID}
+		layer.Nodes = append(layer.Nodes, verifymodels.NodeResult{ID: node.ID, Kind: node.Kind, Status: sharedmodels.CheckStatusUnknown, Failures: []sharedmodels.CheckFailure{failure}})
+	}
+	run.nodeLayerStatus = sharedmodels.CheckStatusUnknown
+	layer.Status = verifyNodeLayerStatus(sharedmodels.CheckStatusUnknown, layer.Nodes)
+	service.finishVerifyLayer(run, verifymodels.LayerL1, layer)
 }
 
 // verifyChosenNodes returns the nodes L1 looks at, in spec order: the one --node, or every node.
@@ -600,6 +628,10 @@ func (service *verifyService) runEdgeLayer(ctx context.Context, run *verifyRun) 
 	if !shouldVerifyLayerRun(run, verifymodels.LayerL2) {
 		return nil
 	}
+	if run.runtime == shared.RuntimeN8n {
+		service.finishVerifyLayer(run, verifymodels.LayerL2, verifymodels.LayerResult{Status: sharedmodels.CheckStatusUnknown, Notes: []string{verifyN8nL2NotChecked}})
+		return nil
+	}
 	if !run.dataEdges {
 		service.finishVerifyLayer(run, verifymodels.LayerL2, verifymodels.LayerResult{Status: sharedmodels.CheckStatusSkipped, Notes: []string{VerifyNoteNoDataEdge}})
 		return nil
@@ -619,7 +651,7 @@ func (service *verifyService) runEdgeLayer(ctx context.Context, run *verifyRun) 
 // start or end at the branch (R25), recomputes L1, and stops the ladder when L1 no longer passes.
 func (service *verifyService) fillBranchNodesFromEdges(run *verifyRun) {
 	nodeLayer, found := run.layers[verifymodels.LayerL1]
-	if !found || run.fastPath {
+	if !found || run.fastPath || run.runtime == shared.RuntimeN8n {
 		return
 	}
 	edgeResults := run.layers[verifymodels.LayerL2].Edges
@@ -729,20 +761,18 @@ func (service *verifyService) buildVerifyReport(run *verifyRun) *verifymodels.Ve
 		Workflow:        run.spec.ID,
 		Target:          run.intent.Target,
 		SpecHash:        run.specHash,
-		MandatoryLayers: MandatoryVerifyLayers(run.topLayer, run.fastPath, run.dataEdges),
+		MandatoryLayers: mandatoryVerifyLayersForRun(run),
 		Layers:          run.layers,
 		Cost:            service.verifyCost(run),
 		CreatedAt:       service.dependencies.Clock().UTC(),
 		JudgeFellBack:   run.judgeFellBack || anyNodeJudgeFellBack(run.layers[verifymodels.LayerL1]),
 	}
 	if program, productError := shared.ProductProgramFor(run.intent.Target); productError == nil {
-		testedFolder := program.TestedFolder
-		if program.Status == shared.TestStatusConverted {
-			// Until slices 19 to 22 finish these frameworks, verify keeps testing today's TypeScript product.
-			testedFolder = "src"
+		testedFolder, testStatus := verifyTestedProduct(run, program)
+		report.TestedFolder, report.TestStatus = testedFolder, testStatus
+		if testedFolder != "" {
+			run.runNotes = append(run.runNotes, "tested folder: "+testedFolder+" ("+testStatus+")")
 		}
-		report.TestedFolder, report.TestStatus = testedFolder, program.Status
-		run.runNotes = append(run.runNotes, "tested folder: "+testedFolder+" ("+program.Status+")")
 	}
 	if service.dependencies.HTMLWriter == nil {
 		run.runNotes = append(run.runNotes, verifyNoHTMLWriterNote)
@@ -752,6 +782,27 @@ func (service *verifyService) buildVerifyReport(run *verifyRun) *verifymodels.Ve
 	report.Layers[verifymodels.LayerL0] = lintLayer
 	report.Verdict = shared.AggregateVerdict(report.Layers, report.MandatoryLayers)
 	return report
+}
+
+// verifyTestedProduct returns the tested folder and status for the report. For n8n the product counts as tested only
+// when the L3 n8n container check passed; unknown (container unavailable) or failed checks leave both empty.
+func verifyTestedProduct(run *verifyRun, program shared.ProductProgram) (string, string) {
+	if program.Status == shared.TestStatusConverted {
+		// Until slices 19 to 22 finish these frameworks, verify keeps testing today's TypeScript product.
+		return "src", program.Status
+	}
+	if program.Runtime == shared.RuntimeN8n && !n8nContainerCheckPassed(run.layers[verifymodels.LayerL3]) {
+		return "", ""
+	}
+	return program.TestedFolder, program.Status
+}
+
+// n8nContainerCheckPassed reports whether the L3 n8n container check ledger row says passed.
+func n8nContainerCheckPassed(layer verifymodels.LayerResult) bool {
+	if layer.Simulation == nil {
+		return false
+	}
+	return layer.Simulation.Ledger[verifyN8nCheckLedgerKey] == simulate.N8nCheckPassed
 }
 
 // verifyCost reads the build cost (full runs only) and projects the monthly run cost. A cost that cannot be read

@@ -341,8 +341,11 @@ func TestNewsEmailBlockDesignCompilesForAllSixFrameworks(t *testing.T) {
 					t.Fatalf("n8n workflow missing: %v", err)
 				}
 				reportText, _ := store.ReadFile("n8n/compile-report.json")
-				if !strings.Contains(string(reportText), `"status": "needs_setup"`) || !strings.Contains(string(reportText), "safe reading") {
-					t.Errorf("n8n report must mark safe-reading blocks needs_setup with clear text: %s", reportText)
+				if strings.Contains(string(reportText), `"status": "needs_setup"`) {
+					t.Errorf("a finished n8n product must have no needs_setup step: %s", reportText)
+				}
+				if !strings.Contains(string(reportText), "safe reading") {
+					t.Errorf("n8n report must keep the safe-reading note: %s", reportText)
 				}
 			} else if testCase.name != "agent-sdk" {
 				if _, err := store.ReadFile("src/nodes/send/node.ts"); err != nil {
@@ -492,8 +495,8 @@ func TestSafeReadingBlocksRefuseUnsafeURLsAndEmitLimitsForN8n(t *testing.T) {
 			t.Fatalf("n8n %s: %v", blockName, err)
 		}
 		produced := output.N8nNodes[0]
-		if produced.Report.Status != buildmodels.N8nNodeStatusNeedsSetup {
-			t.Errorf("%s n8n safe reading must be explicitly needs_setup, got %q", blockName, produced.Report.Status)
+		if produced.Report.Status != buildmodels.N8nNodeStatusMapped {
+			t.Errorf("%s n8n safe reading has real settings and is mapped; the limit is a note, got %q", blockName, produced.Report.Status)
 		}
 		if !strings.Contains(produced.Main.Notes, "safe reading") || !strings.Contains(produced.Main.Notes, "DOCTYPE") ||
 			!strings.Contains(produced.Main.Notes, "private") || !strings.Contains(produced.Main.Notes, "size") || !strings.Contains(produced.Main.Notes, "time") {

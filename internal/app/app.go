@@ -946,6 +946,7 @@ func HelperModelName(loginModel string) string {
 const (
 	modelPricesPart       = "model prices"
 	eventRunIDPart        = "event run id"
+	n8nContainerPart      = "n8n container image"
 	intentSlotCatalogPart = "intent slot catalog"
 
 	typeScriptTemplatesPart = "typescript templates"
@@ -1169,7 +1170,9 @@ func addWaveFiveServices(application *App, builtRepositories RepositorySet) erro
 		return err
 	}
 	addEvalServices(application, builtRepositories, projectDirectory, forgeDirectory)
-	addSimulationService(application, builtRepositories, projectDirectory, forgeDirectory)
+	if err := addSimulationService(application, builtRepositories, projectDirectory, forgeDirectory); err != nil {
+		return err
+	}
 	return nil
 }
 
@@ -1280,11 +1283,23 @@ func addEvalServices(application *App, builtRepositories RepositorySet, projectD
 		application.JudgeAdapter, application.Logger, application.promptContext())
 }
 
-// addSimulationService builds the L3 simulation service (S44).
-func addSimulationService(application *App, builtRepositories RepositorySet, projectDirectory string, forgeDirectory string) {
+// addSimulationService builds the L3 simulation service (S44). The pinned n8n container image version comes from
+// versions.json; a missing version is a startup error, never a hardcoded fallback.
+func addSimulationService(application *App, builtRepositories RepositorySet, projectDirectory string, forgeDirectory string) error {
+	version, versionErr := shared.FrameworkVersionOf("n8n")
+	if versionErr != nil {
+		return sharederrors.NewErrBuildingApplication(n8nContainerPart, versionErr)
+	}
+	if strings.TrimSpace(version.Version) == "" {
+		return sharederrors.NewErrBuildingApplication(n8nContainerPart, sharederrors.NewErrFrameworkVersionMissing("n8n", nil))
+	}
+	n8nImage := processadapters.DescribeN8nImage(version.Version)
+	n8nContainer := processadapters.NewN8nContainerRunner(application.ProcessRunner, n8nImage)
 	proofService := simulate.NewProofService(types.ProofDependencies{
 		SpecService: application.SpecService, IntentService: application.IntentService,
 		NodeRunner: application.NodeRunner, ProductEnvironmentChecker: application.ProductEnvironmentService,
+		ProjectFileStore: application.ProjectFileStore,
+		N8nContainer:     n8nContainer,
 	}, types.ProofSettings{ProjectDirectory: projectDirectory}, application.Logger, application.CurrentTime)
 	application.SimulationService = simulate.NewSimulationService(types.SimulationDependencies{
 		PhaseService: application.PhaseService, SpecService: application.SpecService,
@@ -1294,8 +1309,11 @@ func addSimulationService(application *App, builtRepositories RepositorySet, pro
 		FrameworkChangeService:    application.FrameworkChangeService,
 		ProductEnvironmentChecker: application.ProductEnvironmentService,
 		ProofService:              proofService,
+		ProjectFileStore:          application.ProjectFileStore,
+		N8nContainer:              n8nContainer,
 	}, types.SimulationSettings{ProjectDirectory: projectDirectory, StateDirectory: forgeDirectory,
 		RandomSource: rand.Reader, NodeCommand: application.NodeConfig.Command}, application.Logger, application.CurrentTime)
+	return nil
 }
 
 // addWaveSixServices builds the wave 6 services (S46-S52). Build needs S45's test services.

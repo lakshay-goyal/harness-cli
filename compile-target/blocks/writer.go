@@ -192,29 +192,12 @@ func findUnsafeListSetting(typed []any, settingPath string) (string, string) {
 
 // isPlaceholderText reports common placeholder text that a model leaves in a setting.
 func isPlaceholderText(text string) bool {
-	lowered := strings.ToLower(text)
-	for _, marker := range []string{"todo", "placeholder", "changeme", "change_me", "your_", "<your", "replace_me", "fixme"} {
-		if strings.Contains(lowered, marker) {
-			return true
-		}
-	}
-	return strings.HasPrefix(text, "...") || strings.Contains(text, "lorem ipsum")
+	return definitions.IsPlaceholderText(text)
 }
 
 // isSecretValue reports values that look like a credential, key or token.
 func isSecretValue(text string) bool {
-	lowered := strings.ToLower(strings.TrimSpace(text))
-	for _, prefix := range []string{"sk-", "sk_", "ghp_", "gho_", "github_pat_", "aiza", "akia", "xoxb-", "xoxp-", "-----begin"} {
-		if strings.HasPrefix(lowered, prefix) {
-			return true
-		}
-	}
-	for _, marker := range []string{"api_key=", "apikey=", "password=", "passwd=", "secret=", "token=", "bearer "} {
-		if strings.Contains(lowered, marker) {
-			return true
-		}
-	}
-	return false
+	return definitions.IsSecretValue(text)
 }
 
 // containsText reports whether list holds wanted.
