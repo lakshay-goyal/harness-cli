@@ -76,13 +76,19 @@ type nodeTestTemplateData struct {
 
 // testGenerationService renders the node test templates with S34's template renderer.
 type testGenerationService struct {
-	renderer   *compiletarget.TemplateRenderer
-	generators []types.NodeTestGenerator
-	logger     *slog.Logger
+	renderer      *compiletarget.TemplateRenderer
+	generators    []types.NodeTestGenerator
+	checkExamples types.CheckExampleSettings
+	logger        *slog.Logger
 }
 
 // NewTestGenerationService parses the embedded templates once, so a broken template fails at startup (R24).
 func NewTestGenerationService(templateFiles fs.FS, logger *slog.Logger) (types.TestGenerationService, error) {
+	return NewTestGenerationServiceWithExamples(templateFiles, types.CheckExampleSettings{}, logger)
+}
+
+// NewTestGenerationServiceWithExamples is NewTestGenerationService with the optional check-example runtime and model.
+func NewTestGenerationServiceWithExamples(templateFiles fs.FS, checkExamples types.CheckExampleSettings, logger *slog.Logger) (types.TestGenerationService, error) {
 	if err := guardTemplateFilesGiven(templateFiles); err != nil {
 		return nil, err
 	}
@@ -93,7 +99,7 @@ func NewTestGenerationService(templateFiles fs.FS, logger *slog.Logger) (types.T
 	if err := guardNodeTestTemplatesPresent(renderer.TemplatePaths()); err != nil {
 		return nil, err
 	}
-	return &testGenerationService{renderer: renderer, generators: NewNodeTestGenerators(), logger: logger}, nil
+	return &testGenerationService{renderer: renderer, generators: NewNodeTestGenerators(), checkExamples: checkExamples, logger: logger}, nil
 }
 
 // NodeKindsWithTestFiles returns the node kinds that get a tests/nodes/<id>.test.ts file, in this fixed order:
@@ -141,18 +147,18 @@ func (service *testGenerationService) GenerateNodeTests(spec *designmodels.Workf
 	if err := compiletarget.GuardOneSourcePerOutputPath(renderedFiles); err != nil {
 		return nil, err
 	}
-	// 6. Fixture stubs that already exist are kept: the user fills them in.
-	keptStubPaths, err := findExistingStubs(stubs, out)
+	// 6. An existing person-edited fixture is kept; a generated check example may be refreshed when its input changed.
+	fixtureWrites, keptStubPaths, keptEdited, err := prepareFixtureWrites(stubs, out)
 	if err != nil {
 		return nil, service.logWriteFailure(err)
 	}
-	// 7. Write every test file, support file and missing stub, in byte order of path.
-	if err := writeNodeTestFiles(renderedFiles, stubs, keptStubPaths, out); err != nil {
+	// 7. Write every test file, support file and chosen fixture, in byte order of path.
+	if err := writeNodeTestFiles(renderedFiles, fixtureWrites, out); err != nil {
 		return nil, service.logWriteFailure(err)
 	}
 	// 8. List every path the suite uses and log only the counts.
 	paths := listNodeTestPaths(renderedFiles, stubs)
-	service.logger.Info("node tests generated", "nodes", len(nodePlans), "files", len(paths), "kept", len(keptStubPaths))
+	service.logger.Info("node tests generated", "nodes", len(nodePlans), "files", len(paths), "kept", len(keptStubPaths), "kept_person_edited", keptEdited)
 	return paths, nil
 }
 
@@ -206,6 +212,12 @@ func (service *testGenerationService) buildNodePlans(spec *designmodels.Workflow
 	plans := []types.NodeTestPlan{}
 	stubs := []types.FixtureStub{}
 	for _, node := range spec.Nodes {
+		if node.Kind == designmodels.NodeKindCheck {
+			plan, nodeStubs := buildCheckPlan(node, spec, service.checkExampleOptions())
+			plans = append(plans, plan)
+			stubs = append(stubs, nodeStubs...)
+			continue
+		}
 		generator := service.generatorFor(node.Kind)
 		if generator == nil {
 			continue
@@ -215,6 +227,16 @@ func (service *testGenerationService) buildNodePlans(spec *designmodels.Workflow
 		stubs = append(stubs, nodeStubs...)
 	}
 	return plans, uniqueStubs(stubs)
+}
+
+// checkExampleOptions returns the optional runtime and model settings of this service.
+func (service *testGenerationService) checkExampleOptions() checkExampleOptions {
+	return checkExampleOptions{
+		runner:           service.checkExamples.Runner,
+		core:             service.checkExamples.CoreAdapter,
+		model:            service.checkExamples.Model,
+		workingDirectory: service.checkExamples.WorkingDirectory,
+	}
 }
 
 // generatorFor returns the generator of a kind, or nil when the kind has none.
@@ -295,33 +317,63 @@ func (service *testGenerationService) copySupportFiles() ([]types.RenderedFile, 
 	return copiedFiles, nil
 }
 
-// findExistingStubs returns the stub paths that already exist. When the store cannot say, generation stops:
-// a fixture the user filled is never assumed absent (R05, R23).
-func findExistingStubs(stubs []types.FixtureStub, out types.FileStore) (map[string]bool, error) {
-	keptStubPaths := map[string]bool{}
+// prepareFixtureWrites decides which fixture files to write, which existing paths to keep, and how many kept
+// files a person edited. When the store cannot say, generation stops (R05, R23).
+func prepareFixtureWrites(stubs []types.FixtureStub, out types.FileStore) (map[string][]byte, map[string]bool, int, error) {
+	writes := map[string][]byte{}
+	keptPaths := map[string]bool{}
+	keptEdited := 0
 	for _, stub := range stubs {
 		exists, err := out.FileExists(stub.Path)
 		if err != nil {
-			return nil, builderrors.NewErrWritingCompiledProject(stub.Path, err)
+			return nil, nil, 0, builderrors.NewErrWritingCompiledProject(stub.Path, err)
 		}
-		if exists {
-			keptStubPaths[stub.Path] = true
+		if !exists {
+			writes[stub.Path] = stub.Content
+			continue
+		}
+		existing, err := out.ReadFile(stub.Path)
+		if err != nil {
+			return nil, nil, 0, builderrors.NewErrWritingCompiledProject(stub.Path, err)
+		}
+		keptPaths[stub.Path] = true
+		if shouldRegenerateFixture(stub, existing) {
+			writes[stub.Path] = stub.Content
+			delete(keptPaths, stub.Path)
+			continue
+		}
+		if !isGeneratedFixture(existing) {
+			keptEdited++
 		}
 	}
-	return keptStubPaths, nil
+	return writes, keptPaths, keptEdited, nil
 }
 
-// writeNodeTestFiles writes every rendered file and every stub that is not kept, in byte order of path.
+// shouldRegenerateFixture reports whether an existing generated check example has a different generated input.
+func shouldRegenerateFixture(stub types.FixtureStub, existing []byte) bool {
+	if !stub.Generated || !isGeneratedFixture(existing) {
+		return false
+	}
+	return string(existing) != string(stub.Content)
+}
+
+// isGeneratedFixture reports whether fixture bytes are valid JSON marked origin generated.
+func isGeneratedFixture(content []byte) bool {
+	var header struct {
+		Origin string `json:"origin"`
+	}
+	return json.Unmarshal(content, &header) == nil && header.Origin == fixtureOriginGeneratedValue
+}
+
+// writeNodeTestFiles writes every rendered file and chosen fixture in byte order of path.
 // Test and support files are always overwritten: they are generated, never edited by hand (R04).
-func writeNodeTestFiles(renderedFiles []types.RenderedFile, stubs []types.FixtureStub, keptStubPaths map[string]bool, out types.FileStore) error {
+func writeNodeTestFiles(renderedFiles []types.RenderedFile, fixtureWrites map[string][]byte, out types.FileStore) error {
 	contentByPath := map[string][]byte{}
 	for _, file := range renderedFiles {
 		contentByPath[file.Path] = file.Content
 	}
-	for _, stub := range stubs {
-		if !keptStubPaths[stub.Path] {
-			contentByPath[stub.Path] = stub.Content
-		}
+	for outputPath, content := range fixtureWrites {
+		contentByPath[outputPath] = content
 	}
 	paths := []string{}
 	for outputPath := range contentByPath {
@@ -421,20 +473,23 @@ func resolveFixtureEntries(nodeID string, folder string, entries []string, stubF
 	return fixtures, stubs
 }
 
-// caseFixtureStubFile is the §4.4 case stub: inputs and expected stay null until the user fills them.
+// caseFixtureStubFile is the §4.4 case stub: transform stubs keep inputs and expected null until filled.
+// Generated check cases carry origin "generated" and filled inputs.
 type caseFixtureStubFile struct {
 	SchemaVersion int    `json:"schema_version"`
 	NodeID        string `json:"node_id"`
 	Name          string `json:"name"`
+	Origin        string `json:"origin,omitempty"`
 	Inputs        any    `json:"inputs"`
 	Expected      any    `json:"expected"`
 }
 
-// mutantFixtureStubFile is the §4.4 mutant stub: inputs stays null until the user fills it.
+// mutantFixtureStubFile is the §4.4 mutant stub: generated check mutants carry origin and filled inputs.
 type mutantFixtureStubFile struct {
 	SchemaVersion int    `json:"schema_version"`
 	NodeID        string `json:"node_id"`
 	Name          string `json:"name"`
+	Origin        string `json:"origin,omitempty"`
 	Inputs        any    `json:"inputs"`
 }
 
@@ -589,21 +644,15 @@ func (generator transformTestGenerator) BuildPlan(node designmodels.SpecNode, sp
 	return plan, caseStubs
 }
 
-// checkTestGenerator plans known-good cases and known-bad mutants (R16).
+// checkTestGenerator plans known-good cases and known-bad mutants with generated examples (R16, S06 part 4).
 type checkTestGenerator struct{}
 
 // Kind returns "check".
 func (generator checkTestGenerator) Kind() string { return designmodels.NodeKindCheck }
 
-// BuildPlan resolves the cases and mutants, each with a stub for a bare name.
+// BuildPlan resolves cases and mutants and fills their generated examples from the Go sampler.
 func (generator checkTestGenerator) BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (types.NodeTestPlan, []types.FixtureStub) {
-	plan := newNodeTestPlan(node)
-	plan.Asserts = buildPlanAsserts(node.Verify.Assert)
-	caseFixtures, caseStubs := resolveFixtureEntries(node.ID, fixtureCasesFolder, node.Verify.Fixtures, caseFixtureStub)
-	mutantFixtures, mutantStubs := resolveFixtureEntries(node.ID, fixtureMutantsFolder, node.Verify.Mutants, mutantFixtureStub)
-	plan.Fixtures = caseFixtures
-	plan.Mutants = mutantFixtures
-	return plan, append(caseStubs, mutantStubs...)
+	return buildCheckPlan(node, spec, checkExampleOptions{})
 }
 
 // humanTestGenerator plans the payload, reject, timeout and approve test; the timeout check runs in TypeScript (R17).

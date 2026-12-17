@@ -237,6 +237,7 @@ func TestGenerateNodeTestsWritesOneFilePerSupportedNodeAndReturnsSortedPaths(t *
 		t.Fatalf("expected no error, got %v", err)
 	}
 	expectedPaths := []string{
+		"tests/fixtures/guard/cases/good_example.json",
 		"tests/fixtures/guard/mutants/banned_term.json",
 		"tests/fixtures/guard/mutants/dead_link.json",
 		"tests/fixtures/guard/mutants/duplicate_post.json",
@@ -439,8 +440,10 @@ func TestGenerateNodeTestsKeepsExistingFixtureStubs(t *testing.T) {
 	if content := testGenerationReadFile(t, recordingStore, "tests/fixtures/guard/mutants/banned_term.json"); content != corruptContent {
 		t.Errorf("expected the corrupt stub kept, got %q", content)
 	}
-	if content := testGenerationReadFile(t, recordingStore, "tests/fixtures/guard/mutants/duplicate_post.json"); content != testGenerationMutantStub("guard", "duplicate_post") {
-		t.Errorf("expected the missing stub written, got %q", content)
+	duplicateContent := testGenerationReadFile(t, recordingStore, "tests/fixtures/guard/mutants/duplicate_post.json")
+	duplicate := testGenerationDecodeFixture(t, duplicateContent)
+	if duplicate["name"] != "duplicate_post" || duplicate["origin"] != "generated" {
+		t.Errorf("expected the missing duplicate_post written as a generated fixture, got %q", duplicateContent)
 	}
 	for _, keptPath := range []string{"tests/fixtures/guard/mutants/dead_link.json", "tests/fixtures/guard/mutants/banned_term.json"} {
 		if testGenerationContains(recordingStore.writtenPaths, keptPath) {
