@@ -18,6 +18,7 @@ const modelPreference = "model"
 
 type projectConfigService struct {
 	repository  types.ProjectConfigRepository
+	signed      types.SignedFrameworkSource // nil: no contract is read
 	logger      *slog.Logger
 	currentTime func() time.Time
 }
@@ -25,6 +26,13 @@ type projectConfigService struct {
 // NewProjectConfigService builds the service on top of config.json in the forge folder.
 func NewProjectConfigService(repository types.ProjectConfigRepository, logger *slog.Logger, currentTime func() time.Time) types.ProjectConfigService {
 	return &projectConfigService{repository: repository, logger: logger, currentTime: currentTime}
+}
+
+// NewProjectConfigServiceWithSignedContract is NewProjectConfigService for a project that may have a signed contract:
+// a blank framework takes the signed one, in memory only, before any old copy in preferences or answers.
+func NewProjectConfigServiceWithSignedContract(repository types.ProjectConfigRepository, signed types.SignedFrameworkSource,
+	logger *slog.Logger, currentTime func() time.Time) types.ProjectConfigService {
+	return &projectConfigService{repository: repository, signed: signed, logger: logger, currentTime: currentTime}
 }
 
 // LoadConfig returns the saved config. A missing file is an empty config, so callers can read it before it exists.
@@ -44,12 +52,19 @@ func (service *projectConfigService) LoadConfig() (*sharedmodels.ProjectConfig, 
 	return config, nil
 }
 
-// fillBlankFrameworkOnce repairs a config from before the framework had one place: it takes the first copy that
-// exists (preferences, then answers) and saves it as the top-level framework. After that the copies are never read.
+// fillBlankFrameworkOnce repairs a config from before the framework had one place. A signed contract decides first
+// (in memory only). Without one it takes the first copy that exists (preferences, then answers) and saves it as the
+// top-level framework. After that the copies are never read.
 func (service *projectConfigService) fillBlankFrameworkOnce(config *sharedmodels.ProjectConfig) error {
 	config.Framework = strings.ToLower(strings.TrimSpace(config.Framework))
 	if config.Framework != "" {
 		return nil
+	}
+	if service.signed != nil {
+		if framework, isSigned := service.signed.SignedFramework(); isSigned {
+			config.Framework = framework // not saved: reading never writes; the next login or stage check saves it
+			return nil
+		}
 	}
 	config.Framework = findFrameworkCopy(config)
 	if config.Framework == "" {

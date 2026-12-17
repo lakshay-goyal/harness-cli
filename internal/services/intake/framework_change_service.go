@@ -293,6 +293,34 @@ func (service *frameworkChangeService) AnnounceFramework() {
 	}
 }
 
+// frameworkNoticeFormat and frameworkNoticeUnreadableFormat are the status lines of D62 and D63.
+const (
+	frameworkNoticeFormat           = "Framework  %s (signed) · config.json says %s, used only after you sign again"
+	frameworkNoticeUnreadableFormat = "Framework  %s (signed) · config.json cannot be read; fix it before the next stage"
+)
+
+// FrameworkNotice returns the status line when config.json does not agree with the signed contract, else "". It
+// only reads, and any error means no line: the stages report their own errors.
+func (service *frameworkChangeService) FrameworkNotice() string {
+	intent, err := service.findSignedIntent()
+	if err != nil || intent == nil {
+		return ""
+	}
+	signedFramework, err := FrameworkOf(intent)
+	if err != nil {
+		return ""
+	}
+	config, err := service.intake.dependencies.Config.LoadConfig()
+	if err != nil {
+		return fmt.Sprintf(frameworkNoticeUnreadableFormat, signedFramework)
+	}
+	configFramework := strings.ToLower(strings.TrimSpace(config.Framework))
+	if compareFrameworks(signedFramework, configFramework) != configDiffersFromContract {
+		return ""
+	}
+	return fmt.Sprintf(frameworkNoticeFormat, signedFramework, configFramework)
+}
+
 // findSignedIntent loads the contract, or returns nil when there is none yet or it is not signed.
 func (service *frameworkChangeService) findSignedIntent() (*intakemodels.IntentContract, error) {
 	intent, err := service.intake.dependencies.IntentService.GetIntent()
@@ -449,4 +477,5 @@ func (uncheckedFrameworkService) CheckSpecTarget() error               { return 
 func (uncheckedFrameworkService) FrameworkToSign(intent *intakemodels.IntentContract) (string, error) {
 	return FrameworkOf(intent)
 }
-func (uncheckedFrameworkService) AnnounceFramework() {}
+func (uncheckedFrameworkService) AnnounceFramework()      {}
+func (uncheckedFrameworkService) FrameworkNotice() string { return "" }

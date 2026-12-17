@@ -250,3 +250,20 @@ func TestProjectStatusSaysThatTheRunsCannotBeRead(t *testing.T) {
 		t.Errorf("result = %+v, want the status and runs_error", result)
 	}
 }
+
+// D62, D63: project_status carries the framework notice when config.json disagrees, and nothing when it agrees.
+func TestProjectStatusCarriesTheFrameworkNoticeOnlyWhenConfigDisagrees(t *testing.T) {
+	statusOf := func(notice string) string {
+		changeService := &testutil.FakeFrameworkChangeService{Notice: notice}
+		toolbox := agent.NewToolbox(types.ToolboxDependencies{PhaseService: runningPhaseService{}, FrameworkChangeService: changeService, Logger: testutil.DiscardLogger()},
+			types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+		return toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: "project_status"}, nil).Text
+	}
+
+	if disagreeing := statusOf("Framework  typescript (signed) · config.json says python"); !strings.Contains(disagreeing, "framework_notice") || !strings.Contains(disagreeing, "config.json says python") {
+		t.Errorf("status = %s, want framework_notice", disagreeing)
+	}
+	if agreeing := statusOf(""); strings.Contains(agreeing, "framework_notice") {
+		t.Errorf("status = %s, want no framework_notice", agreeing)
+	}
+}

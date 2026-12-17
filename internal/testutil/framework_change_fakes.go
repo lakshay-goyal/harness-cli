@@ -13,6 +13,7 @@ type FakeFrameworkChangeService struct {
 	PassingChecks int   // how many checks pass before CheckError is returned
 	SpecError     error // what CheckSpecTarget returns
 	SignFramework string
+	Notice        string           // what FrameworkNotice returns
 	Prompters     []types.Prompter // the prompter of every check, in order; nil means nobody could be asked
 	Announcements int
 	// DeployedFrameworks are the frameworks given to CheckFrameworkBeforeRun, in order.
@@ -46,3 +47,6 @@ func (service *FakeFrameworkChangeService) FrameworkToSign(*intakemodels.IntentC
 func (service *FakeFrameworkChangeService) AnnounceFramework() {
 	service.Announcements++
 }
+
+// FrameworkNotice returns the fixed notice.
+func (service *FakeFrameworkChangeService) FrameworkNotice() string { return service.Notice }
