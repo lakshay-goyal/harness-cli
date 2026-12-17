@@ -120,6 +120,17 @@ func checkSlotCatalogSlots(catalog intakemodels.IntentSlotCatalog) error {
 	return nil
 }
 
+// The ask modes and named derive/specific functions a slot definition may name.
+const (
+	SlotAskAlways      = "always"
+	SlotAskWhenUnclear = "when_unclear"
+	SlotAskNever       = "never"
+)
+
+var knownSlotAskModes = []string{SlotAskAlways, SlotAskWhenUnclear, SlotAskNever}
+var knownSlotDerives = []string{"", "from_config", "from_goal", "machine_zone", "default_irreversible", "framework_hosting", "packages_needed", "process_goal", "default_budget", "default_failure_notify"}
+var knownSlotSpecifics = []string{"", "source", "recipient", "schedule"}
+
 // findSlotDefinitionProblem returns the first rule one slot breaks, or "" when the slot is fine.
 func findSlotDefinitionProblem(slot intakemodels.IntentSlotDefinition, seenIdentifiers map[string]bool) string {
 	if !slotIdentifierPattern.MatchString(slot.ID) {
@@ -133,6 +144,15 @@ func findSlotDefinitionProblem(slot intakemodels.IntentSlotDefinition, seenIdent
 	}
 	if !isIntentFieldKnown(slot.IntentField) {
 		return fmt.Sprintf("unknown intent field %q", slot.IntentField)
+	}
+	if slot.Ask != "" && !shared.IsOneOf(slot.Ask, knownSlotAskModes) {
+		return fmt.Sprintf("ask %q must be one of always, when_unclear, never", slot.Ask)
+	}
+	if !shared.IsOneOf(slot.Derive, knownSlotDerives) {
+		return fmt.Sprintf("unknown derive %q", slot.Derive)
+	}
+	if !shared.IsOneOf(slot.Specific, knownSlotSpecifics) {
+		return fmt.Sprintf("unknown specific %q", slot.Specific)
 	}
 	if len(slot.Options) > 0 && slot.Default != "" && !shared.IsOneOf(slot.Default, slot.Options) {
 		return fmt.Sprintf("default %q is not one of the options", slot.Default)

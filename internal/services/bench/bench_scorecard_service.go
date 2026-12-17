@@ -383,6 +383,7 @@ func (service *benchScorecardService) scoreTask(ctx context.Context, request typ
 	// 1. Identity and the simple counts.
 	taskRow := newScorecardRow(task, benchmodels.ScorecardTaskScored, "")
 	taskRow.QuestionsAsked = CountQuestionEvents(evidence.events)
+	taskRow.MustAskMissed, taskRow.MustNotAskAsked = MustAskFindings(task, evidence.events)
 	taskRow.CostUSD = evidence.state.BuildCostUSD
 	taskRow.UnknownCostTokens = evidence.state.UnknownCostTokens
 	taskRow.CostQuality = evidence.state.CostQuality

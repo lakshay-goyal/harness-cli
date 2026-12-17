@@ -32,6 +32,7 @@ autonomy: L1
 regulated domain: finance (autonomy is limited to L1)
 answered: autonomy, irreversible_actions, accounts, outputs
 assumed (defaults): owner_timezone, inputs, failure_notify
+assumptions: autonomy = L1; irreversible_actions = publish posts; accounts = my X account; owner_timezone = UTC (assumed); outputs = x.com/me; inputs = none (assumed); failure_notify = forge status (assumed)
 success criteria:
   SC1 [deterministic] At most 3 posts are published per day
   SC2 [judge rubrics/tone.md] Each post matches the brand tone rubric

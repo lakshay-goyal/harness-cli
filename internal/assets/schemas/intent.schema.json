@@ -87,7 +87,9 @@
             { "type": "string", "pattern": "^judge\\(.*\\)$" }
           ]
         },
-        "rubric": { "type": "string", "pattern": "^[^/]", "not": { "pattern": "\\.\\." } }
+        "rubric": { "type": "string", "pattern": "^[^/]", "not": { "pattern": "\\.\\." } },
+        "origin": { "enum": ["user", "forge"] },
+        "evidence": { "type": "string" }
       }
     },
     "budget": {
@@ -114,7 +116,8 @@
       "properties": {
         "slot": { "$ref": "#/$defs/assumptionSlot" },
         "value": { "type": "string" },
-        "assumed": { "type": "boolean" }
+        "assumed": { "type": "boolean" },
+        "unresolved": { "type": "boolean" }
       }
     },
     "signature": {
