@@ -174,7 +174,7 @@ def _format_problem(value, format_name, where, rules):
     if rule is None:
         return None
     pattern = re.compile(rule["pattern"])
-    if pattern.match(value) is None:
+    if pattern.fullmatch(value) is None:
         return f"{where} must be a {format_name}"
     if format_name in DATE_FORMATS and not _is_real_calendar_date(value):
         return f"{where} must be a {format_name}"

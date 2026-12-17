@@ -2,10 +2,12 @@ package design_test
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
 
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -161,6 +163,171 @@ func TestRunDesignOneVariantChangeAsksOnceAndRerunsDesign(t *testing.T) {
 	if outcome.Picked != designmodels.VariantLetterA || len(outcome.Variants) != 1 {
 		t.Errorf("expected a picked after the change, got %+v", outcome)
 	}
+	if !strings.Contains(contextRequests[1].Prompt, designChangeInstructionLine+"\n") {
+		t.Errorf("expected the fixed change instruction in the second context prompt:\n%s", contextRequests[1].Prompt)
+	}
+}
+
+// designChangeInstructionLine is the fixed context line that tells the architect to apply change_request.
+const designChangeInstructionLine = "Apply change_request to the design and keep every other requirement, quoted data unchanged."
+
+// M4: prompt failures on the single-variant questions come back unchanged, keep the variant and leave the phase running.
+func TestRunDesignOneVariantPromptFailuresKeepVariantAndPhase(t *testing.T) {
+	promptError := sharederrors.NewErrPromptInputClosed(designSingleActionQuestionID)
+	testCases := []struct {
+		name            string
+		prompter        *designScriptedPrompter
+		expectedError   error
+		expectedAskedID string
+	}{
+		{name: "action question", prompter: &designScriptedPrompter{err: promptError}, expectedError: promptError, expectedAskedID: designSingleActionQuestionID},
+		{name: "change question", prompter: &designScriptedPrompter{answers: []string{"change"}, errorQuestionID: designSingleChangeQuestionID, errorFor: promptError}, expectedError: promptError, expectedAskedID: designSingleChangeQuestionID},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			harness := newDesignTestHarness(t)
+
+			outcome, err := harness.newService().RunDesign(context.Background(), 1, testCase.prompter)
+
+			if !errors.Is(err, testCase.expectedError) {
+				t.Fatalf("expected %v, got %v", testCase.expectedError, err)
+			}
+			if len(testCase.prompter.questions) == 0 || testCase.prompter.questions[len(testCase.prompter.questions)-1].ID != testCase.expectedAskedID {
+				t.Errorf("expected the last question %q, got %+v", testCase.expectedAskedID, testCase.prompter.questions)
+			}
+			if outcome.Picked != "" || len(outcome.Variants) != 1 {
+				t.Errorf("expected the old outcome unpicked with one variant, got %+v", outcome)
+			}
+			if !harness.fileExists(t, "variants/a/variant.json") || harness.fileExists(t, "spec.yaml") || len(harness.phaseService.gates) != 0 {
+				t.Errorf("expected variant a kept, no spec.yaml and no gate")
+			}
+			designRequireNotBlocked(t, harness.phaseService)
+		})
+	}
+}
+
+// M4: an invalid single-action answer is ErrInvalidInput and writes nothing.
+func TestRunDesignOneVariantRejectsAnInvalidActionAnswer(t *testing.T) {
+	harness := newDesignTestHarness(t)
+	prompter := &designScriptedPrompter{answers: []string{"maybe"}}
+
+	outcome, err := harness.newService().RunDesign(context.Background(), 1, prompter)
+
+	_ = requireInvalidInputField(t, err, "decision")
+	if outcome.Picked != "" || len(outcome.Variants) != 1 || !harness.fileExists(t, "variants/a/variant.json") {
+		t.Errorf("expected variant a kept and not picked, got %+v", outcome)
+	}
+	if len(harness.phaseService.gates) != 0 || harness.fileExists(t, "spec.yaml") {
+		t.Errorf("expected no gate and no spec.yaml")
+	}
+	designRequireNotBlocked(t, harness.phaseService)
+}
+
+// M4: alternatives whose proposal fails keep variant a and leave no partial b/c or blocked phase.
+func TestRunDesignOneVariantAlternativesFailureKeepsOldVariantAndPhase(t *testing.T) {
+	harness := newDesignTestHarness(t)
+	coreError := sharederrors.NewErrCoreUpstream("overloaded")
+	harness.coreAdapter.replies[designmodels.VariantLetterB] = []designCoreReply{{err: coreError}}
+	prompter := &designScriptedPrompter{answers: []string{"alternatives"}}
+
+	outcome, err := harness.newService().RunDesign(context.Background(), 1, prompter)
+
+	if !errors.Is(err, coreError) {
+		t.Fatalf("expected the core error, got %v", err)
+	}
+	if len(outcome.Variants) != 1 || outcome.Variants[0].Record.Letter != designmodels.VariantLetterA || outcome.Picked != "" {
+		t.Errorf("expected outcome with only the old variant a, got %+v", outcome)
+	}
+	for _, letter := range []string{"a"} {
+		for _, fileName := range designVariantFileNames() {
+			if !harness.fileExists(t, "variants/"+letter+"/"+fileName) {
+				t.Errorf("expected variants/%s/%s to stay", letter, fileName)
+			}
+		}
+	}
+	for _, letter := range []string{"b", "c"} {
+		if harness.fileExists(t, "variants/"+letter+"/variant.json") || harness.fileExists(t, "variants/"+letter+"/spec.yaml") {
+			t.Errorf("expected no partial variant %s", letter)
+		}
+	}
+	if len(harness.phaseService.gates) != 0 || harness.fileExists(t, "spec.yaml") {
+		t.Errorf("expected no gate and no spec.yaml")
+	}
+	designRequireNotBlocked(t, harness.phaseService)
+}
+
+// M2: change failures at context, fork or proposal restore all five files of variant a and leave the phase running.
+func TestRunDesignOneVariantChangeFailureRestoresOldVariantAndPhase(t *testing.T) {
+	proposalA := designTestValidProposalJSON(t, designmodels.VariantLetterA)
+	failure := errors.New("architect unavailable")
+	testCases := []struct {
+		name    string
+		arrange func(harness *designTestHarness)
+	}{
+		{name: "context run", arrange: func(harness *designTestHarness) {
+			harness.coreAdapter.replies["context"] = []designCoreReply{{}, {err: failure}}
+		}},
+		{name: "fork", arrange: func(harness *designTestHarness) {
+			harness.coreAdapter.forkErrors[2] = failure
+		}},
+		{name: "proposal", arrange: func(harness *designTestHarness) {
+			harness.coreAdapter.replies[designmodels.VariantLetterA] = []designCoreReply{{structuredOutput: proposalA}, {err: failure}}
+		}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			harness := newDesignTestHarness(t)
+			if testCase.name == "proposal" {
+				harness.coreAdapter.replies[designmodels.VariantLetterA] = []designCoreReply{{structuredOutput: proposalA}, {err: failure}}
+			}
+			testCase.arrange(harness)
+			prompter := &designScriptedPrompter{answers: []string{"change", "add a short summary", "accept"}}
+
+			outcome, err := harness.newService().RunDesign(context.Background(), 1, prompter)
+
+			if !errors.Is(err, failure) {
+				t.Fatalf("expected %v, got %v", failure, err)
+			}
+			if len(outcome.Variants) != 1 || outcome.Variants[0].Record.Letter != designmodels.VariantLetterA || outcome.Picked != "" {
+				t.Errorf("expected the old outcome with variant a unpicked, got %+v", outcome)
+			}
+			for _, fileName := range designVariantFileNames() {
+				if !harness.fileExists(t, "variants/a/"+fileName) {
+					t.Errorf("expected variants/a/%s restored", fileName)
+				}
+			}
+			record, recordError := harness.variantRepository().FindVariantRecord(designmodels.VariantLetterA)
+			requireNoError(t, recordError, "FindVariantRecord")
+			if record.SpecHash != harness.specHashAt(t, "variants/a/spec.yaml") || record.Title != "Variant a "+designTestTitleMarker {
+				t.Errorf("expected the old variant a restored, got %+v", record)
+			}
+			if len(harness.phaseService.gates) != 0 || harness.fileExists(t, "spec.yaml") {
+				t.Errorf("expected no gate and no spec.yaml")
+			}
+			designRequireNotBlocked(t, harness.phaseService)
+		})
+	}
+}
+
+// M2: a blank change is refused before any model call and keeps variant a and the phase.
+func TestRunDesignOneVariantChangeRejectsBlankChangeBeforeModelCall(t *testing.T) {
+	harness := newDesignTestHarness(t)
+	prompter := &designScriptedPrompter{answers: []string{"change", "   "}}
+
+	outcome, err := harness.newService().RunDesign(context.Background(), 1, prompter)
+
+	_ = requireInvalidInputField(t, err, "change")
+	if outcome.Picked != "" || len(outcome.Variants) != 1 || !harness.fileExists(t, "variants/a/variant.json") {
+		t.Errorf("expected variant a kept and not picked, got %+v", outcome)
+	}
+	if len(harness.coreAdapter.requestsWithKey("context")) != 1 || len(harness.coreAdapter.requestsWithKey("a")) != 1 {
+		t.Errorf("expected no second model call for a blank change, got context %d and a %d",
+			len(harness.coreAdapter.requestsWithKey("context")), len(harness.coreAdapter.requestsWithKey("a")))
+	}
+	if len(harness.phaseService.gates) != 0 || harness.fileExists(t, "spec.yaml") {
+		t.Errorf("expected no gate and no spec.yaml")
+	}
+	designRequireNotBlocked(t, harness.phaseService)
 }
 
 // T3: every variant prompt carries the exact approval line of the signed level.

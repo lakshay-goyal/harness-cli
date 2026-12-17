@@ -27,7 +27,7 @@ cost               $1.20/mo                 $2.10/mo
 approvals          ~15 approvals/wk         10 approvals then 0
 lint               pass                     pass
 review             pass                     fix (1 major)
-nodes              6                        6
+nodes              6                        7
 only in a: notify_owner
 only in b: canary_gate, monitor_replies
 changed: send (effects, human)
