@@ -51,15 +51,15 @@ func designTestRandomBytes() io.Reader {
 	return bytes.NewReader([]byte{0xa1, 0xb2, 0xc3})
 }
 
-// designTestStyleOf returns the fixed style of a letter (D01).
+// designTestStyleOf returns the variation style of a letter.
 func designTestStyleOf(letter string) string {
 	switch letter {
 	case designmodels.VariantLetterA:
-		return designmodels.VariantStyleConservative
+		return designmodels.VariantStyleSimplest
 	case designmodels.VariantLetterB:
-		return designmodels.VariantStyleBalanced
+		return designmodels.VariantStyleCheapest
 	}
-	return designmodels.VariantStyleAutonomous
+	return designmodels.VariantStyleCareful
 }
 
 // designTestSpecID is the spec id each letter's proposal uses, so fakes can tell the variants apart.
@@ -597,11 +597,15 @@ func designTestScore(specID string, total float64, costKnown bool) designmodels.
 	}
 }
 
-// designScriptedPrompter answers every question with one letter and remembers the questions.
+// designScriptedPrompter answers every question with the next scripted answer, or with one fixed answer,
+// and remembers the questions. It can also fail one chosen question id.
 type designScriptedPrompter struct {
-	answer    string
-	err       error
-	questions []sharedmodels.Question
+	answer          string
+	answers         []string
+	err             error
+	errorQuestionID string
+	errorFor        error
+	questions       []sharedmodels.Question
 }
 
 func (prompter *designScriptedPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
@@ -609,7 +613,15 @@ func (prompter *designScriptedPrompter) Ask(question sharedmodels.Question) (sha
 	if prompter.err != nil {
 		return sharedmodels.Answer{}, prompter.err
 	}
-	return sharedmodels.Answer{QuestionID: question.ID, Values: []string{prompter.answer}}, nil
+	if prompter.errorFor != nil && question.ID == prompter.errorQuestionID {
+		return sharedmodels.Answer{}, prompter.errorFor
+	}
+	value := prompter.answer
+	if len(prompter.answers) > 0 {
+		value = prompter.answers[0]
+		prompter.answers = prompter.answers[1:]
+	}
+	return sharedmodels.Answer{QuestionID: question.ID, Values: []string{value}}, nil
 }
 
 // designFailingRandomSource is a random source that always fails.

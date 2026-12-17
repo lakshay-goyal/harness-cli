@@ -264,6 +264,102 @@ export function readJsonFixture(projectDirectory: string, fixturePath: string): 
   }
 }
 
+// ValueFormatRule is one entry of the shared value_rules.json file: a pattern and valid sample values.
+interface ValueFormatRule {
+  pattern: string;
+  samples: string[];
+}
+
+// ValueRules is the shared JSON file of format rules (S07 step 4).
+interface ValueRules {
+  schema_version: number;
+  formats: Record<string, ValueFormatRule>;
+}
+
+// valueRulesPath is the shared file copied next to this kit into generated tests/nodes/support/.
+const valueRulesPath = fileURLToPath(new URL("./value_rules.json", import.meta.url));
+
+// valueRules holds the shared date, date-time, uri and email patterns and samples.
+const valueRules = loadValueRules();
+
+// loadValueRules reads the shared JSON file once at module load.
+function loadValueRules(): ValueRules {
+  return JSON.parse(readFileSync(valueRulesPath, "utf8")) as ValueRules;
+}
+
+// formatRuleOf returns the shared rule for a format, or undefined for an unknown format.
+function formatRuleOf(format: unknown): ValueFormatRule | undefined {
+  if (typeof format !== "string") {
+    return undefined;
+  }
+  return valueRules.formats[format];
+}
+
+// fitsLength reports whether text meets the schema's minLength and maxLength.
+function fitsLength(text: string, schema: Record<string, unknown>): boolean {
+  const length = Array.from(text).length;
+  const minimum = typeof schema.minLength === "number" ? schema.minLength : 0;
+  if (length < minimum) {
+    return false;
+  }
+  return typeof schema.maxLength !== "number" || length <= schema.maxLength;
+}
+
+// formatSample picks the first shared sample that fits the length, or the first sample.
+function formatSample(schema: Record<string, unknown>): string | undefined {
+  const rule = formatRuleOf(schema.format);
+  if (rule === undefined || !Array.isArray(rule.samples) || rule.samples.length === 0) {
+    return undefined;
+  }
+  for (const sample of rule.samples) {
+    if (fitsLength(sample, schema)) {
+      return sample;
+    }
+  }
+  return undefined;
+}
+
+// formatRandomSample picks a random shared sample that fits the length, or any sample.
+function formatRandomSample(schema: Record<string, unknown>, random: () => number): string | undefined {
+  const rule = formatRuleOf(schema.format);
+  if (rule === undefined || !Array.isArray(rule.samples) || rule.samples.length === 0) {
+    return undefined;
+  }
+  const fitting = rule.samples.filter((sample) => fitsLength(sample, schema));
+  if (fitting.length === 0) {
+    return undefined;
+  }
+  return fitting[randomWholeNumber(0, fitting.length - 1, random)];
+}
+
+// isRealCalendarDate rejects dates such as 2026-02-31 that match the pattern but cannot occur.
+function isRealCalendarDate(text: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+  if (match === null) {
+    return false;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+// formatProblem returns one problem when a string breaks its known format, or "" when it is fine.
+function formatProblem(value: string, schema: Record<string, unknown>, where: string): string {
+  const rule = formatRuleOf(schema.format);
+  if (rule === undefined) {
+    return "";
+  }
+  if (!new RegExp(rule.pattern).test(value)) {
+    return `${where} must be a ${String(schema.format)}`;
+  }
+  if ((schema.format === "date" || schema.format === "date-time") && !isRealCalendarDate(value)) {
+    return `${where} must be a ${String(schema.format)}`;
+  }
+  return "";
+}
+
 // sampleFromSchema returns one fixed value that matches a schema (§4.5).
 export function sampleFromSchema(schema: Record<string, unknown> | undefined): unknown {
   if (schema === undefined || schema === null) {
@@ -292,12 +388,16 @@ export function sampleFromSchema(schema: Record<string, unknown> | undefined): u
 }
 
 // sampleText is the first enum value, else a valid sample of its format, else "sample" within minLength and maxLength.
-function sampleText(schema: Record<string, unknown>): string {
+export function sampleText(schema: Record<string, unknown>): string {
   if (Array.isArray(schema.enum) && schema.enum.length > 0) {
     return String(schema.enum[0]);
   }
   const format = typeof schema.format === "string" ? schema.format : undefined;
   if (format !== undefined) {
+    const shared = formatSample(schema);
+    if (shared !== undefined) {
+      return shared;
+    }
     const formatted = sampleFormattedText(format, schema);
     if (formatted !== undefined) {
       return formatted;
@@ -460,12 +560,16 @@ function randomWholeNumber(lowest: number, highest: number, random: () => number
 }
 
 // randomText picks an enum value, a random valid format value, or 0–40 characters within minLength and maxLength.
-function randomText(schema: Record<string, unknown>, random: () => number): string {
+export function randomText(schema: Record<string, unknown>, random: () => number): string {
   if (Array.isArray(schema.enum) && schema.enum.length > 0) {
     return String(schema.enum[randomWholeNumber(0, schema.enum.length - 1, random)]);
   }
   const format = typeof schema.format === "string" ? schema.format : undefined;
   if (format !== undefined) {
+    const shared = formatRandomSample(schema, random);
+    if (shared !== undefined) {
+      return shared;
+    }
     const formatted = randomFormattedText(format, schema, random);
     if (formatted !== undefined) {
       return formatted;
@@ -592,7 +696,7 @@ function hasSchemaType(value: unknown, type: unknown): boolean {
   return typeof value === type;
 }
 
-// collectTextProblems checks enum, minLength, maxLength, pattern and date/date-time formats.
+// collectTextProblems checks enum, minLength, maxLength (in characters), pattern and the shared formats of a string.
 function collectTextProblems(value: string, schema: Record<string, unknown>, where: string, problems: string[]): void {
   const length = Array.from(value).length;
   if (Array.isArray(schema.enum) && !schema.enum.includes(value)) {
@@ -613,29 +717,10 @@ function collectTextProblems(value: string, schema: Record<string, unknown>, whe
       // An invalid schema pattern is not checked here.
     }
   }
-  if (schema.format === "date" && !validDateText(value)) {
-    problems.push(`${where} must be a date`);
+  const formatIssue = formatProblem(value, schema, where);
+  if (formatIssue !== "") {
+    problems.push(formatIssue);
   }
-  if (schema.format === "date-time" && !validDateTimeText(value)) {
-    problems.push(`${where} must be a date-time`);
-  }
-}
-
-// validDateText reports whether text is a real calendar date in YYYY-MM-DD form.
-function validDateText(text: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
-    return false;
-  }
-  const parsed = new Date(`${text}T00:00:00Z`);
-  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === text;
-}
-
-// validDateTimeText reports whether text is an RFC 3339 date and time.
-function validDateTimeText(text: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(text)) {
-    return false;
-  }
-  return !Number.isNaN(Date.parse(text));
 }
 
 // collectObjectProblems checks that every required property is there and every known property matches its schema.
