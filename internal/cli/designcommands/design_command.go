@@ -151,7 +151,7 @@ func chooseDesignPrompter(command *cobra.Command, noPick bool, answersPath strin
 	if printJSON {
 		questionOutput = command.ErrOrStderr()
 	}
-	return sharedcommands.NewTerminalPrompterWithContext(command.Context(), command.InOrStdin(), questionOutput), nil
+	return sharedcommands.NewTerminalPrompter(command.Context(), command.InOrStdin(), questionOutput), nil
 }
 
 // isTerminalPrompter reports whether a person reads the pick question: only the terminal prompter shows it. An answer

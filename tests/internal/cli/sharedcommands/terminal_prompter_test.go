@@ -2,6 +2,7 @@ package sharedcommands_test
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -81,7 +82,7 @@ func prompterTestSimpleQuestion(kind string) sharedmodels.Question {
 // prompterTestAsk asks one question on the given input text and returns the answer, the output and the error.
 func prompterTestAsk(question sharedmodels.Question, input string) (sharedmodels.Answer, string, error) {
 	var output bytes.Buffer
-	prompter := sharedcommands.NewTerminalPrompter(strings.NewReader(input), &output)
+	prompter := sharedcommands.NewTerminalPrompter(context.Background(), strings.NewReader(input), &output)
 	answer, err := prompter.Ask(question)
 	return answer, output.String(), err
 }
@@ -311,7 +312,7 @@ func TestTerminalPrompterReturnsInputClosedAtEndOfInput(t *testing.T) {
 func TestTerminalPrompterReturnsReadErrorWhenInputFails(t *testing.T) {
 	cause := errors.New("the keyboard broke")
 	var output bytes.Buffer
-	prompter := sharedcommands.NewTerminalPrompter(&prompterTestFailingReader{err: cause}, &output)
+	prompter := sharedcommands.NewTerminalPrompter(context.Background(), &prompterTestFailingReader{err: cause}, &output)
 
 	_, err := prompter.Ask(prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice))
 
@@ -431,7 +432,7 @@ func TestTerminalPrompterReturnsWriteErrorWhenALaterWriteFails(t *testing.T) {
 			cause := errors.New("the pipe broke")
 			input := &prompterTestLineReader{lines: testCase.lines}
 			writer := &prompterTestWriterFailingAfterWrites{allowedWrites: testCase.allowedWrites, err: cause}
-			prompter := sharedcommands.NewTerminalPrompter(input, writer)
+			prompter := sharedcommands.NewTerminalPrompter(context.Background(), input, writer)
 
 			_, err := prompter.Ask(prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice))
 
@@ -457,8 +458,8 @@ func TestNewTerminalPrompterEchoesOnlyNonInteractiveInput(t *testing.T) {
 	}
 	defer characterDevice.Close()
 
-	terminalPrompter := sharedcommands.NewTerminalPrompter(characterDevice, &bytes.Buffer{})
-	pipedPrompter := sharedcommands.NewTerminalPrompter(strings.NewReader("1\n"), &bytes.Buffer{})
+	terminalPrompter := sharedcommands.NewTerminalPrompter(context.Background(), characterDevice, &bytes.Buffer{})
+	pipedPrompter := sharedcommands.NewTerminalPrompter(context.Background(), strings.NewReader("1\n"), &bytes.Buffer{})
 
 	if terminalPrompter.EchoAnswers {
 		t.Fatal("expected no echo on an interactive terminal")
@@ -472,7 +473,7 @@ func TestNewTerminalPrompterEchoesOnlyNonInteractiveInput(t *testing.T) {
 func TestTerminalPrompterReturnsWriteErrorWhenOutputFails(t *testing.T) {
 	cause := errors.New("the screen broke")
 	input := &prompterTestCountingReader{}
-	prompter := sharedcommands.NewTerminalPrompter(input, &prompterTestFailingWriter{err: cause})
+	prompter := sharedcommands.NewTerminalPrompter(context.Background(), input, &prompterTestFailingWriter{err: cause})
 
 	_, err := prompter.Ask(prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice))
 
@@ -492,7 +493,7 @@ func TestTerminalPrompterReturnsWriteErrorWhenOutputFails(t *testing.T) {
 func TestTerminalPrompterRejectsAnInvalidQuestionWithoutWriting(t *testing.T) {
 	input := &prompterTestCountingReader{}
 	var output bytes.Buffer
-	prompter := sharedcommands.NewTerminalPrompter(input, &output)
+	prompter := sharedcommands.NewTerminalPrompter(context.Background(), input, &output)
 	question := prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice)
 	question.Options = nil
 
@@ -563,7 +564,7 @@ func TestTerminalPrompterCleansControlCharactersFromShownText(t *testing.T) {
 // T29 (R16, E16): two questions read two lines from one input.
 func TestTerminalPrompterReadsSuccessiveQuestionsFromOneInput(t *testing.T) {
 	var output bytes.Buffer
-	prompter := sharedcommands.NewTerminalPrompter(strings.NewReader("1\n2\n"), &output)
+	prompter := sharedcommands.NewTerminalPrompter(context.Background(), strings.NewReader("1\n2\n"), &output)
 	question := prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice)
 
 	firstAnswer, firstError := prompter.Ask(question)
@@ -589,7 +590,7 @@ func TestBothPromptersSatisfyThePrompterPort(t *testing.T) {
 		t.Fatalf("expected the answer file to load, got %v", err)
 	}
 	var output bytes.Buffer
-	var prompters = []types.Prompter{sharedcommands.NewTerminalPrompter(strings.NewReader("1\n"), &output), answerFilePrompter}
+	var prompters = []types.Prompter{sharedcommands.NewTerminalPrompter(context.Background(), strings.NewReader("1\n"), &output), answerFilePrompter}
 
 	for _, prompter := range prompters {
 		answer, err := prompter.Ask(question)

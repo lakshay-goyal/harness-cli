@@ -31,24 +31,18 @@ type TerminalPrompter struct {
 	markWaiting func(waiting bool) // pauses the command heartbeat while an answer is read; nil for no heartbeat
 }
 
-// NewTerminalPrompter makes a prompter that reads lines from input and writes questions to output.
-// Commands pass command.InOrStdin() and command.OutOrStdout().
-func NewTerminalPrompter(input io.Reader, output io.Writer) *TerminalPrompter {
+// NewTerminalPrompter makes a prompter that reads lines from input and writes questions to output. While it waits
+// for an answer it pauses the command heartbeat carried by ctx.
+// Commands pass command.Context(), command.InOrStdin() and command.OutOrStdout().
+func NewTerminalPrompter(ctx context.Context, input io.Reader, output io.Writer) *TerminalPrompter {
 	lineScanner := bufio.NewScanner(input)
 	lineScanner.Buffer(make([]byte, 0, terminalPrompterInitialBufferBytes), prompteradapters.MaxAnswerTextBytes+terminalPrompterLineEndingBytes)
 	return &TerminalPrompter{
 		lineScanner: lineScanner,
 		output:      output,
 		EchoAnswers: !IsInteractiveInput(input),
+		markWaiting: func(waiting bool) { markCommandWaiting(ctx, waiting) },
 	}
-}
-
-// NewTerminalPrompterWithContext makes a TerminalPrompter that pauses the command heartbeat in ctx while it waits
-// for the user's answer.
-func NewTerminalPrompterWithContext(ctx context.Context, input io.Reader, output io.Writer) *TerminalPrompter {
-	prompter := NewTerminalPrompter(input, output)
-	prompter.markWaiting = func(waiting bool) { markCommandWaiting(ctx, waiting) }
-	return prompter
 }
 
 // AsksPerson says that a person answers here: at the terminal, or with the answers they typed into the pipe.

@@ -57,7 +57,7 @@ func (eventLogReadFailingFileStore) ReadFile(string) ([]byte, error) {
 func newTestEventLogService(fileStore types.FileStore, buildCostRecorder types.BuildCostRecorder, redactor types.EventRedactor) types.EventLogService {
 	eventRepository := sharedrepositories.NewEventRepository(fileStore)
 	sessionRepository := sharedrepositories.NewSessionRepository(fileStore)
-	return shared.NewEventLogService(eventRepository, sessionRepository, buildCostRecorder, redactor, testutil.DiscardLogger(), testutil.FixedClock())
+	return shared.NewEventLogService(eventRepository, sessionRepository, buildCostRecorder, redactor, sharedrepositories.NewEventTextRepository(fileStore), testutil.DiscardLogger(), testutil.FixedClock())
 }
 
 // readEventLogLines returns the stored lines without their newlines (none when the file is missing).

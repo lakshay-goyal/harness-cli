@@ -102,3 +102,55 @@ func TestVerifyFastPathSendsProgressForAllFiveLayers(t *testing.T) {
 		}
 	}
 }
+
+// R-6: a partial run reports progress against only the layers it covers.
+func TestVerifyPartialRunProgressUsesTheCoveredLayersAsTotal(t *testing.T) {
+	for _, testCase := range []struct {
+		topLayer     string
+		expectedDone int
+	}{
+		{topLayer: "L1", expectedDone: 2},
+		{topLayer: "L3", expectedDone: 4},
+	} {
+		t.Run(testCase.topLayer, func(t *testing.T) {
+			fixture := newVerifyLadderServiceFixture(t)
+			if err := designrepositories.NewSpecRepository(fixture.forgeStore).SaveSpec(designmodels.DefaultSpecPath, fixture.spec); err != nil {
+				t.Fatal(err)
+			}
+			if err := intakerepositories.NewIntentRepository(fixture.forgeStore).SaveIntent(fixture.intent); err != nil {
+				t.Fatal(err)
+			}
+			dependencies := fixture.dependencies()
+			sink := &testutil.RecordingEventSink{}
+			dependencies.EventSink = sink
+			dependencies.EventRunID = func() string { return "run-verify-progress" }
+			service, err := verify.NewVerifyService(dependencies)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := service.RunVerification(context.Background(), requests.VerifyRequest{TopLayer: testCase.topLayer}); err != nil {
+				t.Fatalf("expected a passing verification, got %v", err)
+			}
+
+			progresses := []types.ProgressData{}
+			for _, event := range sink.Events {
+				if event.Type != eventadapters.EventTypeProgress {
+					continue
+				}
+				var data types.ProgressData
+				if err := json.Unmarshal(event.Data, &data); err != nil {
+					t.Fatal(err)
+				}
+				progresses = append(progresses, data)
+			}
+			if len(progresses) != testCase.expectedDone {
+				t.Fatalf("expected %d progress events, got %+v", testCase.expectedDone, progresses)
+			}
+			for index, progress := range progresses {
+				if progress.Done != index+1 || progress.Total != testCase.expectedDone {
+					t.Errorf("progress %d: expected %d/%d, got %+v", index, index+1, testCase.expectedDone, progress)
+				}
+			}
+		})
+	}
+}
