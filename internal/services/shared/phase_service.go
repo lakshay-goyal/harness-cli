@@ -467,6 +467,10 @@ func phaseOfGate(gate sharedmodels.GateName) sharedmodels.ProjectPhase {
 	if gate == "" {
 		return ""
 	}
+	switch gate {
+	case sharedmodels.GateSpecRepaired, sharedmodels.GateReviewBlockOverride:
+		return sharedmodels.PhaseDesign
+	}
 	for _, phaseGate := range sharedmodels.PipelinePhases() {
 		if phaseGate.Gate == gate {
 			return phaseGate.Phase

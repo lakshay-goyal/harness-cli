@@ -81,6 +81,10 @@ type DesignVariant struct {
 	Score  DesignScore   `json:"score"`
 	// SchemaNote tells the user which schema names Forge corrected in this run; "" for none. It is not saved.
 	SchemaNote string `json:"schema_note,omitempty"`
+	// Blocked is true when the review has a block finding that no override cleared; not saved.
+	Blocked bool `json:"blocked,omitempty"`
+	// OverrideReason is the typed reason the user gave to continue; not saved.
+	OverrideReason string `json:"override_reason,omitempty"`
 }
 
 // DesignOutcome is the result of forge design.

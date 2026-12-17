@@ -10,9 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 	"time"
 
+	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
@@ -226,31 +228,84 @@ func (service *specReviewService) newRunIdentifier() (string, error) {
 
 // specReviewMaterials is everything the reviewer sees. Field order is the key order of the JSON.
 type specReviewMaterials struct {
-	SpecPath string                     `json:"spec_path"`
-	SpecHash string                     `json:"spec_hash"`
-	NodeIDs  []string                   `json:"node_ids"`
-	Spec     *designmodels.WorkflowSpec `json:"spec"`
+	SpecPath      string                        `json:"spec_path"`
+	SpecHash      string                        `json:"spec_hash"`
+	NodeIDs       []string                      `json:"node_ids"`
+	Framework     string                        `json:"framework"`
+	FrameworkLine string                        `json:"framework_line"`
+	FrameworkPage string                        `json:"framework_page"`
+	Models        []string                      `json:"models"`
+	Blocks        []definitions.BlockDefinition `json:"blocks"`
+	Spec          *designmodels.WorkflowSpec    `json:"spec"`
 }
 
-// buildSpecReviewMaterials encodes the spec materials as JSON without HTML escaping.
+// buildSpecReviewMaterials encodes the spec and the facts the reviewer needs as JSON without HTML escaping.
 func buildSpecReviewMaterials(specPath string, specHash string, spec *designmodels.WorkflowSpec) (json.RawMessage, error) {
+	framework := "typescript"
+	if spec != nil && spec.Target != nil && strings.TrimSpace(spec.Target.Framework) != "" {
+		framework = strings.TrimSpace(spec.Target.Framework)
+	}
+	catalogue, err := definitions.DefaultBlockCatalogue()
+	if err != nil {
+		return nil, err
+	}
+	blocks := []definitions.BlockDefinition{}
+	for _, name := range catalogue.Names() {
+		if definition, found := catalogue.Definition(name); found {
+			blocks = append(blocks, definition)
+		}
+	}
 	var buffer bytes.Buffer
 	encoder := json.NewEncoder(&buffer)
 	encoder.SetEscapeHTML(false)
-	materials := specReviewMaterials{SpecPath: specPath, SpecHash: specHash, NodeIDs: nodeIdentifiersOf(spec), Spec: spec}
+	materials := specReviewMaterials{
+		SpecPath: specPath, SpecHash: specHash, NodeIDs: nodeIdentifiersOf(spec),
+		Framework: framework, FrameworkLine: shared.ProductLine(framework), FrameworkPage: assets.FrameworkPage(framework),
+		Models: knownModelNames(), Blocks: blocks, Spec: spec,
+	}
 	if err := encoder.Encode(materials); err != nil {
 		return nil, err
 	}
 	return json.RawMessage(strings.TrimSpace(buffer.String())), nil
 }
 
-// dropFindingsWithInventedEvidence removes every finding whose evidence text is not found in the spec.
+// knownModelNames lists every model id and alias the embedded price list knows, sorted.
+func knownModelNames() []string {
+	var priceTable struct {
+		Models []struct {
+			Model string `json:"model"`
+		} `json:"models"`
+		Aliases map[string]string `json:"aliases"`
+	}
+	if err := json.Unmarshal(assets.ModelPricesJSON, &priceTable); err != nil {
+		return []string{}
+	}
+	names := []string{}
+	seen := map[string]bool{}
+	for _, model := range priceTable.Models {
+		if model.Model != "" && !seen[model.Model] {
+			seen[model.Model] = true
+			names = append(names, model.Model)
+		}
+	}
+	for alias := range priceTable.Aliases {
+		if alias != "" && !seen[alias] {
+			seen[alias] = true
+			names = append(names, alias)
+		}
+	}
+	sort.Strings(names)
+	return names
+}
+
+// dropFindingsWithInventedEvidence removes every finding whose evidence text is not a complete line or value
+// of the spec. A spec that cannot be encoded drops every finding rather than accepting them unverified.
 func dropFindingsWithInventedEvidence(findings []designmodels.SpecReviewFinding, spec *designmodels.WorkflowSpec) []designmodels.SpecReviewFinding {
 	specJSON, err := json.Marshal(spec)
 	if err != nil {
-		return findings
+		return []designmodels.SpecReviewFinding{}
 	}
-	searchable := normalizeEvidenceText(string(specJSON))
+	candidates := specEvidenceCandidates(specJSON)
 	kept := []designmodels.SpecReviewFinding{}
 	for _, finding := range findings {
 		if strings.TrimSpace(finding.Evidence) == "" {
@@ -258,12 +313,79 @@ func dropFindingsWithInventedEvidence(findings []designmodels.SpecReviewFinding,
 		}
 		evidence := normalizeEvidenceText(finding.Evidence)
 		evidence = strings.TrimPrefix(evidence, "-")
-		if evidence == "" || !strings.Contains(searchable, evidence) {
+		if evidence == "" || !candidates[evidence] {
 			continue
 		}
 		kept = append(kept, finding)
 	}
 	return kept
+}
+
+// specEvidenceCandidates collects every complete scalar value and every key/value line or pair of the spec JSON.
+func specEvidenceCandidates(specJSON []byte) map[string]bool {
+	candidates := map[string]bool{}
+	collectSpecEvidence(json.RawMessage(specJSON), candidates)
+	return candidates
+}
+
+// collectSpecEvidence walks one JSON value and adds its complete scalar values and key/value pairs.
+func collectSpecEvidence(raw json.RawMessage, candidates map[string]bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return
+	}
+	switch trimmed[0] {
+	case '{':
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(trimmed, &fields) != nil {
+			return
+		}
+		for key, value := range fields {
+			child := bytes.TrimSpace(value)
+			if text, isScalar := evidenceScalarText(child); isScalar {
+				normalizedValue := normalizeEvidenceText(text)
+				if normalizedValue != "" {
+					candidates[normalizedValue] = true
+					candidates[normalizeEvidenceText(`"`+key+`":`+text)] = true
+				}
+				continue
+			}
+			collectSpecEvidence(child, candidates)
+		}
+	case '[':
+		var items []json.RawMessage
+		if json.Unmarshal(trimmed, &items) != nil {
+			return
+		}
+		for _, item := range items {
+			collectSpecEvidence(item, candidates)
+		}
+	default:
+		if text, isScalar := evidenceScalarText(trimmed); isScalar {
+			if normalized := normalizeEvidenceText(text); normalized != "" {
+				candidates[normalized] = true
+			}
+		}
+	}
+}
+
+// evidenceScalarText returns the text of a JSON scalar, or false for an object or array.
+func evidenceScalarText(raw []byte) (string, bool) {
+	if len(raw) == 0 {
+		return "", false
+	}
+	switch raw[0] {
+	case '{', '[':
+		return "", false
+	case '"':
+		var text string
+		if json.Unmarshal(raw, &text) != nil {
+			return "", false
+		}
+		return text, true
+	default:
+		return string(raw), true
+	}
 }
 
 // normalizeEvidenceText removes formatting characters so an exact YAML line can be matched in JSON text.
