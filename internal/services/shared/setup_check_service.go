@@ -18,7 +18,7 @@ import (
 const (
 	SetupHelperTimeout       = 10 * time.Second
 	helperRepairTimeout      = 10 * time.Minute
-	nodeNeededVersion        = "Node v22.18.0 or newer"
+	nodeNeededVersion        = "Node 22.18 or newer"
 	helperAgentRunMethod     = "agent.run"
 	defaultProgramCommand    = "forge"
 	setupPythonFramework     = "python"
@@ -224,9 +224,10 @@ func (service *setupCheckService) checkHelperSDK(ctx context.Context, core strin
 			return item
 		}
 	}
-	hello, err := service.dependencies.Helper.ReadHello(ctx, SetupHelperTimeout)
+	timeout := service.helperTimeout()
+	hello, err := service.dependencies.Helper.ReadHello(ctx, timeout)
 	if err != nil {
-		return helperStartProblemItem(item, err)
+		return helperStartProblemItem(item, err, timeout)
 	}
 	return helperHelloItem(item, hello, service.pinnedHelperSDKVersion())
 }
@@ -257,14 +258,22 @@ func (service *setupCheckService) pythonHelperProblem(ctx context.Context, repai
 }
 
 // helperStartProblemItem turns a helper start error into an item. A timeout is unknown, never a crash.
-func helperStartProblemItem(item types.SetupCheckItem, err error) types.SetupCheckItem {
+func helperStartProblemItem(item types.SetupCheckItem, err error, timeout time.Duration) types.SetupCheckItem {
 	item.Status = types.SetupStatusUnknown
 	if helperTimedOut(err) {
-		item.Found = "the helper did not answer within " + SetupHelperTimeout.String()
+		item.Found = "the helper did not answer within " + timeout.String()
 		return item
 	}
 	item.Found = "the helper did not start"
 	return item
+}
+
+// helperTimeout returns the configured helper timeout, or the 10s default.
+func (service *setupCheckService) helperTimeout() time.Duration {
+	if service.dependencies.HelperTimeout > 0 {
+		return service.dependencies.HelperTimeout
+	}
+	return SetupHelperTimeout
 }
 
 // helperTimedOut reports whether the helper start failed because the check's 10s limit passed.
@@ -327,14 +336,13 @@ func (service *setupCheckService) checkProductRuntime(ctx context.Context, core 
 	item := types.SetupCheckItem{Name: types.SetupItemProductRuntime}
 	if framework == setupN8NFramework {
 		item.Status = types.SetupStatusNotNeeded
-		item.Found = "not needed"
 		item.Needed = "none"
 		return item
 	}
 	if framework == setupTypeScriptFramework || framework == setupAgentSDKFramework {
 		if core == coreScripted {
 			item.Status = types.SetupStatusNotNeeded
-			item.Found = "not needed in scripted mode"
+			item.Found = "scripted mode"
 			item.Needed = "none"
 			return item
 		}
@@ -486,20 +494,23 @@ func (service *setupCheckService) CanRepairHelper() bool {
 // RepairHelper runs npm ci in the real helper folder. The caller has already asked the user.
 func (service *setupCheckService) RepairHelper(ctx context.Context) error {
 	if !service.CanRepairHelper() {
-		return sharederrors.NewErrHelperRepairFailed("the helper folder cannot be repaired here; run the printed command yourself")
+		return sharederrors.NewErrHelperRepairFailed("the helper folder cannot be repaired here; run the printed command yourself", nil)
 	}
 	folder, err := service.dependencies.Helper.Folder()
 	if err != nil {
-		return sharederrors.NewErrHelperRepairFailed("the helper folder is unknown")
+		service.dependencies.Logger.Error("helper repair failed", "core", coreTypeScript, "reason", "the helper folder is unknown")
+		return sharederrors.NewErrHelperRepairFailed("the helper folder is unknown", err)
 	}
 	result, err := service.dependencies.ProcessRunner.Run(ctx, types.ProcessRequest{
 		Command: []string{"npm", "ci"}, WorkingDirectory: folder, Timeout: helperRepairTimeout,
 	})
 	if err != nil {
-		return sharederrors.NewErrHelperRepairFailed("npm ci could not start")
+		service.dependencies.Logger.Error("helper repair failed", "core", coreTypeScript, "reason", "npm ci could not start")
+		return sharederrors.NewErrHelperRepairFailed("npm ci could not start", err)
 	}
 	if result.ExitCode != 0 {
-		return sharederrors.NewErrHelperRepairFailed(fmt.Sprintf("npm ci exited with code %d", result.ExitCode))
+		service.dependencies.Logger.Error("helper repair failed", "core", coreTypeScript, "reason", "npm ci exited non-zero", "exit_code", result.ExitCode)
+		return sharederrors.NewErrHelperRepairFailed(fmt.Sprintf("npm ci exited with code %d", result.ExitCode), nil)
 	}
 	service.dependencies.Logger.Info("helper SDK installed", "core", coreTypeScript)
 	return nil

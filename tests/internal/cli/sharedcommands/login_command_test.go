@@ -268,3 +268,25 @@ func TestLoginCommandShowsAFailedHelperRepair(t *testing.T) {
 		t.Errorf("stdout = %q, want the repair failure and the setup list", result.Stdout)
 	}
 }
+
+// F7: a wrong or unknown helper SDK version is not offered the npm ci repair.
+func TestLoginCommandDoesNotOfferRepairForWrongVersionOrUnknownHelper(t *testing.T) {
+	for _, status := range []string{types.SetupStatusWrongVersion, types.SetupStatusUnknown} {
+		t.Run(status, func(t *testing.T) {
+			fileStore := storage.NewMemoryFileStore()
+			items := missingHelperSDKItems()
+			items[3].Status = status
+			items[3].Found = "version 0.1.0"
+			setupCheckService := &fakeSetupCheckService{items: items, canRepair: true}
+
+			result := runLoginWithSetup(t, fileStore, testutil.AcceptingKeyChecker(), setupCheckService, testutil.TestOpenRouterAPIKey+"\n\n\nyes\n")
+
+			if result.ExitCode != 0 || setupCheckService.repairCalls != 0 {
+				t.Fatalf("exit = %d, repairs = %d; want no repair", result.ExitCode, setupCheckService.repairCalls)
+			}
+			if strings.Contains(result.Stdout, "Or shall I do this now?") {
+				t.Errorf("stdout = %q, wrong version must not offer the repair", result.Stdout)
+			}
+		})
+	}
+}

@@ -87,6 +87,18 @@ func requireCapabilityErrorTextNamesNoTechnicalMethod(t *testing.T) {
 	if !errors.As(err, &capabilityError) || capabilityError.Capability != "agent.run" {
 		t.Errorf("expected the capability field to keep agent.run for the log")
 	}
+	if capabilityError.Fix == "" || !strings.Contains(capabilityError.Fix, "login") {
+		t.Errorf("Fix = %q, want the full login command computed at construction", capabilityError.Fix)
+	}
+}
+
+// F10: Error uses the stored Fix and is pure; a struct literal with a Fix does not need the executable path.
+func TestCapabilityErrorUsesItsStoredFix(t *testing.T) {
+	err := &sharederrors.ErrCapabilityNotSupported{Language: "typescript", Capability: "agent.run", Fix: "/custom/forge login"}
+
+	if err.Error() != "Forge's AI helper is not installed completely. Run: /custom/forge login" {
+		t.Errorf("Error() = %q, want the stored Fix", err.Error())
+	}
 }
 
 // requireSidecarErrorsKeepTheirCause checks that the errors with a Cause keep it for errors.Is (part of T41).
