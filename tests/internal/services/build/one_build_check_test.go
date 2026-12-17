@@ -236,7 +236,7 @@ func TestCheckSpecRefusesABadOnFailForEveryTargetThatRefusesIt(t *testing.T) {
 	for _, testCase := range cases {
 		for _, framework := range oneCheckAllFrameworks {
 			t.Run(testCase.name+"/"+framework, func(t *testing.T) {
-				spec := newXPostingCompileSpec()
+				spec := oldSpecWithTarget(newXPostingCompileSpec(), framework) // a spec with a target gets the new rules as errors
 				spec.Nodes[2].OnFail = testCase.onFail
 
 				problems := targets[framework].CheckSpec(spec, testutil.NewXPostingIntent())
@@ -523,7 +523,7 @@ func TestEveryTargetRefusesAnOnFailTextWithoutAKnownForm(t *testing.T) {
 		for nodeIndex := range newXPostingCompileSpec().Nodes {
 			for _, onFail := range []string{"tell the owner", "route()", "Stop"} {
 				t.Run(fmt.Sprintf("%s/node %d/%s", framework, nodeIndex, onFail), func(t *testing.T) {
-					spec := newXPostingCompileSpec()
+					spec := oldSpecWithTarget(newXPostingCompileSpec(), framework) // a spec with a target gets the new rules as errors
 					spec.Nodes[nodeIndex].OnFail = onFail
 
 					paths := oneCheckPaths(targets[framework].CheckSpec(spec, testutil.NewXPostingIntent()))
@@ -549,7 +549,7 @@ func TestEveryTargetRefusesAnOnFailTextWithoutAKnownForm(t *testing.T) {
 func TestAgentSDKRefusesAnOnFailTextOnTheTrigger(t *testing.T) {
 	target := oneCheckAllTargets(t)[intakemodels.FrameworkAgentSDK]
 	for onFail, expectedPaths := range map[string][]string{"tell the owner": {"nodes[0].on_fail"}, "stop": {}, "": {}} {
-		spec := newAgentSDKJobSearchSpec()
+		spec := oldSpecWithTarget(newAgentSDKJobSearchSpec(), intakemodels.FrameworkAgentSDK) // a spec with a target gets the new rules as errors
 		spec.Nodes[0].OnFail = onFail
 
 		paths := oneCheckPaths(target.CheckSpec(spec, agentSDKJobSearchIntent()))
@@ -624,7 +624,7 @@ func TestCheckSpecRefusesASchemaNameTheGeneratedCodeUses(t *testing.T) {
 		{"digest", "cannot compile schema name digest: schema name must start with a capital letter and use only letters, digits and _"},
 	}
 	for _, testCase := range testCases {
-		spec := newXPostingCompileSpec()
+		spec := oldSpecWithTarget(newXPostingCompileSpec(), intakemodels.FrameworkTypeScript) // a spec with a target gets the new rules as errors
 		spec.Schemas[testCase.schemaName] = designmodels.JSONSchemaSubset{Type: "object"}
 
 		problems := target.CheckSpec(spec, testutil.NewXPostingIntent())

@@ -56,6 +56,10 @@ func (rule canBeBuiltRule) Check(input types.LintInput) []designmodels.LintFindi
 	}
 	findings := []designmodels.LintFinding{}
 	for _, problem := range problems {
+		if problem.Warning {
+			findings = append(findings, canBeBuiltFinding(designmodels.LintSeverityWarning, problem.Path, problem.Message))
+			continue
+		}
 		findings = append(findings, canBeBuiltError(problem.Path, problem.Message))
 	}
 	return findings
@@ -63,7 +67,12 @@ func (rule canBeBuiltRule) Check(input types.LintInput) []designmodels.LintFindi
 
 // canBeBuiltError builds one L0-17 error. The path names the place, so no node id is needed.
 func canBeBuiltError(path string, message string) designmodels.LintFinding {
-	return newLintFinding(CanBeBuiltRuleID, designmodels.LintSeverityError, "", printableText(path), printableText(message))
+	return canBeBuiltFinding(designmodels.LintSeverityError, path, message)
+}
+
+// canBeBuiltFinding builds one L0-17 finding. A warning is a refusal the build does not make for an older spec.
+func canBeBuiltFinding(severity string, path string, message string) designmodels.LintFinding {
+	return newLintFinding(CanBeBuiltRuleID, severity, "", printableText(path), printableText(message))
 }
 
 // printableText replaces every character a terminal would act on with a space, because the build check quotes ids

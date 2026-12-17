@@ -181,21 +181,23 @@ func TestDesignCommandPrintsTheVariantTableAndThePick(t *testing.T) {
 	}
 }
 
-// 012 slice 8 review F07: the schema rename line is printed once, on its own line under the variant it belongs to.
-func TestDesignCommandPrintsTheSchemaRenameLineOnceOnItsOwnLine(t *testing.T) {
-	outcome := designCommandPickedOutcome()
-	outcome.Variants[1].SchemaNote = "Schema names corrected: digest is now Digest."
-	designService := &designCommandFakeService{outcome: outcome}
-
-	result := clitest.RunCommand(t, designcommands.NewDesignCommand(designService), "")
-
+// 012 slice 8 review F07 (D64): the schema rename line stays in the pick question. The table prints it, on its own line
+// under the variant, only when no question was asked, so a design with a pick never shows it twice.
+func TestDesignCommandPrintsTheSchemaRenameLineOnlyWhenNoQuestionWasAsked(t *testing.T) {
 	renameLine := "Schema names corrected: digest is now Digest."
-	if strings.Count(result.Stdout, renameLine) != 1 {
-		t.Fatalf("expected the rename line once, got:\n%s", result.Stdout)
+	noQuestionOutcome := designCommandTestOutcome()
+	noQuestionOutcome.Variants[1].SchemaNote = renameLine
+	pickedOutcome := designCommandPickedOutcome()
+	pickedOutcome.Variants[1].SchemaNote = renameLine
+
+	noQuestion := clitest.RunCommand(t, designcommands.NewDesignCommand(&designCommandFakeService{outcome: noQuestionOutcome}), "", "--no-pick")
+	picked := clitest.RunCommand(t, designcommands.NewDesignCommand(&designCommandFakeService{outcome: pickedOutcome}), "")
+
+	if strings.Count(noQuestion.Stdout, renameLine) != 1 || !strings.Contains(noQuestion.Stdout, "review fix (1 major)\n    "+renameLine+"\n  c autonomous") {
+		t.Errorf("expected the line once on its own line under variant b, got:\n%s", noQuestion.Stdout)
 	}
-	expectedRow := "review fix (1 major)\n    " + renameLine + "\n  c autonomous"
-	if !strings.Contains(result.Stdout, expectedRow) {
-		t.Errorf("expected the rename line on its own line under variant b, got:\n%s", result.Stdout)
+	if strings.Contains(picked.Stdout, renameLine) || strings.Contains(picked.Stdout, "review fix (1 major)  ") {
+		t.Errorf("expected the table not to repeat the line the question showed, got:\n%s", picked.Stdout)
 	}
 }
 

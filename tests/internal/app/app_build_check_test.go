@@ -1,6 +1,7 @@
 package app_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -8,6 +9,7 @@ import (
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/storage"
@@ -48,6 +50,7 @@ func TestTheWiredAppLintsWithTheRealBuildCheckOfTheChosenFramework(t *testing.T)
 		t.Run(testCase.name, func(t *testing.T) {
 			forgeFileStore := storage.NewMemoryFileStore()
 			specText := strings.Replace(string(testutil.SpecTestdata(t, "x_posting_valid.yaml")), "on_fail: route(approve)", "on_fail: "+testCase.onFail, 1)
+			specText += "target: {framework: " + testCase.framework + "}\n" // a spec with a target gets the new rules as errors
 			if err := forgeFileStore.WriteFile(designmodels.DefaultSpecPath, []byte(specText)); err != nil {
 				t.Fatalf("could not save the spec: %v", err)
 			}
@@ -178,5 +181,69 @@ func TestLintReportsEverySpecRuleTheBuildRefusesWithAFix(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// 012 slice 8 review F01 (D59): the refusals new in slice 8 are lint warnings for an older spec without a target, in all six
+// frameworks, and errors for a spec with one. A warning does not fail lint.
+func TestNewRefusalsAreWarningsForAnOlderSpecAndErrorsForANewOne(t *testing.T) {
+	changes := map[string]struct {
+		change       func(spec *designmodels.WorkflowSpec)
+		expectedPath string
+		frameworks   []string // the frameworks that refuse it
+	}{
+		"free text on_fail of an llm step": {
+			change:       func(spec *designmodels.WorkflowSpec) { spec.Nodes[1].OnFail = "tell the owner" },
+			expectedPath: "nodes[1].on_fail", frameworks: intakemodels.FrameworkOptions(),
+		},
+		"a schema named Record": {
+			change: func(spec *designmodels.WorkflowSpec) {
+				spec.Schemas["Record"] = designmodels.JSONSchemaSubset{Type: "object"}
+			},
+			expectedPath: "schemas.Record", frameworks: intakemodels.FrameworkOptions(),
+		},
+	}
+	for name, testCase := range changes {
+		for _, framework := range intakemodels.FrameworkOptions() {
+			for _, isOlderSpec := range []bool{true, false} {
+				t.Run(fmt.Sprintf("%s/%s/older=%v", name, framework, isOlderSpec), func(t *testing.T) {
+					if framework == intakemodels.FrameworkAgentSDK {
+						t.Skip("the agent-sdk shape has its own test")
+					}
+					findings := buildCheckLint(t, framework, func(spec *designmodels.WorkflowSpec) {
+						testCase.change(spec)
+						if !isOlderSpec {
+							spec.Target = &sharedmodels.ProductTarget{Framework: framework}
+						}
+					})
+
+					expectedSeverity := designmodels.LintSeverityError
+					if isOlderSpec {
+						expectedSeverity = designmodels.LintSeverityWarning
+					}
+					if len(findings) != 1 || findings[0].Path != testCase.expectedPath || findings[0].Severity != expectedSeverity {
+						t.Errorf("expected one %s at %s, got %+v", expectedSeverity, testCase.expectedPath, findings)
+					}
+				})
+			}
+		}
+	}
+}
+
+// An older spec with a warning still passes lint: the report is Passed and the warning is listed.
+func TestOlderSpecWithAWarningPassesLint(t *testing.T) {
+	forgeFileStore := storage.NewMemoryFileStore()
+	spec := buildCheckSpec(t, testutil.SpecTestdata(t, "x_posting_valid.yaml"))
+	spec.Schemas["Record"] = designmodels.JSONSchemaSubset{Type: "object"}
+	buildCheckSaveSpec(t, forgeFileStore, spec)
+	buildCheckSaveIntent(t, forgeFileStore, intakemodels.FrameworkTypeScript)
+
+	report, err := buildCheckApp(t, forgeFileStore).NoResearchSpecLintService.LintSpec(designmodels.DefaultSpecPath)
+
+	if err != nil {
+		t.Fatalf("expected lint to pass for an older spec with a warning, got %v in %+v", err, report.Findings)
+	}
+	if !report.Passed {
+		t.Errorf("expected the report to pass, got %+v", report)
 	}
 }

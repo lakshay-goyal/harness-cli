@@ -47,7 +47,10 @@ var (
 func buildSchemaOutputs(spec *designmodels.WorkflowSpec) (string, string, error) {
 	schemaNames := shared.SortedSchemaNames(spec.Schemas)
 	for _, schemaName := range schemaNames {
-		if err := checkSchemaName(schemaName); err != nil {
+		if err := checkSchemaNameShape(schemaName); err != nil {
+			return "", "", err
+		}
+		if err := checkSchemaNameNotReserved(schemaName); err != nil && !IsOlderSpec(spec) {
 			return "", "", err
 		}
 	}
@@ -76,15 +79,21 @@ func AvoidReservedSchemaName(schemaName string) string {
 	return schemaName
 }
 
-// checkSchemaName stops a schema whose name is not a TypeScript type name.
-func checkSchemaName(schemaName string) error {
-	if IsSchemaTypeName(schemaName) {
+// checkSchemaNameShape stops a schema whose name is not a TypeScript type name. It is the rule from before slice 8.
+func checkSchemaNameShape(schemaName string) error {
+	if typeScriptSchemaNamePattern.MatchString(schemaName) {
 		return nil
 	}
-	reason := unsupportedSchemaNameReason
-	if schemaName == reservedSchemaName {
-		reason = fmt.Sprintf(reservedSchemaNameReason, AvoidReservedSchemaName(schemaName))
+	return builderrors.NewErrCompileSpecUnsupported("", "schema name "+schemaName, unsupportedSchemaNameReason)
+}
+
+// checkSchemaNameNotReserved stops a schema named like a type the generated code uses itself. It is new in slice 8, so
+// callers make it a warning for a spec without a target.
+func checkSchemaNameNotReserved(schemaName string) error {
+	if schemaName != reservedSchemaName {
+		return nil
 	}
+	reason := fmt.Sprintf(reservedSchemaNameReason, AvoidReservedSchemaName(schemaName))
 	return builderrors.NewErrCompileSpecUnsupported("", "schema name "+schemaName, reason)
 }
 

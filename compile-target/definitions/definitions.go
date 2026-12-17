@@ -190,7 +190,7 @@ func buildNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.Spec
 	if err := fillRetryAndTimeouts(&definition, node); err != nil {
 		return "", err
 	}
-	if err := CheckOnFailForm(node); err != nil {
+	if err := CheckOnFailForm(node); err != nil && !IsOlderSpec(spec) {
 		return "", err
 	}
 	if err := checkNodeKindRules(spec, node); err != nil {

@@ -7,6 +7,7 @@ import (
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -155,41 +156,64 @@ func buildCheckNodeMutations() []buildCheckMutation {
 // something exactly when the build refuses the design. A refusal nobody reported would say "Forge bug".
 func TestLintAndBuildAgreeOnChangedDesigns(t *testing.T) {
 	caseCounts := map[bool]int{} // by "the build accepts the design"
-	for _, framework := range intakemodels.FrameworkOptions() {
-		baseText := testutil.SpecTestdata(t, "x_posting_valid.yaml")
-		if framework == intakemodels.FrameworkAgentSDK {
-			baseText = []byte(buildCheckAgentSpecText)
-		}
-		forgeFileStore := storage.NewMemoryFileStore()
-		intent := buildCheckSaveIntent(t, forgeFileStore, framework)
-		application := buildCheckApp(t, forgeFileStore)
-		for _, mutation := range buildCheckMutations() {
-			spec := buildCheckSpec(t, baseText)
-			mutation.change(spec)
-			buildCheckSaveSpec(t, forgeFileStore, spec)
-
-			findings := buildCheckFindings(t, application.SpecLintService)
-
-			// The build checks the spec rules, then compiles TypeScript, then exports to the chosen framework.
-			specProblems := application.SpecService.CheckSpec(spec)
-			refusals := []string{}
-			for _, target := range []string{intakemodels.FrameworkTypeScript, framework} {
-				if err := application.CompileService.CheckTargetCanCompile(target, spec, intent); err != nil {
-					refusals = append(refusals, err.Error())
+	// A design with a target gets the refusals new in slice 8 as errors, an older one without a target as warnings.
+	for _, isOlderSpec := range []bool{false, true} {
+		for _, framework := range intakemodels.FrameworkOptions() {
+			baseText := testutil.SpecTestdata(t, "x_posting_valid.yaml")
+			if framework == intakemodels.FrameworkAgentSDK {
+				baseText = []byte(buildCheckAgentSpecText)
+			}
+			forgeFileStore := storage.NewMemoryFileStore()
+			intent := buildCheckSaveIntent(t, forgeFileStore, framework)
+			application := buildCheckApp(t, forgeFileStore)
+			for _, mutation := range buildCheckMutations() {
+				spec := buildCheckSpec(t, baseText)
+				mutation.change(spec)
+				if !isOlderSpec {
+					spec.Target = &sharedmodels.ProductTarget{Framework: framework}
 				}
-			}
-			buildAccepts := len(specProblems) == 0 && len(refusals) == 0
-			caseCounts[buildAccepts]++
-			if (len(findings) == 0) != buildAccepts {
-				t.Errorf("%s, %s: lint found %+v, but the build says %+v and %q", framework, mutation.name, findings, specProblems, refusals)
-			}
-			if strings.Contains(strings.Join(refusals, "\n"), "Forge bug") {
-				t.Errorf("%s, %s: the check missed a refusal: %q", framework, mutation.name, refusals)
+				buildCheckSaveSpec(t, forgeFileStore, spec)
+
+				findings := buildCheckFindings(t, application.SpecLintService)
+
+				// The build checks the spec rules, then compiles TypeScript, then exports to the chosen framework.
+				specProblems := application.SpecService.CheckSpec(spec)
+				refusals := []string{}
+				for _, target := range []string{intakemodels.FrameworkTypeScript, framework} {
+					if err := application.CompileService.CheckTargetCanCompile(target, spec, intent); err != nil {
+						refusals = append(refusals, err.Error())
+					}
+				}
+				buildAccepts := len(specProblems) == 0 && len(refusals) == 0
+				caseCounts[buildAccepts]++
+				errorCount, warningCount := countBuildCheckFindings(findings)
+				name := fmt.Sprintf("%s, older=%v, %s", framework, isOlderSpec, mutation.name)
+				if (errorCount == 0) != buildAccepts {
+					t.Errorf("%s: lint found %+v, but the build says %+v and %q", name, findings, specProblems, refusals)
+				}
+				if !isOlderSpec && warningCount > 0 {
+					t.Errorf("%s: a design with a target must get errors only, got %+v", name, findings)
+				}
+				if strings.Contains(strings.Join(refusals, "\n"), "Forge bug") {
+					t.Errorf("%s: the check missed a refusal: %q", name, refusals)
+				}
 			}
 		}
 	}
-	if caseCounts[true] < 50 || caseCounts[false] < 300 {
+	if caseCounts[true] < 100 || caseCounts[false] < 600 {
 		t.Errorf("expected many accepted and many refused designs, got %v", caseCounts)
 	}
 	t.Logf("%d designs accepted and %d refused by lint and build alike", caseCounts[true], caseCounts[false])
+}
+
+// countBuildCheckFindings counts the errors and the warnings among the findings.
+func countBuildCheckFindings(findings []designmodels.LintFinding) (errorCount int, warningCount int) {
+	for _, finding := range findings {
+		if finding.Severity == designmodels.LintSeverityWarning {
+			warningCount++
+			continue
+		}
+		errorCount++
+	}
+	return errorCount, warningCount
 }

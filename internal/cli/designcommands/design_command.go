@@ -158,9 +158,12 @@ func chooseDesignPrompter(command *cobra.Command, noPick bool, answersPath strin
 func printDesignResultText(output io.Writer, resultDTO designdtos.DesignResultDTO) {
 	fmt.Fprintf(output, "design · %d variants · run %s\n", len(resultDTO.Variants), resultDTO.DesignRunID)
 	for _, summary := range resultDTO.Variants {
+		// The pick question already showed the schema note, so the table shows it only when no question was asked.
+		schemaNote := summary.SchemaNote
+		summary.SchemaNote = ""
 		fmt.Fprintf(output, "  %s %-12s %s\n", summary.Letter, summary.Style, designmappers.ToVariantLineText(summary))
-		if summary.SchemaNote != "" {
-			fmt.Fprintf(output, "    %s\n", summary.SchemaNote)
+		if schemaNote != "" && resultDTO.Picked == "" {
+			fmt.Fprintf(output, "    %s\n", schemaNote)
 		}
 	}
 	if resultDTO.Recommended != "" {

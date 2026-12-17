@@ -109,8 +109,8 @@ func (target *n8nTarget) Compile(spec *designmodels.WorkflowSpec, intent *intake
 		return buildmodels.CompileResult{}, sharederrors.NewErrInvalidInput("spec", "there is no spec to compile")
 	}
 	// 2. Refuse what CheckSpec reports, listing every reason; nothing is written.
-	if problems := findN8nUnsupported(spec); len(problems) > 0 {
-		return buildmodels.CompileResult{}, builderrors.NewErrN8nConstructsUnsupported(n8nProblemTexts(problems))
+	if problemTexts := n8nProblemTexts(findN8nUnsupported(spec)); len(problemTexts) > 0 {
+		return buildmodels.CompileResult{}, builderrors.NewErrN8nConstructsUnsupported(problemTexts)
 	}
 	// 3. Hash the spec: the hash goes into the report and the result.
 	specHash, err := target.hashSpec(spec)
