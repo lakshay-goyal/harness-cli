@@ -45,17 +45,17 @@ func (reader *secretHidingReader) FindOutputs(runID string) (*verifymodels.Simul
 
 // hideSecretsInLedgerEntry hides .env values in every text of one recorded write.
 func hideSecretsInLedgerEntry(entry *verifymodels.LedgerEntry, secretTexts []string) {
-	entry.NodeID = build.RedactSecretValues(entry.NodeID, secretTexts)
-	entry.Connector = build.RedactSecretValues(entry.Connector, secretTexts)
-	entry.Operation = build.RedactSecretValues(entry.Operation, secretTexts)
-	entry.IdempotencyKey = build.RedactSecretValues(entry.IdempotencyKey, secretTexts)
+	entry.NodeID = build.HideSecrets(entry.NodeID, secretTexts)
+	entry.Connector = build.HideSecrets(entry.Connector, secretTexts)
+	entry.Operation = build.HideSecrets(entry.Operation, secretTexts)
+	entry.IdempotencyKey = build.HideSecrets(entry.IdempotencyKey, secretTexts)
 	entry.Payload = hideSecretsInRawJSON(entry.Payload, secretTexts)
 }
 
 // hideSecretsInRawJSON hides .env values in JSON text. A value that stood there as a number leaves text that is no JSON
 // any more; that text is then kept as one JSON string.
 func hideSecretsInRawJSON(rawJSON json.RawMessage, secretTexts []string) json.RawMessage {
-	hiddenText := build.RedactSecretStartsInJSON(build.RedactSecretValues(string(rawJSON), secretTexts), secretTexts)
+	hiddenText := build.HideSecrets(string(rawJSON), secretTexts)
 	if hiddenText == string(rawJSON) || json.Valid([]byte(hiddenText)) {
 		return json.RawMessage(hiddenText)
 	}

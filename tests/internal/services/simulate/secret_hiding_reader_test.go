@@ -129,3 +129,33 @@ func TestSecretHidingReaderHidesTheStartOfAValueAtTheEndOfACutText(t *testing.T)
 		t.Errorf("expected the start hidden in the transcript, got %s", found.Transcript[0].Data)
 	}
 }
+
+// Review R01: with two values, one inside the other, a cut text must not keep most of the long key.
+func TestSecretHidingReaderHidesStartsBeforeWholeValues(t *testing.T) {
+	outputs := &verifymodels.SimulationOutputs{
+		Summary: verifymodels.SimulationSummary{Failures: []verifymodels.SimulationFailure{{Message: "bad key sk-live-51Habcdef"}}},
+		Ledger:  []verifymodels.LedgerEntry{{Payload: json.RawMessage(`{"text":"sk-live-51Habcdef"}`)}},
+	}
+	secretService := &simulationFakeSecretService{environment: buildmodels.SecretEnvironment{SecretValues: []string{"live", "sk-live-51Habcdefghijkl"}}}
+
+	found, err := simulate.NewSecretHidingReader(&secretHidingFakeReader{outputs: outputs}, secretService).FindOutputs("run-1")
+
+	if err != nil || found.Summary.Failures[0].Message != "bad key [REDACTED]" || string(found.Ledger[0].Payload) != `{"text":"[REDACTED]"}` {
+		t.Errorf("expected both texts hidden whole, got %+v (%v)", found, err)
+	}
+}
+
+// Review R05: the start of a value is also hidden at the end of the summary's error and of a fault's message.
+func TestSecretHidingReaderHidesTheStartOfAValueInTheSummaryErrorAndTheFaultMessage(t *testing.T) {
+	outputs := &verifymodels.SimulationOutputs{Summary: verifymodels.SimulationSummary{
+		Error:    "0 of 24 runs worked: bad key " + honestSecretText[:10],
+		Failures: []verifymodels.SimulationFailure{{Fault: &verifymodels.SimulationFailureFault{Message: "timed out for " + honestSecretText[:10]}}},
+	}}
+	secretService := &simulationFakeSecretService{environment: buildmodels.SecretEnvironment{SecretValues: []string{honestSecretText}}}
+
+	found, err := simulate.NewSecretHidingReader(&secretHidingFakeReader{outputs: outputs}, secretService).FindOutputs("run-1")
+
+	if err != nil || found.Summary.Error != "0 of 24 runs worked: bad key [REDACTED]" || found.Summary.Failures[0].Fault.Message != "timed out for [REDACTED]" {
+		t.Errorf("expected both starts hidden, got %+v (%v)", found.Summary, err)
+	}
+}

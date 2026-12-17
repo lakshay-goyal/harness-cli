@@ -206,7 +206,6 @@ type SimulationRun struct {
 	TimeZone        string                  `json:"time_zone"`
 	Seed            int64                   `json:"seed"`
 	Faults          bool                    `json:"faults"`
-	WindowMoved     bool                    `json:"window_moved,omitempty"` // the default window started just before the next planned run (D58)
 	FaultPlanPath   string                  `json:"fault_plan_path,omitempty"`
 	UntriedFaults   []string                `json:"untried_faults,omitempty"` // fault kinds not tried because the window has one fire
 	HarnessExitCode int                     `json:"harness_exit_code"`
