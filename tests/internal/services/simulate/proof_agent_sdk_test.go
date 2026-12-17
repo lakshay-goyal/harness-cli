@@ -46,6 +46,12 @@ const scriptedAgentSDKScript = `export async function* query({ options }) {
 // the proof test drives the real product wiring without the network. Real package tests skip when it is not installed.
 func testAgentSDKPackage(t *testing.T, productDirectory string) {
 	t.Helper()
+	testAgentSDKPackageWithScript(t, productDirectory, scriptedAgentSDKScript)
+}
+
+// testAgentSDKPackageWithScript writes the scripted @anthropic-ai/claude-agent-sdk package with a given query script.
+func testAgentSDKPackageWithScript(t *testing.T, productDirectory string, script string) {
+	t.Helper()
 	pkgDir := filepath.Join(productDirectory, "node_modules", "@anthropic-ai", "claude-agent-sdk")
 	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -53,7 +59,7 @@ func testAgentSDKPackage(t *testing.T, productDirectory string) {
 	if err := os.WriteFile(filepath.Join(pkgDir, "package.json"), []byte(`{"name":"@anthropic-ai/claude-agent-sdk","version":"0.3.332","type":"module","main":"index.mjs"}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(pkgDir, "index.mjs"), []byte(scriptedAgentSDKScript), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(pkgDir, "index.mjs"), []byte(script), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -188,6 +194,97 @@ func simpleAgentSDKSpec() *designmodels.WorkflowSpec {
 				Tools: []string{}, StepCap: 1},
 		},
 	}
+}
+
+// simpleAgentSDKJobSearchSpec is the golden job_search_agent shape (trigger node daily feeding agent find_jobs)
+// that still compiles as the simple single-agent project.
+func simpleAgentSDKJobSearchSpec() *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
+		Version: 1, ID: "job-search-agent", Intent: ".forge/intent.yaml",
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 7 * * 1-5", Timezone: "Europe/London"},
+		Schemas: map[string]designmodels.JSONSchemaSubset{
+			"JobShortlist": {Type: "object", Required: []string{"jobs"}, Properties: map[string]designmodels.JSONSchemaSubset{
+				"jobs": {Type: "array", Items: &designmodels.JSONSchemaSubset{Type: "object", Required: []string{"title", "url"}, Properties: map[string]designmodels.JSONSchemaSubset{
+					"title": {Type: "string"},
+					"url":   {Type: "string", Format: "uri"},
+				}}},
+			}},
+		},
+		Secrets: []string{"JOB_FEED_TOKEN"},
+		Nodes: []designmodels.SpecNode{
+			{ID: "daily", Kind: designmodels.NodeKindTrigger},
+			{
+				ID: "find_jobs", Kind: designmodels.NodeKindAgent, Model: "claude-sonnet-5-5",
+				Prompt: "Find remote jobs today.", Effects: designmodels.NodeEffectRead,
+				Tools:   []string{"WebSearch", "WebFetch", "mcp:job-feed/list_postings"},
+				StepCap: 12, Timeout: "10m", In: map[string]string{"fired_at": "daily.out.fired_at"},
+				Out: designmodels.NodeOutput{Schema: "JobShortlist"}, DataEgress: []string{"boards.greenhouse.io", "jobs.lever.co"},
+				Covers: []string{"SC1"},
+			},
+		},
+		Edges: [][2]string{{"daily", "find_jobs"}},
+	}
+}
+
+// agentSDKGoldenSimpleProofScript answers the golden trigger+agent project's schema and its guard probe.
+const agentSDKGoldenSimpleProofScript = `export async function* query({ options }) {
+  const probe = Array.isArray(options.allowedTools) && options.allowedTools.length === 1 &&
+    options.allowedTools[0] === "Read" && Array.isArray(options.tools) && options.tools.includes("Read");
+  yield { type: "system", subtype: "init", session_id: "golden-session" };
+  if (probe) {
+    const hook = options.hooks?.PreToolUse?.[0]?.hooks?.[0];
+    if (typeof hook === "function") {
+      await hook({ tool_name: "Read", tool_input: { file_path: "package.json" }, tool_use_id: "probe-1" });
+      await hook({ tool_name: "Read", tool_input: { file_path: "package.json" }, tool_use_id: "probe-2" });
+    }
+    if (options.abortController?.signal.aborted) throw new Error("aborted by guard");
+    yield { type: "result", subtype: "error_max_turns", is_error: true, errors: ["max turns"], session_id: "golden-session" };
+    return;
+  }
+  yield { type: "result", subtype: "success", is_error: false, session_id: "golden-session", result: "SDK summary",
+    structured_output: { jobs: [{ title: "Proof News: AI agents ship", url: "https://example.com/news/1" }] },
+    usage: { input_tokens: 30, output_tokens: 10, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    modelUsage: { "anthropic/claude-sonnet-5.5": { inputTokens: 30, outputTokens: 10, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0 } } };
+}`
+
+// Slice 22 re-validation: a simple product with a trigger node and an agent node reports the agent ran and the
+// trigger was accounted for, and the full-run row passes instead of failing "1 of 2 steps ran".
+func TestSimpleAgentSDKTriggerAndAgentProofFullRunPasses(t *testing.T) {
+	nodeCommand := proofNodeCommandOrSkip(t)
+	project := t.TempDir()
+	intent := proofDemoIntent("agent-sdk")
+	productDir := filepath.Join(project, "exports", "agent-sdk")
+	hash := func(*designmodels.WorkflowSpec) (string, error) { return strings.Repeat("a", 64), nil }
+	target, err := agentsdk.NewTarget(assets.AgentSDKTemplateFiles, hash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := simpleAgentSDKJobSearchSpec()
+	if _, err := target.Compile(spec, intent, storage.NewLocalFileStore(productDir)); err != nil {
+		t.Fatalf("compile simple trigger+agent agent-sdk project: %v", err)
+	}
+	testAgentSDKPackageWithScript(t, productDir, agentSDKGoldenSimpleProofScript)
+	service := simulate.NewProofService(types.ProofDependencies{
+		SpecService:   &proofSpecFake{spec: spec},
+		IntentService: &proofIntentFake{intent: intent},
+		NodeRunner:    execNodeRunner{nodeCommand: nodeCommand},
+	}, types.ProofSettings{ProjectDirectory: project}, testutil.DiscardLogger(), testutil.FixedClock())
+
+	sheet, err := service.RunProof(context.Background())
+	if err != nil {
+		t.Fatalf("proof service: %v", err)
+	}
+
+	for _, row := range sheet.Rows {
+		if row.ID != verifymodels.ProofRowFullRun {
+			continue
+		}
+		if row.Status != verifymodels.ProofStatusPassed {
+			t.Fatalf("simple trigger+agent full run row should pass, got %+v", row)
+		}
+		return
+	}
+	t.Fatal("expected a full run row")
 }
 
 // Slice 22 m2: the simple single-agent product answers the full run honestly and marks every other proof scenario

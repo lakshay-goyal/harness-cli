@@ -472,6 +472,9 @@ func proofRunFailureDetail(run ProofRunOutcome) string {
 }
 
 // proofNodeCountDetail checks the number of steps that ran, allowing a skipped branch only when the spec has one.
+// A trigger node is the event that starts a run, not an executable step every product runs: the shared Node engine
+// runs it as a step while the simple single-agent project counts it as skipped, so a trigger may be counted either
+// way. Every non-trigger step must run unless the spec has a branch.
 func proofNodeCountDetail(spec *designmodels.WorkflowSpec, run ProofRunOutcome) string {
 	if proofSpecHasBranch(spec) {
 		if run.NodesRun < 1 || run.NodesRun+run.NodesSkipped != len(spec.Nodes) {
@@ -479,10 +482,23 @@ func proofNodeCountDetail(spec *designmodels.WorkflowSpec, run ProofRunOutcome) 
 		}
 		return ""
 	}
-	if run.NodesRun != len(spec.Nodes) || run.NodesSkipped != 0 {
+	executableSteps, triggerSteps := proofExecutableAndTriggerCounts(spec)
+	if run.NodesRun < executableSteps || run.NodesSkipped > triggerSteps || run.NodesRun+run.NodesSkipped != len(spec.Nodes) {
 		return fmt.Sprintf("%d of %d steps ran", run.NodesRun, len(spec.Nodes))
 	}
 	return ""
+}
+
+// proofExecutableAndTriggerCounts counts the non-trigger steps that must run and the trigger nodes that may run or
+// be skipped.
+func proofExecutableAndTriggerCounts(spec *designmodels.WorkflowSpec) (int, int) {
+	triggerSteps := 0
+	for _, node := range spec.Nodes {
+		if node.Kind == designmodels.NodeKindTrigger {
+			triggerSteps++
+		}
+	}
+	return len(spec.Nodes) - triggerSteps, triggerSteps
 }
 
 func judgeProofRepeat(runs []ProofRunOutcome) (bool, string) {
@@ -741,7 +757,7 @@ func proofModelAnswers(spec *designmodels.WorkflowSpec, scenarioID string) []any
 	answers := []any{}
 	for _, node := range spec.Nodes {
 		isModelBlock := node.Block == "text.write" || node.Block == "agent.task"
-		if node.Kind != designmodels.NodeKindLLM && !isModelBlock {
+		if node.Kind != designmodels.NodeKindLLM && node.Kind != designmodels.NodeKindAgent && !isModelBlock {
 			continue
 		}
 		answer := map[string]any{"text": "Summary of " + ProofSampleNewsTitle}
