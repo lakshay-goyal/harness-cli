@@ -910,82 +910,141 @@ func (service *DesignServiceImpl) saveAndLintProposal(run designRun, letter stri
 	return lintedProposal{accepted: accepted, specPath: specPath, specHash: specHash, lint: lint}, nil
 }
 
+// lintRepairProgress carries the state between lint repair rounds.
+type lintRepairProgress struct {
+	current            lintedProposal
+	roundProblems      []string
+	sessionIdentifier  string
+	extraCostUSD       float64
+	extraUnknownTokens int
+	extraCostQuality   sharedmodels.CostQuality
+}
+
 // repairLintErrors asks the architect to repair the lint errors, up to two patch rounds. A repaired proposal
 // that passes the proposal checks is saved and linted again; otherwise the first proposal and its lint stay.
 func (service *DesignServiceImpl) repairLintErrors(ctx context.Context, run designRun, letter string, linted lintedProposal) (lintedProposal, error) {
-	current := linted
-	roundProblems := lintErrorProblems(current.lint)
-	repairSessionIdentifier := current.accepted.sessionIdentifier
-	extraCostUSD := 0.0
-	extraUnknownTokens := 0
-	extraCostQuality := sharedmodels.CostQuality{}
-	for round := 1; round <= 2; round++ {
-		if current.lint.Passed || len(roundProblems) == 0 {
-			return current, nil
-		}
-		repairPrompt, err := buildLintRepairPrompt(letter, roundProblems, run.framework)
-		if err != nil {
-			return lintedProposal{}, err
-		}
-		lintRepairCard := service.designTaskCard(run, "plan_design: repair the lint errors of variant "+letter)
-		repairRunIdentifier := fmt.Sprintf("%s-%s-lint-repair-%d", run.runIdentifier, letter, round)
-		request := service.buildAgentRequest(run, repairRunIdentifier, shared.PrependTaskCard(lintRepairCard, repairPrompt), repairSessionIdentifier, assets.SpecPatchSchemaJSON)
-		eventadapters.EmitRepair(service.eventSink, request.RunID, repairCause(letter, roundProblems), current.accepted.attempts+round-1)
-		result, err := shared.RunModelCall(ctx, service.coreAdapter, request, types.ModelRoleDesignRepair,
-			shared.ThinkingTaskPlanDesign, service.eventSink, service.clock, service.phaseService, service.logger)
-		if err != nil {
-			return lintedProposal{}, err
-		}
-		extraCostUSD += result.Usage.CostUSD
-		extraUnknownTokens += shared.UnknownCostTokensOf(result.Usage)
-		extraCostQuality = shared.MergeCostQuality(extraCostQuality, shared.CostQualityOf(result.Usage))
-		repairSessionIdentifier = sessionToResume(result, request)
-		if isPatchStructuredOutput(result.StructuredOutputJSON) {
-			if result.StopReason != coreadapters.StopReasonCompleted {
-				problems := []string{"the run stopped: " + result.StopReason}
-				service.logger.Warn("design patch repair rejected", "run_id", run.runIdentifier, "letter", letter, "problems", len(problems))
-				roundProblems = problems
-				continue
-			}
-			patchedSpec, problems := service.checkPatchResponse(run, current.accepted.proposal.Spec, result.StructuredOutputJSON)
-			if len(problems) > 0 {
-				service.logger.Warn("design patch repair rejected", "run_id", run.runIdentifier, "letter", letter, "problems", len(problems))
-				roundProblems = problems
-				continue
-			}
-			repaired := acceptedProposal{proposal: current.accepted.proposal, sessionIdentifier: repairSessionIdentifier,
-				attempts: current.accepted.attempts + 1, costUSD: current.accepted.costUSD + extraCostUSD,
-				unknownCostTokens: current.accepted.unknownCostTokens + extraUnknownTokens,
-				costQuality:       shared.MergeCostQuality(current.accepted.costQuality, extraCostQuality), schemaNote: current.accepted.schemaNote}
-			repaired.proposal.Spec = patchedSpec
-			saved, err := service.saveAndLintProposal(run, letter, repaired)
-			if err != nil {
-				return lintedProposal{}, err
-			}
-			if saved.lint.Passed || round == 2 {
-				return saved, nil
-			}
-			current = saved
-			repairSessionIdentifier = saved.accepted.sessionIdentifier
-			roundProblems = lintErrorProblems(saved.lint)
-			extraCostUSD = 0
-			extraUnknownTokens = 0
-			extraCostQuality = sharedmodels.CostQuality{}
-			continue
-		}
-		style := variantStyleForLetter(letter)
-		proposal, schemaNote, problems := service.checkProposal(result, letter, style)
-		if len(problems) > 0 {
-			service.logger.Warn("design lint repair rejected", "run_id", run.runIdentifier, "letter", letter, "problems", len(problems))
-			return withRepairCost(current, extraCostUSD, extraUnknownTokens, extraCostQuality), nil
-		}
-		repaired := acceptedProposal{proposal: proposal, sessionIdentifier: repairSessionIdentifier,
-			attempts: current.accepted.attempts + 1, costUSD: current.accepted.costUSD + extraCostUSD,
-			unknownCostTokens: current.accepted.unknownCostTokens + extraUnknownTokens,
-			costQuality:       shared.MergeCostQuality(current.accepted.costQuality, extraCostQuality), schemaNote: schemaNote}
-		return service.saveAndLintProposal(run, letter, repaired)
+	progress := lintRepairProgress{
+		current:           linted,
+		roundProblems:     lintErrorProblems(linted.lint),
+		sessionIdentifier: linted.accepted.sessionIdentifier,
 	}
-	return withRepairCost(current, extraCostUSD, extraUnknownTokens, extraCostQuality), nil
+	for round := 1; round <= 2; round++ {
+		if progress.current.lint.Passed || len(progress.roundProblems) == 0 {
+			return progress.current, nil
+		}
+		done, err := service.runLintRepairRound(ctx, run, letter, round, &progress)
+		if err != nil {
+			return lintedProposal{}, err
+		}
+		if done {
+			return progress.current, nil
+		}
+	}
+	return withRepairCost(progress.current, progress.extraCostUSD, progress.extraUnknownTokens, progress.extraCostQuality), nil
+}
+
+// runLintRepairRound runs one round and updates progress; done means the repair is finished.
+func (service *DesignServiceImpl) runLintRepairRound(ctx context.Context, run designRun, letter string, round int, progress *lintRepairProgress) (bool, error) {
+	result, request, err := service.runLintRepairCall(ctx, run, letter, round, progress.roundProblems, progress.sessionIdentifier, progress.current.accepted.attempts+round-1)
+	if err != nil {
+		return false, err
+	}
+	progress.extraCostUSD += result.Usage.CostUSD
+	progress.extraUnknownTokens += shared.UnknownCostTokensOf(result.Usage)
+	progress.extraCostQuality = shared.MergeCostQuality(progress.extraCostQuality, shared.CostQualityOf(result.Usage))
+	progress.sessionIdentifier = sessionToResume(result, request)
+	if !isPatchStructuredOutput(result.StructuredOutputJSON) {
+		updated, err := service.saveNonPatchLintRepair(run, letter, result, progress.sessionIdentifier, progress.current, progress.extraCostUSD, progress.extraUnknownTokens, progress.extraCostQuality)
+		if err != nil {
+			return false, err
+		}
+		progress.current = updated
+		return true, nil
+	}
+	return service.applyPatchLintRepairProgress(run, letter, round, progress, result)
+}
+
+// applyPatchLintRepairProgress applies one patch repair answer to progress.
+func (service *DesignServiceImpl) applyPatchLintRepairProgress(run designRun, letter string, round int, progress *lintRepairProgress, result types.AgentRunResult) (bool, error) {
+	next, nextSession, nextProblems, replaced, err := service.applyPatchLintRepair(run, letter, round, progress.current,
+		result.StructuredOutputJSON, result.StopReason, progress.sessionIdentifier, progress.extraCostUSD, progress.extraUnknownTokens, progress.extraCostQuality)
+	if err != nil {
+		return false, err
+	}
+	if !replaced {
+		progress.roundProblems = nextProblems
+		return false, nil
+	}
+	progress.current = next
+	if next.lint.Passed || round == 2 {
+		return true, nil
+	}
+	progress.sessionIdentifier = nextSession
+	progress.roundProblems = nextProblems
+	progress.extraCostUSD = 0
+	progress.extraUnknownTokens = 0
+	progress.extraCostQuality = sharedmodels.CostQuality{}
+	return false, nil
+}
+
+// runLintRepairCall makes one lint repair model call and returns its answer and request.
+func (service *DesignServiceImpl) runLintRepairCall(ctx context.Context, run designRun, letter string, round int, roundProblems []string, repairSessionIdentifier string, attempt int) (types.AgentRunResult, types.AgentRunRequest, error) {
+	repairPrompt, err := buildLintRepairPrompt(letter, roundProblems, run.framework)
+	if err != nil {
+		return types.AgentRunResult{}, types.AgentRunRequest{}, err
+	}
+	lintRepairCard := service.designTaskCard(run, "plan_design: repair the lint errors of variant "+letter)
+	repairRunIdentifier := fmt.Sprintf("%s-%s-lint-repair-%d", run.runIdentifier, letter, round)
+	request := service.buildAgentRequest(run, repairRunIdentifier, shared.PrependTaskCard(lintRepairCard, repairPrompt), repairSessionIdentifier, assets.SpecPatchSchemaJSON)
+	eventadapters.EmitRepair(service.eventSink, request.RunID, repairCause(letter, roundProblems), attempt)
+	result, err := shared.RunModelCall(ctx, service.coreAdapter, request, types.ModelRoleDesignRepair,
+		shared.ThinkingTaskPlanDesign, service.eventSink, service.clock, service.phaseService, service.logger)
+	if err != nil {
+		return types.AgentRunResult{}, types.AgentRunRequest{}, err
+	}
+	return result, request, nil
+}
+
+// applyPatchLintRepair validates and saves one patch repair answer.
+func (service *DesignServiceImpl) applyPatchLintRepair(run designRun, letter string, round int, current lintedProposal, raw json.RawMessage, stopReason string, repairSessionIdentifier string, extraCostUSD float64, extraUnknownTokens int, extraCostQuality sharedmodels.CostQuality) (lintedProposal, string, []string, bool, error) {
+	if stopReason != coreadapters.StopReasonCompleted {
+		problems := []string{"the run stopped: " + stopReason}
+		service.logger.Warn("design patch repair rejected", "run_id", run.runIdentifier, "letter", letter, "problems", len(problems))
+		return current, repairSessionIdentifier, problems, false, nil
+	}
+	patchedSpec, problems := service.checkPatchResponse(run, current.accepted.proposal.Spec, raw)
+	if len(problems) > 0 {
+		service.logger.Warn("design patch repair rejected", "run_id", run.runIdentifier, "letter", letter, "problems", len(problems))
+		return current, repairSessionIdentifier, problems, false, nil
+	}
+	repaired := acceptedProposal{proposal: current.accepted.proposal, sessionIdentifier: repairSessionIdentifier,
+		attempts: current.accepted.attempts + 1, costUSD: current.accepted.costUSD + extraCostUSD,
+		unknownCostTokens: current.accepted.unknownCostTokens + extraUnknownTokens,
+		costQuality:       shared.MergeCostQuality(current.accepted.costQuality, extraCostQuality), schemaNote: current.accepted.schemaNote}
+	repaired.proposal.Spec = patchedSpec
+	saved, err := service.saveAndLintProposal(run, letter, repaired)
+	if err != nil {
+		return lintedProposal{}, repairSessionIdentifier, nil, false, err
+	}
+	if saved.lint.Passed || round == 2 {
+		return saved, saved.accepted.sessionIdentifier, nil, true, nil
+	}
+	return saved, saved.accepted.sessionIdentifier, lintErrorProblems(saved.lint), true, nil
+}
+
+// saveNonPatchLintRepair validates and saves a full-proposal repair answer.
+func (service *DesignServiceImpl) saveNonPatchLintRepair(run designRun, letter string, result types.AgentRunResult, repairSessionIdentifier string, current lintedProposal, extraCostUSD float64, extraUnknownTokens int, extraCostQuality sharedmodels.CostQuality) (lintedProposal, error) {
+	style := variantStyleForLetter(letter)
+	proposal, schemaNote, problems := service.checkProposal(result, letter, style)
+	if len(problems) > 0 {
+		service.logger.Warn("design lint repair rejected", "run_id", run.runIdentifier, "letter", letter, "problems", len(problems))
+		return withRepairCost(current, extraCostUSD, extraUnknownTokens, extraCostQuality), nil
+	}
+	repaired := acceptedProposal{proposal: proposal, sessionIdentifier: repairSessionIdentifier,
+		attempts: current.accepted.attempts + 1, costUSD: current.accepted.costUSD + extraCostUSD,
+		unknownCostTokens: current.accepted.unknownCostTokens + extraUnknownTokens,
+		costQuality:       shared.MergeCostQuality(current.accepted.costQuality, extraCostQuality), schemaNote: schemaNote}
+	return service.saveAndLintProposal(run, letter, repaired)
 }
 
 // withRepairCost adds the cost of rejected repair rounds to a proposal whose spec did not change.
@@ -1012,6 +1071,21 @@ func isPatchStructuredOutput(raw json.RawMessage) bool {
 // checkPatchResponse parses and applies a patch to a copy, then runs every check including registered lint rules
 // (with L0-17). It returns problem texts without saving when anything fails.
 func (service *DesignServiceImpl) checkPatchResponse(run designRun, original *designmodels.WorkflowSpec, raw json.RawMessage) (*designmodels.WorkflowSpec, []string) {
+	normalized, problems := applyPatchAndNormalize(original, raw)
+	if len(problems) > 0 {
+		return nil, problems
+	}
+	applyDefaultApprovalPolicy(normalized, run.inputs.Intent)
+	problems = proposalSpecProblemTexts(service.specService.CheckSpec(normalized))
+	problems = append(problems, service.patchLintProblems(run, normalized)...)
+	if len(problems) > 0 {
+		return nil, problems
+	}
+	return normalized, nil
+}
+
+// applyPatchAndNormalize applies a patch to a copy and normalizes schema names, or returns problem texts.
+func applyPatchAndNormalize(original *designmodels.WorkflowSpec, raw json.RawMessage) (*designmodels.WorkflowSpec, []string) {
 	patch, err := ParseSpecPatch(raw)
 	if err != nil {
 		return nil, []string{err.Error()}
@@ -1024,19 +1098,31 @@ func (service *DesignServiceImpl) checkPatchResponse(run designRun, original *de
 	if len(nameProblems) > 0 {
 		return nil, proposalSpecProblemTexts(nameProblems)
 	}
-	applyDefaultApprovalPolicy(normalized, run.inputs.Intent)
-	problems := proposalSpecProblemTexts(service.specService.CheckSpec(normalized))
-	input := types.LintInput{Spec: normalized, Intent: run.inputs.Intent, Claims: run.inputs.Claims, Now: service.clock(),
+	return normalized, nil
+}
+
+// patchLintProblems runs the lint rules (with L0-08 and L0-17 always present) over a patched spec.
+func (service *DesignServiceImpl) patchLintProblems(run designRun, spec *designmodels.WorkflowSpec) []string {
+	input := types.LintInput{Spec: spec, Intent: run.inputs.Intent, Claims: run.inputs.Claims, Now: service.clock(),
 		CostKnown: false, TestIndex: map[string][]string{}}
+	problems := []string{}
+	for _, rule := range service.patchLintRules() {
+		for _, finding := range rule.Check(input) {
+			if finding.Severity == designmodels.LintSeverityError {
+				problems = append(problems, finding.RuleID+" "+finding.Path+": "+finding.Message)
+			}
+		}
+	}
+	return problems
+}
+
+// patchLintRules copies the registered rules and appends the cost and build rules when absent.
+func (service *DesignServiceImpl) patchLintRules() []types.Rule {
 	patchRules := append([]types.Rule{}, service.lintRules...)
 	hasCostRule, hasBuildRule := false, false
 	for _, rule := range patchRules {
-		if rule.ID() == "L0-08" {
-			hasCostRule = true
-		}
-		if rule.ID() == "L0-17" {
-			hasBuildRule = true
-		}
+		hasCostRule = hasCostRule || rule.ID() == "L0-08"
+		hasBuildRule = hasBuildRule || rule.ID() == "L0-17"
 	}
 	if !hasCostRule {
 		patchRules = append(patchRules, lintrules.NewCostBudgetRule(service.costService))
@@ -1044,17 +1130,7 @@ func (service *DesignServiceImpl) checkPatchResponse(run designRun, original *de
 	if !hasBuildRule {
 		patchRules = append(patchRules, lintrules.NewCanBeBuiltRule(service.specBuildChecker))
 	}
-	for _, rule := range patchRules {
-		for _, finding := range rule.Check(input) {
-			if finding.Severity == designmodels.LintSeverityError {
-				problems = append(problems, finding.RuleID+" "+finding.Path+": "+finding.Message)
-			}
-		}
-	}
-	if len(problems) > 0 {
-		return nil, problems
-	}
-	return normalized, nil
+	return patchRules
 }
 
 // applyDefaultApprovalPolicy fills a missing human gate policy from the signed autonomy level.
@@ -1375,20 +1451,46 @@ func ShortenTextAtSentence(text string, maximumRunes int) string {
 		return string(runes)
 	}
 	limit := runes[:maximumRunes]
-	for index := len(limit) - 1; index >= 0; index-- {
-		switch limit[index] {
-		case '.', '!', '?':
-			if index+1 == len(limit) || limit[index+1] == ' ' || limit[index+1] == '\n' || limit[index+1] == '\t' {
-				return strings.TrimSpace(string(limit[:index+1]))
-			}
-		}
+	if end := lastSentenceEnd(limit); end >= 0 {
+		return strings.TrimSpace(string(limit[:end+1]))
 	}
-	for index := len(limit) - 1; index > 0; index-- {
-		if limit[index] == ' ' || limit[index] == '\n' || limit[index] == '\t' {
-			return strings.TrimSpace(string(limit[:index]))
-		}
+	if boundary := lastWordBoundary(limit); boundary > 0 {
+		return strings.TrimSpace(string(limit[:boundary]))
 	}
 	return string(limit)
+}
+
+// lastSentenceEnd returns the last sentence-ending position in limit, or -1 when none ends a sentence.
+func lastSentenceEnd(limit []rune) int {
+	for index := len(limit) - 1; index >= 0; index-- {
+		if isSentenceEnd(limit, index) {
+			return index
+		}
+	}
+	return -1
+}
+
+// isSentenceEnd reports whether limit[index] ends a sentence followed by whitespace or the limit.
+func isSentenceEnd(limit []rune, index int) bool {
+	switch limit[index] {
+	case '.', '!', '?':
+		if index+1 == len(limit) {
+			return true
+		}
+		next := limit[index+1]
+		return next == ' ' || next == '\n' || next == '\t'
+	}
+	return false
+}
+
+// lastWordBoundary returns the last whitespace position in limit, or -1 when there is none.
+func lastWordBoundary(limit []rune) int {
+	for index := len(limit) - 1; index > 0; index-- {
+		if limit[index] == ' ' || limit[index] == '\n' || limit[index] == '\t' {
+			return index
+		}
+	}
+	return -1
 }
 
 // containsControlCharacter reports whether text holds a tab, a newline, an escape or any other control character.

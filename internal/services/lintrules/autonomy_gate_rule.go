@@ -72,36 +72,46 @@ func checkHumanPolicies(spec *designmodels.WorkflowSpec, autonomy string) []desi
 		if node.Kind != designmodels.NodeKindHuman || node.Human == nil {
 			continue
 		}
-		policy := node.Human.Policy
-		shownNodeID := DisplayName(node.ID)
-		path := nodePath(index) + ".human.policy"
-		switch policy {
-		case designmodels.HumanGatePolicyEveryRun:
-			continue
-		case designmodels.HumanGatePolicyFirstRuns:
-			if autonomy != "L1" {
-				continue
-			}
-			message := fmt.Sprintf("human gate %s has policy first_runs, which approves only the first runs; autonomy L1 needs policy every_run; set human.policy to every_run or choose autonomy L2", shownNodeID)
-			findings = append(findings, newLintFinding(AutonomyGateRuleID, designmodels.LintSeverityError, node.ID, path, message))
-		case "":
-			if autonomy == "L1" {
-				message := fmt.Sprintf("human gate %s has no policy; autonomy L1 needs every_run; set human.policy: every_run", shownNodeID)
-				findings = append(findings, newLintFinding(AutonomyGateRuleID, designmodels.LintSeverityError, node.ID, path, message))
-				continue
-			}
-			severity := designmodels.LintSeverityError
-			if spec.Target == nil {
-				severity = designmodels.LintSeverityWarning
-			}
-			message := fmt.Sprintf("human gate %s has no policy; set human.policy to every_run or first_runs", shownNodeID)
-			findings = append(findings, newLintFinding(AutonomyGateRuleID, severity, node.ID, path, message))
-		default:
-			message := fmt.Sprintf("human gate %s has policy %s; set human.policy to every_run or first_runs", shownNodeID, DisplayName(policy))
-			findings = append(findings, newLintFinding(AutonomyGateRuleID, designmodels.LintSeverityError, node.ID, path, message))
-		}
+		findings = append(findings, checkHumanPolicyNode(spec, node, index, autonomy)...)
 	}
 	return findings
+}
+
+// checkHumanPolicyNode checks one human node's gate policy for the signed autonomy level.
+func checkHumanPolicyNode(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, index int, autonomy string) []designmodels.LintFinding {
+	policy := node.Human.Policy
+	shownNodeID := DisplayName(node.ID)
+	path := nodePath(index) + ".human.policy"
+	switch policy {
+	case designmodels.HumanGatePolicyEveryRun:
+		return nil
+	case designmodels.HumanGatePolicyFirstRuns:
+		if autonomy != "L1" {
+			return nil
+		}
+		message := fmt.Sprintf("human gate %s has policy first_runs, which approves only the first runs; autonomy L1 needs policy every_run; set human.policy to every_run or choose autonomy L2", shownNodeID)
+		return []designmodels.LintFinding{newLintFinding(AutonomyGateRuleID, designmodels.LintSeverityError, node.ID, path, message)}
+	case "":
+		return missingHumanPolicyFindings(spec, node.ID, shownNodeID, path, autonomy)
+	default:
+		message := fmt.Sprintf("human gate %s has policy %s; set human.policy to every_run or first_runs", shownNodeID, DisplayName(policy))
+		return []designmodels.LintFinding{newLintFinding(AutonomyGateRuleID, designmodels.LintSeverityError, node.ID, path, message)}
+	}
+}
+
+// missingHumanPolicyFindings reports an old spec without a policy: error at L1 and when a target is known,
+// warning for an old untargeted spec at L2.
+func missingHumanPolicyFindings(spec *designmodels.WorkflowSpec, nodeID string, shownNodeID string, path string, autonomy string) []designmodels.LintFinding {
+	if autonomy == "L1" {
+		message := fmt.Sprintf("human gate %s has no policy; autonomy L1 needs every_run; set human.policy: every_run", shownNodeID)
+		return []designmodels.LintFinding{newLintFinding(AutonomyGateRuleID, designmodels.LintSeverityError, nodeID, path, message)}
+	}
+	severity := designmodels.LintSeverityError
+	if spec.Target == nil {
+		severity = designmodels.LintSeverityWarning
+	}
+	message := fmt.Sprintf("human gate %s has no policy; set human.policy to every_run or first_runs", shownNodeID)
+	return []designmodels.LintFinding{newLintFinding(AutonomyGateRuleID, severity, nodeID, path, message)}
 }
 
 // checkDraftOnlyWrites reports every external write, because L0 is draft-only (R05).

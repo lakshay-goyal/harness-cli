@@ -16,7 +16,7 @@ func NewNewsEmailIntent() *intakemodels.IntentContract {
 		Autonomy:      intakemodels.AutonomyApproveEach,
 		SuccessCriteria: []intakemodels.SuccessCriterion{
 			{ID: "SC1", Text: "new AI news is collected and filtered without repeats", Check: intakemodels.CriterionCheckDeterministic},
-			{ID: "SC2", Text: "the summary is emailed only after approval", Check: intakemodels.CriterionCheckDeterministic},
+			{ID: secondCriterionID, Text: "the summary is emailed only after approval", Check: intakemodels.CriterionCheckDeterministic},
 			{ID: "SC3", Text: "a failed send is written to the failure log", Check: intakemodels.CriterionCheckDeterministic},
 		},
 		Budget:        intakemodels.IntentBudget{LLMUSDPerMonth: 15},

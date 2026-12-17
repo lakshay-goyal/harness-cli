@@ -98,7 +98,7 @@ func TestOutputSchemasAcceptOptionalBindings(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			var schema map[string]any
 			requireNoErrorInSchemaTest(t, json.Unmarshal(schemaJSON, &schema))
-			pattern := ""
+			var pattern string
 			if name == "workflow spec" {
 				node := objectAt(t, objectAt(t, schema, "$defs"), "node")
 				pattern = objectAt(t, objectAt(t, node, "properties"), "in")["additionalProperties"].(map[string]any)["pattern"].(string)
@@ -122,19 +122,20 @@ func TestOutputSchemasAcceptOptionalBindings(t *testing.T) {
 }
 
 func findInPattern(value any) string {
-	switch typed := value.(type) {
-	case map[string]any:
-		if in, ok := typed["in"].(map[string]any); ok {
-			if props, ok := in["additionalProperties"].(map[string]any); ok {
-				if pattern, ok := props["pattern"].(string); ok {
-					return pattern
-				}
+	typed, ok := value.(map[string]any)
+	if !ok {
+		return ""
+	}
+	if in, ok := typed["in"].(map[string]any); ok {
+		if props, ok := in["additionalProperties"].(map[string]any); ok {
+			if pattern, ok := props["pattern"].(string); ok {
+				return pattern
 			}
 		}
-		for _, child := range typed {
-			if found := findInPattern(child); found != "" {
-				return found
-			}
+	}
+	for _, child := range typed {
+		if found := findInPattern(child); found != "" {
+			return found
 		}
 	}
 	return ""

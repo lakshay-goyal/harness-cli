@@ -55,24 +55,38 @@ func (rule triggerOutputRule) Check(input types.LintInput) []designmodels.LintFi
 		if !found {
 			continue
 		}
-		if schema.Type != "" && schema.Type != "object" {
-			message := fmt.Sprintf("trigger %s promises schema %s of type %s, but the runtime gives an object with fired_at, run_id, run_date, window_start and window_end; use type object", DisplayName(node.ID), DisplayName(node.Out.Schema), schema.Type)
-			findings = append(findings, newS05Finding(TriggerOutputRuleID, spec, node.ID, nodePath(index)+".out.schema", message))
-			continue
-		}
-		for _, propertyName := range sortedSchemaNames(schema.Properties) {
-			property := schema.Properties[propertyName]
-			allowed, known := published.Properties[propertyName]
-			if !known {
-				message := fmt.Sprintf("trigger %s promises field %s in schema %s, but the runtime gives only fired_at, run_id, run_date, window_start and window_end; remove %s from the trigger schema", DisplayName(node.ID), DisplayName(propertyName), DisplayName(node.Out.Schema), DisplayName(propertyName))
-				findings = append(findings, newS05Finding(TriggerOutputRuleID, spec, node.ID, "schemas."+DisplayName(node.Out.Schema)+".properties."+DisplayName(propertyName), message))
-				continue
-			}
-			if property.Type != "" && allowed.Type != "" && property.Type != allowed.Type {
-				message := fmt.Sprintf("trigger %s promises field %s as %s in schema %s, but the runtime gives it as %s; use type %s", DisplayName(node.ID), DisplayName(propertyName), property.Type, DisplayName(node.Out.Schema), allowed.Type, allowed.Type)
-				findings = append(findings, newS05Finding(TriggerOutputRuleID, spec, node.ID, "schemas."+DisplayName(node.Out.Schema)+".properties."+DisplayName(propertyName)+".type", message))
-			}
+		findings = append(findings, checkTriggerSchema(spec, published, index, node, schema)...)
+	}
+	return findings
+}
+
+// checkTriggerSchema reports the schema-level problems of one trigger node.
+func checkTriggerSchema(spec *designmodels.WorkflowSpec, published publishedTriggerSchema, index int, node designmodels.SpecNode, schema designmodels.JSONSchemaSubset) []designmodels.LintFinding {
+	if schema.Type != "" && schema.Type != "object" {
+		message := fmt.Sprintf("trigger %s promises schema %s of type %s, but the runtime gives an object with fired_at, run_id, run_date, window_start and window_end; use type object", DisplayName(node.ID), DisplayName(node.Out.Schema), schema.Type)
+		return []designmodels.LintFinding{newS05Finding(TriggerOutputRuleID, spec, node.ID, nodePath(index)+".out.schema", message)}
+	}
+	findings := []designmodels.LintFinding{}
+	for _, propertyName := range sortedSchemaNames(schema.Properties) {
+		property := schema.Properties[propertyName]
+		allowed, known := published.Properties[propertyName]
+		if finding, hasFinding := checkTriggerProperty(spec, node, propertyName, property.Type, allowed.Type, known); hasFinding {
+			findings = append(findings, finding)
 		}
 	}
 	return findings
+}
+
+// checkTriggerProperty reports a trigger field the runtime never gives or gives with another type.
+func checkTriggerProperty(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, propertyName string, propertyType string, allowedType string, known bool) (designmodels.LintFinding, bool) {
+	schemaPath := "schemas." + DisplayName(node.Out.Schema) + ".properties." + DisplayName(propertyName)
+	if !known {
+		message := fmt.Sprintf("trigger %s promises field %s in schema %s, but the runtime gives only fired_at, run_id, run_date, window_start and window_end; remove %s from the trigger schema", DisplayName(node.ID), DisplayName(propertyName), DisplayName(node.Out.Schema), DisplayName(propertyName))
+		return newS05Finding(TriggerOutputRuleID, spec, node.ID, schemaPath, message), true
+	}
+	if propertyType != "" && allowedType != "" && propertyType != allowedType {
+		message := fmt.Sprintf("trigger %s promises field %s as %s in schema %s, but the runtime gives it as %s; use type %s", DisplayName(node.ID), DisplayName(propertyName), propertyType, DisplayName(node.Out.Schema), allowedType, allowedType)
+		return newS05Finding(TriggerOutputRuleID, spec, node.ID, schemaPath+".type", message), true
+	}
+	return designmodels.LintFinding{}, false
 }
