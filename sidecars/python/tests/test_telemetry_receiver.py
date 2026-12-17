@@ -153,6 +153,40 @@ def test_the_receiver_notes_an_export_that_stalls_halfway(monkeypatch):
     assert noted
 
 
+def wait_until_reading(receiver: TelemetryReceiver) -> None:
+    """Waits until the receiver has begun to read an export, so a test never closes it too early."""
+    for _ in range(250):
+        if receiver.open_export_count > 0:
+            return
+        time.sleep(0.02)
+    raise AssertionError("the receiver did not begin to read")
+
+
+def test_closing_the_receiver_notes_an_export_that_is_still_open():
+    """D98 (F08): close() does not wait for a half-read export, so it must count as unreadable at once."""
+    receiver = start_receiver()
+    assert receiver is not None
+
+    connection = send_half_an_export(receiver.environment)
+    wait_until_reading(receiver)
+    receiver.close()
+    noted = receiver.has_unreadable_calls
+    connection.close()
+
+    assert noted
+
+
+def test_closing_the_receiver_after_a_finished_export_notes_nothing():
+    receiver = start_receiver()
+    assert receiver is not None
+
+    assert post_telemetry(receiver.environment, telemetry_body([PAGE_READ])) == 200
+    receiver.close()
+
+    assert receiver.has_unreadable_calls is False
+    assert receiver.open_export_count == 0
+
+
 def test_the_receiver_drops_an_export_that_is_too_large_and_keeps_listening():
     receiver = start_receiver()
     assert receiver is not None
