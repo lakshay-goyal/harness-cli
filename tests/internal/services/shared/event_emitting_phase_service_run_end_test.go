@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -154,5 +155,18 @@ func TestEndRunAlsoEndsThePhasesOfACandidate(t *testing.T) {
 
 	if len(liveSink.Events) != 0 || len(candidateSink.Events) != 2 {
 		t.Errorf("expected started and finished in the candidate's log only, got %d and %d events", len(liveSink.Events), len(candidateSink.Events))
+	}
+}
+
+// D112 (2A-7): a cancel reaches the inner service as a cancel, not as a block.
+func TestCancelPhaseCancelsTheInnerPhase(t *testing.T) {
+	phases, inner, _, _ := newPhaseRunFixture()
+
+	if err := phases.CancelPhase(sharedmodels.PhaseDesign, "cancelled"); err != nil {
+		t.Fatal(err)
+	}
+
+	if !slices.Equal(inner.calls, []string{"cancel design: cancelled"}) {
+		t.Errorf("expected one cancel, got %v", inner.calls)
 	}
 }

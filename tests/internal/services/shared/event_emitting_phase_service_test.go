@@ -42,6 +42,11 @@ func (inner *phaseEventsInnerService) BlockPhase(phase sharedmodels.ProjectPhase
 	return inner.blockError
 }
 
+func (inner *phaseEventsInnerService) CancelPhase(phase sharedmodels.ProjectPhase, reason string) error {
+	inner.calls = append(inner.calls, "cancel "+string(phase)+": "+reason)
+	return inner.blockError
+}
+
 // ContinuePhase records the call: the running phase stays as it is.
 func (inner *phaseEventsInnerService) ContinuePhase(phase sharedmodels.ProjectPhase) error {
 	inner.calls = append(inner.calls, "continue "+string(phase))

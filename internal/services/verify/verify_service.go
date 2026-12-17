@@ -521,6 +521,8 @@ func (service *verifyService) loadAgentEvalCases(node designmodels.SpecNode) ([]
 
 // recordedAgentEvalRunIDs returns every run id in the event log. The log is listed once per verify run, by the
 // first agent node that needs it, and kept on the run; a failed listing is tried again by the next agent node.
+// This is strict, like the trajectory check that reads the same log later: that check would stop at a line that cannot
+// be read, so stop before the missing evals are paid for.
 func (service *verifyService) recordedAgentEvalRunIDs(run *verifyRun) (map[string]bool, error) {
 	if run.recordedRunIDs != nil {
 		return run.recordedRunIDs, nil

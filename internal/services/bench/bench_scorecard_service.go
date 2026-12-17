@@ -276,7 +276,7 @@ func loadIntentEvidence(artifacts types.ScorecardTaskArtifacts, evidence *scorec
 	return ""
 }
 
-// loadEventEvidence reads events.jsonl.
+// loadEventEvidence reads events.jsonl. It is strict, because a score on a log with a missing line proves nothing.
 func loadEventEvidence(artifacts types.ScorecardTaskArtifacts, evidence *scorecardTaskEvidence) string {
 	events, err := artifacts.EventRepository.ListEvents()
 	if err != nil {

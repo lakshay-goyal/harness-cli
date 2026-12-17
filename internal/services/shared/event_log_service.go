@@ -163,10 +163,14 @@ func (service *eventLogService) nextSequence() int64 {
 
 // FindOpenPhases returns the phases that started and did not end, in the order they started.
 func (service *eventLogService) FindOpenPhases() []types.OpenPhase {
-	events, err := service.eventRepository.ListReadableEvents()
+	events, skippedLines, err := service.eventRepository.ListReadableEvents()
 	if err != nil {
 		service.logger.Warn("could not read the open phases from the event log", "error", err)
 		return []types.OpenPhase{}
+	}
+	if skippedLines > 0 {
+		// Info, because a broken line stays in the log and this runs at every start and end of a phase.
+		service.logger.Info("the event log has lines that cannot be read", "skipped_lines", skippedLines)
 	}
 	return openPhasesOf(events)
 }
@@ -269,7 +273,8 @@ func (service *eventLogService) recordFinishedRun(runID string, finishedRun type
 	return service.addBuildCost(costIncrement, CostQualityOf(finishedRun.Usage).CostIsEstimate)
 }
 
-// ListEvents returns the events of one run in file order; a blank runID returns every event.
+// ListEvents returns the events of one run in file order; a blank runID returns every event. It is strict: one line that
+// cannot be read is an error that names the line.
 func (service *eventLogService) ListEvents(runID string) ([]types.Event, error) {
 	allEvents, err := service.eventRepository.ListEvents()
 	if err != nil {

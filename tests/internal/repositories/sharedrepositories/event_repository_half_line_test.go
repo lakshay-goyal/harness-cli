@@ -36,9 +36,12 @@ func TestEventRepositoryGoesOnAfterAHalfWrittenLine(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	readableEvents, err := repository.ListReadableEvents()
+	readableEvents, skippedLines, err := repository.ListReadableEvents()
 	if err != nil || len(readableEvents) != 3 || readableEvents[2].Seq != 8 || readableEvents[2].RunID != "run-2" {
 		t.Errorf("expected the two old events and the new one, got %+v (%v)", readableEvents, err)
+	}
+	if skippedLines != 1 {
+		t.Errorf("expected 1 skipped line, got %d", skippedLines)
 	}
 	// The strict reader still names the broken line.
 	var corruptError *sharederrors.ErrEventLogCorrupt
