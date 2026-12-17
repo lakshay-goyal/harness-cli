@@ -90,7 +90,7 @@ func TestFixBudgetNeverGoesNegativeWhenTheBuilderOverspends(t *testing.T) {
 func TestFixBlockedReasonWritesOneSentencePerStopReason(t *testing.T) {
 	budget := types.FixBudget{MaxTries: 3, TokenBudget: 200000}
 	draftTarget := types.FixTarget{Layer: "L1", NodeID: "draft", NodeKind: "llm"}
-	lintReason := "L0 lint failed; fix spec.yaml (forge design), the builder cannot"
+	lintReason := "L0 lint failed; ask Forge in the chat to fix the design, the builder cannot"
 	testCases := []struct {
 		name             string
 		stopReason       string

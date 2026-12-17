@@ -345,6 +345,34 @@ func TestInferSpecFromScriptMakesSchemasTheBuildAccepts(t *testing.T) {
 	}
 }
 
+// 012 slice 8 review F04: a text schema that an llm node shares with another node becomes an object for the llm node
+// only. The other node keeps the text schema it had.
+func TestInferSpecFromScriptGivesTheLLMNodeItsOwnSchemaWhenAnotherNodeSharesIt(t *testing.T) {
+	harness := newAdoptTestHarness(t)
+	reply := adoptCoreReply{structuredOutput: adoptTestProposalWith(t, func(proposal map[string]any) {
+		pushNode := adoptTestSpecNodes(proposal)[3].(map[string]any)
+		pushNode["kind"] = "transform"
+		delete(pushNode, "uses")
+		pushNode["out"] = map[string]any{"schema": "note_output"}
+	})}
+
+	workflow, err := adoptTestInfer(t, harness, []adoptCoreReply{reply})
+
+	if err != nil || len(harness.core.requests) != 1 {
+		t.Fatalf("expected success with one model call, got %v after %d", err, len(harness.core.requests))
+	}
+	draftSchemaName := adoptTestFindNode(t, workflow, "draft_note").Out.Schema
+	if draftSchemaName == "NoteOutput" {
+		t.Fatalf("expected the llm node to get its own schema, it still uses the shared %q", draftSchemaName)
+	}
+	if workflow.Spec.Schemas[draftSchemaName].Type != "object" {
+		t.Errorf("expected %q to be an object, got %+v", draftSchemaName, workflow.Spec.Schemas[draftSchemaName])
+	}
+	if pushSchemaName := adoptTestFindNode(t, workflow, "push_contacts").Out.Schema; pushSchemaName != "NoteOutput" || workflow.Spec.Schemas["NoteOutput"].Type != "string" {
+		t.Errorf("expected push_contacts to keep the text schema NoteOutput, got %q = %+v", pushSchemaName, workflow.Spec.Schemas["NoteOutput"])
+	}
+}
+
 // 012 slice 8, round 2: what Forge cannot correct by itself goes to the one repair.
 func TestInferSpecFromScriptRepairsSchemasItCannotCorrect(t *testing.T) {
 	validProposal := adoptTestValidProposalText()

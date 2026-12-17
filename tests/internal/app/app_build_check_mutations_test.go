@@ -116,7 +116,7 @@ func buildCheckNodeMutations() []buildCheckMutation {
 	for _, kind := range []string{"email", "trigger", "branch", "map", "wait", "store", "check", "agent"} {
 		everyNode("kind "+kind, func(node *designmodels.SpecNode) { node.Kind = kind })
 	}
-	for _, onFail := range []string{"stop", "tell the owner", "route(nobody)", "route()", "Stop"} {
+	for _, onFail := range []string{"stop", "tell the owner", "route(nobody)", " route(nobody)", "route()", "Stop"} {
 		everyNode("on_fail "+onFail, func(node *designmodels.SpecNode) { node.OnFail = onFail })
 	}
 	for _, uses := range []string{"", "http://x", "mcp:x", "mcp:a_b/c", "mcp:ok/do"} {

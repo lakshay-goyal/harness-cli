@@ -149,14 +149,15 @@ func TestDesignMapperWritesTheVariantLineText(t *testing.T) {
 	}
 }
 
-// 012 slice 8: when Forge corrected schema names, the line the table and the pick question share ends by saying so.
-func TestDesignMapperEndsTheVariantLineWithTheSchemaNote(t *testing.T) {
+// 012 slice 8 review F07: the schema note is not part of the line the table and the pick question share. The table prints
+// it once on its own line, so a design with a pick does not show it twice.
+func TestDesignMapperLeavesTheSchemaNoteOutOfTheVariantLine(t *testing.T) {
 	variant := designMapperTestVariant()
 	variant.SchemaNote = "Schema names corrected: digest is now Digest."
 
 	lineText := designmappers.ToVariantLineText(designmappers.ToVariantSummaryDTO(variant))
 
-	if lineText != "score 0.88  $2.10/mo  ~15 approvals/wk  lint pass  review pass  Schema names corrected: digest is now Digest." {
+	if lineText != "score 0.88  $2.10/mo  ~15 approvals/wk  lint pass  review pass" {
 		t.Errorf("unexpected variant line %q", lineText)
 	}
 }
