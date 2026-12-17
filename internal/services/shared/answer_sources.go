@@ -103,11 +103,10 @@ func knownAnswerSource(source string, catalog AnswerSourceCatalog) bool {
 	return catalog.BlockNames[source]
 }
 
-// ValidateClosedListName reports whether a name is one of the allowed closed-list values.
+// ValidateClosedListName reports whether a name exactly matches one of the allowed closed-list values.
 func ValidateClosedListName(name string, allowed []string) bool {
-	trimmed := strings.TrimSpace(name)
 	for _, candidate := range allowed {
-		if trimmed == strings.TrimSpace(candidate) {
+		if name == candidate {
 			return true
 		}
 	}
@@ -120,15 +119,11 @@ func CheckClosedAnswerNames(names map[string]string, lists map[string][]string) 
 	kept := map[string]string{}
 	problems := []string{}
 	for kind, value := range names {
-		trimmed := strings.TrimSpace(value)
-		if trimmed == "" {
+		if !ValidateClosedListName(value, lists[kind]) {
+			problems = append(problems, kind+" "+value+" is not one of the listed values")
 			continue
 		}
-		if !ValidateClosedListName(trimmed, lists[kind]) {
-			problems = append(problems, kind+" "+trimmed+" is not one of the listed values")
-			continue
-		}
-		kept[kind] = trimmed
+		kept[kind] = value
 	}
 	return kept, problems
 }

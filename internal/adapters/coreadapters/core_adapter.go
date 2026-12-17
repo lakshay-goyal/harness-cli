@@ -16,7 +16,7 @@ const (
 
 // StopReasons lists every valid stop reason (used by checks).
 // It is a shared helper, not part of the spec's adapter contract; callers should not depend on it.
-var StopReasons = []string{StopReasonCompleted, StopReasonMaxTurns, StopReasonBudget, StopReasonAborted, StopReasonError}
+var StopReasons = []string{StopReasonCompleted, StopReasonMaxTurns, StopReasonBudget, StopReasonAborted, StopReasonError, StopReasonLength}
 
 // CurrentSessionRecordSchemaVersion is the version of sessions/<id>.json.
 const CurrentSessionRecordSchemaVersion = 1

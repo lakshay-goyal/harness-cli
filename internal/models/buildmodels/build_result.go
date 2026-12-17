@@ -64,6 +64,7 @@ type NodeBodyOutput struct {
 	BodyTS   string `json:"body_ts"`
 	PromptMD string `json:"prompt_md"`
 	Notes    string `json:"notes"`
+	Unknown  string `json:"unknown,omitempty"`
 }
 
 // FrameworkExport is what the build made for the framework the user picked in intake (D1671). Forge always builds,

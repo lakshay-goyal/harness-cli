@@ -115,6 +115,8 @@ def build_claude_agent_options(options: QueryOptions, sdk_module: ModuleType, ca
         settings["thinking"] = options.thinking
     if options.effort is not None:
         settings["effort"] = options.effort
+    if options.max_tokens is not None:
+        settings["max_tokens"] = options.max_tokens
     if options.environment is not None:
         settings["env"] = options.environment
     return sdk_module.ClaudeAgentOptions(**settings)

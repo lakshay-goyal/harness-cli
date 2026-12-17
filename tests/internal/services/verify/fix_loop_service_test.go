@@ -266,8 +266,12 @@ func TestRunFixLoopRepairsAFailingNodeAndRerunsTheFailedLayerThenTheFullRequest(
 	if !reflect.DeepEqual(fixture.coreAdapter.requests[0], expectedBuilderRequest) {
 		t.Errorf("expected builder request\n%+v\ngot\n%+v", expectedBuilderRequest, fixture.coreAdapter.requests[0])
 	}
-	if fixture.coreAdapter.sinks[0] != types.EventSink(fixture.eventSink) {
-		t.Errorf("expected the event sink passed to the core")
+	if fixture.coreAdapter.sinks[0] == nil {
+		t.Fatalf("expected an event sink passed to the core")
+	}
+	before := len(fixture.eventSink.Events)
+	if err := fixture.coreAdapter.sinks[0].Emit(types.Event{RunID: "run-marker", Type: "test_marker"}); err != nil || len(fixture.eventSink.Events) != before+1 {
+		t.Errorf("expected the wrapped sink to forward events to the fixture sink: %v", err)
 	}
 	expectedBody := build.BuilderMarkerLine("draft", fixLoopSpecHash) + "\n" + fixLoopDraftBody("1")
 	if fixture.projectFile("src/nodes/draft/body.ts") != expectedBody || fixture.projectFile("prompts/draft.md") != fixLoopFixedPrompt {

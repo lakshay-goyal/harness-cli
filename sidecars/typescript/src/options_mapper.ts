@@ -9,6 +9,9 @@ import type { CanUseTool, PreToolUseHook, QueryOptions } from "./sdk_types.ts";
 // gateHookTimeoutSeconds is how long the SDK waits for the PreToolUse hook; a timeout blocks the tool.
 const gateHookTimeoutSeconds = 10;
 
+// thinkingAnswerRoomTokens is the answer budget kept above the thinking token limit (S09 step 7).
+export const thinkingAnswerRoomTokens = 1024;
+
 // GateCallbacks are the two SDK callbacks the tool gate provides (ToolGate in tool_gate.ts).
 export type GateCallbacks = { preToolUseHook: PreToolUseHook; canUseTool: CanUseTool };
 
@@ -61,6 +64,11 @@ function addThinkingOptions(options: QueryOptions, request: AgentRunParams): voi
   }
   if (request.thinking_level === "off") {
     options.thinking = { type: "disabled" };
+    return;
+  }
+  if (request.thinking_token_limit !== undefined && request.thinking_token_limit > 0) {
+    options.thinking = { type: "enabled", budgetTokens: request.thinking_token_limit };
+    options.maxTokens = request.thinking_token_limit + thinkingAnswerRoomTokens;
     return;
   }
   options.thinking = { type: "adaptive" };

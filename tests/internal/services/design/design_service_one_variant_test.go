@@ -344,6 +344,9 @@ func TestVariantPromptsCarryTheSignedApprovalLine(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			harness := newDesignTestHarness(t)
 			saveIntentWithAutonomy(t, harness, testCase.autonomy, testCase.canaryRuns)
+			if testCase.autonomy == intakemodels.AutonomyAutomatic {
+				harness.coreAdapter.replies["context"] = []designCoreReply{{structuredOutput: `{"blocks":[{"id":"read_news","block":"feed.read"}],"plan":[{"step":"schedule","serves":["R1"],"because":"posts the content calendar as signed"},{"step":"draft","serves":["R1","R3"],"because":"drafts match the brand voice"},{"step":"dedupe","serves":["R2"],"because":"no row is posted twice"}],"conflicts":[],"missing":[]}`}}
+			}
 
 			_, err := harness.newService().ProposeVariants(context.Background(), 3)
 

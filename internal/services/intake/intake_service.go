@@ -63,7 +63,7 @@ const (
 const (
 	intakeRulesProposeQuestions = "In `prefills`, give a value only for an open slot that the goal states outright, and copy the exact words of the goal into `evidence`. Never pre-fill framework, autonomy, irreversible_actions, owner_timezone, budget or failure_notify. If a source answer must be specific, an input prefills only a URL, feed, search phrase or a named system plus what to read. In `questions`, rewrite each open slot's question so a non-technical person understands it at once: plain everyday words, no jargon, at most 25 words, fitted to this goal, then a short example of a good answer (\"For example: ...\"); keep the meaning. For a follow-up you may give 2 to 4 short `options`."
 	intakeRulesListQuotes       = "List what the user asked for, one ask per line, with an exact quote copied from the goal or an answer. Good example: ask \"email a daily digest\", quote \"email me a digest every day\". Bad example: ask \"send updates\", quote \"high quality updates\" (the words are not in the request)."
-	intakeRulesDraftCriteria    = "Write one check per quote, 1 to 8 criteria. Each quote from the quotes block gets its own check; do not merge two quotes into one check and do not invent a check with no quote. Each one must be checkable: `deterministic` with a number or a yes/no fact, `simulated-clock` for time and schedule behaviour, or `judge` with a `rubric` path such as `rubrics/tone.md`. Return `evidence` as the exact words from the request or an answer. Good example: text \"At most 1 digest is sent per day\", check deterministic, evidence \"email me a digest every day\". Bad example: text \"At most 2 actions per run\", evidence \"email me a digest every day\" (the number 2 is not the user's). Do not use vague words such as \"good\", \"high quality\" or \"engaging\"."
+	intakeRulesDraftCriteria    = "Write one check per quote, 1 to 8 criteria. Each quote from the quotes block gets its own check; do not merge two quotes into one check and do not invent a check with no quote. Each one must be checkable: `deterministic` with a number or a yes/no fact, `simulated-clock` for time and schedule behaviour, or `judge` with a `rubric` path such as `rubrics/tone.md`. Return `evidence` as the exact words from the request or an answer. Good example: text \"At most 1 digest is sent per day\", check deterministic, evidence \"email me a digest every day\". Bad example: text \"At most 2 actions per run\", evidence \"email me a digest every day\" (the number 2 is not the user's). Do not use vague words such as \"good\", \"high quality\" or \"engaging\". Use only these check names: deterministic, judge, simulated-clock. If a value cannot be known, return \"unknown\": \"reason\"."
 	intakeRulesRewriteCriteria  = "Rewrite each criterion so the reason no longer applies. Keep its id, its intent and its evidence."
 )
 
@@ -1247,6 +1247,7 @@ func (service *intakeService) applyRegulatedVerdict(intent *intakemodels.IntentC
 // intakeCriteriaProposal is the interviewer's answer to draft_criteria and rewrite_criteria.
 type intakeCriteriaProposal struct {
 	Criteria []intakeProposedCriterion `json:"criteria"`
+	Unknown  *string                   `json:"unknown,omitempty"`
 }
 
 // intakeProposedCriterion is one success criterion as the interviewer wrote it.
@@ -1266,7 +1267,8 @@ type intakeQuote struct {
 
 // intakeQuotesProposal is the interviewer's answer to list_criteria_quotes.
 type intakeQuotesProposal struct {
-	Quotes []intakeQuote `json:"quotes"`
+	Quotes  []intakeQuote `json:"quotes"`
+	Unknown *string       `json:"unknown,omitempty"`
 }
 
 // intakeDraftCriteriaData is the data block of draft_criteria.
@@ -1535,6 +1537,10 @@ func (service *intakeService) requestCriteria(ctx context.Context, intent *intak
 	var proposal intakeCriteriaProposal
 	// A missing or null criteria list (the literal null included) is undecodable, as the schema requires it (D07).
 	if !decodeIntakeStructuredOutput(structuredOutput, &proposal) || proposal.Criteria == nil {
+		service.warnInterviewerCallSkipped(task, intakeSkipUndecodable)
+		return intakeCriteriaProposal{}, false, nil
+	}
+	if proposal.Unknown != nil && strings.TrimSpace(*proposal.Unknown) == "" {
 		service.warnInterviewerCallSkipped(task, intakeSkipUndecodable)
 		return intakeCriteriaProposal{}, false, nil
 	}

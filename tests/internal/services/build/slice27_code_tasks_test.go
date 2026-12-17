@@ -23,10 +23,10 @@ func TestSlice27CodeTaskWritesOneFunctionWithSampleInputOutput(t *testing.T) {
 	for _, want := range []string{
 		"Write one function with a sample input and output",
 		`<forge-data name="sample_io">`,
-		`"input":{"item":"sample"}`,
+		`"input":{"text":"sample"}`,
 		`"unknown": "reason"`,
 		"Use only block and model names from the spec",
-		"Plan the one function first: at most 15 words per step",
+		"Return the plan JSON in the plan field",
 	} {
 		if !strings.Contains(prompt, want) {
 			t.Errorf("expected %q in the code prompt, got %q", want, prompt[:min(len(prompt), 500)])

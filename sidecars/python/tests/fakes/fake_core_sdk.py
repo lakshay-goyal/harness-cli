@@ -23,6 +23,7 @@ SUBTYPE_FOR_STOP_REASON = {
     "max_turns": "error_max_turns",
     "budget": "error_max_budget_usd",
     "error": "error_during_execution",
+    "length": "error_max_tokens",
 }
 
 
