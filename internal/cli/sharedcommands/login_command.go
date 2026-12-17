@@ -33,13 +33,20 @@ const FrameworkPromptFormat = "Framework Forge builds your workflows with (%s) [
 const loginTakesNoArgumentsReason = "forge login takes no arguments: run it and paste the key when asked, or pipe it in"
 
 // loginLineCount is how many lines `forge login` reads: the key, the model and, on the first login, the framework.
+// The repair answer, when offered, is read after them with the same line reader.
 const loginLineCount = 3
+
+// loginLineLimit is the room for the login lines plus the optional repair answer.
+const loginLineLimit = (loginLineCount + 1) * maxLoginLineBytes
 
 // maxLoginLineBytes bounds the line read, so piping a large file in cannot use much memory.
 const maxLoginLineBytes = 4096
 
+// loginKeyPurposeLine explains what the saved OpenRouter key is for.
+const loginKeyPurposeLine = "Forge uses this key for its own work and for the AI steps of your workflow."
+
 // NewLoginCommand builds `forge login`: it asks for your OpenRouter API key, checks it with OpenRouter and saves it.
-func NewLoginCommand(loginService types.LoginService) *cobra.Command {
+func NewLoginCommand(loginService types.LoginService, setupCheckService types.SetupCheckService) *cobra.Command {
 	return &cobra.Command{
 		Use:   "login",
 		Short: "Save your OpenRouter API key for this project, after checking it with OpenRouter",
@@ -53,7 +60,7 @@ func NewLoginCommand(loginService types.LoginService) *cobra.Command {
 		Args: refuseLoginArguments,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Read the key, the model and, when the project has none yet, the framework into a request.
-			lineReader := bufio.NewReader(io.LimitReader(command.InOrStdin(), loginLineCount*maxLoginLineBytes))
+			lineReader := bufio.NewReader(io.LimitReader(command.InOrStdin(), loginLineLimit))
 			apiKey, err := askLoginLine(command.OutOrStdout(), lineReader, LoginPrompt)
 			if err != nil {
 				return err
@@ -81,21 +88,62 @@ func NewLoginCommand(loginService types.LoginService) *cobra.Command {
 				return err
 			}
 
-			// 4. Map to a DTO and print.
+			// 4. Map to a DTO and print, then show the key purpose and the setup check.
 			loginDTO := sharedmappers.ToLoginDTO(credentials)
+			output := command.OutOrStdout()
 			if isSettledAtSigning {
-				fmt.Fprintf(command.OutOrStdout(), "\nLogged in to %s with key %s. The forge agent uses %s. %s\n",
+				fmt.Fprintf(output, "\nLogged in to %s with key %s. The forge agent uses %s. %s\n",
 					loginDTO.Provider, loginDTO.MaskedKey, loginDTO.Model, shared.FrameworkSettledAtSigningLine)
-				return nil
+			} else {
+				fmt.Fprintf(output, "\nLogged in to %s with key %s. The forge agent uses %s. New workflows are built with %s.\n",
+					loginDTO.Provider, loginDTO.MaskedKey, loginDTO.Model, loginDTO.Framework)
+				if isFrameworkFixed {
+					fmt.Fprintln(output, sharederrors.FrameworkFixedMessage(loginDTO.Framework, intakemodels.FrameworkOptions()))
+				}
 			}
-			fmt.Fprintf(command.OutOrStdout(), "\nLogged in to %s with key %s. The forge agent uses %s. New workflows are built with %s.\n",
-				loginDTO.Provider, loginDTO.MaskedKey, loginDTO.Model, loginDTO.Framework)
-			if isFrameworkFixed {
-				fmt.Fprintln(command.OutOrStdout(), sharederrors.FrameworkFixedMessage(loginDTO.Framework, intakemodels.FrameworkOptions()))
-			}
-			return nil
+			fmt.Fprintln(output, loginKeyPurposeLine)
+			return showSetupAfterLogin(command, lineReader, setupCheckService)
 		},
 	}
+}
+
+// showSetupAfterLogin shows the setup list at the end of login, offers the helper repair in a terminal and keeps the
+// login saved whatever the check says.
+func showSetupAfterLogin(command *cobra.Command, lineReader *bufio.Reader, setupCheckService types.SetupCheckService) error {
+	if setupCheckService == nil {
+		return nil
+	}
+	output := command.OutOrStdout()
+	items := setupCheckService.Check(command.Context())
+	fmt.Fprintln(output, FormatSetupCheck(items))
+	if !SetupCheckNeedsHelperRepair(items) || !setupCheckService.CanRepairHelper() {
+		return nil
+	}
+	fmt.Fprint(output, SetupCheckRepairPrompt)
+	answer, err := lineReader.ReadString('\n')
+	if err != nil && !errors.Is(err, io.EOF) {
+		return sharederrors.NewErrReadingPromptInput(err)
+	}
+	if !isLoginRepairYes(answer) {
+		return nil
+	}
+	repairErr := setupCheckService.RepairHelper(command.Context())
+	items = setupCheckService.Check(command.Context())
+	if repairErr != nil {
+		fmt.Fprintln(output, "Installing it failed: "+repairErr.Error())
+	}
+	if shared.SetupCheckIsReady(items) {
+		fmt.Fprintln(output, SetupCheckReadyLine(items))
+		return nil
+	}
+	fmt.Fprintln(output, FormatSetupCheck(items))
+	return nil
+}
+
+// isLoginRepairYes says whether the typed repair answer is yes.
+func isLoginRepairYes(answer string) bool {
+	trimmed := strings.ToLower(strings.TrimSpace(answer))
+	return trimmed == sharedmodels.ConfirmAnswerYes || trimmed == "y"
 }
 
 // askLoginFrameworkIfOpen asks the framework question only when the project has no framework and no contract that

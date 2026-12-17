@@ -13,6 +13,7 @@ const conformanceTimestampPattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)
 type ConformanceTranscript = {
   name: string;
   requires_capabilities: string[];
+  sdk_unavailable?: "sdk_not_installed" | "sdk_incomplete";
   fake_core: Record<string, unknown>;
   steps: { from: "forge" | "sidecar"; message?: Record<string, unknown>; raw?: string }[];
 };
@@ -123,7 +124,12 @@ test("every S09 transcript the host supports replays exactly", { timeout: 20000 
   assert.ok(fileNames.length >= 8, `expected the eight S09 transcripts, found ${fileNames.join(", ")}`);
 
   await t.test("with the fake SDK loaded, all transcripts run", async (withSdk) => {
-    const sdkLoadFor = (transcript: ConformanceTranscript): AgentSdkLoad => ({ sdk: fakeSdkFromCore(transcript.fake_core) as never });
+    const sdkLoadFor = (transcript: ConformanceTranscript): AgentSdkLoad => {
+      if (transcript.sdk_unavailable !== undefined) {
+        return { sdk: null, reason: transcript.sdk_unavailable, code: transcript.sdk_unavailable };
+      }
+      return { sdk: fakeSdkFromCore(transcript.fake_core) as never };
+    };
     const announced = await conformanceAnnouncedCapabilities(sdkLoadFor(conformanceTranscripts()[0].transcript));
 
     const skipped = await conformanceReplayAll(withSdk as never, sdkLoadFor, announced);
@@ -132,8 +138,17 @@ test("every S09 transcript the host supports replays exactly", { timeout: 20000 
   });
 
   await t.test("without an SDK, agent transcripts are skipped by name", async (withoutSdk) => {
-    const sdkLoadFor = (): AgentSdkLoad => ({ sdk: null, reason: "not installed" });
-    const announced = await conformanceAnnouncedCapabilities(sdkLoadFor());
+    const missingSdk: AgentSdkLoad = { sdk: null, reason: "not installed", code: "sdk_not_installed" };
+    const sdkLoadFor = (transcript: ConformanceTranscript): AgentSdkLoad => {
+      if (transcript.sdk_unavailable !== undefined) {
+        return { sdk: null, reason: transcript.sdk_unavailable, code: transcript.sdk_unavailable };
+      }
+      if (transcript.requires_capabilities.length > 0) {
+        return missingSdk;
+      }
+      return { sdk: fakeSdkFromCore(transcript.fake_core) as never };
+    };
+    const announced = await conformanceAnnouncedCapabilities(missingSdk);
 
     const skipped = await conformanceReplayAll(withoutSdk as never, sdkLoadFor, announced);
 
