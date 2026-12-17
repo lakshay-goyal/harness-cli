@@ -41,7 +41,10 @@ func (rule canBeBuiltRule) Check(input types.LintInput) []designmodels.LintFindi
 	if input.Spec == nil {
 		return nil
 	}
-	framework := intake.FrameworkOf(input.Intent)
+	framework, err := intake.FrameworkOf(input.Intent)
+	if err != nil {
+		return []designmodels.LintFinding{canBeBuiltError(canBeBuiltFrameworkPath, "the design cannot be checked: "+err.Error())}
+	}
 	if rule.checker == nil {
 		return []designmodels.LintFinding{canBeBuiltError(canBeBuiltFrameworkPath,
 			"the design cannot be checked for "+DisplayName(framework)+": the build check is missing")}

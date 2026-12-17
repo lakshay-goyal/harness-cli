@@ -62,6 +62,8 @@ type LedgerRule struct {
 type SimulationWindow struct {
 	Start, End time.Time
 	Location   *time.Location
+	// MovedToNextRun is true when the default window held no planned run, so it starts just before the next one (D58).
+	MovedToNextRun bool
 }
 
 // LedgerRuleOutcome is the result of all rules of one assertion over its entries.

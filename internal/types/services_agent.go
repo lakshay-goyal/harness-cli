@@ -13,28 +13,31 @@ import (
 // ToolboxDependencies are the phase services the agent's tools call. They are the same services the old
 // one-command-per-phase CLI called, so the agent and the hidden commands share one implementation.
 type ToolboxDependencies struct {
-	ProjectService       ProjectService
-	PhaseService         PhaseService
-	IntentService        IntentService
-	IntakeService        IntakeService
-	ResearchFacetService ResearchFacetService
-	ResearchRepository   ResearchRepository
-	QuoteVerifierService QuoteVerifierService
-	GapService           GapService
-	DesignService        DesignService
-	SpecService          SpecService
-	SpecLintService      SpecLintService
-	SpecDiagramService   SpecDiagramService
-	BuildService         BuildService
-	SecretEnvFileService SecretEnvFileService
-	FixLoopService       FixLoopService
-	SimulationService    SimulationService
-	AcceptanceService    AcceptanceService
-	ReportRenderService  ReportRenderService
-	SavedAnswerService   SavedAnswerService   // .forge/answers.json: ask_user reuses and saves answers
-	ConfigService        ProjectConfigService // .forge/config.json: answers and decisions checked and recorded
-	MemoryService        MemoryService        // remember and forget_memory; nil means memory is off
-	Logger               *slog.Logger
+	ProjectService ProjectService
+	PhaseService   PhaseService
+	IntentService  IntentService
+	IntakeService  IntakeService
+	// FrameworkChangeService asks before a stage when the framework in config.json was edited; required: nil makes every use an error.
+	FrameworkChangeService FrameworkChangeService
+	ResearchFacetService   ResearchFacetService
+	ResearchRepository     ResearchRepository
+	QuoteVerifierService   QuoteVerifierService
+	GapService             GapService
+	DesignService          DesignService
+	SpecService            SpecService
+	SpecLintService        SpecLintService
+	SpecDiagramService     SpecDiagramService
+	BuildService           BuildService
+	SecretEnvFileService   SecretEnvFileService
+	FixLoopService         FixLoopService
+	SimulationService      SimulationService
+	AcceptanceService      AcceptanceService
+	ReportRenderService    ReportRenderService
+	RunQueryService        RunQueryService      // project_status shows a scheduled run that was stopped; nil shows none
+	SavedAnswerService     SavedAnswerService   // .forge/answers.json: ask_user reuses and saves answers
+	ConfigService          ProjectConfigService // .forge/config.json: answers and decisions checked and recorded
+	MemoryService          MemoryService        // remember and forget_memory; nil means memory is off
+	Logger                 *slog.Logger
 }
 
 // MemoryService keeps the agent's long-term memory: facts and procedures in a global and a project scope, and an
@@ -154,7 +157,10 @@ type MemoryNote struct {
 type SessionUsage struct {
 	PromptTokens     int
 	CompletionTokens int
-	CostUSD          float64
+	CostUSD          float64 // the sum of the known costs
+	// UnknownCostTokens are the tokens of calls whose cost OpenRouter did not send.
+	UnknownCostTokens int
+	HasUnknownCost    bool // OpenRouter sent no cost for some call, even when it sent no tokens either
 }
 
 // ToolCall is one tool call the agent makes, as the observer sees it.
@@ -217,6 +223,8 @@ type AgentDependencies struct {
 	SecretScanner SecretScanner
 	// ConfigService records every stage question and answer in .forge/config.json; nil records nothing.
 	ConfigService ProjectConfigService
+	// ModelPrices refreshes the price list before the first turn when it is old; nil refreshes nothing.
+	ModelPrices ModelPriceService
 }
 
 // TurnRecord collects what one turn did, for its episode.

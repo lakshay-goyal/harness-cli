@@ -104,8 +104,8 @@ func TestUpgradeProjectStateFromVersionOneMarksEarlierPhasesPassed(t *testing.T)
 
 			state := upgradeAndDecode(t, data)
 
-			if state.SchemaVersion != 2 {
-				t.Errorf("expected schema version 2, got %d", state.SchemaVersion)
+			if state.SchemaVersion != 3 {
+				t.Errorf("expected schema version 3, got %d", state.SchemaVersion)
 			}
 			if state.Name != "demo" || state.Goal != "post to X" || string(state.Phase) != testCase.versionOnePhase {
 				t.Errorf("expected name, goal and phase kept, got %q %q %q", state.Name, state.Goal, state.Phase)
@@ -149,9 +149,9 @@ func containsPhase(phases []sharedmodels.ProjectPhase, wanted sharedmodels.Proje
 	return false
 }
 
-// T02 (R04): a version 2 file passes through the upgrade byte for byte.
-func TestUpgradeProjectStateLeavesVersionTwoUnchanged(t *testing.T) {
-	data := []byte(versionTwoStateExample)
+// T02 (R04): a file of the current version (3) passes through the upgrade byte for byte.
+func TestUpgradeProjectStateLeavesTheCurrentVersionUnchanged(t *testing.T) {
+	data := []byte(strings.Replace(versionTwoStateExample, `"schema_version": 2`, `"schema_version": 3`, 1))
 
 	upgradedData, err := sharedrepositories.UpgradeProjectState(data)
 
@@ -165,7 +165,7 @@ func TestUpgradeProjectStateLeavesVersionTwoUnchanged(t *testing.T) {
 
 // T03 (R05, E03): a newer version than the code knows fails with a typed error naming both versions.
 func TestUpgradeProjectStateRejectsANewerVersion(t *testing.T) {
-	data := []byte(`{"schema_version": 3, "name": "demo"}`)
+	data := []byte(`{"schema_version": 4, "name": "demo"}`)
 
 	_, err := sharedrepositories.UpgradeProjectState(data)
 
@@ -173,10 +173,10 @@ func TestUpgradeProjectStateRejectsANewerVersion(t *testing.T) {
 	if !errors.As(err, &unsupportedError) {
 		t.Fatalf("expected ErrUnsupportedProjectStateVersion, got %v", err)
 	}
-	if unsupportedError.FoundVersion != 3 || unsupportedError.SupportedVersion != 2 {
-		t.Errorf("expected found 3 and supported 2, got %d and %d", unsupportedError.FoundVersion, unsupportedError.SupportedVersion)
+	if unsupportedError.FoundVersion != 4 || unsupportedError.SupportedVersion != 3 {
+		t.Errorf("expected found 4 and supported 3, got %d and %d", unsupportedError.FoundVersion, unsupportedError.SupportedVersion)
 	}
-	expectedMessage := "state.json has schema_version 3, but this forge reads versions up to 2; install a newer forge"
+	expectedMessage := "state.json has schema_version 4, but this forge reads versions up to 3; install a newer forge"
 	if err.Error() != expectedMessage {
 		t.Errorf("expected message %q, got %q", expectedMessage, err.Error())
 	}
@@ -288,8 +288,8 @@ func TestUpgradeProjectStateHandlesOddVersionOneShapes(t *testing.T) {
 
 		state := upgradeAndDecode(t, data)
 
-		if state.SchemaVersion != 2 || state.Name != "demo" {
-			t.Errorf("expected a version 2 state named demo, got %+v", state)
+		if state.SchemaVersion != 3 || state.Name != "demo" {
+			t.Errorf("expected a version 3 state named demo, got %+v", state)
 		}
 		if !state.CreatedAt.IsZero() {
 			t.Errorf("expected no invented created_at, got %v", state.CreatedAt)

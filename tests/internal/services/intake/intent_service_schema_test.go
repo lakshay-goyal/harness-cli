@@ -34,7 +34,7 @@ func TestIntentSchemaMatchesTheModel(t *testing.T) {
 		expectedPropertyNames := []string{
 			"assumptions", "autonomy", "budget", "canary_runs", "constraints", "failure_policy", "goal", "inputs",
 			"irreversible_actions", "outputs", "owner_timezone", "recipe_id", "regulated_domain", "schema_version",
-			"signature", "success_criteria", "trigger",
+			"signature", "success_criteria", "target", "trigger",
 		}
 		expectedRequired := []string{
 			"autonomy", "budget", "failure_policy", "goal", "owner_timezone", "schema_version", "success_criteria", "trigger",

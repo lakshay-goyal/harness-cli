@@ -133,6 +133,7 @@ type AgentSDKEvalRunnerDependencies struct {
 	FixturesDirectory   string                                           // absolute, <project>/tests/fixtures (S35 Q06)
 	SDKModulesDirectory string                                           // absolute node_modules holding the D12 pins (Q09)
 	LoginService        LoginService                                     // ADR 0008: the user's key, copied into the sandbox
+	RunCostService      RunCostService                                   // prices the tokens the product saved (D40)
 }
 
 // LLMEvalSettings are paths and limits the wiring passes in. Both directories are absolute.
@@ -193,8 +194,10 @@ type VerifyDependencies struct {
 	TraceabilityService   TraceabilityService   // S47
 	ReportRepository      ReportRepository      // S21
 	HTMLWriter            VerifyHTMLWriter      // S50; nil = no HTML page
-	Clock                 func() time.Time
-	Logger                *slog.Logger
+	// FrameworkChangeService checks the framework of a partial run, which starts no phase; required: nil makes every use an error.
+	FrameworkChangeService FrameworkChangeService
+	Clock                  func() time.Time
+	Logger                 *slog.Logger
 }
 
 // FixLoopOutcome is how the loop ended.

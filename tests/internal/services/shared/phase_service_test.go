@@ -767,8 +767,8 @@ func TestAddBuildCostAddsUp(t *testing.T) {
 	fileStore := newInitializedStore(t)
 	service := newTestPhaseService(fileStore, testutil.FixedClock())
 
-	firstError := service.AddBuildCost(0.25)
-	secondError := service.AddBuildCost(0.5)
+	firstError := service.AddBuildCost(0.25, false)
+	secondError := service.AddBuildCost(0.5, false)
 
 	requireNoError(t, firstError, "adding 0.25")
 	requireNoError(t, secondError, "adding 0.5")
@@ -792,9 +792,9 @@ func TestAddBuildCostRejectsInvalidAmounts(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fileStore := newInitializedStore(t)
 			service := newTestPhaseService(fileStore, testutil.FixedClock())
-			requireNoError(t, service.AddBuildCost(0.25), "adding 0.25")
+			requireNoError(t, service.AddBuildCost(0.25, false), "adding 0.25")
 
-			err := service.AddBuildCost(testCase.costUSD)
+			err := service.AddBuildCost(testCase.costUSD, false)
 
 			_ = requireInvalidInputField(t, err, "cost_usd")
 			if err.Error() != "invalid cost_usd: must be a finite amount of 0 or more" {
@@ -1026,7 +1026,7 @@ func TestPhaseServiceWithoutProjectReturnsProjectNotFound(t *testing.T) {
 		{name: "BlockPhase", act: func(service types.PhaseService) error {
 			return service.BlockPhase(sharedmodels.PhaseIntake, "no sources")
 		}},
-		{name: "AddBuildCost", act: func(service types.PhaseService) error { return service.AddBuildCost(0.25) }},
+		{name: "AddBuildCost", act: func(service types.PhaseService) error { return service.AddBuildCost(0.25, false) }},
 		{name: "AppendAudit", act: func(service types.PhaseService) error {
 			return service.AppendAudit(sharedmodels.AuditEntry{Kind: "gap_override", By: "user"})
 		}},
@@ -1279,8 +1279,8 @@ func TestAddBuildCostAcceptsZeroAndRejectsAnOverflowingTotal(t *testing.T) {
 		fileStore := newInitializedStore(t)
 		service := newTestPhaseService(fileStore, testutil.FixedClock())
 
-		zeroError := service.AddBuildCost(0)
-		negativeZeroError := service.AddBuildCost(math.Copysign(0, -1))
+		zeroError := service.AddBuildCost(0, false)
+		negativeZeroError := service.AddBuildCost(math.Copysign(0, -1), false)
 
 		requireNoError(t, zeroError, "adding 0")
 		requireNoError(t, negativeZeroError, "adding -0")
@@ -1292,9 +1292,9 @@ func TestAddBuildCostAcceptsZeroAndRejectsAnOverflowingTotal(t *testing.T) {
 	t.Run("total overflows", func(t *testing.T) {
 		fileStore := newInitializedStore(t)
 		service := newTestPhaseService(fileStore, testutil.FixedClock())
-		requireNoError(t, service.AddBuildCost(math.MaxFloat64), "adding the largest float")
+		requireNoError(t, service.AddBuildCost(math.MaxFloat64, false), "adding the largest float")
 
-		err := service.AddBuildCost(math.MaxFloat64)
+		err := service.AddBuildCost(math.MaxFloat64, false)
 
 		_ = requireInvalidInputField(t, err, "cost_usd")
 		if cost := loadStoredState(t, fileStore).BuildCostUSD; cost != math.MaxFloat64 {
@@ -1569,13 +1569,13 @@ func TestStateSaveFailureAfterAuditAppendLeavesStateUnchanged(t *testing.T) {
 	}
 }
 
-// T74 (R03, D04, edge case E39): the first save after loading a v1 file writes one version 2 file with all eight phases.
-func TestFirstSaveAfterLoadingAVersionOneFileWritesVersionTwo(t *testing.T) {
+// T74 (R03, D04, edge case E39): the first save after loading a v1 file writes one version 3 file with all eight phases.
+func TestFirstSaveAfterLoadingAVersionOneFileWritesVersionThree(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	writeRawFile(t, fileStore, testStateFileName, `{"schema_version": 1, "name": "demo", "goal": "post to X", "phase": "design", "owner": "someone", "created_at": "2026-11-28T09:00:00Z", "updated_at": "2026-11-28T09:00:00Z"}`)
 	service := newTestPhaseService(fileStore, testutil.FixedClock())
 
-	err := service.AddBuildCost(0.5)
+	err := service.AddBuildCost(0.5, false)
 
 	requireNoError(t, err, "AddBuildCost")
 	var storedDocument struct {
@@ -1584,8 +1584,8 @@ func TestFirstSaveAfterLoadingAVersionOneFileWritesVersionTwo(t *testing.T) {
 		BuildCostUSD  float64                    `json:"build_cost_usd"`
 	}
 	requireNoError(t, json.Unmarshal(readStoredBytes(t, fileStore, testStateFileName), &storedDocument), "decoding the saved file")
-	if storedDocument.SchemaVersion != 2 || len(storedDocument.Phases) != 8 || storedDocument.BuildCostUSD != 0.5 {
-		t.Errorf("expected version 2 with 8 phases and cost 0.5, got %+v", storedDocument)
+	if storedDocument.SchemaVersion != 3 || len(storedDocument.Phases) != 8 || storedDocument.BuildCostUSD != 0.5 {
+		t.Errorf("expected version 3 with 8 phases and cost 0.5, got %+v", storedDocument)
 	}
 	storedState := loadStoredState(t, fileStore)
 	if storedState.Phases[sharedmodels.PhaseResearch].Status != sharedmodels.PhaseStatusPassed || storedState.Phases[sharedmodels.PhaseDesign].Status != sharedmodels.PhaseStatusPending {

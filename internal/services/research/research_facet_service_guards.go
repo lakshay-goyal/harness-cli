@@ -21,8 +21,12 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
+
+// researchForgottenNotice is what the person reads when saved research is not used any more.
+const researchForgottenNotice = "The saved research was made for another contract or framework and is not used. Forge researches again from the start."
 
 // Limits of one facet answer (spec S30 §4.5).
 const (
@@ -137,11 +141,13 @@ func ResearchListHas(values []string, wanted string) bool {
 }
 
 // loadOrStartFacetProgress loads research/facets.json, or starts a new one with six pending facets when it
-// does not exist. Progress of another intent is a conflict; a malformed facet list is corrupt.
-func (service *researchFacetService) loadOrStartFacetProgress(intentHash string, now time.Time) (*researchmodels.FacetProgress, error) {
+// does not exist. Progress of another intent is a conflict; a malformed facet list is corrupt. Progress for another
+// framework is forgotten with its claims: the user signed again for the new framework, so its answers are not used.
+func (service *researchFacetService) loadOrStartFacetProgress(intent *intakemodels.IntentContract, now time.Time) (*researchmodels.FacetProgress, error) {
+	intentHash := intent.Signature.ContentHash
 	progress, err := service.facetProgressRepository.FindFacetProgress()
 	if errors.Is(err, fs.ErrNotExist) {
-		return newFacetProgress(intentHash, now), nil
+		return newFacetProgress(intent, now), nil
 	}
 	if err != nil {
 		return nil, wrapFacetLoadError(researchrepositories.FacetProgressFile, err)
@@ -149,17 +155,55 @@ func (service *researchFacetService) loadOrStartFacetProgress(intentHash string,
 	if err := guardFacetProgressShape(progress); err != nil {
 		return nil, err
 	}
+	if isProgressForOtherFramework(progress, intent) {
+		service.logger.Warn("the saved research is for another framework and is not used", "saved_intent_hash", progress.IntentHash)
+		service.sendNotice(researchForgottenNotice, now)
+		return service.startAgainForOtherFramework(intent, now)
+	}
 	if progress.IntentHash != intentHash {
 		return nil, researcherrors.NewErrFacetProgressForOtherIntent(progress.IntentHash, intentHash)
 	}
 	return progress, nil
 }
 
+// sendNotice tells the person something Forge did on its own. A failed event is only logged: the research goes on.
+func (service *researchFacetService) sendNotice(text string, now time.Time) {
+	runID, err := NewResearchRunID(now)
+	if err == nil {
+		err = intake.EmitNotice(service.eventSink, runID, now, text)
+	}
+	if err != nil {
+		service.logger.Warn("could not send a notice", "error", err)
+	}
+}
+
+// isProgressForOtherFramework reports whether the saved progress was made before the user signed for another
+// framework. Progress from before the target existed names none: it belongs to this contract only when the hash agrees.
+func isProgressForOtherFramework(progress *researchmodels.FacetProgress, intent *intakemodels.IntentContract) bool {
+	if progress.Target == nil {
+		return intent.Target != nil && progress.IntentHash != intent.Signature.ContentHash
+	}
+	return !shared.IsMadeForTarget(progress.Target, intent.Target)
+}
+
+// startAgainForOtherFramework forgets the claims first and the progress last, so a crash in between is noticed and
+// repeated by the next run.
+func (service *researchFacetService) startAgainForOtherFramework(intent *intakemodels.IntentContract, now time.Time) (*researchmodels.FacetProgress, error) {
+	if err := service.researchRepository.ReplaceClaims([]researchmodels.Claim{}); err != nil {
+		return nil, researcherrors.NewErrSavingResearch(researchrepositories.ResearchClaimsFile, err)
+	}
+	if err := service.ResetFacets(); err != nil {
+		return nil, err
+	}
+	return newFacetProgress(intent, now), nil
+}
+
 // newFacetProgress is a fresh progress for one signed intent: six pending facets in PRD order.
-func newFacetProgress(intentHash string, now time.Time) *researchmodels.FacetProgress {
+func newFacetProgress(intent *intakemodels.IntentContract, now time.Time) *researchmodels.FacetProgress {
 	progress := &researchmodels.FacetProgress{
 		SchemaVersion: researchmodels.CurrentFacetProgressSchemaVersion,
-		IntentHash:    intentHash,
+		IntentHash:    intent.Signature.ContentHash,
+		Target:        intent.Target,
 		CreatedAt:     now,
 		UpdatedAt:     now,
 		Facets:        []researchmodels.FacetRecord{},

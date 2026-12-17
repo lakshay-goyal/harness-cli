@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -80,7 +81,7 @@ func TestCoreJudgeVerdictRules(t *testing.T) {
 		if compactJSON(t, result.VerdictJSON) != `{"score":2}` || result.ModelFamily != "anthropic" || result.FellBack {
 			t.Errorf("unexpected result: %+v", result)
 		}
-		if result.Usage != core.Result.Usage {
+		if !reflect.DeepEqual(result.Usage, core.Result.Usage) {
 			t.Errorf("expected the run's usage %+v, got %+v", core.Result.Usage, result.Usage)
 		}
 	})

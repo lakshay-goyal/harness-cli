@@ -1,0 +1,61 @@
+package sharedmappers
+
+import "fmt"
+
+// EstimateSuffix marks a cost that comes from a price list.
+const EstimateSuffix = " (estimate)"
+
+// halfACentUSD is the smallest amount that does not round to $0.00.
+const halfACentUSD = 0.005
+
+// CostParts is everything a cost text says about a sum of costs.
+type CostParts struct {
+	KnownUSD      float64
+	UnknownTokens int  // tokens of runs whose cost is unknown
+	HasUnknown    bool // some run has an unknown cost, even when none of its tokens were counted
+	IsEstimate    bool // some part of KnownUSD comes from a price list
+}
+
+// CostText writes a cost for a person. An unknown cost is never shown as $0.00, and an estimate says so:
+//
+//	"$0.42"
+//	"<$0.01"
+//	"$0.42 (estimate)"
+//	"$0.42 (estimate) + unknown (2000 tokens)"
+//	"unknown (2000 tokens)"
+//	"unknown"
+func CostText(parts CostParts) string {
+	knownText := DollarText(parts.KnownUSD)
+	if parts.IsEstimate {
+		knownText += EstimateSuffix
+	}
+	if !parts.HasUnknown && parts.UnknownTokens <= 0 {
+		return knownText
+	}
+	if parts.KnownUSD <= 0 {
+		return UnknownCostText(parts.UnknownTokens)
+	}
+	return knownText + " + " + UnknownCostText(parts.UnknownTokens)
+}
+
+// DollarText writes a known amount with two decimals. An amount that would round to $0.00 is "<$0.01", because only
+// nothing costs nothing.
+func DollarText(amountUSD float64) string {
+	if amountUSD > 0 && amountUSD < halfACentUSD {
+		return "<$0.01"
+	}
+	return fmt.Sprintf("$%.2f", amountUSD)
+}
+
+// UnknownCostText writes an unknown cost with its tokens, "unknown (2000 tokens)", or "unknown" when none were counted.
+func UnknownCostText(unknownCostTokens int) string {
+	if unknownCostTokens <= 0 {
+		return "unknown"
+	}
+	return fmt.Sprintf("unknown (%d tokens)", unknownCostTokens)
+}
+
+// LegacyCostText writes a cost an older Forge recorded. It belongs on its own line, never in a sum with new costs.
+func LegacyCostText(legacyCostUSD float64) string {
+	return DollarText(legacyCostUSD) + " (recorded by an older Forge with Claude prices; not exact, not in the total)"
+}
