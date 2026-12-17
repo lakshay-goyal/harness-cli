@@ -168,10 +168,16 @@ func (repository *updateWorkspaceRepository) copyLiveFiles(workspace monitormode
 			return forgeCopy.written, monitorerrors.NewErrUpdateSourceMissing(requiredPath)
 		}
 	}
-	if err := forgeCopy.copyOptionalFiles(updateOptionalForgeFiles); err != nil {
+	runIDs, err := liveRunIDs(repository.forgeFileStore)
+	if err != nil {
 		return forgeCopy.written, err
 	}
-	if err := forgeCopy.copyDirectories(updateForgeDirectories); err != nil {
+	optionalForgeFiles := append(append([]string{}, updateOptionalForgeFiles...), runWorkFilePaths(runIDs)...)
+	if err := forgeCopy.copyOptionalFiles(optionalForgeFiles); err != nil {
+		return forgeCopy.written, err
+	}
+	forgeDirectories := append(append([]string{}, updateForgeDirectories...), runWorkDirectories(runIDs)...)
+	if err := forgeCopy.copyDirectories(forgeDirectories); err != nil {
 		return forgeCopy.written, err
 	}
 	if err := forgeCopy.copyVerifyReports(); err != nil {
@@ -255,6 +261,67 @@ func updateProjectDirectoriesFor(nodeIDs []string) []string {
 	return directories
 }
 
+// liveRunIDs returns the run folders in the live Forge store.
+func liveRunIDs(fileStore types.FileStore) ([]string, error) {
+	runIDs, err := sharedrepositories.ListRunIDs(fileStore)
+	if err != nil {
+		return nil, err
+	}
+	return runIDs, nil
+}
+
+// runWorkFilePaths lists the per-run work files an update copies for the given runs.
+func runWorkFilePaths(runIDs []string) []string {
+	paths := []string{}
+	for _, runID := range runIDs {
+		for _, relativePath := range []string{"research/claims.jsonl", "research/reference.json", "research/gaps.json",
+			"traceability.json", "data_handling.json"} {
+			paths = append(paths, path.Join(sharedrepositories.RunWorkDirectory(runID), relativePath))
+		}
+	}
+	return paths
+}
+
+// runWorkDirectories lists the per-run work folders an update copies for the given runs.
+func runWorkDirectories(runIDs []string) []string {
+	directories := []string{}
+	for _, runID := range runIDs {
+		for _, relativePath := range []string{"research/facet_outputs", "variants/a", "variants/b", "variants/c"} {
+			directories = append(directories, path.Join(sharedrepositories.RunWorkDirectory(runID), relativePath))
+		}
+	}
+	return directories
+}
+
+// runIDsInDirectory reads the run folder names directly under one runs directory.
+func runIDsInDirectory(fileStore types.FileStore, runsDirectory string) ([]string, error) {
+	lister, canList := fileStore.(recursiveFileLister)
+	if !canList {
+		return []string{}, nil
+	}
+	files, err := lister.ListAllFiles(runsDirectory)
+	if errors.Is(err, fs.ErrNotExist) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	runIDs := []string{}
+	prefix := runsDirectory + "/"
+	for _, filePath := range files {
+		rest := strings.TrimPrefix(filePath, prefix)
+		runID, _, found := strings.Cut(rest, "/")
+		if !found || runID == "" || seen[runID] || !sharedrepositories.IsSafeRunID(runID) {
+			continue
+		}
+		seen[runID] = true
+		runIDs = append(runIDs, runID)
+	}
+	sort.Strings(runIDs)
+	return runIDs, nil
+}
+
 // copyFile copies one file; a missing source file gives found false and no error.
 func (fileCopy *updateFileCopy) copyFile(relativePath string) (bool, error) {
 	data, err := fileCopy.from.ReadFile(relativePath)
@@ -335,7 +402,17 @@ func (repository *updateWorkspaceRepository) SaveState(forgeDirectory string, st
 // every listed project file and folder. research/, intent.yaml, profiles/, judge/ and regressions/ are never written.
 func (repository *updateWorkspaceRepository) InstallIntoLive(source monitormodels.UpdateWorkspace, sourceNodeIDs []string, otherNodeIDs []string, reportPath string) error {
 	forgeMirror := updateMirror{from: repository.forgeFileStore, fromPrefix: source.ForgeDirectory, to: repository.forgeFileStore}
-	if err := forgeMirror.mirrorFiles(updateInstalledForgeFiles); err != nil {
+	installedForgeFiles := append([]string{}, updateInstalledForgeFiles...)
+	sourceRunIDs, err := runIDsInDirectory(repository.forgeFileStore, path.Join(source.ForgeDirectory, sharedrepositories.RunsDirectory))
+	if err != nil {
+		return err
+	}
+	for _, runID := range sourceRunIDs {
+		for _, relativePath := range []string{"traceability.json", "data_handling.json"} {
+			installedForgeFiles = append(installedForgeFiles, path.Join(sharedrepositories.RunWorkDirectory(runID), relativePath))
+		}
+	}
+	if err := forgeMirror.mirrorFiles(installedForgeFiles); err != nil {
 		return err
 	}
 	if err := forgeMirror.copyReport(reportPath); err != nil {
@@ -557,6 +634,30 @@ func (repository *updateWorkspaceRepository) sweepWorkspace(workspace monitormod
 			if err := repository.forgeFileStore.DeleteFile(filePath); err != nil {
 				return err
 			}
+		}
+	}
+	return repository.sweepWorkspaceRuns(workspace)
+}
+
+// sweepWorkspaceRuns deletes every file in the workspace's runs/ folder, including real run-id work folders.
+func (repository *updateWorkspaceRepository) sweepWorkspaceRuns(workspace monitormodels.UpdateWorkspace) error {
+	lister, canList := repository.forgeFileStore.(recursiveFileLister)
+	if !canList {
+		return nil
+	}
+	files, err := lister.ListAllFiles(path.Join(workspace.ForgeDirectory, sharedrepositories.RunsDirectory))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := checkInsideUpdateWorkspaces(files); err != nil {
+		return err
+	}
+	for _, filePath := range files {
+		if err := repository.forgeFileStore.DeleteFile(filePath); err != nil {
+			return err
 		}
 	}
 	return nil

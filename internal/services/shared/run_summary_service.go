@@ -53,10 +53,17 @@ func (service *runSummaryService) BuildRunSummary(runID string, runError error) 
 	return summary, nil
 }
 
-// runEvents returns the readable events of this run, or none when the log cannot be read.
+// runEvents returns the readable events of this run's folder, which includes events emitted under child run ids.
 func (service *runSummaryService) runEvents(runID string) []types.Event {
 	if service.dependencies.EventRepository == nil {
 		return []types.Event{}
+	}
+	if lister, canList := service.dependencies.EventRepository.(interface {
+		ListReadableEventsInRun(string) ([]types.Event, int, error)
+	}); canList {
+		if runEvents, _, err := lister.ListReadableEventsInRun(runID); err == nil && len(runEvents) > 0 {
+			return runEvents
+		}
 	}
 	events, _, err := service.dependencies.EventRepository.ListReadableEvents()
 	if err != nil {
@@ -112,7 +119,7 @@ func targetOfIntent(intent *intakemodels.IntentContract) string {
 
 // fillEventFields sums the numbers of the run's events.
 func fillEventFields(summary *sharedmodels.RunSummary, events []types.Event, runID string) {
-	split := SplitRunTime(events, runID)
+	split := SplitRunTime(events, "")
 	summary.MinutesWorking = roundMinutes(split.WorkingMS)
 	summary.MinutesWaiting = roundMinutes(split.WaitingMS)
 	frameworkChecksPassed, frameworkChecksTotal := 0, 0

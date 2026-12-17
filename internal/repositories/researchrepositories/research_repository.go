@@ -70,8 +70,9 @@ func (repository *researchRepository) briefPath() string {
 	return sharedrepositories.ResearchFileName
 }
 
-// AppendClaims adds every claim as one JSON line. A new log is appended to in one AppendFile call. When only
-// the old research/claims.jsonl exists, its lines are moved to the new path together with the new claims.
+// AppendClaims adds every claim as one JSON line. A new log is appended to in one AppendFile call. When only an
+// older run work log or the old research/claims.jsonl exists, its lines are copied to the new path together with
+// the new claims.
 func (repository *researchRepository) AppendClaims(claims []researchmodels.Claim) error {
 	if len(claims) == 0 {
 		return nil
@@ -86,12 +87,16 @@ func (repository *researchRepository) AppendClaims(claims []researchmodels.Claim
 		return err
 	}
 	if !newExists {
-		legacyData, legacyErr := repository.fileStore.ReadFile(legacyResearchClaimsFile)
-		if legacyErr == nil {
-			return repository.fileStore.WriteFile(newPath, append(append([]byte{}, legacyData...), data...))
+		priorData, _, priorErr := sharedrepositories.ReadRunWorkFile(repository.fileStore, repository.runID,
+			"research/claims.jsonl", legacyResearchClaimsFile)
+		if priorErr == nil {
+			if err := sharedrepositories.RegisterRunID(repository.fileStore, repository.runID); err != nil {
+				return err
+			}
+			return repository.fileStore.WriteFile(newPath, append(append([]byte{}, priorData...), data...))
 		}
-		if !errors.Is(legacyErr, fs.ErrNotExist) {
-			return legacyErr
+		if !errors.Is(priorErr, fs.ErrNotExist) {
+			return priorErr
 		}
 	}
 	if err := sharedrepositories.RegisterRunID(repository.fileStore, repository.runID); err != nil {
