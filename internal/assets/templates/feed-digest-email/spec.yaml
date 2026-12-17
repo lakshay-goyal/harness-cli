@@ -1,0 +1,89 @@
+version: 1
+id: feed-digest-email
+intent: .forge/intent.yaml
+trigger:
+  type: schedule
+  cron: "0 7 * * *"
+  tz: Europe/London
+nodes:
+  - id: start
+    kind: trigger
+    block: trigger.schedule
+    effects: none
+    settings:
+      cron: "0 7 * * *"
+      tz: Europe/London
+  - id: read_feed
+    kind: action
+    block: feed.read
+    effects: read
+    settings:
+      url: https://news.example.com/rss
+      max_items: 20
+  - id: new_items
+    kind: transform
+    block: list.new_only
+    effects: none
+    in:
+      items: read_feed.out.items
+    settings:
+      key: link
+  - id: has_news
+    kind: branch
+    block: flow.condition
+    effects: none
+    in:
+      items: new_items.out.items
+    settings:
+      field: items
+      not_equals: []
+      true_node: write_digest
+      false_node: log_nothing
+  - id: write_digest
+    kind: llm
+    block: text.write
+    effects: none
+    model: tier:fast
+    in:
+      items: new_items.out.items
+    settings:
+      prompt: Summarise the new AI news items in three short bullets.
+      model: tier:fast
+  - id: approve
+    kind: human
+    block: approval.ask
+    effects: none
+    in:
+      text: write_digest.out.text
+    settings:
+      channel: email:owner@example.com
+      message: Send the news digest email?
+  - id: send_email
+    kind: action
+    block: email.send
+    effects: external_write
+    in:
+      text: write_digest.out.text
+    idempotency_key: sha256(run_id)
+    replay: unsafe
+    settings:
+      to: owner@example.com
+      subject: AI news digest
+      body: "{{ write_digest.out.text }}"
+  - id: log_nothing
+    kind: action
+    block: log.write
+    effects: write
+    settings:
+      message: nothing new
+      level: info
+edges:
+  - [start, read_feed]
+  - [read_feed, new_items]
+  - [new_items, has_news]
+  - [has_news, write_digest]
+  - [has_news, log_nothing]
+  - [write_digest, approve]
+  - [approve, send_email]
+on_error:
+  notify: "log:"

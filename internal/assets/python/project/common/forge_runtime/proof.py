@@ -8,6 +8,8 @@ import json
 import os
 import shutil
 import tempfile
+import urllib.parse
+import urllib.request
 
 from .approvals import approval_file_path, decide_approval
 from .errors import WorkflowError
@@ -30,8 +32,9 @@ class _ProofClock:
 
 
 class _ProofConnectorForNode:
-    def __init__(self, name, answers_by_name, sample_by_operation, sample_stubs):
+    def __init__(self, name, answers_by_name, sample_by_operation, sample_stubs, stand_in=""):
         self.name = name
+        self.stand_in = stand_in
         self.answers = None
         for key in (f"{name}", name):
             if key in answers_by_name and answers_by_name[key]:
@@ -52,6 +55,15 @@ class _ProofConnectorForNode:
         self.sample_stubs = sample_stubs
 
     def call(self, operation, input_value, idempotency_key=None):
+        if self.stand_in:
+            url = f"{self.stand_in}/connector/{urllib.parse.quote(self.name, safe='')}/{urllib.parse.quote(str(operation or ''), safe='')}"
+            request = urllib.request.Request(
+                url, data=json.dumps({"input": input_value}).encode("utf-8"),
+                headers={"content-type": "application/json"}, method="POST",
+            )
+            with urllib.request.urlopen(request, timeout=10) as response:
+                body = json.loads(response.read().decode("utf-8"))
+            return body.get("returns", body) if isinstance(body, dict) else body
         answers = self.by_operation.get(operation, self.answers)
         if answers:
             answer = answers.pop(0) if len(answers) > 1 else answers[0]
@@ -65,10 +77,11 @@ class _ProofConnectorForNode:
 
 
 class _ProofConnectors:
-    def __init__(self, answers_by_name, workflow=None, sample_stubs=False):
+    def __init__(self, answers_by_name, workflow=None, sample_stubs=False, stand_in=""):
         self.answers_by_name = answers_by_name
         self.workflow = workflow
         self.sample_stubs = sample_stubs
+        self.stand_in = stand_in
         self.sample_by_operation = {}
         if workflow is not None:
             from .sample_data import sample_from_schema
@@ -81,14 +94,30 @@ class _ProofConnectors:
                 self.sample_by_operation[operation] = sample_from_schema(schema, None, definition.get("id", ""))
 
     def get(self, name):
-        return _ProofConnectorForNode(name, self.answers_by_name, self.sample_by_operation, self.sample_stubs)
+        return _ProofConnectorForNode(name, self.answers_by_name, self.sample_by_operation, self.sample_stubs, self.stand_in)
 
 
 class _ProofLlm:
-    def __init__(self, answers):
+    def __init__(self, answers, stand_in=""):
         self.answers = list(answers) if answers else [{"returns": {"text": "", "json": None}}]
+        self.stand_in = stand_in
 
     def complete(self, request):
+        if self.stand_in:
+            payload = {
+                "prompt": getattr(request, "prompt", ""),
+                "model": getattr(request, "model", None),
+                "output_schema": getattr(request, "output_schema", None),
+            }
+            http_request = urllib.request.Request(
+                self.stand_in + "/model", data=json.dumps(payload).encode("utf-8"),
+                headers={"content-type": "application/json"}, method="POST",
+            )
+            with urllib.request.urlopen(http_request, timeout=10) as response:
+                returns = json.loads(response.read().decode("utf-8"))
+            if not isinstance(returns, dict):
+                returns = {"text": str(returns), "json": None}
+            return LlmResponse(returns.get("text", ""), returns.get("json"), "proof-model", "end_turn", 0, 0)
         answer = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
         returns = answer.get("returns", {})
         if not isinstance(returns, dict):
@@ -129,10 +158,15 @@ class _ProofEffectGate:
 
 
 class _ProofFetcher:
-    def __init__(self, feeds):
+    def __init__(self, feeds, stand_in=""):
         self.feeds = feeds if isinstance(feeds, dict) else {}
+        self.stand_in = stand_in
 
     def __call__(self, url, options):
+        if self.stand_in:
+            request_url = f"{self.stand_in}/feed?url={urllib.parse.quote(str(url), safe='')}"
+            with urllib.request.urlopen(request_url, timeout=10) as response:
+                return json.loads(response.read().decode("utf-8"))
         response = self.feeds.get(url, self.feeds.get("*"))
         if response is None:
             raise RuntimeError(f"no proof fixture for {url}")
@@ -277,6 +311,7 @@ def run_proof(project_directory, orchestrator, case_path):
     check_workflow(workflow, framework)
     require_prompt_files(workflow, project_directory)
     environment = case.get("environment") or {}
+    stand_in = str(case.get("stand_in_server") or "").strip().rstrip("/")
     state_directory = tempfile.mkdtemp(prefix="forge-proof-")
     sends = []
     runs = []
@@ -303,7 +338,7 @@ def run_proof(project_directory, orchestrator, case_path):
             moment = _parse_now(spec.get("now") or case.get("now"))
             clock = _ProofClock(moment)
             run_id = spec.get("run_id") or case.get("run_id") or new_run_id(moment)
-            connectors = _ProofConnectors(answers.get("connectors") or {}, workflow, case.get("sample_stubs") is True)
+            connectors = _ProofConnectors(answers.get("connectors") or {}, workflow, case.get("sample_stubs") is True, stand_in)
             proof_environment = dict(environment)
             proof_environment["FORGE_DIR"] = state_directory
             stub_nodes = case.get("stub_nodes")
@@ -316,9 +351,9 @@ def run_proof(project_directory, orchestrator, case_path):
                 try:
                     return run_once(
                         project_directory, orchestrator, run_id=run_id, environment=proof_environment, clock=clock,
-                        llm_client=_ProofLlm(model_answers), connectors_registry=connectors,
+                        llm_client=_ProofLlm(model_answers, stand_in), connectors_registry=connectors,
                         effect_gate_factory=proof_gate_factory,
-                        decide_approval=decide, fetch_text=_ProofFetcher(answers.get("feeds")),
+                        decide_approval=decide, fetch_text=_ProofFetcher(answers.get("feeds"), stand_in),
                         sample_stubs=case.get("sample_stubs") is True,
                         stub_nodes=stub_nodes if isinstance(stub_nodes, list) else None,
                         stub_outputs=case.get("stub_outputs") if isinstance(case.get("stub_outputs"), dict) else {},

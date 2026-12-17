@@ -19,6 +19,7 @@ import (
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/storage"
 	"harness_cli/internal/types"
 )
 
@@ -198,15 +199,51 @@ func (service *proofService) RunProof(ctx context.Context) (*verifymodels.ProofS
 			return nil, err
 		}
 	}
+	var productCheck *verifymodels.ProductCheckSummary
+	if specUsesBlocks(spec) && framework != intakemodels.FrameworkN8n {
+		productCheck, err = service.productCheckSummary(ctx, spec, framework, program)
+		if err != nil {
+			return nil, err
+		}
+	}
 	sheet, err := RunProofScenariosWithSpec(ctx, spec, intent, framework, service.runnerFor(framework, program, specHash))
 	if err != nil {
 		return nil, err
+	}
+	if productCheck != nil {
+		sheet.ProductCheck = productCheck
 	}
 	if service.logger != nil {
 		passed, failed, notDone := sheet.Counts()
 		service.logger.Info("proof sheet finished", "framework", framework, "passed", passed, "failed", failed, "not_done", notDone)
 	}
 	return sheet, nil
+}
+
+// productCheckSummary runs the S02 product check levels 1 and 2 and returns them for the proof sheet. Level 3 is
+// the proof sheet itself, so CheckProduct stops after level 2 here.
+func (service *proofService) productCheckSummary(ctx context.Context, spec *designmodels.WorkflowSpec, framework string, program shared.ProductProgram) (*verifymodels.ProductCheckSummary, error) {
+	specHash, err := service.dependencies.SpecService.SpecHash(spec)
+	if err != nil {
+		return nil, err
+	}
+	store := service.dependencies.ProjectFileStore
+	if store == nil {
+		store = storage.NewLocalFileStore(service.settings.ProjectDirectory)
+	}
+	folder := program.Directory
+	if folder == "" {
+		folder = "."
+	}
+	report, err := CheckProduct(ctx, ProductCheckRequest{
+		Framework: framework, Store: store, Folder: folder, Spec: spec, SpecHash: specHash,
+		NodeRunner: service.dependencies.NodeRunner, ProjectDirectory: service.settings.ProjectDirectory,
+		PythonProgram: service.pythonProgramFor(framework), Timeout: service.settings.Timeout, SkipProof: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return report.Summary(), nil
 }
 
 // sharedmodelsTarget returns the small target shape ProductProgramFor expects.
@@ -1373,9 +1410,13 @@ func (service *proofService) pythonProgramFor(framework string) string {
 	target := sharedmodelsTarget(framework)
 	program, err := shared.ProductProgramFor(&target)
 	if err != nil {
-		return ""
+		return "python3"
 	}
-	return program.EnvironmentProgramIn(service.settings.ProjectDirectory)
+	environmentProgram := program.EnvironmentProgramIn(service.settings.ProjectDirectory)
+	if _, statErr := os.Stat(environmentProgram); statErr == nil {
+		return environmentProgram
+	}
+	return "python3"
 }
 
 // unavailableProofRunner marks a framework whose proof runner belongs to a later slice as not done.

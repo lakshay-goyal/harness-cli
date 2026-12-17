@@ -1,0 +1,72 @@
+version: 1
+id: sheet-report-email
+intent: .forge/intent.yaml
+trigger:
+  type: schedule
+  cron: "0 8 * * 1"
+  tz: Europe/London
+nodes:
+  - id: start
+    kind: trigger
+    block: trigger.schedule
+    effects: none
+    settings:
+      cron: "0 8 * * 1"
+      tz: Europe/London
+  - id: read_sheet
+    kind: action
+    block: http.read
+    effects: read
+    settings:
+      url: https://sheets.example.com/export.csv
+      method: GET
+      timeout_seconds: 15
+      max_bytes: 500000
+  - id: set_label
+    kind: transform
+    block: fields.set
+    effects: none
+    in:
+      item: read_sheet.out
+    settings:
+      fields:
+        report_name: Weekly sheet report
+  - id: write_report
+    kind: llm
+    block: text.write
+    effects: none
+    model: tier:fast
+    in:
+      rows: read_sheet.out.body
+    settings:
+      prompt: Write a short weekly report from the sheet rows.
+      model: tier:fast
+  - id: approve
+    kind: human
+    block: approval.ask
+    effects: none
+    in:
+      text: write_report.out.text
+    settings:
+      channel: email:owner@example.com
+      message: Send the weekly sheet report?
+  - id: send_email
+    kind: action
+    block: email.send
+    effects: external_write
+    in:
+      text: write_report.out.text
+    idempotency_key: sha256(run_id)
+    replay: unsafe
+    settings:
+      to: owner@example.com
+      subject: Weekly sheet report
+      body: "{{ write_report.out.text }}"
+edges:
+  - [start, read_sheet]
+  - [read_sheet, set_label]
+  - [set_label, write_report]
+  - [write_report, approve]
+  - [approve, send_email]
+on_error:
+  notify: "log:"

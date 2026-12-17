@@ -9,6 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
 )
@@ -33,14 +34,21 @@ func (runner *compileFakeProcessRunner) LookPath(program string) (string, error)
 
 // compilePythonCheckLine is the check line a good python export prints for the fake target's result.
 func compilePythonCheckLine(framework string) string {
-	return `{"check":"ok","framework":"` + framework + `","nodes":5,"spec_hash":"` + typeScriptTargetTestHash + `","framework_available":false}`
+	version := ""
+	if pinned, err := shared.FrameworkVersionOf(framework); err == nil {
+		version = pinned.Version
+	}
+	return `{"check":"ok","framework":"` + framework + `","nodes":5,"spec_hash":"` + typeScriptTargetTestHash + `","framework_available":true,"framework_version":"` + version + `"}`
 }
 
 // newPythonCompileFixture is a compile fixture with one python-family fake target and a fake python.
 func newPythonCompileFixture(framework string, runner *compileFakeProcessRunner) *compileServiceFixture {
 	fixture := newCompileServiceFixture()
 	fixture.targets = append(fixture.targets, &compileFakeTarget{name: framework})
-	fixture.pythonCheck = types.PythonCheckSettings{ProcessRunner: runner, Command: "python3", Environment: []string{"PATH=/usr/bin", "PYTHONDONTWRITEBYTECODE=1"}}
+	fixture.pythonCheck = types.PythonCheckSettings{
+		ProcessRunner: runner, Command: "python3", Environment: []string{"PATH=/usr/bin", "PYTHONDONTWRITEBYTECODE=1"},
+		EnvironmentChecker: &testutil.FakeProductEnvironmentService{Checked: types.ProductEnvironment{Status: types.ProductEnvironmentReady, PythonPath: "python3"}},
+	}
 	return fixture
 }
 

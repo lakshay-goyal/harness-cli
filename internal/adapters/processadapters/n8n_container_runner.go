@@ -128,6 +128,7 @@ func (runner *dockerN8nContainerRunner) runDocker(ctx context.Context, directory
 		docker, "run", "--rm", "--network", "none",
 		"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
 		"-e", "HOME=/home/node",
+		"-e", "N8N_USER_FOLDER=/home/node",
 		"-v", directory + ":/work",
 		"-v", filepath.Join(directory, "n8n-data") + ":/home/node/.n8n",
 		"-w", "/work", runner.image,

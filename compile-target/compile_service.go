@@ -2,7 +2,9 @@ package compiletarget
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log/slog"
 	"os/exec"
@@ -19,6 +21,7 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/types"
 )
@@ -152,7 +155,7 @@ func (service *compileService) checkProjectLoads(ctx context.Context, target typ
 			// The old single-agent project keeps its simple shape and no node load check.
 			return result, nil
 		}
-		if err := service.checkCompiledProject(ctx, outputStore, result); err != nil {
+		if err := service.checkCompiledProject(ctx, target, outputStore, result); err != nil {
 			return result, err
 		}
 		result.Checked = true
@@ -160,8 +163,9 @@ func (service *compileService) checkProjectLoads(ctx context.Context, target typ
 		if target.Name() == FrameworkAgentSDK {
 			installed, reason := agentSDKPackageInstalled(outputStore)
 			if !installed {
+				result.Checked = false
 				result.BuiltNotRun = true
-				result.NotRunReason = reason
+				result.NotRunReason = notCheckedReasonPrefix + reason
 			}
 		}
 		return result, nil
@@ -175,7 +179,7 @@ func (service *compileService) checkProjectLoads(ctx context.Context, target typ
 // FrameworkAgentSDK is the compile target name of the Claude Agent SDK engine project.
 const FrameworkAgentSDK = "agent-sdk"
 
-// agentSDKPackageInstalled reports whether the product's own node_modules holds the Agent SDK package.
+// agentSDKPackageInstalled reports whether the product's own node_modules holds the pinned Agent SDK package.
 func agentSDKPackageInstalled(outputStore types.FileStore) (bool, string) {
 	packagePath := "node_modules/@anthropic-ai/claude-agent-sdk/package.json"
 	installed, err := outputStore.FileExists(packagePath)
@@ -184,6 +188,20 @@ func agentSDKPackageInstalled(outputStore types.FileStore) (bool, string) {
 	}
 	if !installed {
 		return false, "its packages are not installed: " + packagePath + " is missing; npm ci in exports/agent-sdk installs them after a recorded yes"
+	}
+	pinned, err := shared.FrameworkVersionOf("agent-sdk")
+	if err != nil {
+		return false, "the pinned Agent SDK version cannot be read: " + err.Error()
+	}
+	content, err := outputStore.ReadFile(packagePath)
+	if err != nil {
+		return false, "the Agent SDK package manifest cannot be read: " + err.Error()
+	}
+	var manifest struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(content, &manifest); err != nil || manifest.Version != pinned.Version {
+		return false, fmt.Sprintf("the Agent SDK package is not the pinned version %s: install the pinned packages with npm ci in exports/agent-sdk", pinned.Version)
 	}
 	return true, ""
 }
@@ -214,13 +232,14 @@ func (service *compileService) checkPythonProjectRuns(ctx context.Context, outpu
 	if err != nil {
 		return result, err
 	}
-	result.Checked = true
-	if isReady && !hasPinnedFramework {
-		environment.Reason = pinnedFrameworkNotSeenReason
-	}
+	result.Checked = isReady && hasPinnedFramework
 	result.BuiltNotRun = !isReady || !hasPinnedFramework
 	if result.BuiltNotRun {
-		result.NotRunReason = environment.Reason
+		if !isReady {
+			result.NotRunReason = notCheckedReasonPrefix + environment.Reason
+		} else {
+			result.NotRunReason = notCheckedReasonPrefix + pinnedFrameworkNotSeenReason
+		}
 	}
 	return result, nil
 }
@@ -423,14 +442,14 @@ func (service *compileService) checkNodeBeforeCompiling(ctx context.Context, tar
 // checkCompiledProject runs `node src/main.ts --check` in the output folder and checks what it printed.
 // A timeout is a check that ran and failed (exit 6); a cancel comes back unchanged; anything else means node
 // cannot start (exit 9).
-func (service *compileService) checkCompiledProject(ctx context.Context, outputStore types.FileStore, result buildmodels.CompileResult) error {
+func (service *compileService) checkCompiledProject(ctx context.Context, target types.CompileTarget, outputStore types.FileStore, result buildmodels.CompileResult) error {
 	checkResult, err := service.nodeRunner.Run(ctx, types.NodeRunRequest{
 		Directory: outputStore.RootDirectory(),
 		Arguments: compileCheckArguments,
 		Timeout:   service.checkTimeout,
 	})
 	if err == nil {
-		return EvaluateCompileCheck(checkResult, result.NodeCount, result.SpecHash)
+		return EvaluateCompileCheck(checkResult, result.NodeCount, result.SpecHash, target.Name())
 	}
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 		return builderrors.NewErrCompileCheckFailed(timedOutExitCode, timedOutDetail(service.checkTimeout))
