@@ -1,6 +1,6 @@
 # Slice 30: help small models succeed
 
-Ledger: S07-001 to S07-096, S07-097 to S07-103 (except S07-048 to 053 moved to slice 12; slice 26/27/12/13 own their boundaries).
+Ledger: S07-001 to S07-096, S07-097 to S07-104 (except S07-048 to 053 moved to slice 12; slice 26/27/12/13 own their boundaries).
 Spec: S07 steps 1, 3, 5, 6, 7, 2 (order 1,3,4,5 then 6,7,2; step 4 done in slice 12). Depends on slices 12, 16 (blocks/pages), 17 (direct language prompts), 19-22 (framework context), 25/26/27.
 
 ## Facts

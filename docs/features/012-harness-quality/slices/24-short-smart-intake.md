@@ -1,6 +1,6 @@
 # Slice 24: short, smart intake
 
-Ledger: S03-001 to S03-070 (all slice 24 rows).
+Ledger: S03-001 to S03-070 and S03-079 (all slice 24 rows).
 Spec: S03 both parts, steps 1 to 5 + prompt for small models + tests/done. Depends on slices 4 (fixed framework), 6 (Python search/versions), 12 (design prompt), 16 (blocks/recipe/template list), 17 (framework runtime needs), 18/23 (fit info). Suggested answer: assume Gmail when only a Gmail address is given, shown as assumption.
 
 ## Facts

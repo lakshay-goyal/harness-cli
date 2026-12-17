@@ -1,6 +1,6 @@
 # Slice 10: tool limits, counted and stopped in Go
 
-Ledger: S10-012 to 027, 038 to 046, 049, 050, 052, 055 to 061, 064, 067 to 069, 073, 074, 077. Spec: S10 Part B steps 3, 2, 6
+Ledger: S10-012 to 027, 038 to 046, 049, 050, 052, 055 to 061, 064, 067 to 069, 073, 074, 077, 078. Spec: S10 Part B steps 3, 2, 6
 (in this order), Errors and events, Tests. Decisions: D80. Needs slice 2 (events). Base: the integration branch after slice 2.
 
 ## Facts (`I/` = internal/, read on 8f74824f; check the lines again, slices 1 to 8 move them)
