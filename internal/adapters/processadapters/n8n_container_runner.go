@@ -1,12 +1,12 @@
 package processadapters
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"harness_cli/internal/types"
@@ -122,8 +122,11 @@ func (runner *dockerN8nContainerRunner) runDocker(ctx context.Context, directory
 	if err != nil {
 		return types.ProcessResult{}, err
 	}
+	// Run the container as the host user so the mounted workflow (0600) and n8n-data (0700) are readable
+	// and writable by the n8nio image's process on Linux Docker as well as Docker Desktop.
 	command := []string{
 		docker, "run", "--rm", "--network", "none",
+		"--user", fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
 		"-v", directory + ":/work",
 		"-v", filepath.Join(directory, "n8n-data") + ":/home/node/.n8n",
 		"-w", "/work", runner.image,
@@ -134,16 +137,25 @@ func (runner *dockerN8nContainerRunner) runDocker(ctx context.Context, directory
 	return runner.processRunner.Run(runCtx, types.ProcessRequest{Command: command, WorkingDirectory: directory, Timeout: n8nContainerTimeout})
 }
 
-// parseN8nJSONOutput reads the last JSON value of stdout, or returns nil when there is none.
+// parseN8nJSONOutput reads the last JSON object of stdout, or returns nil when there is none. It accepts one
+// object across several lines and log lines before it. The exact format of the real n8n image's execute --rawData
+// output has not been verified here while the pinned image is unavailable (S02-107).
 func parseN8nJSONOutput(stdout []byte) map[string]any {
-	lines := strings.Split(strings.TrimSpace(string(stdout)), "\n")
-	for index := len(lines) - 1; index >= 0; index-- {
-		line := strings.TrimSpace(lines[index])
-		if !strings.HasPrefix(line, "{") {
+	trimmed := bytes.TrimSpace(stdout)
+	if len(trimmed) == 0 {
+		return nil
+	}
+	var whole map[string]any
+	if json.Unmarshal(trimmed, &whole) == nil {
+		return whole
+	}
+	for index := len(trimmed) - 1; index >= 0; index-- {
+		if trimmed[index] != '{' {
 			continue
 		}
+		candidate := bytes.TrimSpace(trimmed[index:])
 		var parsed map[string]any
-		if json.Unmarshal([]byte(line), &parsed) == nil {
+		if json.Unmarshal(candidate, &parsed) == nil {
 			return parsed
 		}
 	}

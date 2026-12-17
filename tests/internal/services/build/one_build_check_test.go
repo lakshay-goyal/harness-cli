@@ -455,8 +455,9 @@ func TestN8nCheckSpecRefusesAnOnFailTextItWouldDrop(t *testing.T) {
 	}{
 		{onFail: "", expectedPaths: []string{}},
 		{onFail: "stop", expectedPaths: []string{}},
-		// 012 slice 19: n8n wires route(x) on every step through the error output, so routes stay silent.
-		{onFail: "route(approve)", expectedPaths: []string{}},
+		// n8n wires route(x) through the error output, but the target must be a direct successor: draft's
+		// successor is guard, while guard's successor is approve, so only the llm node is refused.
+		{onFail: "route(approve)", expectedPaths: []string{"nodes[1].on_fail"}},
 		{onFail: "tell the owner", expectedPaths: []string{"nodes[1].on_fail", "nodes[2].on_fail"}},
 		{onFail: "route()", expectedPaths: []string{"nodes[1].on_fail", "nodes[2].on_fail"}},
 	}

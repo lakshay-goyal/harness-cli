@@ -170,6 +170,8 @@ func BuildTestCopy(mock buildmodels.N8nWorkflow, options N8nTestCopyOptions) (bu
 	if err := json.Unmarshal(encoded, &copyWorkflow); err != nil {
 		return buildmodels.N8nWorkflow{}, builderrors.NewErrN8nImportFailed("the mock workflow cannot be copied: " + err.Error())
 	}
+	failureLogName := findN8nFailureLogNodeName(copyWorkflow)
+	feedNames, sendNames := []string{}, []string{}
 	removed := map[string]bool{}
 	kept := make([]buildmodels.N8nNode, 0, len(copyWorkflow.Nodes))
 	for _, node := range copyWorkflow.Nodes {
@@ -179,13 +181,20 @@ func BuildTestCopy(mock buildmodels.N8nWorkflow, options N8nTestCopyOptions) (bu
 		}
 		switch {
 		case node.Type == n8nTypeRssFeedRead:
+			feedNames = append(feedNames, node.Name)
 			node = n8nReplacedByCode(node, n8nFeedTestCode(options))
+			if options.SourceFails && failureLogName != "" {
+				node.OnError = "continueErrorOutput"
+			}
 		case node.Type == "@n8n/n8n-nodes-langchain.chainLlm":
 			node = n8nReplacedByCode(node, "return [{json: {text: "+jsonStringLiteral(options.AIAnswer)+"}}];")
 		case node.Type == n8nTypeGmail && parameterText(node.Parameters, "operation") == "sendAndWait":
 			node = n8nReplacedByCode(node, n8nApprovalTestCode(options.Approval))
 		case node.Type == n8nTypeGmail && parameterText(node.Parameters, "operation") == "send":
+			sendNames = append(sendNames, node.Name)
 			node = n8nReplacedByCode(node, n8nSendTestCode(options.SendRefused, options.FailureMessage))
+		case node.Type == n8nTypeDataTable:
+			node = n8nReplacedByCode(node, n8nFailureLogTestCode(options.SourceFails))
 		}
 		kept = append(kept, node)
 	}
@@ -213,7 +222,40 @@ func BuildTestCopy(mock buildmodels.N8nWorkflow, options N8nTestCopyOptions) (bu
 			copyWorkflow.Connections[sourceName] = connection
 		}
 	}
+	if failureLogName != "" {
+		if options.SourceFails {
+			for _, feedName := range feedNames {
+				ensureN8nMainOutputs(copyWorkflow.Connections, feedName, 2)
+				addN8nMainConnection(copyWorkflow.Connections, feedName, failureLogName, 1)
+			}
+		}
+		if options.SendRefused {
+			for _, sendName := range sendNames {
+				addN8nMainConnection(copyWorkflow.Connections, sendName, failureLogName, 0)
+			}
+		}
+	}
 	return copyWorkflow, nil
+}
+
+// findN8nFailureLogNodeName returns the name of the first failure-log (dataTable) node of a workflow, or "".
+func findN8nFailureLogNodeName(workflow buildmodels.N8nWorkflow) string {
+	for _, node := range workflow.Nodes {
+		if node.Type == n8nTypeDataTable {
+			return node.Name
+		}
+	}
+	return ""
+}
+
+// n8nFailureLogTestCode returns the Code node body standing in for the dataTable failure log, because the
+// temporary test container has no data table set up. In the source-fails scenario this node runs only on the
+// feed error route and marks the source failure for the proof sheet.
+func n8nFailureLogTestCode(sourceFails bool) string {
+	if sourceFails {
+		return "return [{json: {logged: true, forge_failure_log: true, forge_source_failed: true}}];"
+	}
+	return "return [{json: {logged: true, forge_failure_log: true}}];"
 }
 
 // n8nTypeRssFeedRead is the RSS node type, repeated here so product.go stays readable on its own.
@@ -244,10 +286,10 @@ func withoutCredentials(node buildmodels.N8nNode) buildmodels.N8nNode {
 
 // n8nFeedTestCode returns the Code node body that stands in for the RSS feed with the real rssFeedRead item
 // shape: one item per feed entry (title and link at the top level, no items field), no items for an empty feed,
-// or one marker item for a source failure.
+// or an error for a source failure so the node's error output routes to the failure log.
 func n8nFeedTestCode(options N8nTestCopyOptions) string {
 	if options.SourceFails {
-		return "return [{json: {forge_source_failed: true}}];"
+		return `throw new Error("forge_source_failed: the news source failed");`
 	}
 	if options.FeedEmpty {
 		return "return [];"
@@ -268,7 +310,7 @@ func n8nApprovalTestCode(approval string) string {
 func n8nSendTestCode(refused bool, failureMessage string) string {
 	blocked := "const approval = $input.first().json; if (approval.forge_approval === \"rejected\" || approval.forge_approval === \"timed_out\") { return [{json: {sent: false, approval_blocked: true}}]; } "
 	if refused {
-		return blocked + "return [{json: {sent: false, forge_send: true, forge_send_refused: true, forge_failure_log: true, message: " + jsonStringLiteral(failureMessage) + "}}];"
+		return blocked + "return [{json: {sent: false, forge_send: true, forge_send_refused: true, message: " + jsonStringLiteral(failureMessage) + "}}];"
 	}
 	return blocked + "return [{json: {sent: true, forge_send: true, forge_send_refused: false}}];"
 }
@@ -286,15 +328,4 @@ func jsonStringLiteral(text string) string {
 		return `""`
 	}
 	return string(encoded)
-}
-
-// ReplaceFailureLogCodeForTestCopy turns the dataTable failure log into a Code node that reports one logged line,
-// because the optional test container has no data table set up. It is a no-op without a dataTable node.
-func ReplaceFailureLogCodeForTestCopy(workflow *buildmodels.N8nWorkflow) {
-	for index, node := range workflow.Nodes {
-		if node.Type != n8nTypeDataTable {
-			continue
-		}
-		workflow.Nodes[index] = n8nReplacedByCode(node, "return [{json: {logged: true, forge_failure_log: true}}];")
-	}
 }

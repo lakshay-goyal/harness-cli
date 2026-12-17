@@ -196,3 +196,30 @@ func TestStageToolsCheckTheFrameworkBeforeThePython(t *testing.T) {
 		}
 	}
 }
+
+// n8nBuiltBuildService returns a direct n8n build whose import check has not run.
+type n8nBuiltBuildService struct{}
+
+func (n8nBuiltBuildService) Build(context.Context) (buildmodels.BuildResult, error) {
+	return buildmodels.BuildResult{
+		Workflow: "news-email", Status: buildmodels.BuildStatusBuilt, GateApproved: true,
+		Export: buildmodels.FrameworkExport{Framework: "n8n", Exported: true, Directory: "exports/n8n", Files: 4},
+	}, nil
+}
+
+// R7 (slice 19 review): run_build output for an unchecked n8n product never says tested.
+func TestRunBuildToolN8nOutputNeverSaysTested(t *testing.T) {
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{
+		PhaseService:  buildOrderPhaseService{state: designPassedState()},
+		IntentService: frameworkIntentService{framework: "n8n"}, BuildService: n8nBuiltBuildService{},
+		ProductEnvironmentService: &testutil.FakeProductEnvironmentService{}, Logger: testutil.DiscardLogger(),
+		FrameworkChangeService: &testutil.FakeFrameworkChangeService{},
+	}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+	result := toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: "run_build"}, &testutil.FakeQuestionPrompter{})
+	if result.IsError {
+		t.Fatalf("run_build failed: %+v", result)
+	}
+	if !strings.Contains(result.Text, `"framework": "n8n"`) || strings.Contains(result.Text, `"test_status"`) || strings.Contains(result.Text, `"tested"`) {
+		t.Errorf("run_build n8n output must omit tested status, got %s", result.Text)
+	}
+}

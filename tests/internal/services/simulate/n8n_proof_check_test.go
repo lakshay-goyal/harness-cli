@@ -62,6 +62,7 @@ type fakeN8nContainer struct {
 	imported          [][]byte
 	executed          [][]byte
 	executeRunCounts  []int
+	ranByExecute      [][][]string
 }
 
 func (container *fakeN8nContainer) ImportWorkflow(_ context.Context, workflowJSON []byte) (types.N8nContainerRun, error) {
@@ -95,68 +96,162 @@ func (container *fakeN8nContainer) ExecuteWorkflow(_ context.Context, workflowJS
 	return types.N8nContainerRun{Available: true, RunExitCodes: exitCodes, Runs: runsOutput, ExitCode: exitCodes[len(exitCodes)-1]}, nil
 }
 
-// demoN8nProofContainer simulates the test copy's local stand-ins so the demo proof sheet can pass without docker.
-// It reads the executed test copy's Code settings (never URL fragments) so each scenario runs distinct JSON.
+// demoN8nProofContainer runs the test copy graph through a tiny deterministic stand-in for n8n: it follows the
+// workflow's real connections, runs each Code stand-in's actual semantics and records which nodes ran. A failure
+// log marker only appears when the failure-log node itself executes.
 func demoN8nProofContainer() *fakeN8nContainer {
-	return &fakeN8nContainer{available: true, handler: func(workflowJSON []byte, runs int) (types.N8nContainerRun, error) {
+	container := &fakeN8nContainer{available: true}
+	container.handler = func(workflowJSON []byte, runs int) (types.N8nContainerRun, error) {
 		var workflow buildmodels.N8nWorkflow
 		if err := json.Unmarshal(workflowJSON, &workflow); err != nil {
 			return types.N8nContainerRun{}, err
 		}
-		sourceFails, emptyInput, refused, rejected, timedOut := false, false, false, false, false
-		aiAnswer := "Summary of " + simulate.ProofSampleNewsTitle
+		result, ran := executeFakeN8nWorkflow(workflow, runs)
+		container.ranByExecute = append(container.ranByExecute, ran)
+		return result, nil
+	}
+	return container
+}
+
+// executeFakeN8nWorkflow runs the workflow graph runs times and returns the outputs of every node that ran.
+func executeFakeN8nWorkflow(workflow buildmodels.N8nWorkflow, runs int) (types.N8nContainerRun, [][]string) {
+	nodesByName := map[string]buildmodels.N8nNode{}
+	incoming := map[string]bool{}
+	for _, node := range workflow.Nodes {
+		nodesByName[node.Name] = node
+	}
+	for _, connection := range workflow.Connections {
+		for _, outputs := range connection["main"] {
+			for _, target := range outputs {
+				incoming[target.Node] = true
+			}
+		}
+	}
+	seen := map[string]bool{}
+	outputsByRun := []map[string]any{}
+	ranByRun := [][]string{}
+	exitCodes := []int{}
+	for runIndex := 0; runIndex < runs; runIndex++ {
+		outputs := map[string]any{}
+		ran := []string{}
+		executed := map[string]bool{}
+		type pendingNode struct {
+			name  string
+			items []map[string]any
+		}
+		queue := []pendingNode{}
 		for _, node := range workflow.Nodes {
-			code, _ := node.Parameters["jsCode"].(string)
-			if code == "" {
-				continue
-			}
-			if strings.Contains(code, "forge_source_failed: true") {
-				sourceFails = true
-				continue
-			}
-			if strings.TrimSpace(code) == "return [];" {
-				emptyInput = true
-				continue
-			}
-			refused = refused || strings.Contains(code, "forge_send_refused: true")
-			rejected = rejected || strings.Contains(code, `forge_approval: "rejected"`)
-			timedOut = timedOut || strings.Contains(code, `forge_approval: "timed_out"`)
-			if match := regexp.MustCompile(`text: "([^"]*)"`).FindStringSubmatch(code); match != nil {
-				aiAnswer = match[1]
+			if strings.Contains(node.Type, "Trigger") || strings.Contains(node.Type, ".scheduleTrigger") || strings.Contains(node.Type, ".manualTrigger") || strings.Contains(node.Type, ".webhook") {
+				queue = append(queue, pendingNode{name: node.Name, items: []map[string]any{{}}})
 			}
 		}
-		runsOutput := []map[string]any{}
-		exitCodes := []int{}
-		for index := 0; index < runs; index++ {
-			outputs := map[string]any{"write_summary": map[string]any{"text": aiAnswer}}
-			switch {
-			case sourceFails:
-				outputs = map[string]any{
-					"fetch_news":  map[string]any{"items": []any{}, "forge_source_failed": true},
-					"nothing_new": map[string]any{"logged": true, "forge_failure_log": true},
-				}
-			case emptyInput:
-				outputs = map[string]any{"fetch_news": map[string]any{"items": []any{}}}
-			case rejected || timedOut:
-				state := "rejected"
-				if timedOut {
-					state = "timed_out"
-				}
-				outputs = map[string]any{"ask": map[string]any{"approved": false, "forge_approval": state}}
-			case refused:
-				outputs = map[string]any{"send_email": map[string]any{
-					"sent": false, "forge_send": true, "forge_send_refused": true, "forge_failure_log": true,
-				}}
-			default:
-				if index == 0 {
-					outputs["send_email"] = map[string]any{"sent": true, "forge_send": true, "forge_send_refused": false}
+		if len(queue) == 0 {
+			for _, node := range workflow.Nodes {
+				if !incoming[node.Name] {
+					queue = append(queue, pendingNode{name: node.Name, items: []map[string]any{{}}})
 				}
 			}
-			runsOutput = append(runsOutput, outputs)
-			exitCodes = append(exitCodes, 0)
 		}
-		return types.N8nContainerRun{Available: true, RunExitCodes: exitCodes, Runs: runsOutput, ExitCode: exitCodes[len(exitCodes)-1]}, nil
-	}}
+		exitCode := 0
+		for len(queue) > 0 && exitCode == 0 {
+			current := queue[0]
+			queue = queue[1:]
+			if executed[current.name] {
+				continue
+			}
+			node, found := nodesByName[current.name]
+			if !found {
+				continue
+			}
+			executed[current.name] = true
+			ran = append(ran, current.name)
+			outputItems, outputSlot, nodeFailed := fakeRunN8nNode(node, current.items, seen)
+			if len(outputItems) > 0 {
+				outputs[current.name] = outputItems[0]
+			}
+			if nodeFailed && node.OnError != "continueErrorOutput" {
+				exitCode = 1
+				break
+			}
+			if len(outputItems) == 0 {
+				continue
+			}
+			mainOutputs := workflow.Connections[current.name]["main"]
+			if outputSlot < len(mainOutputs) {
+				for _, target := range mainOutputs[outputSlot] {
+					queue = append(queue, pendingNode{name: target.Node, items: outputItems})
+				}
+			}
+		}
+		outputsByRun = append(outputsByRun, outputs)
+		ranByRun = append(ranByRun, ran)
+		exitCodes = append(exitCodes, exitCode)
+	}
+	return types.N8nContainerRun{Available: true, RunExitCodes: exitCodes, Runs: outputsByRun, ExitCode: exitCodes[len(exitCodes)-1]}, ranByRun
+}
+
+// fakeRunN8nNode returns the output items, main output slot and whether the node failed.
+func fakeRunN8nNode(node buildmodels.N8nNode, input []map[string]any, seen map[string]bool) ([]map[string]any, int, bool) {
+	first := map[string]any{}
+	if len(input) > 0 {
+		first = input[0]
+	}
+	if node.Type == "n8n-nodes-base.removeDuplicates" {
+		key := "link"
+		if text, _ := node.Parameters["dedupeValue"].(string); strings.Contains(text, `["link"]`) {
+			key = "link"
+		}
+		value, _ := first[key].(string)
+		if value != "" {
+			if seen[value] {
+				return nil, 0, false
+			}
+			seen[value] = true
+		}
+		return input, 0, false
+	}
+	if node.Type == "n8n-nodes-base.if" {
+		return input, 0, false
+	}
+	if node.Type != "n8n-nodes-base.code" {
+		return input, 0, false
+	}
+	code, _ := node.Parameters["jsCode"].(string)
+	if strings.Contains(code, `throw new Error("forge_source_failed`) {
+		return []map[string]any{{"error": "forge_source_failed"}}, 1, true
+	}
+	if strings.Contains(code, "return [];") {
+		return nil, 0, false
+	}
+	if strings.Contains(code, "forge_source_failed: true") {
+		return []map[string]any{{"logged": true, "forge_failure_log": true, "forge_source_failed": true}}, 0, false
+	}
+	if strings.Contains(code, "forge_failure_log: true") {
+		return []map[string]any{{"logged": true, "forge_failure_log": true}}, 0, false
+	}
+	if strings.Contains(code, "forge_approval:") {
+		state := "approved"
+		if match := regexp.MustCompile(`forge_approval: "([^"]*)"`).FindStringSubmatch(code); match != nil {
+			state = match[1]
+		}
+		return []map[string]any{{"approved": state == "approved", "forge_approval": state}}, 0, false
+	}
+	if strings.Contains(code, "forge_send: true") {
+		if state, _ := first["forge_approval"].(string); state == "rejected" || state == "timed_out" {
+			return []map[string]any{{"sent": false, "approval_blocked": true}}, 0, false
+		}
+		if strings.Contains(code, "forge_send_refused: true") {
+			return []map[string]any{{"sent": false, "forge_send": true, "forge_send_refused": true, "message": "test failure"}}, 0, false
+		}
+		return []map[string]any{{"sent": true, "forge_send": true, "forge_send_refused": false}}, 0, false
+	}
+	if match := regexp.MustCompile(`title: "([^"]*)", link: "([^"]*)"`).FindStringSubmatch(code); match != nil {
+		return []map[string]any{{"title": match[1], "link": match[2]}}, 0, false
+	}
+	if match := regexp.MustCompile(`text: "([^"]*)"`).FindStringSubmatch(code); match != nil {
+		return []map[string]any{{"text": match[1]}}, 0, false
+	}
+	return input, 0, false
 }
 
 // runN8nDemoProof runs the proof service for the n8n demo product with the given container dependency.
@@ -174,6 +269,36 @@ func runN8nDemoProof(t *testing.T, container types.N8nContainerRunner) *verifymo
 		t.Fatalf("n8n proof service: %v", err)
 	}
 	return sheet
+}
+
+// n8nRanNodesText joins the nodes that ran in every run of one execute call.
+func n8nRanNodesText(runs [][]string) string {
+	parts := []string{}
+	for _, ran := range runs {
+		parts = append(parts, ran...)
+	}
+	return strings.Join(parts, ",")
+}
+
+// decodeN8nTestCopy decodes one executed test copy.
+func decodeN8nTestCopy(t *testing.T, workflowText string) buildmodels.N8nWorkflow {
+	t.Helper()
+	var workflow buildmodels.N8nWorkflow
+	if err := json.Unmarshal([]byte(workflowText), &workflow); err != nil {
+		t.Fatal(err)
+	}
+	return workflow
+}
+
+// n8nTestNodeCode returns the jsCode of one test copy Code node.
+func n8nTestNodeCode(workflow buildmodels.N8nWorkflow, name string) string {
+	for _, node := range workflow.Nodes {
+		if node.Name == name {
+			code, _ := node.Parameters["jsCode"].(string)
+			return code
+		}
+	}
+	return ""
 }
 
 // T4: the n8n demo proof has all rows passing except the real email, shows framework_steps, includes the 24h note
@@ -206,14 +331,24 @@ func TestN8nDemoProofSheetPassesEveryRowExceptRealEmail(t *testing.T) {
 	if !strings.Contains(scenarioExecutions["empty_input"], "return [];") || strings.Contains(scenarioExecutions["empty_input"], "items:") {
 		t.Errorf("empty_input must execute a feed stand-in returning real rssFeedRead shape (no items wrapper), got %s", scenarioExecutions["empty_input"])
 	}
-	if !strings.Contains(scenarioExecutions["source_fails"], "forge_source_failed: true") {
-		t.Errorf("source_fails must execute a source-failure stand-in, got %s", scenarioExecutions["source_fails"])
+	if !strings.Contains(scenarioExecutions["source_fails"], "forge_source_failed: the news source failed") {
+		t.Errorf("source_fails must execute a feed stand-in that fails the way a real feed failure does, got %s", scenarioExecutions["source_fails"])
 	}
 	if scenarioExecutions["source_fails"] == scenarioExecutions["empty_input"] {
 		t.Errorf("source_fails and empty_input must run different test-copy workflows")
 	}
-	if !strings.Contains(scenarioExecutions["output_refused"], "forge_send_refused: true") || !strings.Contains(scenarioExecutions["output_refused"], "forge_failure_log: true") {
-		t.Errorf("output_refused must execute a refused send with the failure log marker, got %s", scenarioExecutions["output_refused"])
+	outputRefusedCopy := decodeN8nTestCopy(t, scenarioExecutions["output_refused"])
+	if sendCode := n8nTestNodeCode(outputRefusedCopy, "send_email"); !strings.Contains(sendCode, "forge_send_refused: true") || strings.Contains(sendCode, "forge_failure_log: true") {
+		t.Errorf("output_refused send stand-in must record only the refused send, not the failure log, got %q", sendCode)
+	}
+	if logCode := n8nTestNodeCode(outputRefusedCopy, "nothing_new"); !strings.Contains(logCode, "forge_failure_log: true") {
+		t.Errorf("output_refused must keep a separate failure-log stand-in node, got %q", logCode)
+	}
+	if ran := n8nRanNodesText(container.ranByExecute[4]); !strings.Contains(ran, "nothing_new") {
+		t.Errorf("output_refused must run the failure-log node, ran %v", container.ranByExecute[4])
+	}
+	if ran := n8nRanNodesText(container.ranByExecute[3]); !strings.Contains(ran, "nothing_new") {
+		t.Errorf("source_fails must route the feed failure to the failure-log node, ran %v", container.ranByExecute[3])
 	}
 	if !strings.Contains(scenarioExecutions["full_run"], "forge_failure_log: true") || !strings.Contains(scenarioExecutions["full_run"], "n8n-nodes-base.code") {
 		t.Errorf("full_run test copy must replace the dataTable failure log with a Code stand-in, got %s", scenarioExecutions["full_run"])
@@ -315,7 +450,7 @@ func TestN8nProductCheckThreeLevelsAndNotChecked(t *testing.T) {
 	store := compileN8nSlice19Product(t)
 
 	unavailable := &fakeN8nContainer{available: false, unavailableReason: "the pinned n8n image n8nio/n8n:2.50.14 is not available locally"}
-	report, err := simulate.CheckN8nProduct(context.Background(), store, "exports/n8n", unavailable)
+	report, err := simulate.CheckN8nProduct(context.Background(), store, "exports/n8n", unavailable, n8nSlice19TestHash)
 	if err != nil {
 		t.Fatalf("unavailable container is not checked, not an error: %v", err)
 	}
@@ -338,7 +473,7 @@ func TestN8nProductCheckThreeLevelsAndNotChecked(t *testing.T) {
 	}
 
 	good := &fakeN8nContainer{available: true, executeExitCodes: []int{0, 0}}
-	report, err = simulate.CheckN8nProduct(context.Background(), store, "exports/n8n", good)
+	report, err = simulate.CheckN8nProduct(context.Background(), store, "exports/n8n", good, n8nSlice19TestHash)
 	if err != nil {
 		t.Fatalf("expected all three levels to pass: %v", err)
 	}
@@ -350,7 +485,7 @@ func TestN8nProductCheckThreeLevelsAndNotChecked(t *testing.T) {
 	}
 
 	badImport := &fakeN8nContainer{available: true, importExitCode: 1, importStderr: "bad workflow"}
-	report, err = simulate.CheckN8nProduct(context.Background(), store, "exports/n8n", badImport)
+	report, err = simulate.CheckN8nProduct(context.Background(), store, "exports/n8n", badImport, n8nSlice19TestHash)
 	var importError *builderrors.ErrN8nImportFailed
 	if !errors.As(err, &importError) {
 		t.Fatalf("expected ErrN8nImportFailed, got %v", err)
@@ -367,7 +502,7 @@ func TestN8nRulesLevelRefusesNeedsSetupAndTestCopyReplacesOnlyTheFourControls(t 
 	needsSetup := strings.Replace(string(reportText), `"status": "mapped"`, `"status": "needs_setup"`, 1)
 	_ = store.WriteFile("exports/n8n/compile-report.json", []byte(needsSetup))
 	var importError *builderrors.ErrN8nImportFailed
-	report, err := simulate.CheckN8nProduct(context.Background(), store, "exports/n8n", &fakeN8nContainer{available: true})
+	report, err := simulate.CheckN8nProduct(context.Background(), store, "exports/n8n", &fakeN8nContainer{available: true}, n8nSlice19TestHash)
 	if err == nil || !errors.As(err, &importError) {
 		t.Fatalf("expected ErrN8nImportFailed for needs_setup, got %v", err)
 	}
@@ -405,18 +540,18 @@ func TestN8nRulesLevelRefusesNeedsSetupAndTestCopyReplacesOnlyTheFourControls(t 
 	}
 	allowed := map[string]bool{}
 	for _, node := range cleanMock.Nodes {
-		if strings.Contains(node.Type, "rssFeedRead") || strings.Contains(node.Type, "chainLlm") || strings.HasSuffix(node.Type, ".gmail") {
+		if strings.Contains(node.Type, "rssFeedRead") || strings.Contains(node.Type, "chainLlm") || strings.HasSuffix(node.Type, ".gmail") || node.Type == "n8n-nodes-base.dataTable" {
 			allowed[node.Name] = true
 		}
 	}
 	for _, name := range changed {
 		if !allowed[name] {
-			t.Errorf("test copy changed node %s, only feed, AI answer, approval and send may change", name)
+			t.Errorf("test copy changed node %s, only feed, AI answer, approval, send and the failure-log stand-in may change", name)
 		}
 	}
-	// Other nodes such as removeDuplicates and dataTable stay exactly unchanged.
+	// Other local nodes such as removeDuplicates stay exactly unchanged.
 	for _, node := range testCopy.Nodes {
-		if strings.Contains(node.Type, "removeDuplicates") || strings.Contains(node.Type, "dataTable") {
+		if strings.Contains(node.Type, "removeDuplicates") {
 			if original, found := originalByName[node.Name]; found && (!jsonEqual(original.Parameters, node.Parameters) || original.Type != node.Type) {
 				t.Errorf("test copy changed local node %s", node.Name)
 			}
@@ -457,7 +592,6 @@ func TestN8nTestCopyScenariosChangeRealNodeSettings(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		n8ntarget.ReplaceFailureLogCodeForTestCopy(&copied)
 		if problems := n8ntarget.FindEmptySettings(copied); len(problems) != 0 {
 			t.Errorf("%s test copy has empty settings: %v", name, problems)
 		}
@@ -467,7 +601,7 @@ func TestN8nTestCopyScenariosChangeRealNodeSettings(t *testing.T) {
 				feedCode, _ = node.Parameters["jsCode"].(string)
 			}
 		}
-		if !strings.Contains(feedCode, "return [{json:") && !strings.Contains(feedCode, "return [];") {
+		if !strings.Contains(feedCode, "return [{json:") && !strings.Contains(feedCode, "return [];") && !strings.Contains(feedCode, `throw new Error("forge_source_failed`) {
 			t.Errorf("%s feed stand-in has no executable code: %q", name, feedCode)
 		}
 		raw, _ := json.Marshal(copied)
@@ -479,7 +613,7 @@ func TestN8nTestCopyScenariosChangeRealNodeSettings(t *testing.T) {
 	if strings.Contains(encoded["empty_input"], "#empty_input") || strings.Contains(encoded["source_fails"], "#source_fails") {
 		t.Errorf("test copies must carry real stand-in code, not URL fragments")
 	}
-	if !strings.Contains(encoded["source_fails"], "forge_source_failed") || !strings.Contains(encoded["empty_input"], "return [];") {
+	if !strings.Contains(encoded["source_fails"], "forge_source_failed: the news source failed") || !strings.Contains(encoded["empty_input"], "return [];") {
 		t.Errorf("test copies must carry distinct failure/empty stand-ins")
 	}
 }
@@ -489,7 +623,7 @@ func TestN8nTestCopyScenariosChangeRealNodeSettings(t *testing.T) {
 func TestN8nPinnedContainerImportCheck(t *testing.T) {
 	store := compileN8nSlice19Product(t)
 	runner := processadapters.NewN8nContainerRunner(processadapters.NewProcessRunner(), processadapters.DescribeN8nImage("2.50.14"))
-	report, err := simulate.CheckN8nProduct(context.Background(), store, "exports/n8n", runner)
+	report, err := simulate.CheckN8nProduct(context.Background(), store, "exports/n8n", runner, n8nSlice19TestHash)
 	if err != nil {
 		t.Fatalf("real n8n check failed unexpectedly: %v", err)
 	}
@@ -756,8 +890,45 @@ func TestN8nTestCopyFeedStandInReturnsRealRssFeedItemShape(t *testing.T) {
 		t.Errorf("empty feed stand-in must return no items like rssFeedRead, got %q", empty)
 	}
 	failed := feedCode(n8ntarget.N8nTestCopyOptions{SourceFails: true})
-	if strings.Contains(failed, "items:") || !strings.Contains(failed, "forge_source_failed: true") {
-		t.Errorf("source-failure stand-in must carry its marker without an items wrapper, got %q", failed)
+	if strings.Contains(failed, "items:") || !strings.Contains(failed, `throw new Error("forge_source_failed`) {
+		t.Errorf("source-failure stand-in must fail the node like a real read error, got %q", failed)
+	}
+}
+
+// R8 (slice 19 review): CheckN8nProduct requires the current spec hash, so the label, report and current hash always agree.
+func TestN8nProductCheckRequiresCurrentSpecHash(t *testing.T) {
+	store := compileN8nSlice19Product(t)
+	report, err := simulate.CheckN8nProduct(context.Background(), store, "exports/n8n", &fakeN8nContainer{available: true}, "")
+	var importError *builderrors.ErrN8nImportFailed
+	if err == nil || !errors.As(err, &importError) {
+		t.Fatalf("expected ErrN8nImportFailed without a current spec hash, got %v", err)
+	}
+	if report.Levels[0].Status != simulate.N8nCheckFailed || !strings.Contains(report.Levels[0].Detail, "spec hash") {
+		t.Errorf("expected level 1 to require the current spec hash, got %+v", report.Levels[0])
+	}
+}
+
+// R9 (slice 19 review): level 1 validates workflow.mock.json as well as workflow.json.
+func TestN8nRulesLevelValidatesWorkflowMock(t *testing.T) {
+	base := compileN8nSlice19Product(t)
+	mockText, _ := base.ReadFile("exports/n8n/workflow.mock.json")
+	brokenMock := strings.Replace(string(mockText), `"https://example.com/feed.xml"`, `""`, 1)
+	if brokenMock == string(mockText) {
+		t.Fatal("demo mock workflow has no feed URL to empty")
+	}
+	store := storage.NewMemoryFileStore()
+	for _, name := range []string{"workflow.json", "compile-report.json", "forge_workflow.json"} {
+		content, _ := base.ReadFile("exports/n8n/" + name)
+		_ = store.WriteFile("exports/n8n/"+name, content)
+	}
+	_ = store.WriteFile("exports/n8n/workflow.mock.json", []byte(brokenMock))
+	report, err := simulate.CheckN8nProduct(context.Background(), store, "exports/n8n", &fakeN8nContainer{available: true}, n8nSlice19TestHash)
+	var importError *builderrors.ErrN8nImportFailed
+	if err == nil || !errors.As(err, &importError) {
+		t.Fatalf("expected level 1 to fail for an empty setting in workflow.mock.json, got %v", err)
+	}
+	if report.Levels[0].Status != simulate.N8nCheckFailed || !strings.Contains(report.Levels[0].Detail, "workflow.mock.json") {
+		t.Errorf("expected level 1 to name workflow.mock.json, got %+v", report.Levels[0])
 	}
 }
 
