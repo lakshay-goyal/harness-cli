@@ -127,3 +127,96 @@ func (e *ErrBuiltNotRun) Error() string {
 
 func (e *ErrBuiltNotRun) ExitCode() int     { return sharederrors.ExitCodeBlocked }
 func (e *ErrBuiltNotRun) ErrorCode() string { return "built_not_run" }
+
+// ErrPythonEnvironmentNotForges means exports/<framework>/.venv is there, but Forge did not make it. An install empties
+// that folder first, so only a person can say yes to it, and nobody did. Nothing was changed.
+type ErrPythonEnvironmentNotForges struct {
+	Framework            string
+	EnvironmentDirectory string // for example exports/crewai/.venv
+}
+
+// NewErrPythonEnvironmentNotForges creates an ErrPythonEnvironmentNotForges.
+func NewErrPythonEnvironmentNotForges(framework string, environmentDirectory string) error {
+	return &ErrPythonEnvironmentNotForges{Framework: framework, EnvironmentDirectory: environmentDirectory}
+}
+
+func (e *ErrPythonEnvironmentNotForges) Error() string {
+	return fmt.Sprintf("the Python packages of %s must be installed into %s, but Forge did not make that folder, and an install empties it "+
+		"first. Nobody said yes to that, so nothing was changed. Move the folder away and start the same command again, "+
+		"or start it in a terminal and answer yes to let Forge empty it", e.Framework, e.EnvironmentDirectory)
+}
+
+func (e *ErrPythonEnvironmentNotForges) ExitCode() int { return sharederrors.ExitCodeBlocked }
+func (e *ErrPythonEnvironmentNotForges) ErrorCode() string {
+	return "python_environment_not_made_by_forge"
+}
+
+// ErrPythonInstallLockLeft means a Forge was killed while it took over the lock of another killed install. The file it
+// left behind stops every install until somebody deletes it.
+type ErrPythonInstallLockLeft struct {
+	Framework    string
+	ProcessID    int    // the process that the old lock names; 0 when it names none
+	TakeoverFile string // the file that may be deleted
+}
+
+// NewErrPythonInstallLockLeft creates an ErrPythonInstallLockLeft.
+func NewErrPythonInstallLockLeft(framework string, processID int, takeoverFile string) error {
+	return &ErrPythonInstallLockLeft{Framework: framework, ProcessID: processID, TakeoverFile: takeoverFile}
+}
+
+func (e *ErrPythonInstallLockLeft) Error() string {
+	holder := "an install that was killed"
+	if e.ProcessID > 0 {
+		holder = fmt.Sprintf("process %d", e.ProcessID)
+	}
+	return fmt.Sprintf("another Forge takes over the install lock that %s left behind, so the install for %s did not start; try again now. "+
+		"If this message comes again, that Forge was killed too: check that %s is gone and that no other Forge installs into this project, "+
+		"then delete %s and try again", holder, e.Framework, holder, e.TakeoverFile)
+}
+
+func (e *ErrPythonInstallLockLeft) ExitCode() int     { return sharederrors.ExitCodeConflict }
+func (e *ErrPythonInstallLockLeft) ErrorCode() string { return "python_install_lock_left" }
+
+// ErrPythonRequirementInvalid means a requirements.txt holds a line that is no "name==version". The lines go to the
+// installer, so a line of another form could be read as one of its options.
+type ErrPythonRequirementInvalid struct {
+	FilePath string // for example exports/crewai/requirements.txt
+	Line     string
+}
+
+// NewErrPythonRequirementInvalid creates an ErrPythonRequirementInvalid.
+func NewErrPythonRequirementInvalid(filePath string, line string) error {
+	return &ErrPythonRequirementInvalid{FilePath: filePath, Line: line}
+}
+
+func (e *ErrPythonRequirementInvalid) Error() string {
+	return fmt.Sprintf("%s has a line that is not name==version: %q; Forge installs only exact versions, so correct or remove that line",
+		e.FilePath, e.Line)
+}
+
+func (e *ErrPythonRequirementInvalid) ExitCode() int     { return sharederrors.ExitCodeInvalidInput }
+func (e *ErrPythonRequirementInvalid) ErrorCode() string { return "python_requirement_invalid" }
+
+// ErrPythonPackagesNotAdded means a repair could not add a missing package to an environment that works. Its folder was
+// not emptied, so the deployed product goes on.
+type ErrPythonPackagesNotAdded struct {
+	Framework            string
+	EnvironmentDirectory string // for example exports/crewai/.venv
+	Detail               string // what the installer said, or what still does not load
+	Err                  error  // nil when the installer ran and failed
+}
+
+// NewErrPythonPackagesNotAdded creates an ErrPythonPackagesNotAdded.
+func NewErrPythonPackagesNotAdded(framework string, environmentDirectory string, detail string, err error) error {
+	return &ErrPythonPackagesNotAdded{Framework: framework, EnvironmentDirectory: environmentDirectory, Detail: detail, Err: err}
+}
+
+func (e *ErrPythonPackagesNotAdded) Error() string {
+	return fmt.Sprintf("could not add the missing packages of %s to %s: %s; the folder was not emptied, so the deployed product runs as before. "+
+		"Start the same command again, or delete that folder first to let Forge make it new",
+		e.Framework, e.EnvironmentDirectory, printableCompileText(e.Detail))
+}
+
+func (e *ErrPythonPackagesNotAdded) Unwrap() error     { return e.Err }
+func (e *ErrPythonPackagesNotAdded) ExitCode() int     { return sharederrors.ExitCodeDependencyUnavailable }
+func (e *ErrPythonPackagesNotAdded) ErrorCode() string { return "python_packages_not_added" }

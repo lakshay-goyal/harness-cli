@@ -41,7 +41,12 @@ func newNeedsFixture(t *testing.T, spec *designmodels.WorkflowSpec) (*environmen
 	t.Helper()
 
 	fixture, _ := newReadyFixture(t, readyProducts[0], readyInstalls[0], sharedmodels.ConfirmAnswerYes, readyForcedPythons[2])
-	return fixture, build.NewProductEnvironmentService(types.ProductEnvironmentDependencies{
+	return fixture, fixture.serviceFor(spec)
+}
+
+// serviceFor builds the real service on the fixture for a project with this workflow.
+func (fixture *environmentFixture) serviceFor(spec *designmodels.WorkflowSpec) types.ProductEnvironmentService {
+	return build.NewProductEnvironmentService(types.ProductEnvironmentDependencies{
 		PythonFinder: fixture.finder, ProcessRunner: fixture.runner, ProjectStore: fixture.projectStore,
 		Config:      shared.NewProjectConfigService(sharedrepositories.NewProjectConfigRepository(fixture.forgeStore), testutil.DiscardLogger(), testutil.FixedClock()),
 		SpecService: needsSpecService{spec: spec}, IntentService: needsIntentService{},

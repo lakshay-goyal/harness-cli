@@ -52,3 +52,13 @@ func TestBuildDTOCarriesBuiltNotRunForAnExportWithoutItsFramework(t *testing.T) 
 		})
 	}
 }
+
+// F14: the reason can hold what a program printed, so its control characters never reach a terminal.
+func TestBuildDTOCleansTheNotRunReason(t *testing.T) {
+	result := buildMapperResult()
+	result.Export = buildmodels.FrameworkExport{Framework: "crewai", BuiltNotRun: true, NotRunReason: "mcp says \x1b[2Jno"}
+
+	if reason := buildmappers.ToBuildDTO(result).Export.NotRunReason; reason != "mcp says ?[2Jno" {
+		t.Errorf("reason = %q, want it without the control character", reason)
+	}
+}

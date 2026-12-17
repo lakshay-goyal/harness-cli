@@ -45,3 +45,17 @@ func TestCompileCommandPrintsBuiltNotRun(t *testing.T) {
 		t.Errorf("expected \"built, not run\", got %q", result.Stdout)
 	}
 }
+
+// F14: the reason can hold what a program printed, so its control characters never reach the terminal.
+func TestCompileCommandCleansTheNotRunReason(t *testing.T) {
+	notRunResult := compileCommandSuccessResult()
+	notRunResult.Target = "crewai"
+	notRunResult.BuiltNotRun = true
+	notRunResult.NotRunReason = "mcp says \x1b[2Jno"
+
+	result := clitest.RunCommand(t, buildcommands.NewCompileCommand(&compileCommandFakeService{result: notRunResult}), "")
+
+	if !strings.Contains(result.Stdout, "cannot run yet: mcp says ?[2Jno") {
+		t.Errorf("stdout = %q, want the reason without the control character", result.Stdout)
+	}
+}
