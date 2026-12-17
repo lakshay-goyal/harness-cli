@@ -71,6 +71,9 @@ type SessionModel struct {
 	PendingOutput    []string
 	printInFlight    bool
 	QuitAfterPrinted bool
+
+	// turnEnded is closed when the goroutine of the last turn ended (ADR 0005, amendment 2026-12-17).
+	turnEnded <-chan struct{}
 }
 
 // NewSessionModel builds the screen and queues the welcome header.

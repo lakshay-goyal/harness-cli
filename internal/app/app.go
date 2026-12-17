@@ -91,6 +91,7 @@ type App struct {
 	IntentService        types.IntentService
 	SpecService          types.SpecService
 	EventLogService      types.EventLogService
+	PhaseRuns            types.PhaseRunReporter        // D97: ends the phases a command or a tool call left open, in the events
 	EventObserver        types.ObservedEventLogService // ADR 0009: the agent's TUI watches every event
 	EventRunID           string                        // feature 012: run id of the events no agent run owns, such as phase_started
 	AgentService         types.AgentService            // ADR 0009: the interactive agent `forge` runs
@@ -276,7 +277,7 @@ func addForgeAgentService(application *App, builtRepositories RepositorySet, for
 		application.AgentModel = application.LoginService.SavedAgentModel()
 	}
 	toolbox := agent.NewToolbox(types.ToolboxDependencies{
-		ProjectService: application.ProjectService, PhaseService: application.PhaseService,
+		ProjectService: application.ProjectService, PhaseService: application.PhaseService, PhaseRuns: application.PhaseRuns,
 		IntentService: application.IntentService, IntakeService: application.IntakeService,
 		ResearchFacetService: application.ResearchFacetService, ResearchRepository: builtRepositories.researchRepository,
 		QuoteVerifierService: application.QuoteVerifierService, GapService: application.GapService,
@@ -570,8 +571,10 @@ func addEventLogService(application *App, builtRepositories RepositorySet) error
 	// Every later service writes through the observed log, so the agent's TUI can show their progress (ADR 0009).
 	application.EventObserver = shared.NewObservedEventLogService(eventLogService, scannerEventRedactor{scanner: application.SecretScanner})
 	application.EventLogService = application.EventObserver
-	application.PhaseService = shared.NewEventEmittingPhaseService(application.PhaseService, application.EventLogService,
+	phaseServiceWithEvents := shared.NewEventEmittingPhaseService(application.PhaseService, application.EventLogService,
 		application.eventRunID, application.CurrentTime)
+	application.PhaseService = phaseServiceWithEvents
+	application.PhaseRuns = phaseServiceWithEvents
 	return nil
 }
 
@@ -1536,6 +1539,7 @@ func addUpdateService(application *App, builtRepositories RepositorySet, forgeFi
 		SharedAdapters: types.AgentAdapters{ProcessRunner: application.ProcessRunner, CoreAdapter: application.CoreAdapter,
 			JudgeAdapter: application.JudgeAdapter, LoginService: application.LoginService,
 			CredentialsDirectory: application.CredentialsDirectory, ForgeIndexService: application.ForgeIndexService},
+		PhaseRuns: application.PhaseRuns,
 	}
 	updateService, err := monitor.NewUpdateService(NewUpdateDependencies(application, builtRepositories, forgeFileStore))
 	if err != nil {
@@ -1572,6 +1576,7 @@ type CandidateServicesFactory struct {
 	forgeDirectory string // absolute FORGE_DIR of the live App
 	logger         *slog.Logger
 	SharedAdapters types.AgentAdapters
+	PhaseRuns      types.PhaseRunReporter // the live App's: a command that ends also ends the candidate's phases
 }
 
 // OpenWorkspace builds a candidate App over the workspace folders and returns the services S63 uses. Folders
@@ -1591,6 +1596,7 @@ func (factory CandidateServicesFactory) OpenWorkspace(workspace monitormodels.Up
 	if err != nil {
 		return types.CandidateServices{}, err
 	}
+	factory.PhaseRuns.AddCandidate(candidateApplication.PhaseRuns)
 	return types.CandidateServices{
 		PhaseService:         candidateApplication.PhaseService,
 		SpecService:          candidateApplication.SpecService,
