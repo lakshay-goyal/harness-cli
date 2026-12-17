@@ -102,6 +102,8 @@ func TestN8nWriterAcceptsTheSharedBlockCases(t *testing.T) {
 		t.Fatal(err)
 	}
 	checked := 0
+	limitFirstCases := 0
+	limitLastCases := 0
 	for _, blockName := range catalogue.Names() {
 		if !catalogue.FrameworkSupports("n8n", blockName) {
 			continue
@@ -144,11 +146,27 @@ func TestN8nWriterAcceptsTheSharedBlockCases(t *testing.T) {
 			if problems := n8ntarget.FindEmptySettings(workflow); len(problems) != 0 {
 				t.Errorf("%s case %q: empty settings %v", blockName, testCase.Name, problems)
 			}
+			if blockName == "list.limit" {
+				keep, _ := output.N8nNodes[0].Main.Parameters["keep"].(string)
+				wantKeep := "firstItems"
+				if fromEnd, _ := testCase.Settings["from_end"].(bool); fromEnd {
+					wantKeep = "lastItems"
+					limitLastCases++
+				} else {
+					limitFirstCases++
+				}
+				if keep != wantKeep {
+					t.Errorf("list.limit case %q: keep = %q, want %q", testCase.Name, keep, wantKeep)
+				}
+			}
 			checked++
 		}
 	}
 	if checked < 10 {
 		t.Errorf("expected at least 10 shared n8n block cases checked, got %d", checked)
+	}
+	if limitFirstCases == 0 || limitLastCases == 0 {
+		t.Errorf("expected shared list.limit cases with and without from_end, got %d first and %d last", limitFirstCases, limitLastCases)
 	}
 }
 

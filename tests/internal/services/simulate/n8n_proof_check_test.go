@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -38,6 +40,40 @@ func compileN8nSlice19Product(t *testing.T) *storage.MemoryFileStore {
 	}
 	if _, err := target.Compile(proofDemoSpec(), proofDemoIntent("n8n"), store); err != nil {
 		t.Fatalf("n8n compile: %v", err)
+	}
+	for _, name := range []string{"workflow.json", "workflow.mock.json", "compile-report.json", "forge_workflow.json"} {
+		content, err := store.ReadFile("n8n/" + name)
+		if err != nil {
+			t.Fatalf("read n8n/%s: %v", name, err)
+		}
+		if err := store.WriteFile("exports/n8n/"+name, content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return store
+}
+
+// compileN8nHTTPReadProduct compiles a small n8n product with a real http.read node into exports/n8n.
+func compileN8nHTTPReadProduct(t *testing.T) *storage.MemoryFileStore {
+	t.Helper()
+	store := storage.NewMemoryFileStore()
+	target, err := n8ntarget.NewTarget(assets.N8nNodeTypesJSON, func(*designmodels.WorkflowSpec) (string, error) {
+		return n8nSlice19TestHash, nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := &designmodels.WorkflowSpec{
+		Version: 1, ID: "http-news", Intent: ".forge/intent.yaml",
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 * * * *", Timezone: "UTC"},
+		Nodes: []designmodels.SpecNode{
+			{ID: "start", Kind: designmodels.NodeKindTrigger, Block: "trigger.schedule", Settings: map[string]any{"cron": "0 * * * *", "tz": "UTC"}},
+			{ID: "read", Kind: designmodels.NodeKindAction, Block: "http.read", Settings: map[string]any{"url": "https://example.com/News"}},
+		},
+		Edges: [][2]string{{"start", "read"}},
+	}
+	if _, err := target.Compile(spec, proofDemoIntent("n8n"), store); err != nil {
+		t.Fatalf("n8n http product compile: %v", err)
 	}
 	for _, name := range []string{"workflow.json", "workflow.mock.json", "compile-report.json", "forge_workflow.json"} {
 		content, err := store.ReadFile("n8n/" + name)
@@ -593,6 +629,232 @@ func TestN8nProductCheckExecutesSharedBlockCases(t *testing.T) {
 	}
 	if !strings.HasPrefix(emptyReport.SharedBlockCases, "failed: ") {
 		t.Errorf("expected failed shared block case report for no exit code, got %q", emptyReport.SharedBlockCases)
+	}
+}
+
+// Re-validation: shared block cases run in a --network none container, so shared-case test copies replace
+// httpRequest with an offline Code stand-in; the normal product test copy keeps its real httpRequest.
+func TestN8nSharedBlockCasesUseOfflineHTTPStandInOnlyInTestCopy(t *testing.T) {
+	store := compileN8nHTTPReadProduct(t)
+	sawProductHTTP := false
+	sawOfflineHTTP := false
+	container := &fakeN8nContainer{available: true}
+	container.handler = func(workflowJSON []byte, runs int) (types.N8nContainerRun, error) {
+		var workflow buildmodels.N8nWorkflow
+		if err := json.Unmarshal(workflowJSON, &workflow); err != nil {
+			return types.N8nContainerRun{}, err
+		}
+		hasHTTPRequest := false
+		hasOfflineHTTP := false
+		for _, node := range workflow.Nodes {
+			if node.Type == "n8n-nodes-base.httpRequest" {
+				hasHTTPRequest = true
+			}
+			if code, _ := node.Parameters["jsCode"].(string); strings.Contains(code, "forge_offline_http") {
+				hasOfflineHTTP = true
+			}
+		}
+		if runs == 2 {
+			if !strings.HasPrefix(workflow.Name, "forge shared block case: ") {
+				if !hasHTTPRequest {
+					t.Errorf("normal product test copy must keep its real httpRequest node, got %+v", workflow.Nodes)
+				}
+				sawProductHTTP = true
+			}
+			return types.N8nContainerRun{Available: true, RunExitCodes: []int{0, 0}, Runs: []map[string]any{{}, {}}, ExitCode: 0}, nil
+		}
+		if hasHTTPRequest {
+			t.Errorf("shared block case %q must not keep a real httpRequest in the offline container", workflow.Name)
+		}
+		if hasOfflineHTTP {
+			sawOfflineHTTP = true
+		}
+		return types.N8nContainerRun{Available: true, RunExitCodes: []int{0}, ExitCode: 0}, nil
+	}
+	report, err := simulate.CheckN8nProduct(context.Background(), store, "exports/n8n", container, n8nSlice19TestHash)
+	if err != nil {
+		t.Fatalf("http.read product check: %v", err)
+	}
+	if !report.Passed() {
+		t.Errorf("expected the http.read product and offline shared cases to pass, got %+v", report)
+	}
+	if !sawProductHTTP {
+		t.Error("expected the product test copy to keep the real httpRequest")
+	}
+	if !sawOfflineHTTP {
+		t.Error("expected the http.read shared case test copy to have the offline Code stand-in")
+	}
+}
+
+// Re-validation: a failed shared block case must not be discarded when a later container call errors or says
+// unavailable; the earlier failure returns ErrN8nImportFailed first.
+func TestN8nSharedBlockCaseFailuresWinOverLaterContainerErrorOrUnavailable(t *testing.T) {
+	store := compileN8nSlice19Product(t)
+	cases := []struct {
+		name  string
+		later func() (types.N8nContainerRun, error)
+	}{
+		{name: "container error", later: func() (types.N8nContainerRun, error) {
+			return types.N8nContainerRun{}, errors.New("docker daemon stopped")
+		}},
+		{name: "container unavailable", later: func() (types.N8nContainerRun, error) {
+			return types.N8nContainerRun{Available: false, UnavailableReason: "the pinned image vanished"}, nil
+		}},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			sharedCalls := 0
+			container := &fakeN8nContainer{available: true}
+			container.handler = func(workflowJSON []byte, runs int) (types.N8nContainerRun, error) {
+				if runs == 2 {
+					return types.N8nContainerRun{Available: true, RunExitCodes: []int{0, 0}, Runs: []map[string]any{{}, {}}, ExitCode: 0}, nil
+				}
+				sharedCalls++
+				if sharedCalls == 1 {
+					return types.N8nContainerRun{Available: true, RunExitCodes: []int{1}, ExitCode: 1, Stderr: []byte("first shared case failed")}, nil
+				}
+				return testCase.later()
+			}
+			report, err := simulate.CheckN8nProduct(context.Background(), store, "exports/n8n", container, n8nSlice19TestHash)
+			var importError *builderrors.ErrN8nImportFailed
+			if err == nil || !errors.As(err, &importError) {
+				t.Fatalf("expected the earlier failed shared case to return ErrN8nImportFailed, got %v (report %q)", err, report.SharedBlockCases)
+			}
+			if !strings.HasPrefix(report.SharedBlockCases, "failed: ") || !strings.Contains(report.SharedBlockCases, "first shared case failed") {
+				t.Errorf("expected a failed report keeping the earlier failure, got %q", report.SharedBlockCases)
+			}
+			if report.Passed() {
+				t.Errorf("a failed shared block case report must not pass: %+v", report)
+			}
+			if sharedCalls != 2 {
+				t.Errorf("expected the later shared case to run, got %d calls", sharedCalls)
+			}
+		})
+	}
+}
+
+// Re-validation: when every check level passed but the shared block cases are not checked, the simulate note
+// reports the shared block case reason instead of losing it as "did not pass".
+func TestN8nSimulateReportsSharedBlockCasesNotCheckedReasonWhenLevelsPass(t *testing.T) {
+	fixture := newSimulationServiceFixture(t)
+	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "n8n", Hosting: sharedmodels.HostingN8nSelfHosted}
+	source := compileN8nSlice19Product(t)
+	for _, name := range []string{"workflow.json", "workflow.mock.json", "compile-report.json", "forge_workflow.json"} {
+		content, err := source.ReadFile("exports/n8n/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := fixture.projectStore.WriteFile("exports/n8n/"+name, content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	container := &fakeN8nContainer{available: true}
+	container.handler = func(workflowJSON []byte, runs int) (types.N8nContainerRun, error) {
+		if runs == 2 {
+			return types.N8nContainerRun{Available: true, RunExitCodes: []int{0, 0}, Runs: []map[string]any{{}, {}}, ExitCode: 0}, nil
+		}
+		return types.N8nContainerRun{Available: false, UnavailableReason: "docker disappeared after the runs"}, nil
+	}
+	fixture.n8nContainer = container
+
+	layer, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+	if err != nil {
+		t.Fatalf("n8n simulate with unreadable shared cases: %v", err)
+	}
+	if layer.Status != sharedmodels.CheckStatusUnknown {
+		t.Errorf("expected unknown layer when shared block cases are not checked, got %s notes %v", layer.Status, layer.Notes)
+	}
+	notes := strings.Join(layer.Notes, " | ")
+	if !strings.Contains(notes, "docker disappeared after the runs") {
+		t.Errorf("expected the shared block case reason in the notes, got %v", layer.Notes)
+	}
+	if strings.Contains(notes, "n8n product check did not pass") {
+		t.Errorf("expected the shared block case reason instead of the generic did not pass text, got %v", layer.Notes)
+	}
+	run := fixture.savedRun(t, runID)
+	assertion := simulationFindAssertion(t, run, "n8n_check")
+	if assertion.Status != sharedmodels.CheckStatusUnknown || !strings.Contains(assertion.Message, "docker disappeared after the runs") {
+		t.Errorf("expected the n8n_check assertion to carry the shared block case reason, got %+v", assertion)
+	}
+}
+
+// Re-validation: BuildTestCopy keeps a normal product's real httpRequest unless OfflineHTTP asks for the shared-case
+// offline Code stand-in.
+func TestN8nBuildTestCopyKeepsHTTPRequestUnlessOfflineHTTPIsSet(t *testing.T) {
+	mock := buildmodels.N8nWorkflow{Name: "http-read", Nodes: []buildmodels.N8nNode{{
+		Name: "Read page", Type: "n8n-nodes-base.httpRequest", TypeVersion: 4.2,
+		Parameters: map[string]any{"method": "GET", "url": "https://example.com/News"},
+	}}}
+	normal, err := n8ntarget.BuildTestCopy(mock, n8ntarget.N8nTestCopyOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if normal.Nodes[0].Type != "n8n-nodes-base.httpRequest" || normal.Nodes[0].Parameters["url"] != "https://example.com/News" {
+		t.Errorf("normal test copy must keep the real httpRequest, got %+v", normal.Nodes[0])
+	}
+	offline, err := n8ntarget.BuildTestCopy(mock, n8ntarget.N8nTestCopyOptions{OfflineHTTP: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if offline.Nodes[0].Type != "n8n-nodes-base.code" {
+		t.Errorf("offline test copy must replace httpRequest with a Code node, got %+v", offline.Nodes[0])
+	}
+	code, _ := offline.Nodes[0].Parameters["jsCode"].(string)
+	if !strings.Contains(code, "forge_offline_http: true") || strings.Contains(code, "httpRequest") {
+		t.Errorf("offline HTTP stand-in code = %q", code)
+	}
+	if problems := n8ntarget.FindEmptySettings(offline); len(problems) != 0 {
+		t.Errorf("offline HTTP test copy has empty settings: %v", problems)
+	}
+}
+
+// Re-validation: the real container runner runs shared block cases in a --network none container; a fake docker
+// process stands in for the unavailable pinned image and fails any workflow that still has a real httpRequest.
+func TestN8nSharedBlockCasesRunOfflineThroughContainerRunner(t *testing.T) {
+	store := compileN8nSlice19Product(t)
+	process := testutil.NewFakeProcessRunner()
+	process.Paths["docker"] = "/usr/local/bin/docker"
+	sawOfflineHTTP := false
+	process.Handler = func(request types.ProcessRequest) *testutil.FakeAnswer {
+		joined := strings.Join(request.Command, " ")
+		if strings.Contains(joined, "image inspect") {
+			return &testutil.FakeAnswer{Result: types.ProcessResult{ExitCode: 0}}
+		}
+		if strings.Contains(joined, " execute ") {
+			content, err := os.ReadFile(filepath.Join(request.WorkingDirectory, "workflow.json"))
+			if err != nil {
+				return &testutil.FakeAnswer{Err: err}
+			}
+			var workflow buildmodels.N8nWorkflow
+			if err := json.Unmarshal(content, &workflow); err != nil {
+				return &testutil.FakeAnswer{Err: err}
+			}
+			for _, node := range workflow.Nodes {
+				if node.Type == "n8n-nodes-base.httpRequest" {
+					return &testutil.FakeAnswer{Result: types.ProcessResult{ExitCode: 1, Stderr: []byte("offline container refused network access")}}
+				}
+				if code, _ := node.Parameters["jsCode"].(string); strings.Contains(code, "forge_offline_http") {
+					sawOfflineHTTP = true
+				}
+			}
+		}
+		return &testutil.FakeAnswer{Result: types.ProcessResult{ExitCode: 0, Stdout: []byte("{\"ok\":true}\n")}}
+	}
+	runner := processadapters.NewN8nContainerRunner(process, processadapters.DescribeN8nImage("2.50.14"))
+	report, err := simulate.CheckN8nProduct(context.Background(), store, "exports/n8n", runner, n8nSlice19TestHash)
+	if err != nil {
+		t.Fatalf("shared cases through the container runner: %v", err)
+	}
+	if !report.Passed() || !strings.HasPrefix(report.SharedBlockCases, "passed: ") {
+		t.Errorf("expected shared block cases to pass offline through the container runner, got %+v", report)
+	}
+	if !sawOfflineHTTP {
+		t.Error("expected the http.read shared case to execute the offline Code stand-in")
+	}
+	for _, line := range process.CommandLines() {
+		if (strings.Contains(line, " execute ") || strings.Contains(line, " import:workflow")) && !strings.Contains(line, "--network none") {
+			t.Errorf("container run must use --network none, got %q", line)
+		}
 	}
 }
 

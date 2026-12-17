@@ -22,6 +22,9 @@ type N8nTestCopyOptions struct {
 	Approval       string // approved | rejected | timed_out
 	SendRefused    bool
 	FailureMessage string
+	// OfflineHTTP replaces httpRequest with a local Code stand-in so shared block cases run in the
+	// --network none container; a normal product test copy keeps the real httpRequest.
+	OfflineHTTP bool
 }
 
 // Test copy defaults.
@@ -145,7 +148,8 @@ func findPlaceholderPaths(value any, path string) []string {
 }
 
 // BuildTestCopy starts from workflow.mock.json and replaces only the feed, the AI answer, the approval and the
-// send with local stand-ins. Every other node, connection and setting is kept.
+// send with local stand-ins; when OfflineHTTP is set it also replaces httpRequest with a local Code stand-in for
+// shared block cases. Every other node, connection and setting is kept.
 func BuildTestCopy(mock buildmodels.N8nWorkflow, options N8nTestCopyOptions) (buildmodels.N8nWorkflow, error) {
 	if options.SampleTitle == "" {
 		options.SampleTitle = N8nTestCopyDefaultSampleTitle
@@ -186,6 +190,8 @@ func BuildTestCopy(mock buildmodels.N8nWorkflow, options N8nTestCopyOptions) (bu
 			if options.SourceFails && failureLogName != "" {
 				node.OnError = "continueErrorOutput"
 			}
+		case node.Type == n8nTypeHTTPRequest && options.OfflineHTTP:
+			node = n8nReplacedByCode(node, n8nHTTPTestCode())
 		case node.Type == "@n8n/n8n-nodes-langchain.chainLlm":
 			node = n8nReplacedByCode(node, "return [{json: {text: "+jsonStringLiteral(options.AIAnswer)+"}}];")
 		case node.Type == n8nTypeGmail && parameterText(node.Parameters, "operation") == "sendAndWait":
@@ -261,6 +267,7 @@ func n8nFailureLogTestCode(sourceFails bool) string {
 // n8nTypeRssFeedRead is the RSS node type, repeated here so product.go stays readable on its own.
 const (
 	n8nTypeRssFeedRead = "n8n-nodes-base.rssFeedRead"
+	n8nTypeHTTPRequest = "n8n-nodes-base.httpRequest"
 	n8nTypeGmail       = "n8n-nodes-base.gmail"
 	n8nTypeDataTable   = "n8n-nodes-base.dataTable"
 )
@@ -295,6 +302,12 @@ func n8nFeedTestCode(options N8nTestCopyOptions) string {
 		return "return [];"
 	}
 	return "return [{json: {title: " + jsonStringLiteral(options.SampleTitle) + ", link: " + jsonStringLiteral(options.SampleLink) + "}}];"
+}
+
+// n8nHTTPTestCode returns the Code node body that stands in for httpRequest in an offline shared-case test copy
+// so the --network none container never attempts a real network read.
+func n8nHTTPTestCode() string {
+	return `return [{json: {status: 200, headers: {"content-type": "text/plain"}, body: "offline http stand-in", forge_offline_http: true}}];`
 }
 
 // n8nApprovalTestCode returns the Code node body that stands in for the Gmail approval email.
