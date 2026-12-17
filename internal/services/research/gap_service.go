@@ -430,7 +430,7 @@ func (service *gapService) buildGapRunRequest(prompt string) (types.AgentRunRequ
 	if err != nil {
 		return types.AgentRunRequest{}, service.logGapFailure("making a gap run id failed", researcherrors.NewErrGapAnalysisFailed("cannot make a run id", err))
 	}
-	return types.AgentRunRequest{
+	request := types.AgentRunRequest{
 		RunID:            runID,
 		ProfileName:      sharedmodels.ProfileResearcher,
 		SystemPrompt:     systemPrompt,
@@ -442,7 +442,11 @@ func (service *gapService) buildGapRunRequest(prompt string) (types.AgentRunRequ
 		TokenBudget:      profile.TokenBudget,
 		OutputSchemaJSON: assets.ReferenceAndGapsSchemaJSON,
 		WorkingDirectory: service.settings.WorkingDirectory,
-	}, nil
+	}
+	shared.ApplyTaskPolicy(&request, shared.TaskPolicyOptions{
+		Task: shared.TaskGapAnalysis, Role: sharedmodels.ProfileResearcher, Profile: *profile,
+	})
+	return request, nil
 }
 
 // newGapRunID builds a run id like run-20261128T090000-a1b2c3 from the UTC time and 3 random bytes (D14).

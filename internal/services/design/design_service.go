@@ -581,20 +581,22 @@ func (service *DesignServiceImpl) runDesignContext(ctx context.Context, run desi
 
 // buildAgentRequest fills one architect request (spec §4.6). A nil schema means no structured output.
 func (service *DesignServiceImpl) buildAgentRequest(run designRun, runIdentifier string, prompt string, resumeSessionIdentifier string, outputSchema []byte) types.AgentRunRequest {
-	return types.AgentRunRequest{
+	request := types.AgentRunRequest{
 		RunID:            runIdentifier,
 		ProfileName:      sharedmodels.ProfileArchitect,
 		SystemPrompt:     run.systemPrompt,
 		Prompt:           prompt,
 		Model:            run.profile.Model,
-		AllowedTools:     run.profile.AllowedTools,
 		WriteAllowlist:   run.profile.WriteAllowlist,
-		MaxTurns:         run.profile.MaxTurns,
 		TokenBudget:      run.profile.TokenBudget,
 		OutputSchemaJSON: outputSchema,
 		ResumeSessionID:  resumeSessionIdentifier,
 		WorkingDirectory: service.workingDirectory,
 	}
+	shared.ApplyTaskPolicy(&request, shared.TaskPolicyOptions{
+		Task: shared.TaskDesign, Role: sharedmodels.ProfileArchitect, Profile: run.profile,
+	})
+	return request
 }
 
 // buildDesignContextPrompt writes the base-run prompt: fixed lines, the lint rules, then every input as data (R25).

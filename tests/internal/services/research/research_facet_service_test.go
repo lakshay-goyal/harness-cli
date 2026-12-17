@@ -377,15 +377,18 @@ func researchFacetRequireRequestSettings(t *testing.T, facet string, request typ
 	if request.SystemPrompt != researchFacetTestSystemPrompt {
 		t.Errorf("%s: expected the researcher system prompt, got %q", facet, request.SystemPrompt)
 	}
-	expectedTools := []string{"WebSearch", "WebFetch", "Read", "Glob", "Grep"}
+	expectedTools := []string{"WebSearch", "WebFetch"}
 	if !reflect.DeepEqual(request.AllowedTools, expectedTools) {
 		t.Errorf("%s: expected tools %v, got %v", facet, expectedTools, request.AllowedTools)
 	}
 	if !reflect.DeepEqual(request.WriteAllowlist, []string{researchFacetTestAllowlistEntry}) {
 		t.Errorf("%s: expected allowlist [%s], got %v", facet, researchFacetTestAllowlistEntry, request.WriteAllowlist)
 	}
-	if request.MaxTurns != researchFacetTestMaxTurns {
-		t.Errorf("%s: expected max turns %d, got %d", facet, researchFacetTestMaxTurns, request.MaxTurns)
+	if request.MaxTurns != 7 {
+		t.Errorf("%s: expected max turns 7 (5 rounds + 2), got %d", facet, request.MaxTurns)
+	}
+	if request.ToolBudget == nil {
+		t.Errorf("%s: expected a tool budget on the request", facet)
 	}
 	if request.TokenBudget != expectedBudget {
 		t.Errorf("%s: expected token budget %d, got %d", facet, expectedBudget, request.TokenBudget)

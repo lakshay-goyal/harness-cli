@@ -402,7 +402,7 @@ func TestBuildRefusesNarrowedWriteAllowlist(t *testing.T) {
 	environment := waveSixDesignedProject(t, workingDirectory)
 	narrowedProfile := "schema_version: 1\nname: builder\nmodel: claude-opus-5-5\nsystem_prompt_file: builder.md\nmode: build\n" +
 		"allowed_tools: [Read, Glob, Grep, Write, Edit]\nwrite_allowlist:\n  - src/nodes/*/body.ts\n" +
-		"read_denylist:\n  - .forge/judge/**\nmax_turns: 60\ntoken_budget: 300000\nexternal_writes: capture\n"
+		"read_denylist:\n  - .forge/judge/**\nmax_turns: 6\nmax_tool_calls: 4\ntoken_budget: 300000\nexternal_writes: capture\n"
 	waveSixWriteForgeSubfolderFile(t, workingDirectory, filepath.Join("profiles", "builder.yaml"), narrowedProfile)
 
 	_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "build")

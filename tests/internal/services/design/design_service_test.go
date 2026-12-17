@@ -345,11 +345,14 @@ func TestProposeVariantsForksTheBaseSessionOncePerVariantInLetterOrder(t *testin
 		if request.ProfileName != sharedmodels.ProfileArchitect || request.Model != profile.Model || request.SystemPrompt != designTestSystemPrompt {
 			t.Errorf("expected the architect profile, model and prompt, got %q %q %q", request.ProfileName, request.Model, request.SystemPrompt)
 		}
-		if strings.Join(request.AllowedTools, ",") != strings.Join(profile.AllowedTools, ",") || strings.Join(request.WriteAllowlist, ",") != strings.Join(profile.WriteAllowlist, ",") {
-			t.Errorf("expected the profile's tools and allowlist, got %v and %v", request.AllowedTools, request.WriteAllowlist)
+		if len(request.AllowedTools) != 0 || strings.Join(request.WriteAllowlist, ",") != strings.Join(profile.WriteAllowlist, ",") {
+			t.Errorf("expected no tools and the profile's allowlist, got %v and %v", request.AllowedTools, request.WriteAllowlist)
 		}
-		if request.MaxTurns != profile.MaxTurns || request.TokenBudget != profile.TokenBudget {
-			t.Errorf("expected the profile's limits, got %d and %d", request.MaxTurns, request.TokenBudget)
+		if request.MaxTurns != 5 || request.TokenBudget != profile.TokenBudget {
+			t.Errorf("expected 5 max turns (3 rounds + 2) and the profile's budget, got %d and %d", request.MaxTurns, request.TokenBudget)
+		}
+		if request.ToolBudget == nil {
+			t.Errorf("expected a tool budget on the design request")
 		}
 		if request.WorkingDirectory != designTestWorkingDirectory {
 			t.Errorf("expected the working directory %q unchanged, got %q", designTestWorkingDirectory, request.WorkingDirectory)

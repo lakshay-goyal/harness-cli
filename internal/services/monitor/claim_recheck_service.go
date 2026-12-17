@@ -358,19 +358,23 @@ func (service *claimRecheckService) buildClaimRecheckRequest(researcher types.Re
 	if err != nil {
 		return types.AgentRunRequest{}, monitorerrors.NewErrClaimRecheckInternal(claimRecheckPromptReason, err)
 	}
-	return types.AgentRunRequest{
+	request := types.AgentRunRequest{
 		RunID:            runID,
 		ProfileName:      sharedmodels.ProfileResearcher,
 		SystemPrompt:     researcher.SystemPrompt,
 		Prompt:           prompt,
 		Model:            researcher.Profile.Model,
-		AllowedTools:     research.ResearchToolsWithoutWrites(researcher.Profile.AllowedTools),
 		WriteAllowlist:   append([]string{}, researcher.Profile.WriteAllowlist...),
-		MaxTurns:         researcher.Profile.MaxTurns,
 		TokenBudget:      researcher.TokenBudget,
 		OutputSchemaJSON: append(json.RawMessage{}, assets.FacetClaimsSchemaJSON...),
 		WorkingDirectory: service.settings.WorkingDirectory,
-	}, nil
+	}
+	shared.ApplyTaskPolicy(&request, shared.TaskPolicyOptions{
+		Task: shared.TaskResearchWithoutOfficialLink, Role: sharedmodels.ProfileResearcher,
+		Question: oldClaim.Claim, Profile: *researcher.Profile,
+		SharedWeb: shared.NewResearchWebLimiter(1, false),
+	})
+	return request, nil
 }
 
 // newClaimRecheckRunID builds a run id like run-20261128T090000-a1b2c3 from the UTC time and 3 random bytes.

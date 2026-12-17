@@ -954,13 +954,14 @@ func (service *UpdateServiceImpl) runArchitect(ctx context.Context, run *updateR
 		SystemPrompt:     architect.systemPrompt,
 		Prompt:           prompt,
 		Model:            architect.profile.Model,
-		AllowedTools:     architect.profile.AllowedTools,
 		WriteAllowlist:   []string{},
-		MaxTurns:         architect.profile.MaxTurns,
 		TokenBudget:      architect.profile.TokenBudget,
 		OutputSchemaJSON: json.RawMessage(updateProposalSchemaJSON),
 		ResumeSessionID:  resumeSessionID,
 	}
+	shared.ApplyTaskPolicy(&request, shared.TaskPolicyOptions{
+		Task: shared.TaskDesign, Role: sharedmodels.ProfileArchitect, Profile: architect.profile,
+	})
 	result, err := service.Dependencies.CoreAdapter.Run(ctx, request, service.Dependencies.EventSink)
 	if err != nil {
 		return types.AgentRunResult{}, err

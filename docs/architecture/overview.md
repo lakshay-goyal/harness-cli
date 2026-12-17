@@ -206,7 +206,7 @@ on. Every event goes through `EventLogService`, the only writer (feature 012, sl
 | `repair` | the fix loop, design, update and adopt | what is wrong, at most 200 characters, and which repair this is |
 | `waiting_for_user` | `NewWaitingEventPrompter`, around the agent session's prompter | the question, when the wait starts and when it ends |
 | `framework_check` | `GuardFrameworkMatches`, at the start and the end of every stage | `stage`, `moment` (`start` or `end`), `expected`, `found`, `source` (the files that were compared) and `result`: `ok`, `warning`, `mismatch` or `not_proven` |
-| `tool_limit` | nothing yet | reserved for a later slice |
+| `tool_limit` | tool budget of every agent role (S10) | role, tool, count, reason |
 
 - **A lost event.** A failed write of a `progress`, `phase_…`, `repair`, `model_call` or `waiting_for_user` event stops
   nothing. A failed write of a run's own events, such as `run_finished` with its cost, still stops the phase.

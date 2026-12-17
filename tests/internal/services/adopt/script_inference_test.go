@@ -91,6 +91,12 @@ func TestInferSpecFromScriptSendsRedactedSourceInDataBlock(t *testing.T) {
 	if len(request.WriteAllowlist) != 0 {
 		t.Errorf("the model must have an empty write allowlist, got %v", request.WriteAllowlist)
 	}
+	if len(request.AllowedTools) != 0 || request.MaxTurns != 5 {
+		t.Errorf("expected no tools and 5 max turns (3 rounds + 2), got %v and %d", request.AllowedTools, request.MaxTurns)
+	}
+	if request.ToolBudget == nil {
+		t.Errorf("expected a tool budget on the script inference request")
+	}
 	if string(request.OutputSchemaJSON) != adopt.AdoptScriptProposalSchemaJSON {
 		t.Errorf("expected the adopt proposal schema to be sent")
 	}
