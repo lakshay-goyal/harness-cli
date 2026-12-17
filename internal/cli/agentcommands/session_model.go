@@ -2,6 +2,7 @@ package agentcommands
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -10,8 +11,10 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
@@ -26,11 +29,6 @@ const (
 	inputPlaceholder     = `Try "every morning, email me a digest of new Hacker News posts about Go"`
 )
 
-// Messages the screen sends to itself.
-type (
-	spinnerTickMessage struct{}
-)
-
 // SessionModel is the whole state of the session screen. Only Update changes it.
 type SessionModel struct {
 	Dependencies types.SessionDependencies
@@ -43,6 +41,10 @@ type SessionModel struct {
 
 	Busy          bool
 	turnStartedAt time.Time
+	clock         func() time.Time
+	heartbeat     types.Heartbeat
+	phase         string
+	label         string
 	CancelTurn    context.CancelFunc
 	spinnerFrame  int
 	reasoning     strings.Builder
@@ -79,6 +81,10 @@ type SessionModel struct {
 
 // NewSessionModel builds the screen and queues the welcome header.
 func NewSessionModel(dependencies types.SessionDependencies, sender *MessageSender) *SessionModel {
+	clock := dependencies.CurrentTime
+	if clock == nil {
+		clock = time.Now
+	}
 	model := &SessionModel{
 		Dependencies: dependencies,
 		styles:       newSessionStyles(),
@@ -86,6 +92,8 @@ func NewSessionModel(dependencies types.SessionDependencies, sender *MessageSend
 		Session:      dependencies.AgentService.NewSession(dependencies.Model),
 		Input:        newPromptInput(),
 		width:        80,
+		clock:        clock,
+		heartbeat:    shared.NewHeartbeat(clock),
 	}
 	_, keyError := dependencies.LoginService.SavedOpenRouterAPIKey()
 	model.LoggedIn = keyError == nil
@@ -140,8 +148,11 @@ func (model *SessionModel) Route(message tea.Msg) tea.Cmd {
 		return nil
 	case tea.KeyMsg:
 		return model.handleKey(typed)
-	case spinnerTickMessage:
+	case types.SessionTickMessage:
 		return model.handleSpinnerTick()
+	case types.AgentEventMessage:
+		model.noteAgentEvent(typed.Event)
+		return nil
 	case types.PrintDoneMessage:
 		model.printInFlight = false
 		return nil
@@ -200,18 +211,61 @@ func (model *SessionModel) forwardToInput(message tea.Msg) tea.Cmd {
 	return command
 }
 
-// handleSpinnerTick turns the star while a turn runs.
+// handleSpinnerTick turns the star while a turn runs and prints a heartbeat for every 15 silent seconds.
 func (model *SessionModel) handleSpinnerTick() tea.Cmd {
 	if !model.Busy {
 		return nil
 	}
 	model.spinnerFrame++
+	if beat, isDue := model.heartbeat.Due(); isDue {
+		model.Print(renderNotice(model.styles, shared.HeartbeatText(beat)))
+	}
 	return spinnerTick()
 }
 
 // spinnerTick schedules the next turn of the star.
 func spinnerTick() tea.Cmd {
-	return tea.Tick(spinnerInterval, func(time.Time) tea.Msg { return spinnerTickMessage{} })
+	return tea.Tick(spinnerInterval, func(time.Time) tea.Msg { return types.SessionTickMessage{} })
+}
+
+// noteAgentEvent feeds one phase event into the heartbeat and keeps the phase and label of the status line.
+func (model *SessionModel) noteAgentEvent(event types.Event) {
+	model.heartbeat.NoteEvent(event)
+	switch event.Type {
+	case eventadapters.EventTypePhaseStarted:
+		var started types.PhaseStartedData
+		if json.Unmarshal(event.Data, &started) == nil {
+			model.phase = started.Phase
+		}
+	case eventadapters.EventTypeProgress:
+		var progress types.ProgressData
+		if json.Unmarshal(event.Data, &progress) == nil && progress.Label != "" {
+			model.label = progress.Label
+		}
+	}
+}
+
+// beginWork starts the clock, heartbeat and status line for a running turn or command.
+func (model *SessionModel) beginWork() {
+	model.Busy = true
+	model.turnStartedAt = model.clock()
+	model.phase = ""
+	model.label = "working"
+	model.heartbeat.Start(model.label)
+}
+
+// endWork stops the clock and heartbeat when a turn or command ends.
+func (model *SessionModel) endWork() {
+	model.Busy = false
+	model.heartbeat.Stop()
+}
+
+// statusLineText is the live line of the running work: phase, label, seconds and total cost.
+func (model *SessionModel) statusLineText() string {
+	cost := sharedmappers.CostParts{
+		KnownUSD: model.Usage.CostUSD, UnknownTokens: model.Usage.UnknownCostTokens, HasUnknown: model.Usage.HasUnknownCost,
+	}
+	return shared.StatusLine(model.phase, model.label, shared.ElapsedSeconds(model.turnStartedAt, model.clock()), cost)
 }
 
 // handleToolFinished keeps the call and its result in the scrollback with a green or red bullet.
@@ -239,7 +293,7 @@ func (model *SessionModel) addSubEvent(line string) {
 // handleTurnFinished ends the turn: it keeps what was streamed, closes an open question and reports how it ended.
 func (model *SessionModel) handleTurnFinished(err error) tea.Cmd {
 	model.commitStreams()
-	model.Busy = false
+	model.endWork()
 	model.switchToPendingModel()
 	model.runningTool = nil
 	model.subEvents = nil

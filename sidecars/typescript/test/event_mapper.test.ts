@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { toForgeEvents } from "../src/event_mapper.ts";
+import { maxFullTextBytes, toForgeEvents } from "../src/event_mapper.ts";
 import { fixedClock, fixedTimeText } from "./fakes/fake_clock.ts";
 
 const eventMapperRunId = "run-20261128T090000-a1b2c3";
@@ -58,9 +58,9 @@ test("toForgeEvents maps assistant, user and other messages", async (t) => {
     { name: "result gives no event", message: { type: "result", subtype: "success", is_error: false, result: "done" }, expected: [] },
     { name: "unknown message type gives no event", message: { type: "stream_event", event: {} }, expected: [] },
     {
-      name: "E42 assistant text of 20 000 characters is cut to 8 192 plus the suffix",
+      name: "E42 assistant text of 20 000 characters is cut to 8 192 plus the suffix and carries the full text once",
       message: eventMapperAssistant([{ type: "text", text: "x".repeat(20000) }]),
-      expected: [eventMapperEvent("assistant_text", { text: "x".repeat(8192) + eventMapperTruncationSuffix })],
+      expected: [eventMapperEvent("assistant_text", { text: "x".repeat(8192) + eventMapperTruncationSuffix, full_text: "x".repeat(20000) })],
     },
     {
       name: "E43 tool input JSON of 40 000 bytes is replaced by its size",
@@ -105,4 +105,25 @@ test("toForgeEvents keeps truncated text well-formed and tolerates odd tool_resu
       assert.deepEqual(events, [eventMapperEvent("tool_result", { tool_use_id: "toolu_01", is_error: false, text: "" })]);
     });
   }
+});
+
+
+// Feature 012 slice 2b (T7): a long text keeps its cut text and sends the full text once; a long tool result too.
+test("toForgeEvents sends full_text once for a long assistant text and tool result", () => {
+  const longText = "w".repeat(20000);
+  const assistantEvents = eventMapperMap(eventMapperAssistant([{ type: "text", text: longText }])) as { data: Record<string, unknown> }[];
+  const resultEvents = eventMapperMap(eventMapperToolResult({ content: longText })) as { data: Record<string, unknown> }[];
+
+  assert.deepEqual(assistantEvents[0].data, { text: "w".repeat(8192) + eventMapperTruncationSuffix, full_text: longText });
+  assert.deepEqual(resultEvents[0].data, { tool_use_id: "toolu_01", is_error: false, text: "w".repeat(8192) + eventMapperTruncationSuffix, full_text: longText });
+});
+
+// T7: a text above the protocol limit is marked text_too_long and no full_text is sent.
+test("toForgeEvents marks a text above the full text limit without sending it", () => {
+  const tooLong = "z".repeat(256 * 1024 + 1);
+  const events = eventMapperMap(eventMapperAssistant([{ type: "text", text: tooLong }])) as { data: Record<string, unknown> }[];
+
+  assert.deepEqual(events[0].data, { text: "z".repeat(8192) + eventMapperTruncationSuffix, text_too_long: true });
+  assert.equal(maxFullTextBytes, 256 * 1024);
+  assert.ok(maxFullTextBytes * 6 + 64 * 1024 <= 8 * 1024 * 1024);
 });

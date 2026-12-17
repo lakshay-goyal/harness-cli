@@ -63,6 +63,7 @@ func (observer ScreenObserver) ToolFinished(call types.ToolCall, result types.To
 // forwardEvent turns an event of a phase service's own agent into a progress line on screen. A notice from Forge
 // itself stays on screen. A Codex call is also counted for /cost, because the agent's own session does not know about it.
 func (observer ScreenObserver) forwardEvent(event types.Event) {
+	observer.Sender.send(types.AgentEventMessage{Event: event})
 	if notice := noticeOfEvent(event); notice != "" {
 		observer.Sender.send(types.NoticeMessage{Text: notice})
 		return

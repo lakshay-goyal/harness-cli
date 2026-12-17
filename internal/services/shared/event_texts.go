@@ -1,0 +1,151 @@
+package shared
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"strings"
+
+	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/types"
+)
+
+// MaxFullTextBytes is the largest full text Forge saves. It fits in one line of the sidecar protocol even when
+// every character is escaped, with room for the rest of the event.
+const MaxFullTextBytes = 256 * 1024
+
+// The cut text and its marker, as the sidecars send them.
+const (
+	eventTextCharacters = 8192
+	eventTextCutSuffix  = "…[truncated]"
+)
+
+// eventTextHash returns the lowercase SHA-256 hex of a cleaned full text.
+func eventTextHash(text string) string {
+	sum := sha256.Sum256([]byte(text))
+	return hex.EncodeToString(sum[:])
+}
+
+// cutEventText keeps the first 8192 characters and adds the marker, never cutting inside a character.
+func cutEventText(text string) string {
+	runes := []rune(text)
+	if len(runes) <= eventTextCharacters {
+		return text
+	}
+	return string(runes[:eventTextCharacters]) + eventTextCutSuffix
+}
+
+// prepareLongTextData handles an assistant_text or tool_result event that carries a full_text. It removes the
+// full text from the event, cuts the cleaned text for the event, saves the cleaned full text once, and sets the hash
+// Forge computed. A text above MaxFullTextBytes is not saved and is marked text_too_long. It also removes untrusted
+// text fields a sidecar must not set. The second result is false when the event has no text field to change.
+func (service *eventLogService) prepareLongTextData(event types.Event) (json.RawMessage, bool) {
+	if event.Type != eventadapters.EventTypeAssistantText && event.Type != eventadapters.EventTypeToolResult {
+		return nil, false
+	}
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(event.Data, &fields) != nil {
+		return nil, false
+	}
+	rawFullText, hasFullText := fields["full_text"]
+	if !hasFullText {
+		if !deleteUntrustedTextKeys(fields) {
+			return nil, false
+		}
+		encodedData, err := json.Marshal(fields)
+		if err != nil {
+			return nil, false
+		}
+		return encodedData, true
+	}
+	delete(fields, "full_text")
+	delete(fields, "text_hash")
+	delete(fields, "text_too_long")
+	var fullText string
+	if json.Unmarshal(rawFullText, &fullText) != nil {
+		encodedData, err := json.Marshal(fields)
+		if err != nil {
+			return nil, false
+		}
+		return encodedData, true
+	}
+
+	cleanedFullText := service.redactor.RedactText(fullText)
+	cutText, _ := json.Marshal(cutEventText(cleanedFullText))
+	fields["text"] = cutText
+	if len(cleanedFullText) > MaxFullTextBytes {
+		fields["text_too_long"] = json.RawMessage("true")
+	} else if service.eventTextRepository != nil {
+		hash := eventTextHash(cleanedFullText)
+		if err := service.eventTextRepository.SaveEventText(event.RunID, hash, cleanedFullText); err != nil {
+			service.logger.Warn("saving the full text of an event failed", "run_id", event.RunID, "type", event.Type, "error", err)
+		} else {
+			encodedHash, _ := json.Marshal(hash)
+			fields["text_hash"] = encodedHash
+		}
+	}
+	encodedData, err := json.Marshal(fields)
+	if err != nil {
+		return nil, false
+	}
+	return encodedData, true
+}
+
+// deleteUntrustedTextKeys removes text_hash and text_too_long fields a sidecar must not set on its own.
+func deleteUntrustedTextKeys(fields map[string]json.RawMessage) bool {
+	removed := false
+	for _, key := range []string{"text_hash", "text_too_long", "full_text"} {
+		if _, found := fields[key]; found {
+			delete(fields, key)
+			removed = true
+		}
+	}
+	return removed
+}
+
+// removeNonSavedText drops thinking text and the raw full_text field from event data before it is stored or shown.
+// It changes nothing when none of those fields is present, so every other event data stays byte for byte.
+func removeNonSavedText(data []byte) []byte {
+	if !hasAnyTextKey(data) {
+		return data
+	}
+	var decoded any
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return data
+	}
+	cleaned := removeTextKeys(decoded)
+	encoded, err := json.Marshal(cleaned)
+	if err != nil {
+		return data
+	}
+	return encoded
+}
+
+// hasAnyTextKey reports whether data may hold a thinking or full_text field.
+func hasAnyTextKey(data []byte) bool {
+	text := string(data)
+	return strings.Contains(text, `"thinking"`) || strings.Contains(text, `"thinking_text"`) ||
+		strings.Contains(text, `"reasoning"`) || strings.Contains(text, `"full_text"`)
+}
+
+// removeTextKeys removes every thinking text key and the full_text key from a decoded JSON value.
+func removeTextKeys(value any) any {
+	switch typed := value.(type) {
+	case map[string]any:
+		for key, child := range typed {
+			if key == "thinking" || key == "thinking_text" || key == "reasoning" || key == "full_text" {
+				delete(typed, key)
+				continue
+			}
+			typed[key] = removeTextKeys(child)
+		}
+		return typed
+	case []any:
+		for index, child := range typed {
+			typed[index] = removeTextKeys(child)
+		}
+		return typed
+	default:
+		return value
+	}
+}

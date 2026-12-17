@@ -40,12 +40,13 @@ func (passThroughEventRedactor) RedactText(text string) string {
 }
 
 type eventLogService struct {
-	eventRepository   types.EventRepository
-	sessionRepository types.SessionRepository
-	buildCostRecorder types.BuildCostRecorder
-	redactor          types.EventRedactor
-	logger            *slog.Logger
-	currentTime       func() time.Time
+	eventRepository     types.EventRepository
+	sessionRepository   types.SessionRepository
+	buildCostRecorder   types.BuildCostRecorder
+	redactor            types.EventRedactor
+	eventTextRepository types.EventTextRepository
+	logger              *slog.Logger
+	currentTime         func() time.Time
 
 	// emitMutex lets one Emit or AppendEvent run at a time, because research workers emit in parallel (ADR 0005). It guards the
 	// three fields below, the order of the lines in the file, and the session and cost records.
@@ -64,14 +65,28 @@ func NewEventLogService(
 	logger *slog.Logger,
 	currentTime func() time.Time,
 ) types.EventLogService {
+	return NewEventLogServiceWithTexts(eventRepository, sessionRepository, buildCostRecorder, redactor, nil, logger, currentTime)
+}
+
+// NewEventLogServiceWithTexts is NewEventLogService plus the repository that saves the full text of a long event.
+func NewEventLogServiceWithTexts(
+	eventRepository types.EventRepository,
+	sessionRepository types.SessionRepository,
+	buildCostRecorder types.BuildCostRecorder,
+	redactor types.EventRedactor,
+	eventTextRepository types.EventTextRepository,
+	logger *slog.Logger,
+	currentTime func() time.Time,
+) types.EventLogService {
 	return &eventLogService{
-		eventRepository:   eventRepository,
-		sessionRepository: sessionRepository,
-		buildCostRecorder: buildCostRecorder,
-		redactor:          redactor,
-		logger:            logger,
-		currentTime:       currentTime,
-		runStartedAt:      map[string]time.Time{},
+		eventRepository:     eventRepository,
+		sessionRepository:   sessionRepository,
+		buildCostRecorder:   buildCostRecorder,
+		redactor:            redactor,
+		eventTextRepository: eventTextRepository,
+		logger:              logger,
+		currentTime:         currentTime,
+		runStartedAt:        map[string]time.Time{},
 	}
 }
 
@@ -268,9 +283,26 @@ func (service *eventLogService) recordFinishedRun(runID string, finishedRun type
 
 	// 3. Add the run's new cost to the build cost (an estimate, never billing data), or its tokens when it has no price.
 	if finishedRun.Usage.CostSource == types.CostSourceUnknown {
-		return service.addUnknownCostTokens(UnknownCostTokensOf(finishedRun.Usage))
+		if err := service.addUnknownCostTokens(UnknownCostTokensOf(finishedRun.Usage)); err != nil {
+			return err
+		}
+	} else if err := service.addBuildCost(costIncrement, CostQualityOf(finishedRun.Usage).CostIsEstimate); err != nil {
+		return err
 	}
-	return service.addBuildCost(costIncrement, CostQualityOf(finishedRun.Usage).CostIsEstimate)
+	// 4. Record how much of the run was working time and how much waited for the user.
+	service.logRunTimeSplit(runID)
+	return nil
+}
+
+// logRunTimeSplit reads the run's events and logs its working and waiting milliseconds separately.
+func (service *eventLogService) logRunTimeSplit(runID string) {
+	events, _, err := service.eventRepository.ListReadableEvents()
+	if err != nil {
+		service.logger.Warn("could not read the event log for the run time", "run_id", runID, "error", err)
+		return
+	}
+	split := SplitRunTime(events, runID)
+	service.logger.Info("run time split", "run_id", runID, "working_ms", split.WorkingMS, "waiting_ms", split.WaitingMS)
 }
 
 // ListEvents returns the events of one run in file order; a blank runID returns every event. It is strict: one line that
@@ -312,23 +344,31 @@ func (service *eventLogService) FindSession(sessionID string) (*types.SessionRec
 }
 
 // prepareEventData returns the data to store: {} for no data, then the data without secrets, or a marker when it is
-// larger than maxEventDataBytes.
+// larger than maxEventDataBytes. A long text event saves its full text once before the event is capped.
 func (service *eventLogService) prepareEventData(event types.Event) json.RawMessage {
 	if len(event.Data) == 0 {
 		return json.RawMessage(emptyEventData)
 	}
-	redactedData := redactedEventData(service.redactor, event)
-	if len(redactedData) > maxEventDataBytes {
-		return json.RawMessage(fmt.Sprintf(truncatedEventDataFormat, len(redactedData)))
+	if preparedData, isLongText := service.prepareLongTextData(event); isLongText {
+		return capEventData(redactedEventData(service.redactor, types.Event{Type: event.Type, Data: preparedData}))
 	}
-	return redactedData
+	return capEventData(redactedEventData(service.redactor, event))
+}
+
+// capEventData replaces data that is larger than maxEventDataBytes by a marker.
+func capEventData(data json.RawMessage) json.RawMessage {
+	if len(data) > maxEventDataBytes {
+		return json.RawMessage(fmt.Sprintf(truncatedEventDataFormat, len(data)))
+	}
+	return data
 }
 
 // redactedEventData removes the secrets from the data of an event and then shortens a long text in it. In the other
 // order half a secret could stay, because a half one is not recognized any more. Data that is no JSON object after that
 // is replaced by a marker: the raw text may still hold the secret.
 func redactedEventData(redactor types.EventRedactor, event types.Event) json.RawMessage {
-	redactedData := []byte(redactor.RedactText(string(event.Data)))
+	withoutText := removeNonSavedText(event.Data)
+	redactedData := []byte(redactor.RedactText(string(withoutText)))
 	if !eventadapters.IsJSONObject(redactedData) {
 		return json.RawMessage(redactionFailedEventData)
 	}

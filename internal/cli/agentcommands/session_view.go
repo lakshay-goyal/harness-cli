@@ -20,6 +20,7 @@ func (model *SessionModel) View() string {
 	}
 	if model.Busy && model.Question == nil {
 		sections = append(sections, renderSpinnerLine(model.styles, model.spinnerFrame, time.Since(model.turnStartedAt), model.Usage.CompletionTokens))
+		sections = append(sections, model.styles.dim.Render(model.statusLineText()))
 	}
 	sections = append(sections, model.inputView())
 	return "\n" + strings.Join(sections, "\n\n")
