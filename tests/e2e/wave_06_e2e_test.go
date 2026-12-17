@@ -177,6 +177,15 @@ func waveSixWriteFixtures(t *testing.T, workingDirectory string) {
 		fixtureFiles[filepath.Join("guard", "mutants", mutantName+".json")] = map[string]any{
 			"schema_version": 1, "node_id": "guard", "name": mutantName, "inputs": inputs}
 	}
+	// Filled guard good example: the new L0-14 rule asks for one, and Python shared cases need its inputs.
+	fixtureFiles[filepath.Join("guard", "cases", "good_example.json")] = map[string]any{
+		"schema_version": 1, "node_id": "guard", "name": "good_example", "origin": "generated",
+		"inputs": map[string]any{
+			"draft": map[string]any{"text": "Fixture post", "link": "https://example.com/post"},
+			"row":   map[string]any{"row_id": "row-1", "text": "Fixture post", "status": "queued", "scheduled_for": "2026-01-01T09:00:00Z"},
+		},
+		"expected": nil,
+	}
 	for fileName, content := range fixtureFiles {
 		encoded, err := json.MarshalIndent(content, "", "  ")
 		if err != nil {

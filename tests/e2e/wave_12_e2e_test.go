@@ -285,7 +285,7 @@ func TestBenchABWithAblationIsNeverShipped(t *testing.T) {
 	workingDirectory := t.TempDir()
 	baselinePath := buildForgeBinary(t, t.TempDir())
 	candidatePath := buildForgeBinary(t, t.TempDir())
-	environment := scriptedWaveEightEnvironment(t, workingDirectory, waveNinePipelineScript())
+	environment := scriptedWaveEightEnvironment(t, workingDirectory, waveNineBenchPipelineScript(t))
 
 	_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "bench", "ab",
 		"--baseline", baselinePath, "--candidate", candidatePath, "--filter", "job-search-agent", "--ablation", "l1-only", "--out", "out")
