@@ -76,3 +76,40 @@ func TestRedactSecretStartsInJSONHidesTheStartOfAValueBeforeAClosingQuote(t *tes
 		})
 	}
 }
+
+// Review R01: the start of a value goes first, then the whole values. A short value inside a long one must not leave
+// the rest of the long one visible.
+func TestHideSecretsHidesStartsBeforeWholeValues(t *testing.T) {
+	testCases := []struct {
+		name           string
+		text           string
+		secretValues   []string
+		expectedOutput string
+	}{
+		{name: "a short value inside the cut start of a long one", text: "key sk-live-51Habcdef", secretValues: []string{"live", "sk-live-51Habcdefghijkl"}, expectedOutput: "key [REDACTED]"},
+		{name: "a value that is the start of another", text: "sk-live and key sk-live-51Habcdef", secretValues: []string{"sk-live", "sk-live-51Habcdefghijkl"}, expectedOutput: "[REDACTED] and key [REDACTED]"},
+		{name: "whole values still hidden", text: "a live b", secretValues: []string{"live"}, expectedOutput: "a [REDACTED] b"},
+		{name: "a start at the end of a line", text: "x sk-live-51Habc\nnext line", secretValues: []string{"sk-live-51Habcdefghijkl"}, expectedOutput: "x [REDACTED]\nnext line"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			output := build.HideSecrets(testCase.text, build.SecretTextsInJSON(testCase.secretValues))
+
+			if output != testCase.expectedOutput {
+				t.Errorf("expected %q, got %q", testCase.expectedOutput, output)
+			}
+		})
+	}
+}
+
+// Review R05: a start that ends in a backslash is left alone, because a cut never lands inside an escape and hiding it
+// could break the JSON around it.
+func TestRedactSecretStartsLeavesAStartThatEndsInABackslash(t *testing.T) {
+	secretTexts := build.SecretTextsInJSON([]string{`abcdef\ghijkl`})
+
+	output := build.RedactSecretStarts(`text abcdef\`, secretTexts)
+
+	if output != `text abcdef\` {
+		t.Errorf("expected the text unchanged, got %q", output)
+	}
+}

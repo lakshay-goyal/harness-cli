@@ -653,6 +653,10 @@ function addAttemptNotes(failure: FailureDetails | undefined, notes: AttemptNote
     return undefined;
   }
   const details: FailureDetails = { ...failure, waitedForApproval: notes.approvalTimedOut, fault };
+  if (fault !== undefined && failure.reason !== "unresolved" && !failure.message.includes(fault.message)) {
+    // A step that wrapped the injected error (cause) hides its text; Forge checks that text, so it is added.
+    details.message = `${failure.message} (caused by: ${fault.message})`;
+  }
   if (notes.nodeFailure === undefined) {
     return details;
   }
@@ -674,12 +678,18 @@ function faultBehindFailure(notes: AttemptNotes, thrown: unknown): FailureFault 
   if (notedFault !== undefined) {
     return notedFault.fault;
   }
-  const unresolvedError = errorChain.find((error) => error instanceof IdempotencyError && error.reason === "unresolved") as IdempotencyError | undefined;
+  const unresolvedError = unresolvedStopOf(thrown);
   if (unresolvedError === undefined) {
     return undefined;
   }
   const timeoutAtWrite = notes.faults.find((noted) => noted.fault.replay === "unsafe" && noted.fault.idempotency_key === unresolvedError.key);
   return timeoutAtWrite !== undefined && timeoutAtWrite.fault.node_id === notes.nodeFailure?.nodeId ? timeoutAtWrite.fault : undefined;
+}
+
+// unresolvedStopOf returns the thrown error when it is the deliberate stop at a write that may already have happened.
+// A wrapped one is not: Forge reads the step's own error, so the stop must be the error itself.
+function unresolvedStopOf(thrown: unknown): IdempotencyError | undefined {
+  return thrown instanceof IdempotencyError && thrown.reason === "unresolved" ? thrown : undefined;
 }
 
 // errorChainOf is the error and every error behind it: the last error of a retry that gave up, and each cause. The
@@ -697,7 +707,7 @@ function errorChainOf(error: unknown): unknown[] {
 // killBehindFailure returns the kill that caused the failure: it hit a write with replay "unsafe", and the restarted fire
 // stopped at that same write on purpose, so that nothing is sent twice (D41). Any other failure after a kill has none.
 function killBehindFailure(killedWrite: FailureFault | undefined, notes: AttemptNotes, thrown: unknown): FailureFault | undefined {
-  const unresolvedError = errorChainOf(thrown).find((error) => error instanceof IdempotencyError && error.reason === "unresolved") as IdempotencyError | undefined;
+  const unresolvedError = unresolvedStopOf(thrown);
   if (killedWrite === undefined || unresolvedError === undefined) {
     return undefined;
   }

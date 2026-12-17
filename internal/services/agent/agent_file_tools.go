@@ -304,7 +304,7 @@ func (toolbox *Toolbox) hideEnvValuesInRecord(realPath string, text string) (str
 	if err != nil {
 		return "", err
 	}
-	return build.RedactSecretValues(text, secretTexts), nil
+	return build.HideSecrets(text, secretTexts), nil
 }
 
 // fileListing collects the entries of list_project_files while the walk runs.
@@ -446,7 +446,7 @@ func (search *projectSearch) searchFile(path string, entry fs.DirEntry) {
 	shownPath := displayPath(search.root.projectPath, path)
 	text := string(content)
 	if isForgeRecord(shownPath) {
-		text = build.RedactSecretValues(text, search.secretTexts)
+		text = build.HideSecrets(text, search.secretTexts)
 	}
 	for index, line := range strings.Split(text, "\n") {
 		if !search.expression.MatchString(line) {

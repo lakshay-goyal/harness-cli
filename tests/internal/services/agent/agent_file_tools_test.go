@@ -432,3 +432,31 @@ func TestFileToolsShowCodeAsItIsAndRefuseRecordsWithoutTheEnvValues(t *testing.T
 		t.Errorf("expected both tools to return the .env error, got %v and %v", readErr, grepErr)
 	}
 }
+
+// Review R01: a record that holds only the start of a value (a text the harness cut) is hidden too, by both tools.
+func TestFileToolsHideTheStartOfAnEnvValueInForgeRecords(t *testing.T) {
+	projectDirectory := t.TempDir()
+	writeProjectFiles(t, projectDirectory, map[string]string{
+		".forge/sim/run-1/ledger.jsonl": `{"payload":"posted sk-live-51Habcdef"}` + "\n",
+	})
+	secretService := &fileToolsFakeSecretService{secretValues: []string{"live", "sk-live-51Habcdefghijkl"}}
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), SecretEnvFileService: secretService, Logger: testutil.DiscardLogger()},
+		types.ToolboxSettings{ProjectDirectory: projectDirectory})
+	testCases := []struct {
+		name      string
+		handler   types.ToolHandler
+		arguments string
+	}{
+		{name: "read the file", handler: toolbox.ReadProjectFile, arguments: `{"path":".forge/sim/run-1/ledger.jsonl"}`},
+		{name: "search the project", handler: toolbox.GrepProject, arguments: `{"pattern":"posted"}`},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			text, err := callFileTool(t, testCase.handler, testCase.arguments)
+
+			if err != nil || strings.Contains(text, "sk-") || strings.Contains(text, "51H") || !strings.Contains(text, "posted [REDACTED]") {
+				t.Errorf("expected the start of the value hidden, got %q (%v)", text, err)
+			}
+		})
+	}
+}

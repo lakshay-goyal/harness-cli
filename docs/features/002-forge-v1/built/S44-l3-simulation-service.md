@@ -60,8 +60,21 @@ returns a run together with an error, the run is printed first and then the sing
   does not trust `fault_injected` alone: a failure is excused only when its `fault` names the failed step and the
   failure's text contains the fault's text. After a kill the rule is stricter (D41): the killed call was a write with
   `replay: unsafe`, and the run stopped at that step with reason `unresolved` and an `IdempotencyError` that names the
-  same key. Excused runs are counted in "An injected fault made 3 more runs fail." The
-  result carries the step of the first problem, so the fix loop knows what to fix.
+  same key. An injected timeout at such a write ends in the same stop and is excused the same way (D57). The stop must be
+  the `IdempotencyError` itself, not an error that wraps it. A step that wrapped an injected 429 or timeout keeps the
+  fault's text in its message ("(caused by: …)"), so Forge can check it. Excused runs are counted in "An injected
+  fault made 3 more runs fail." The result carries the step of the first problem, so the fix loop knows what to fix.
+- With faults off nothing was injected, so no failure is excused, whatever its `fault_injected` label says.
+- `no_lost_items` also compares `summary.json` with the transcript (runs that worked and runs that failed) and, for a
+  schedule, the planned count with the fire times the schedule has in the window. A webhook or manual trigger is not
+  compared.
+- A default window (no `--window`, no window from the agent) that holds no planned run starts one minute before the next
+  planned run, up to 9 years ahead, and keeps its length (D58). The run's `window` then reads "7d from 2026-12-15 08:59"
+  in the workflow's zone, and a note says why. A window the user chose stays as given; its "0 of 0 runs" message says to
+  use a longer window.
+- Every place that shows `.env` values to a file, the screen or a model uses `build.HideSecrets`: first the start of a
+  value that a cut left at the end of a text, line or JSON string (6 or more characters), then the whole values. Rare
+  gaps: a cut right after a backslash, inside an emoji, or a different Unicode form.
 - `BuildFaultPlan` keeps the first of two or more runs free of faults (`from_fire: 2`; a kill aimed at run 1 moves to
   run 2). A window with exactly one run gets only the kill, because a 429 or a timeout is retried only when its step has
   a `retry` block. That kill has `skip_unsafe_writes`, because a run killed at a write with `replay: unsafe` (the
