@@ -15,7 +15,9 @@ const rootDirectoryPath = "."
 // isolated and nothing to clean up. Every key is a clean path (see cleanPath).
 type MemoryFileStore struct {
 	mutex sync.Mutex
-	files map[string][]byte
+	// changeMutex is the lock of WithLock. It is another one, because the action reads and writes files itself.
+	changeMutex sync.Mutex
+	files       map[string][]byte
 }
 
 // NewMemoryFileStore creates an empty in-memory FileStore.
@@ -73,6 +75,20 @@ func (store *MemoryFileStore) ReadLastLine(relativePath string) ([]byte, error) 
 		return nil, fs.ErrNotExist
 	}
 	return append([]byte(nil), lastLineOf(data)...), nil
+}
+
+// EndsWithLineBreak reports whether the next line can start at the end of the file.
+func (store *MemoryFileStore) EndsWithLineBreak(relativePath string) (bool, error) {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+	return nextLineCanStart(store.files[cleanPath(relativePath)]), nil
+}
+
+// WithLock runs the action while no other one runs on this store.
+func (store *MemoryFileStore) WithLock(action func() error) error {
+	store.changeMutex.Lock()
+	defer store.changeMutex.Unlock()
+	return action()
 }
 
 // AppendFile adds a copy of data to the end of the file, creating the file when missing.

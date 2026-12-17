@@ -794,7 +794,7 @@ func (service *gapService) startResearchForGapAnalysis(ctx context.Context) erro
 // crash resume (one more attempt and a "resuming" warning) on a healthy run (branch review B13).
 func startResearchUnlessRunning(phaseService types.PhaseService, state *sharedmodels.ProjectState) error {
 	if state != nil && state.Phases[sharedmodels.PhaseResearch].Status == sharedmodels.PhaseStatusRunning {
-		return nil
+		return phaseService.ContinuePhase(sharedmodels.PhaseResearch)
 	}
 	return phaseService.StartPhase(sharedmodels.PhaseResearch)
 }

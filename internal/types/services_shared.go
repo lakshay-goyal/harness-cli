@@ -2,6 +2,7 @@ package types
 
 import (
 	"context"
+	"time"
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
@@ -40,6 +41,9 @@ type PhaseService interface {
 	CurrentState() (*sharedmodels.ProjectState, error)
 	// StartPhase starts a phase, or resumes it when it is already running.
 	StartPhase(phase sharedmodels.ProjectPhase) error
+	// ContinuePhase tells that a running phase goes on, for example in a later Forge process. The saved state stays as
+	// it is; the events get a phase_started when the last command ended the phase with a cancel or a failure.
+	ContinuePhase(phase sharedmodels.ProjectPhase) error
 	// RecordGate saves one gate decision for a running phase.
 	RecordGate(gate sharedmodels.GateRecord) error
 	// CompletePhase marks a running phase passed once its gate is approved for this run.
@@ -67,6 +71,12 @@ type PhaseRunReporter interface {
 	// EndRun tells how a command or a tool call ended. A phase it started and left open is reported as cancelled or
 	// failed. A phase that waits for the user stays open.
 	EndRun(ctx context.Context, runError error)
+	// KeepPhaseOpen is called before a phase is tried several times. Until EndKeptPhase, a failed try saves the state as
+	// always, but the phase does not end in the events.
+	KeepPhaseOpen(phase sharedmodels.ProjectPhase)
+	// EndKeptPhase is called after the last try and sends its failed end. After a pass there is nothing left to send,
+	// and after a cancel EndRun ends the phase.
+	EndKeptPhase(ctx context.Context)
 	// AddCandidate makes the next EndRun also end the phases of a candidate project, which keeps its own event log.
 	AddCandidate(candidate PhaseRunReporter)
 }
@@ -171,10 +181,24 @@ type ToolGateService interface {
 type EventLogService interface {
 	EventSink
 	EventAppender
+	OpenPhaseFinder
 	// ListEvents returns the events of one run in file order (every event when runID is blank).
 	ListEvents(runID string) ([]Event, error)
 	// FindSession returns the saved record of one agent session.
 	FindSession(sessionID string) (*SessionRecord, error)
+}
+
+// OpenPhase is a phase that has a phase_started event without its phase_finished event.
+type OpenPhase struct {
+	Phase     string
+	StartedAt time.Time
+}
+
+// OpenPhaseFinder tells which phases are open. The saved event log answers, so a phase that an earlier Forge process
+// started is found too.
+type OpenPhaseFinder interface {
+	// FindOpenPhases returns the open phases in the order they started. A log that cannot be read has none.
+	FindOpenPhases() []OpenPhase
 }
 
 // EventAppender stores an event of a run that another program recorded. It counts no session and no cost.

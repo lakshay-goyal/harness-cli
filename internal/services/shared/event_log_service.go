@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io/fs"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -49,8 +50,8 @@ type eventLogService struct {
 	// emitMutex lets one Emit or AppendEvent run at a time, because research workers emit in parallel (ADR 0005). It guards the
 	// three fields below, the order of the lines in the file, and the session and cost records.
 	emitMutex    sync.Mutex
-	lastSequence int64                // the seq of the event written last
-	currentPhase string               // the phase that runs now, "" between phases
+	lastSequence int64                // the seq of the event this process wrote last
+	currentPhase string               // the phase that is open now, "" between phases
 	runStartedAt map[string]time.Time // run id to the time of the run's first event
 }
 
@@ -91,19 +92,27 @@ func (service *eventLogService) Emit(event types.Event) error {
 	defer service.emitMutex.Unlock()
 
 	// 3. Store it as one line. The log is the record of what happened, so it is written first.
-	if err := service.storeEvent(event); err != nil {
-		return err
+	saveError := service.storeEvent(event)
+
+	// 4. A Codex call has no cost, so its calls and tokens are counted, also when the line could not be written: the
+	//    call did happen, and no caller sends the event again.
+	if event.Type == eventadapters.EventTypeModelCall {
+		return firstError(saveError, service.recordCodexUsage(event))
+	}
+	if saveError != nil || event.Type != eventadapters.EventTypeRunFinished {
+		return saveError
 	}
 
-	// 4. A finished run has a session record and a cost. A Codex call has no cost, so its calls and tokens are counted.
-	switch event.Type {
-	case eventadapters.EventTypeRunFinished:
-		return service.recordFinishedRun(event.RunID, finishedRun)
-	case eventadapters.EventTypeModelCall:
-		return service.recordCodexUsage(event)
-	default:
-		return nil
+	// 5. A finished run has a session record and a cost.
+	return service.recordFinishedRun(event.RunID, finishedRun)
+}
+
+// firstError returns the first of two errors that is not nil. The event log has logged both.
+func firstError(first error, second error) error {
+	if first != nil {
+		return first
 	}
+	return second
 }
 
 // AppendEvent stores one event of a run that another program already recorded, such as an agent eval in its sandbox.
@@ -120,15 +129,14 @@ func (service *eventLogService) AppendEvent(event types.Event) error {
 // storeEvent adds the version, the times, the phase and the number, redacts and caps the data, and appends the line.
 // The caller holds emitMutex.
 func (service *eventLogService) storeEvent(event types.Event) error {
-	phase := service.phaseOfEvent(event)
-	event.Data = service.prepareEventData(event.Data)
+	event.Seq = service.nextSequence()
+	event.Phase = service.phaseOfEvent(event)
+	event.Data = service.prepareEventData(event)
 	event.SchemaVersion = eventadapters.CurrentEventSchemaVersion
 	if event.At.IsZero() {
 		event.At = service.currentTime()
 	}
 	event.ElapsedMS = service.elapsedSinceRunStart(event)
-	event.Phase = phase
-	event.Seq = service.nextSequence()
 
 	if err := service.eventRepository.AppendEvent(event); err != nil {
 		service.logger.Error("appending an event failed", "run_id", event.RunID, "type", event.Type, "error", err)
@@ -139,13 +147,54 @@ func (service *eventLogService) storeEvent(event types.Event) error {
 }
 
 // nextSequence returns the number of the next event. The log is asked every time, because another Forge process may
-// have written to it. When it cannot be read, the numbers go on from the last event of this process.
+// have written to it. When it did, it may also have started or ended a phase, so the open phase is read again. When the
+// log cannot be read, the numbers and the phase go on from the last event of this process.
 func (service *eventLogService) nextSequence() int64 {
 	savedSequence, err := service.eventRepository.FindLastSequence()
 	if err != nil {
 		service.logger.Warn("could not read the number of the last event", "error", err)
+		return service.lastSequence + 1
+	}
+	if savedSequence != service.lastSequence {
+		service.currentPhase = lastOpenPhase(service.FindOpenPhases())
 	}
 	return max(savedSequence, service.lastSequence) + 1
+}
+
+// FindOpenPhases returns the phases that started and did not end, in the order they started.
+func (service *eventLogService) FindOpenPhases() []types.OpenPhase {
+	events, err := service.eventRepository.ListReadableEvents()
+	if err != nil {
+		service.logger.Warn("could not read the open phases from the event log", "error", err)
+		return []types.OpenPhase{}
+	}
+	return openPhasesOf(events)
+}
+
+// openPhasesOf returns the phases that have a phase_started without a later phase_finished. A phase that started twice
+// counts from its first start.
+func openPhasesOf(events []types.Event) []types.OpenPhase {
+	openPhases := []types.OpenPhase{}
+	for _, event := range events {
+		isSamePhase := func(openPhase types.OpenPhase) bool { return openPhase.Phase == event.Phase }
+		switch event.Type {
+		case eventadapters.EventTypePhaseStarted:
+			if !slices.ContainsFunc(openPhases, isSamePhase) {
+				openPhases = append(openPhases, types.OpenPhase{Phase: event.Phase, StartedAt: event.At})
+			}
+		case eventadapters.EventTypePhaseFinished:
+			openPhases = slices.DeleteFunc(openPhases, isSamePhase)
+		}
+	}
+	return openPhases
+}
+
+// lastOpenPhase returns the name of the phase that started last, or "" when none is open.
+func lastOpenPhase(openPhases []types.OpenPhase) string {
+	if len(openPhases) == 0 {
+		return ""
+	}
+	return openPhases[len(openPhases)-1].Phase
 }
 
 // phaseOfEvent returns the phase an event belongs to. A phase_started or phase_finished event also changes which
@@ -257,20 +306,29 @@ func (service *eventLogService) FindSession(sessionID string) (*types.SessionRec
 	return record, nil
 }
 
-// prepareEventData returns the data to store: {} for no data, then the redacted data, or a
-// marker when redaction broke the JSON or the data is larger than maxEventDataBytes.
-func (service *eventLogService) prepareEventData(data json.RawMessage) json.RawMessage {
-	if len(data) == 0 {
+// prepareEventData returns the data to store: {} for no data, then the data without secrets, or a marker when it is
+// larger than maxEventDataBytes.
+func (service *eventLogService) prepareEventData(event types.Event) json.RawMessage {
+	if len(event.Data) == 0 {
 		return json.RawMessage(emptyEventData)
 	}
-
-	redactedData := []byte(service.redactor.RedactText(string(data)))
-	if !eventadapters.IsJSONObject(redactedData) {
-		// Never store the raw text: it may still hold the secret the redactor tried to remove.
-		return json.RawMessage(redactionFailedEventData)
-	}
+	redactedData := redactedEventData(service.redactor, event)
 	if len(redactedData) > maxEventDataBytes {
 		return json.RawMessage(fmt.Sprintf(truncatedEventDataFormat, len(redactedData)))
+	}
+	return redactedData
+}
+
+// redactedEventData removes the secrets from the data of an event and then shortens a long text in it. In the other
+// order half a secret could stay, because a half one is not recognized any more. Data that is no JSON object after that
+// is replaced by a marker: the raw text may still hold the secret.
+func redactedEventData(redactor types.EventRedactor, event types.Event) json.RawMessage {
+	redactedData := []byte(redactor.RedactText(string(event.Data)))
+	if !eventadapters.IsJSONObject(redactedData) {
+		return json.RawMessage(redactionFailedEventData)
+	}
+	if event.Type == eventadapters.EventTypeRepair {
+		return eventadapters.ShortenRepairCause(redactedData)
 	}
 	return redactedData
 }

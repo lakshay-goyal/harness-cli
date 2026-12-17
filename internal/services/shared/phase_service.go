@@ -83,6 +83,16 @@ func (service *phaseService) StartPhase(phase sharedmodels.ProjectPhase) error {
 	return service.saveState(state, now)
 }
 
+// ContinuePhase checks that the phase is running and changes nothing. Only the events tell that it goes on
+// (NewEventEmittingPhaseService).
+func (service *phaseService) ContinuePhase(phase sharedmodels.ProjectPhase) error {
+	state, err := service.loadExistingState()
+	if err != nil {
+		return err
+	}
+	return guardPhaseRunning(state, phase)
+}
+
 // RecordGate saves a gate decision. The service stamps the time itself; the caller's time is ignored.
 func (service *phaseService) RecordGate(gate sharedmodels.GateRecord) error {
 	// 1. Check the gate, the decision and who decided.

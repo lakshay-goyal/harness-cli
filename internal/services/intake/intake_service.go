@@ -1368,16 +1368,22 @@ func (service *intakeService) loadIntakeRecipe(intent *intakemodels.IntentContra
 	return service.dependencies.RecipeService.GetRecipe(intent.RecipeID)
 }
 
-// passIntentSignedGate starts intake when it is not running, records the approved gate and completes the phase.
-func (service *intakeService) passIntentSignedGate(contentHash string) error {
+// makeSureIntakeIsRunning starts intake, or goes on with it when the draft was written in this or an earlier process.
+func (service *intakeService) makeSureIntakeIsRunning() error {
 	state, err := service.dependencies.PhaseService.CurrentState()
 	if err != nil {
 		return err
 	}
-	if state.Phases[sharedmodels.PhaseIntake].Status != sharedmodels.PhaseStatusRunning {
-		if err := service.dependencies.PhaseService.StartPhase(sharedmodels.PhaseIntake); err != nil {
-			return err
-		}
+	if state.Phases[sharedmodels.PhaseIntake].Status == sharedmodels.PhaseStatusRunning {
+		return service.dependencies.PhaseService.ContinuePhase(sharedmodels.PhaseIntake)
+	}
+	return service.dependencies.PhaseService.StartPhase(sharedmodels.PhaseIntake)
+}
+
+// passIntentSignedGate makes sure intake runs, records the approved gate and completes the phase.
+func (service *intakeService) passIntentSignedGate(contentHash string) error {
+	if err := service.makeSureIntakeIsRunning(); err != nil {
+		return err
 	}
 	gate := sharedmodels.GateRecord{
 		Gate:      sharedmodels.GateIntentSigned,

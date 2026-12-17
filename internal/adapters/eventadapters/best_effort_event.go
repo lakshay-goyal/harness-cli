@@ -1,6 +1,7 @@
 package eventadapters
 
 import (
+	"encoding/json"
 	"time"
 
 	"harness_cli/internal/types"
@@ -26,12 +27,27 @@ func EmitPayload(sink types.EventSink, runID string, eventType string, payload a
 const maxRepairCauseRunes = 200
 
 // EmitRepair says that the agent is asked to repair its work: what is wrong and which repair this is, 1 for the first.
+// It sends the whole cause. The event log removes the secrets first and then calls ShortenRepairCause (D102).
 func EmitRepair(sink types.EventSink, runID string, cause string, attempt int) {
-	causeRunes := []rune(cause)
-	if len(causeRunes) > maxRepairCauseRunes {
-		cause = string(causeRunes[:maxRepairCauseRunes]) + "…"
-	}
 	EmitBestEffort(sink, runID, EventTypeRepair, types.RepairData{Cause: cause, Attempt: attempt})
+}
+
+// ShortenRepairCause cuts a long cause in the data of a repair event. Data that is not a repair comes back as it is.
+func ShortenRepairCause(data json.RawMessage) json.RawMessage {
+	var repair types.RepairData
+	if err := json.Unmarshal(data, &repair); err != nil {
+		return data
+	}
+	causeRunes := []rune(repair.Cause)
+	if len(causeRunes) <= maxRepairCauseRunes {
+		return data
+	}
+	repair.Cause = string(causeRunes[:maxRepairCauseRunes]) + "…"
+	shortened, err := json.Marshal(repair)
+	if err != nil {
+		return data
+	}
+	return shortened
 }
 
 // ModelCall is what one finished call of a judge or a helper model looked like.

@@ -144,6 +144,9 @@ func (phase *execFakePhaseService) AddCodexUsage(tokens int) error {
 	return errExecTestNotUsedError
 }
 
+// ContinuePhase changes nothing, like the real one.
+func (*execFakePhaseService) ContinuePhase(sharedmodels.ProjectPhase) error { return nil }
+
 // CancelPhase is the same as BlockPhase: both stop the phase with a reason.
 func (phase *execFakePhaseService) CancelPhase(phaseToCancel sharedmodels.ProjectPhase, reason string) error {
 	return phase.BlockPhase(phaseToCancel, reason)

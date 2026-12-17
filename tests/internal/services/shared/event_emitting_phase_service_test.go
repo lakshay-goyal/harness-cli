@@ -3,6 +3,7 @@ package shared_test
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -41,12 +42,45 @@ func (inner *phaseEventsInnerService) BlockPhase(phase sharedmodels.ProjectPhase
 	return inner.blockError
 }
 
+// ContinuePhase records the call: the running phase stays as it is.
+func (inner *phaseEventsInnerService) ContinuePhase(phase sharedmodels.ProjectPhase) error {
+	inner.calls = append(inner.calls, "continue "+string(phase))
+	return nil
+}
+
+// phaseEventsLog is the event log's stand-in: it passes every event to the recording sink and knows which phases are
+// open, like the saved log.
+type phaseEventsLog struct {
+	sink       *testutil.RecordingEventSink
+	clock      func() time.Time
+	openPhases []types.OpenPhase
+}
+
+func (log *phaseEventsLog) Emit(event types.Event) error {
+	if err := log.sink.Emit(event); err != nil {
+		return err
+	}
+	var data types.PhaseStartedData
+	if err := json.Unmarshal(event.Data, &data); err != nil {
+		return err
+	}
+	if event.Type == eventadapters.EventTypePhaseStarted {
+		log.openPhases = append(log.openPhases, types.OpenPhase{Phase: data.Phase, StartedAt: log.clock()})
+		return nil
+	}
+	log.openPhases = slices.DeleteFunc(log.openPhases, func(open types.OpenPhase) bool { return open.Phase == data.Phase })
+	return nil
+}
+
+func (log *phaseEventsLog) FindOpenPhases() []types.OpenPhase { return slices.Clone(log.openPhases) }
+
 // newPhaseEventsFixture returns the decorator, its inner fake, the events it sends and the clock.
 func newPhaseEventsFixture() (types.PhaseService, *phaseEventsInnerService, *testutil.RecordingEventSink, *steppingClock) {
 	inner := &phaseEventsInnerService{}
 	sink := &testutil.RecordingEventSink{}
 	clock := newSteppingClock(0)
-	decorated := shared.NewEventEmittingPhaseService(inner, sink, func() string { return testRunID }, clock.now)
+	log := &phaseEventsLog{sink: sink, clock: clock.now}
+	decorated := shared.NewEventEmittingPhaseService(inner, log, log, func() string { return testRunID }, clock.now)
 	return decorated, inner, sink, clock
 }
 
@@ -144,7 +178,7 @@ func TestPhaseServiceReturnsInnerErrorsUnchangedAndEmitsNothingForAFailedStart(t
 func TestPhaseServiceIgnoresAFailingSink(t *testing.T) {
 	inner := &phaseEventsInnerService{}
 	sink := &testutil.RecordingEventSink{FailOnCall: 1}
-	decorated := shared.NewEventEmittingPhaseService(inner, sink, func() string { return testRunID }, testutil.FixedClock())
+	decorated := shared.NewEventEmittingPhaseService(inner, sink, &phaseEventsLog{sink: sink}, func() string { return testRunID }, testutil.FixedClock())
 
 	err := decorated.StartPhase(sharedmodels.PhaseResearch)
 
