@@ -735,6 +735,15 @@ func (service *verifyService) buildVerifyReport(run *verifyRun) *verifymodels.Ve
 		CreatedAt:       service.dependencies.Clock().UTC(),
 		JudgeFellBack:   run.judgeFellBack || anyNodeJudgeFellBack(run.layers[verifymodels.LayerL1]),
 	}
+	if program, productError := shared.ProductProgramFor(run.intent.Target); productError == nil {
+		testedFolder := program.TestedFolder
+		if program.Status == shared.TestStatusConverted {
+			// Until slices 19 to 22 finish these frameworks, verify keeps testing today's TypeScript product.
+			testedFolder = "src"
+		}
+		report.TestedFolder, report.TestStatus = testedFolder, program.Status
+		run.runNotes = append(run.runNotes, "tested folder: "+testedFolder+" ("+program.Status+")")
+	}
 	if service.dependencies.HTMLWriter == nil {
 		run.runNotes = append(run.runNotes, verifyNoHTMLWriterNote)
 	}

@@ -1264,7 +1264,8 @@ func addEvalServices(application *App, builtRepositories RepositorySet, projectD
 		builtRepositories.intentRepository, builtRepositories.researchRepository, builtRepositories.evalRepository,
 		evalSetGenerator, application.NodeRunner, application.JudgeAdapter,
 		types.LLMEvalSettings{ProjectDirectory: projectDirectory, ForgeDirectory: forgeDirectory,
-			CredentialsDirectory: application.CredentialsDirectory, GoldenCaseModel: BuilderModelName(application.LoginModel)},
+			CredentialsDirectory: application.CredentialsDirectory, GoldenCaseModel: BuilderModelName(application.LoginModel),
+			ProductEnvironmentChecker: application.ProductEnvironmentService},
 		application.Logger, application.CurrentTime, application.promptContext())
 	application.TrajectoryEvalService = verify.NewTrajectoryEvalService(application.SpecService,
 		builtRepositories.intentRepository, verify.NewEventLogTrajectorySource(builtRepositories.eventRepository, application.SpecService),
@@ -1278,7 +1279,8 @@ func addSimulationService(application *App, builtRepositories RepositorySet, pro
 		IntentService: application.IntentService, SimulationRepository: builtRepositories.simulationRepository,
 		NodeRunner: application.NodeRunner, SecretEnvFileService: application.SecretEnvFileService,
 		EventSink: application.EventLogService, EventRunID: application.eventRunID,
-		FrameworkChangeService: application.FrameworkChangeService,
+		FrameworkChangeService:    application.FrameworkChangeService,
+		ProductEnvironmentChecker: application.ProductEnvironmentService,
 	}, types.SimulationSettings{ProjectDirectory: projectDirectory, StateDirectory: forgeDirectory,
 		RandomSource: rand.Reader, NodeCommand: application.NodeConfig.Command}, application.Logger, application.CurrentTime)
 }
@@ -1294,13 +1296,15 @@ func addWaveSixServices(application *App, builtRepositories RepositorySet, forge
 
 // addBuildService builds the node-by-node build orchestrator (S46) and its framework export step (D1671).
 func addBuildService(application *App, builtRepositories RepositorySet, projectDirectory string) {
-	buildSettings := types.BuildSettings{ProjectDirectory: projectDirectory, RandomSource: rand.Reader}
+	buildSettings := types.BuildSettings{ProjectDirectory: projectDirectory, RandomSource: rand.Reader,
+		PythonCheckEnvironment: application.PythonConfig.CheckEnvironment}
 	exportService := build.NewFrameworkExportService(types.FrameworkExportDependencies{
 		CompileService: application.CompileService, ProfileService: application.ProfileService,
 		CoreAdapter: application.CoreAdapter, EventSink: application.EventLogService,
 		ProjectFileStore: application.ProjectFileStore, PhaseService: application.PhaseService,
 	}, buildSettings, application.Logger, application.CurrentTime)
-	application.BuildService = build.NewBuildService(types.BuildDependencies{
+	pythonRunner := processadapters.NewNodeRunner(application.PythonConfig.Command, application.ProcessRunner, application.CurrentTime)
+	buildDependencies := types.BuildDependencies{
 		PhaseService: application.PhaseService, SpecService: application.SpecService,
 		IntentService: application.IntentService, ProfileService: application.ProfileService,
 		CompileService: application.CompileService, TestGenerationService: application.TestGenerationService,
@@ -1309,7 +1313,11 @@ func addBuildService(application *App, builtRepositories RepositorySet, projectD
 		DeploymentRepository: builtRepositories.deploymentRepository, ExportService: exportService,
 		SecretEnvFileService:      application.SecretEnvFileService,
 		ProductEnvironmentService: application.ProductEnvironmentService,
-	}, buildSettings, application.Logger, application.CurrentTime)
+		PythonRunner:              pythonRunner,
+		NodeRunner:                application.NodeRunner,
+	}
+	buildDependencies.BuildStrategies = build.NewBuildStrategies(buildDependencies, buildSettings, application.Logger, application.CurrentTime)
+	application.BuildService = build.NewBuildService(buildDependencies, buildSettings, application.Logger, application.CurrentTime)
 }
 
 // addVerificationHelpers builds traceability (S47), the holistic judge (S48) and spec diff (S52).

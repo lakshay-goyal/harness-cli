@@ -71,10 +71,20 @@ func pythonSignedProjectWithScript(t *testing.T, framework string, scriptJSON st
 	return workingDirectory, environment
 }
 
-// pythonPortBodies are the Python ports the scripted builder answers with, one per body node of the x-posting spec.
+// pythonPortBodies are the Python bodies the scripted builder answers for plain Python and legacy ports,
+// one per body node of the x-posting spec. The guard catches the three known-bad mutants of the design.
 var pythonPortBodies = map[string]string{
 	"draft": "def build_prompt(prompt_text, inputs):\n    return prompt_text\n",
-	"guard": "def body(inputs, context):\n    return {\"passed\": True, \"failures\": []}\n",
+	"guard": "def body(inputs, context):\n" +
+		"    draft = inputs.get(\"draft\") or {}\n" +
+		"    row = inputs.get(\"row\") or {}\n" +
+		"    text = str(draft.get(\"text\", \"\"))\n" +
+		"    link = str(draft.get(\"link\", \"\"))\n" +
+		"    failures = []\n" +
+		"    if row.get(\"status\") == \"posted\":\n        failures.append(\"no_duplicate_last_30d\")\n" +
+		"    if \".invalid\" in link:\n        failures.append(\"links_resolve_200\")\n" +
+		"    if \"banned\" in text.lower():\n        failures.append(\"banned_terms\")\n" +
+		"    return {\"passed\": len(failures) == 0, \"failures\": failures}\n",
 }
 
 // pythonBuildScript is the wave 6 script plus one port per body node. Every builder entry can be used once, so a build
@@ -88,10 +98,20 @@ func pythonBuildScript(t *testing.T) string {
 	}
 	coreEntries := script["core"].([]any)
 	for _, node := range waveSixBodyNodes {
+		directPrompt := ""
+		if node.kind == "llm" {
+			directPrompt = "Write one post of at most 280 characters in the brand voice.\n"
+		}
 		entry := waveFiveCoreEntry("builder", fmt.Sprintf("Port the verified TypeScript body of workflow node %q", node.id), "ported",
-			"sess-port-"+node.id, map[string]any{"node_id": node.id, "body_py": pythonPortBodies[node.id], "notes": "e2e fixture"})
+			"sess-port-"+node.id, map[string]any{
+				"node_id": node.id, "body_py": pythonPortBodies[node.id], "prompt_md": directPrompt, "notes": "e2e fixture"})
 		entry["max_uses"] = 1
 		coreEntries = append(coreEntries, entry)
+		directEntry := waveFiveCoreEntry("builder", fmt.Sprintf("Write the body of workflow node %q (kind %s) in Python", node.id, node.kind),
+			"body written", "sess-direct-"+node.id, map[string]any{
+				"node_id": node.id, "body_py": pythonPortBodies[node.id], "prompt_md": directPrompt, "notes": "e2e fixture"})
+		directEntry["max_uses"] = 1
+		coreEntries = append(coreEntries, directEntry)
 	}
 	script["core"] = coreEntries
 	encoded, err := json.Marshal(script)
@@ -325,5 +345,43 @@ func TestBuildForPlainPythonWithPackagesWithoutTheYesStaysOpen(t *testing.T) {
 	}
 	if waveSixGateIsApproved(t, workingDirectory, environment, "build_compiled") {
 		t.Errorf("the gate must stay open")
+	}
+}
+
+// Slice 17 blocker: a plain Python product's simulate run goes through main.py --simulate and writes a summary the
+// Go simulation service accepts.
+func TestSimulatePlainPythonProductRunsThroughMainPy(t *testing.T) {
+	waveSixRequireNode(t)
+	fakeBin := pythonFakeInstaller(t)
+	workingDirectory, environment := pythonSignedProjectWithScript(t, "python", pythonBuildScript(t))
+	environment = append(environment, "PATH="+fakeBin)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "gaps")
+	gapsAnswers := waveFiveWriteAnswers(t, workingDirectory, "gaps_answers.json", waveFiveGapsAdoptAnswers)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "gaps", "decide", "--answers", gapsAnswers)
+	designAnswers := waveFiveWriteAnswers(t, workingDirectory, "design_answers.json", waveFiveDesignPickBAnswers)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--answers", designAnswers)
+	waveSixWriteFixtures(t, workingDirectory)
+	pythonWriteConfig(t, workingDirectory, `{"schema_version":1,"framework":"python","answers":[],"decisions":[{"id":"python_environment.python","values":["yes"]}]}`)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "build")
+	waveSixSeedVerifyPassed(t, workingDirectory)
+
+	_, runID := waveSixSimulate(t, workingDirectory, environment)
+
+	summaryBytes, err := os.ReadFile(filepath.Join(workingDirectory, ".forge", "sim", runID, "summary.json"))
+	if err != nil {
+		t.Fatalf("summary.json was not written by main.py --simulate: %v", err)
+	}
+	var summary struct {
+		Status string `json:"status"`
+		Fires  struct {
+			Planned   int `json:"planned"`
+			Succeeded int `json:"succeeded"`
+		} `json:"fires"`
+	}
+	if err := json.Unmarshal(summaryBytes, &summary); err != nil {
+		t.Fatalf("summary.json is not JSON: %v", err)
+	}
+	if summary.Status != "completed" || summary.Fires.Planned == 0 || summary.Fires.Succeeded != summary.Fires.Planned {
+		t.Errorf("summary = %+v; want completed with every planned fire succeeded", summary)
 	}
 }

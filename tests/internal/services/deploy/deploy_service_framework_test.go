@@ -12,6 +12,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
 )
@@ -212,4 +213,43 @@ func TestSchedulerSearchPathNamesAFolderOnce(t *testing.T) {
 			}
 		})
 	}
+}
+
+// T5/MAJOR S01-109: an unknown framework refuses a live run with its typed error and never falls back to node src/main.ts.
+func TestStartRunRefusesAnUnknownFrameworkWithoutFallingBackToTypeScript(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	deployment := fixture.canaryDeployment(t)
+	deployment.Framework = "cobol"
+	fixture.writeDeployment(t, deployment)
+	fixture.clock.now = deployTestMonday
+	deployService := fixture.build()
+
+	_, err := deployService.StartRun(context.Background(), true)
+
+	var unknownFramework *sharederrors.ErrUnknownFramework
+	if !errors.As(err, &unknownFramework) {
+		t.Fatalf("expected ErrUnknownFramework, got %v", err)
+	}
+	if len(fixture.nodeRunner.requests) != 0 || len(fixture.pythonRunner.requests) != 0 {
+		t.Errorf("expected no program started on an unknown framework, got %d node and %d python requests", len(fixture.nodeRunner.requests), len(fixture.pythonRunner.requests))
+	}
+}
+
+// F7: legacy n8n live runs start node src/main.ts, so deploy requires that file until slice 19.
+func TestDeployRefusesLegacyN8nWithoutCompiledProject(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	deployPickFramework(t, fixture, "n8n", "workflow.json")
+	if err := fixture.projectStore.DeleteFile(verifymodels.CompiledEntryFile); err != nil {
+		t.Fatalf("could not delete src/main.ts: %v", err)
+	}
+	deployService := fixture.build()
+
+	_, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
+
+	var compiledError *deployerrors.ErrCompiledWorkflowNotFound
+	if !errors.As(err, &compiledError) {
+		t.Fatalf("expected ErrCompiledWorkflowNotFound for legacy n8n, got %v", err)
+	}
+	deployRequireExitCode(t, err, sharederrors.ExitCodeNotFound)
+	deployRequireNothingInstalled(t, fixture)
 }

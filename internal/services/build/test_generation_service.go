@@ -611,6 +611,11 @@ func caseFixtureStub(nodeID string, name string) types.FixtureStub {
 	return types.FixtureStub{Content: IndentedStubJSON(caseFixtureStubFile{SchemaVersion: nodeTestPlanSchemaVersion, NodeID: nodeID, Name: name})}
 }
 
+// mutantFixtureStub returns the mutant stub of one node and name (its path is set by the caller).
+func mutantFixtureStub(nodeID string, name string) types.FixtureStub {
+	return types.FixtureStub{Content: IndentedStubJSON(mutantFixtureStubFile{SchemaVersion: nodeTestPlanSchemaVersion, NodeID: nodeID, Name: name})}
+}
+
 // IndentedStubJSON writes a stub as two-space JSON with a trailing newline. A stub holds only ids, names and
 // nulls, which always encode. If encoding ever failed, the stub would be "null": the case or mutant test then fails
 // naming the file because inputs is not a JSON object (R14, R16), so the failure stays visible in L1 (fail closed).

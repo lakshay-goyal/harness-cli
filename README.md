@@ -55,6 +55,10 @@ python3 -m venv .venv
 The setup check then checks Python 3.11 or newer, that `sidecars/python/.venv` exists, and the helper's hello
 answer. For tests only, `FORGE_CORE=scripted` skips the helper items.
 
+Forge builds TypeScript and plain Python directly, with three runtime families and shared test cases (see
+[ADR 0011](docs/decisions/0011-build-directly-for-each-framework.md)). CrewAI, LangGraph, n8n and Agent SDK keep the
+earlier TypeScript-first path until slices 19 to 22 land, and their results say "converted, not tested".
+
 The agent runs the pipeline (intake, research, design, lint, build, verify, simulate, acceptance, report) as tools,
 shows its reasoning and every tool call, and stops when it needs you: a question, or credentials to fill in `.env`
 (type "continue" when done). See [feature 007](docs/features/007-forge-agent-session/README.md).

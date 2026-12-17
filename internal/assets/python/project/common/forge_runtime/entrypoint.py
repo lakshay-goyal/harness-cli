@@ -1,4 +1,4 @@
-"""What main.py runs: --check and --run-once, with the same output lines and exit codes as `node src/main.ts`.
+"""What main.py runs: --check, --test, --proof, --eval-node, --simulate and --run-once.
 
 --check    prints {"check":"ok","framework":...,"nodes":N,"spec_hash":...,"framework_available":true|false}, exit 0;
            crewai and langgraph add "framework_version", the installed version ("" when not installed)
@@ -20,7 +20,7 @@ from .node_context import RunOptions
 from .tracing import run_record_path, run_trace_path, write_run_record
 from .workflow import check_workflow, load_node_bodies, load_workflow, require_prompt_files
 
-USAGE_TEXT = "usage: python3 main.py --check | --run-once [--run-id <id>]"
+USAGE_TEXT = "usage: python3 main.py --check | --test [--test-node <id>] | --proof <case> | --eval-node <id> --case <file> | --simulate --window <n>h|<n>d | --run-once [--run-id <id>]"
 DEFAULT_STATE_FOLDER = ".forge"
 EXIT_SUCCEEDED = 0
 EXIT_FAILED = 1
@@ -35,6 +35,33 @@ def main(arguments, project_directory, orchestrator):
         if mode == "--check":
             print(compact_json(check_project(project_directory, orchestrator)), flush=True)
             return EXIT_SUCCEEDED
+        if mode == "--test" or mode == "--test-node":
+            from .node_cases import run_shared_cases
+            node_ids, valid = read_test_node_ids(mode, arguments[1:])
+            if not valid:
+                sys.stderr.write(USAGE_TEXT + "\n")
+                return EXIT_USAGE
+            line, failures = run_shared_cases(project_directory, orchestrator, node_ids)
+            print(compact_json(line), flush=True)
+            if failures:
+                for failure in failures:
+                    sys.stderr.write(failure + "\n")
+                return EXIT_FAILED
+            return EXIT_SUCCEEDED
+        if mode == "--proof":
+            if len(arguments) < 2:
+                sys.stderr.write(USAGE_TEXT + "\n")
+                return EXIT_USAGE
+            from .proof import run_proof
+            line, proof_exit = run_proof(project_directory, orchestrator, arguments[1])
+            print(compact_json(line), flush=True)
+            return proof_exit
+        if mode == "--eval-node":
+            from .eval_node import run_eval_command
+            return run_eval_command(arguments, project_directory, orchestrator)
+        if mode == "--simulate":
+            from .simulate import run_simulation_command
+            return run_simulation_command(arguments[1:], project_directory, orchestrator)
         if mode == "--run-once":
             summary = run_once(project_directory, orchestrator, read_run_id(arguments[1:]))
             print(compact_json(summary), flush=True)
@@ -106,6 +133,22 @@ def run_once(project_directory, orchestrator, run_id=None, environment=None, clo
         return _framework_missing_summary(workflow, state_directory, run_id, clock, orchestrator.FRAMEWORK)
     finally:
         connectors.close_all()
+
+
+def read_test_node_ids(mode, mode_arguments):
+    """Returns (node_ids, valid) for --test / --test-node; node_ids None means every node."""
+    if mode == "--test-node":
+        if not mode_arguments or any(argument.startswith("-") for argument in mode_arguments):
+            return None, False
+        return list(mode_arguments), True
+    if not mode_arguments:
+        return None, True
+    if mode_arguments[0] != "--test-node":
+        return None, False
+    node_ids = mode_arguments[1:]
+    if not node_ids or any(node_id.startswith("-") for node_id in node_ids):
+        return None, False
+    return list(node_ids), True
 
 
 def read_run_id(mode_arguments):

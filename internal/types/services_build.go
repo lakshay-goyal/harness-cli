@@ -88,6 +88,23 @@ type NodeTestCase struct {
 	FailureMessage string // <failure message>
 }
 
+// BuildRun is what one build strategy needs after the spec, intent and builder profile have been loaded.
+type BuildRun struct {
+	Spec         *designmodels.WorkflowSpec
+	Intent       *intakemodels.IntentContract
+	Profile      *sharedmodels.AgentProfile
+	SystemPrompt string
+	Framework    string
+}
+
+// BuildStrategy makes the product of one framework.
+type BuildStrategy interface {
+	// Framework is the exact framework name this strategy builds.
+	Framework() string
+	// Build runs one build for this strategy's framework and returns its result and error.
+	Build(ctx context.Context, run *BuildRun) (buildmodels.BuildResult, error)
+}
+
 // BuildService is `forge build`: it compiles the spec, lets the builder write each node's body and tests each node.
 type BuildService interface {
 	// Build runs one build. After the compile step a result comes back for every outcome, together with any error.
@@ -139,6 +156,13 @@ type BuildDependencies struct {
 	ProductEnvironmentService ProductEnvironmentService
 	ExportService             FrameworkExportService // D1671; exports the verified build to the picked framework
 	SecretEnvFileService      SecretEnvFileService   // feature 006; writes .env and .env.example; nil skips
+	// BuildStrategies are the registered build strategies, one per framework. nil means the six built-in strategies;
+	// an explicit list without a framework's strategy refuses that framework (framework_has_no_strategy).
+	BuildStrategies []BuildStrategy
+	// PythonRunner runs the Python product's shared case tests during a direct Python build; nil skips the run.
+	PythonRunner NodeRunner
+	// NodeRunner runs the TypeScript product's whole-workflow sample runs; nil skips them.
+	NodeRunner NodeRunner
 }
 
 // SecretEnvFileSettings are fixed for the process.
@@ -166,6 +190,9 @@ type FrameworkExportDependencies struct {
 type BuildSettings struct {
 	ProjectDirectory string    // absolute FORGE_PROJECT_DIR (builder working directory)
 	RandomSource     io.Reader // run id suffixes; crypto/rand.Reader in wiring
+	// PythonCheckEnvironment is the scrubbed environment of the Python product runs of a build: a few harmless
+	// variables and PYTHONDONTWRITEBYTECODE=1, never Forge's secrets or PYTHONPATH.
+	PythonCheckEnvironment []string
 }
 
 // TestGenerationService writes the L1 node tests of a workflow spec into a compiled project (PRD §10.2).

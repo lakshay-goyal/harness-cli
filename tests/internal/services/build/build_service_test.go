@@ -418,6 +418,10 @@ func buildServiceNodeIDOfRequest(request types.AgentRunRequest) string {
 		if strings.HasPrefix(path, "src/nodes/") && strings.HasSuffix(path, "/body.ts") {
 			return strings.TrimSuffix(strings.TrimPrefix(path, "src/nodes/"), "/body.ts")
 		}
+		if strings.HasPrefix(path, "exports/") && strings.Contains(path, "/nodes/") && strings.HasSuffix(path, "_body.py") {
+			afterNodes := strings.SplitN(path, "/nodes/", 2)[1]
+			return strings.TrimSuffix(afterNodes, "_body.py")
+		}
 	}
 	return "?"
 }
@@ -458,6 +462,8 @@ type buildServiceFixture struct {
 	l1Runner              *buildServiceFakeL1Runner
 	coreAdapter           *buildServiceFakeCoreAdapter
 	exportService         *buildServiceFakeExportService
+	nodeRunner            *buildServiceFakeSampleRunner
+	pythonRunner          types.NodeRunner
 	environmentService    types.ProductEnvironmentService // nil by default: nothing is prepared
 	secretEnvFileService  types.SecretEnvFileService      // nil by default: the build writes no secret files
 	eventSink             *testutil.RecordingEventSink
@@ -486,7 +492,8 @@ func newBuildServiceFixture(t *testing.T, spec *designmodels.WorkflowSpec) *buil
 		kindsByNode[node.ID] = node.Kind
 	}
 	builderProfile := testutil.TestAgentProfile(sharedmodels.ProfileBuilder, sharedmodels.ProfileModeBuild,
-		[]string{"Read", "Glob", "Grep", "Write", "Edit"}, []string{"src/nodes/*/body.ts", "prompts/**"}, []string{".forge/judge/**"})
+		[]string{"Read", "Glob", "Grep", "Write", "Edit"},
+		[]string{"src/nodes/*/body.ts", "prompts/**", "exports/*/nodes/*_body.py", "exports/*/prompts/*.md"}, []string{".forge/judge/**"})
 	builderProfile.MaxTurns = 60
 	builderProfile.TokenBudget = 300000
 	return &buildServiceFixture{
@@ -506,6 +513,7 @@ func newBuildServiceFixture(t *testing.T, spec *designmodels.WorkflowSpec) *buil
 			defaultCosts: map[string]float64{"draft": 0.42, "guard": 0.31}, kindsByNode: kindsByNode, cancel: cancel,
 		},
 		exportService:  &buildServiceFakeExportService{callLog: callLog, export: buildmodels.FrameworkExport{Framework: "typescript"}},
+		nodeRunner:     &buildServiceFakeSampleRunner{callLog: callLog},
 		eventSink:      &testutil.RecordingEventSink{},
 		memoryStore:    memoryStore,
 		recordingStore: recordingStore,
@@ -537,6 +545,8 @@ func (fixture *buildServiceFixture) run() (buildmodels.BuildResult, error) {
 		ExportService:             fixture.exportService,
 		SecretEnvFileService:      fixture.secretEnvFileService,
 		ProductEnvironmentService: fixture.environmentService,
+		NodeRunner:                fixture.nodeRunner,
+		PythonRunner:              fixture.pythonRunner,
 	}
 	service := build.NewBuildService(dependencies, fixture.settings, logger.NewWithWriter(fixture.logOutput, "debug"), fixture.clock)
 	return service.Build(fixture.ctx)

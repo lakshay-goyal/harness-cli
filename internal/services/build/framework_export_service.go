@@ -158,6 +158,8 @@ func (service *frameworkExportService) writeExportFiles(ctx context.Context, fra
 }
 
 // portEveryBody ports each body node in spec order and copies each llm node's verified prompt.
+// Legacy only: plain Python builds directly with pythonBuildStrategy, without this translation. The unfinished
+// CrewAI and LangGraph frameworks keep this path and the "converted, not tested" label until slices 20 and 21.
 func (service *frameworkExportService) portEveryBody(ctx context.Context, run *portRun, export *buildmodels.FrameworkExport) error {
 	for _, node := range run.spec.Nodes {
 		if !definitions.NodeKindHasBody(node.Kind) {

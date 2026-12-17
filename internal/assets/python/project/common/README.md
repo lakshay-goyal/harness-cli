@@ -1,9 +1,8 @@
 # Exported Forge workflow
 
-`forge build` generated this folder from the verified TypeScript build of your workflow. It runs the same nodes
-with the same rules (retries, write-once idempotency, approvals, run records and traces) in Python.
-Forge keeps verifying and simulating the TypeScript build; this folder is what `forge deploy` schedules when you
-picked python, crewai or langgraph.
+`forge build` generated this folder directly in Python for your workflow. It runs the same nodes with the same
+rules (retries, write-once idempotency, approvals, run records and traces). Forge builds, tests, verifies and
+simulates this product directly when you picked python (crewai and langgraph become direct in later slices).
 
 ## Run it
 
@@ -12,6 +11,10 @@ python3.12 -m venv .venv                       # Python 3.11 to 3.13; skip both 
 .venv/bin/python -m pip install -r requirements.txt
 cp connectors.example.json connectors.json     # then fill in how to start each MCP server
 .venv/bin/python main.py --check               # loads everything; prints one JSON line
+.venv/bin/python main.py --test                # runs the shared node cases in tests/fixtures
+.venv/bin/python main.py --eval-node <id> --case <file>   # evaluates one node (verify)
+.venv/bin/python main.py --simulate --window 7d --project . # simulates the workflow (verify L3)
+.venv/bin/python main.py --proof <case>        # runs one shared proof case
 FORGE_DIR=/path/to/project/.forge .venv/bin/python main.py --run-once
 ```
 
@@ -24,7 +27,7 @@ Exit codes: 0 succeeded, 3 waiting for an approval (`forge approve`, then run ag
 
 | Path | What it is |
 |---|---|
-| `main.py` | the entry point (`--check`, `--run-once`) |
+| `main.py` | the entry point (`--check`, `--test`, `--proof`, `--eval-node`, `--simulate`, `--run-once`) |
 | `requirements.txt` | the packages this project needs, at the versions Forge tested |
 | `.venv/` | this project's own Python and packages; stays on this computer (`.gitignore`) |
 | `orchestrator.py` | how this framework runs the nodes (plain loop, CrewAI or a LangGraph StateGraph) |

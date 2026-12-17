@@ -42,15 +42,17 @@ type SimulationService interface {
 
 // SimulationDependencies are the services, repository and adapter the simulation service calls.
 type SimulationDependencies struct {
-	PhaseService           PhaseService
-	SpecService            SpecService
-	IntentService          IntentService
-	SimulationRepository   SimulationRepository
-	NodeRunner             NodeRunner
-	SecretEnvFileService   SecretEnvFileService   // feature 006; the harness gets the filled .env values; nil skips
-	FrameworkChangeService FrameworkChangeService // required: nil makes every check an error
-	EventSink              EventSink              // S07 EventLogService; progress events (feature 012)
-	EventRunID             func() string          // run id of progress events; nil skips them
+	PhaseService              PhaseService
+	SpecService               SpecService
+	IntentService             IntentService
+	SimulationRepository      SimulationRepository
+	NodeRunner                NodeRunner
+	SecretEnvFileService      SecretEnvFileService   // feature 006; the harness gets the filled .env values; nil skips
+	FrameworkChangeService    FrameworkChangeService // required: nil makes every check an error
+	EventSink                 EventSink              // S07 EventLogService; progress events (feature 012)
+	EventRunID                func() string          // run id of progress events; nil skips them
+	// ProductEnvironmentChecker says which Python runs a python-family product; nil uses its environment path.
+	ProductEnvironmentChecker ProductEnvironmentChecker
 }
 
 // LedgerRule is one recognised clause of a ledger assertion.
@@ -83,4 +85,6 @@ type SimulationSettings struct {
 	HarnessTimeout   time.Duration // ≤ 0 → DefaultSimulationHarnessTimeout
 	RandomSource     io.Reader     // crypto/rand.Reader in wiring; a fixed reader in tests
 	NodeCommand      string        // FORGE_NODE_COMMAND, used only in node error messages; blank → "node"
+	// PythonProgram overrides the Python product's program; "" uses the product's environment.
+	PythonProgram string
 }
