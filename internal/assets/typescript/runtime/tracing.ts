@@ -79,6 +79,19 @@ export interface RunRecord {
   status: "running" | "succeeded" | "failed" | "waiting_approval";
   started_at: string;
   finished_at?: string;
+  // fired_at is when the run first started; a resumed run keeps it, while started_at is the start of this process.
+  fired_at?: string;
+  // output_hashes holds, per finished step, the SHA-256 of the bytes of outputs/<node>.json.
+  output_hashes?: Record<string, string>;
+  // failures lists the failed steps whose failure step was opened, first failure first.
+  failures?: RunFailure[];
+}
+
+// RunFailure says which step failed, with which code, and why.
+export interface RunFailure {
+  failed_node: string;
+  error_code?: string;
+  message: string;
 }
 
 // SpanStartDetails is what startSpan needs.
@@ -458,4 +471,11 @@ export function runTracePath(stateDirectory: string, runId: string): string {
 export function runRecordPath(stateDirectory: string, runId: string): string {
   requireRunId(runId);
   return join(stateDirectory, "runs", runId, "run.json");
+}
+
+// runOutputPath returns <stateDirectory>/runs/<runId>/outputs/<nodeId>.json.
+export function runOutputPath(stateDirectory: string, runId: string, nodeId: string): string {
+  requireRunId(runId);
+  requireNodeId(nodeId);
+  return join(stateDirectory, "runs", runId, "outputs", `${nodeId}.json`);
 }
