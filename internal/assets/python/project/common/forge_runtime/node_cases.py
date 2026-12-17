@@ -9,7 +9,9 @@ import datetime
 import json
 import os
 
+from .errors import WorkflowError
 from .files import compact_json
+from .llm_client import LlmResponse
 from .node_context import NodeContext
 from .run_node import run_node
 from .workflow import BODY_KINDS, _import_body_module, body_function_name, check_workflow, load_workflow, prompt_file_of
@@ -49,6 +51,39 @@ class _RefusingStore:
         raise RuntimeError("node tests never write")
 
 
+class _FixtureLlm:
+    """The model answer a block fixture asks for, so node tests stay offline and repeatable."""
+
+    def __init__(self, config):
+        self.config = config if isinstance(config, dict) else {}
+
+    def complete(self, request):
+        if self.config.get("error"):
+            raise RuntimeError(str(self.config["error"]))
+        json_value = self.config.get("json")
+        return LlmResponse(str(self.config.get("text", "model answer")), json_value, "fixture", "end_turn", 0, 0)
+
+
+class _FixtureEffectGate:
+    """Answers an email.send fixture from its connector result without writing outside the test."""
+
+    def __init__(self, connector):
+        self.connector = connector if isinstance(connector, dict) else {}
+
+    def perform(self, request):
+        if self.connector.get("error"):
+            raise WorkflowError("send_failed", request.get("node_id", ""),
+                                f"{request.get('connector', 'connector')} send failed: {self.connector['error']}")
+        return {"result": self.connector.get("result", {"message_id": "m-1"})}
+
+
+class _FixtureStore:
+    """A no-op idempotency store for one fixture case."""
+
+    def perform_once(self, key, replay, run_id, node_id, action):
+        return "performed", action()
+
+
 @dataclasses.dataclass
 class CaseOutcome:
     cases: int = 0
@@ -77,11 +112,42 @@ def _context_for(node_id, framework, project_directory, version):
     )
 
 
-def _run_body(node_id, kind, definition, workflow, body, inputs, framework, project_directory):
+def _apply_fixture_context(context, data, node_id, block):
+    fixture_context = data.get("context") if isinstance(data, dict) else None
+    if not isinstance(fixture_context, dict):
+        return
+    if "llm" in fixture_context:
+        context.llm = _FixtureLlm(fixture_context.get("llm"))
+    if "fetch" in fixture_context:
+        fetch = fixture_context.get("fetch")
+        responses = list(fetch) if isinstance(fetch, list) else None
+
+        def fetch_text(_url, _options, fetch=fetch, responses=responses):
+            if responses is not None:
+                if not responses:
+                    raise RuntimeError("no mocked response left")
+                return responses.pop(0)
+            return fetch
+
+        context.fetch_text = fetch_text
+    if isinstance(fixture_context.get("resolve"), list):
+        addresses = list(fixture_context["resolve"])
+        context.resolve_host = lambda _hostname, addresses=addresses: addresses[0] if addresses else []
+    if "connector" in fixture_context or block == "email.send":
+        connector = fixture_context.get("connector") or {}
+        context.effect_gate = _FixtureEffectGate(connector)
+        context.idempotency_store = _FixtureStore()
+    if isinstance(fixture_context.get("approval"), str):
+        decision = fixture_context["approval"]
+        context.decide_approval = lambda _question, decision=decision: decision
+
+
+def _run_body(node_id, kind, definition, workflow, body, inputs, framework, project_directory, data):
     if definition.get("block"):
         context = _context_for(node_id, framework, project_directory, workflow.version)
         if definition.get("block") == "approval.ask":
             context.decide_approval = lambda _question: "approved"
+        _apply_fixture_context(context, data, node_id, definition.get("block"))
         return run_node(definition, context, inputs, body, workflow.schemas)
     if kind == "llm":
         path = os.path.join(project_directory, prompt_file_of(definition))
@@ -90,7 +156,9 @@ def _run_body(node_id, kind, definition, workflow, body, inputs, framework, proj
             with open(path, encoding="utf-8") as handle:
                 prompt_text = handle.read()
         return body(prompt_text, inputs)
-    return body(inputs, _context_for(node_id, framework, project_directory, workflow.version))
+    context = _context_for(node_id, framework, project_directory, workflow.version)
+    _apply_fixture_context(context, data, node_id, definition.get("block"))
+    return body(inputs, context)
 
 
 def _is_caught(result, error):
@@ -121,7 +189,7 @@ def _run_one_node(workflow, orchestrator, project_directory, node_id, outcome):
             outcome.failures.append(f"node {node_id} case {name}: inputs must be a JSON object")
             continue
         try:
-            result = _run_body(node_id, kind, definition, workflow, body, inputs, orchestrator.FRAMEWORK, project_directory)
+            result = _run_body(node_id, kind, definition, workflow, body, inputs, orchestrator.FRAMEWORK, project_directory, data)
         except Exception as error:  # noqa: BLE001 - report any body failure as a case failure
             outcome.failures.append(f"node {node_id} case {name}: {error}")
             continue
@@ -141,7 +209,7 @@ def _run_one_node(workflow, orchestrator, project_directory, node_id, outcome):
             continue
         result, error = None, None
         try:
-            result = _run_body(node_id, kind, definition, workflow, body, inputs, orchestrator.FRAMEWORK, project_directory)
+            result = _run_body(node_id, kind, definition, workflow, body, inputs, orchestrator.FRAMEWORK, project_directory, data)
         except Exception as caught:  # noqa: BLE001 - a check failure is a caught mutant
             error = caught
         if not _is_caught(result, error):

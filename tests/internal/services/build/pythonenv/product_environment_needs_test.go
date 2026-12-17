@@ -173,3 +173,54 @@ func TestTheCrewAIOnlyCheckReportsMissingPackagesWithoutStartingPython(t *testin
 		})
 	}
 }
+
+// M3: a late package or one of its dependencies without a RECORD and with missing module files is not complete.
+func TestACrewAILatePackageWithoutRecordIsNotCompleteWhenItsModuleFilesAreMissing(t *testing.T) {
+	aiSpec := &designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{{ID: "write", Kind: designmodels.NodeKindLLM}}}
+	prefix := "exports/crewai/.venv/packages/"
+	for _, testCase := range []struct {
+		name  string
+		setup func(t *testing.T, fixture *environmentFixture)
+		want  string
+	}{
+		{
+			name: "late package missing RECORD and module file",
+			setup: func(t *testing.T, fixture *environmentFixture) {
+				removePackageFile(t, fixture.projectStore, prefix+"openai-2.0.0.dist-info/RECORD")
+				removePackageFile(t, fixture.projectStore, prefix+"openai/__init__.py")
+			},
+			want: "openai is not complete, and an AI step needs it",
+		},
+		{
+			name: "late package dependency missing RECORD and module file",
+			setup: func(t *testing.T, fixture *environmentFixture) {
+				metadata := "Metadata-Version: 2.1\nName: openai\nVersion: 2.0.0\nRequires-Dist: helperlib\n"
+				if err := fixture.projectStore.WriteFile(prefix+"openai-2.0.0.dist-info/METADATA", []byte(metadata)); err != nil {
+					t.Fatal(err)
+				}
+				if err := fixture.projectStore.WriteFile(prefix+"helperlib-1.0.0.dist-info/METADATA",
+					[]byte("Metadata-Version: 2.1\nName: helperlib\nVersion: 1.0.0\n")); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: "helperlib is not complete, and an AI step needs it",
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture, service := newNeedsFixture(t, aiSpec)
+			testCase.setup(t, fixture)
+
+			environment, err := service.CheckProductEnvironment(context.Background(), types.ProductEnvironmentRequest{Framework: "crewai"})
+
+			if err != nil || environment.Status != types.ProductEnvironmentNotReady {
+				t.Fatalf("environment = %+v, err = %v; want not ready", environment, err)
+			}
+			if !strings.Contains(environment.Reason, testCase.want) {
+				t.Errorf("reason = %q, want %q", environment.Reason, testCase.want)
+			}
+			if len(fixture.runner.Requests) != 0 {
+				t.Errorf("ran %q, want no Python started for the file-only check", fixture.runner.CommandLines())
+			}
+		})
+	}
+}
