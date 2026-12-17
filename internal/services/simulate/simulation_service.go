@@ -75,6 +75,7 @@ type simulationService struct {
 	proofService           types.ProofService
 	n8nContainer           types.N8nContainerRunner
 	projectFileStore       types.FileStore
+	runProofRepository     types.RunProofRepository
 	settings               types.SimulationSettings
 	logger                 *slog.Logger
 	currentTime            func() time.Time
@@ -96,6 +97,7 @@ func NewSimulationService(dependencies types.SimulationDependencies, settings ty
 		proofService:           dependencies.ProofService,
 		n8nContainer:           dependencies.N8nContainer,
 		projectFileStore:       dependencies.ProjectFileStore,
+		runProofRepository:     dependencies.RunProofRepository,
 		settings:               settings,
 		logger:                 logger,
 		currentTime:            currentTime,
@@ -335,6 +337,15 @@ func (service *simulationService) runProofSheet(ctx context.Context, run *verify
 		return service.recordProofRunFailure(ctx, run, err)
 	}
 	run.Proof = sheet
+	if service.runProofRepository != nil {
+		proofRunID := run.RunID
+		if service.eventRunID != nil && service.eventRunID() != "" {
+			proofRunID = service.eventRunID()
+		}
+		if saveErr := service.runProofRepository.SaveProofSheet(proofRunID, sheet); saveErr != nil {
+			service.logger.Warn("saving the proof sheet failed", "run_id", proofRunID, "error", saveErr)
+		}
+	}
 	attachProofSheetToSimulation(run, sheet)
 	switch {
 	case sheet.Failed():

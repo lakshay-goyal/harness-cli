@@ -117,6 +117,7 @@ func (service *projectConfigService) RememberAnswer(answer sharedmodels.ConfigAn
 		}
 		config.Answers = withoutMatchingConfigAnswer(config.Answers, remembered)
 		config.Answers = append(config.Answers, remembered)
+		config.Decisions = withoutDecisionsMatchingAnswers(config.Decisions, config.Answers)
 		return nil
 	})
 }
@@ -192,20 +193,19 @@ func (service *projectConfigService) MoveAnswersToGoal(goal string) error {
 }
 
 // RecordDecision adds a stage question and answer to config.json, replacing the same question id and text.
+// A decision that repeats an answer already kept in config.Answers updates that answer instead of adding a second copy.
 func (service *projectConfigService) RecordDecision(decision sharedmodels.ConfigDecision) error {
 	return service.updateConfig(func(config *sharedmodels.ProjectConfig) error {
-		recorded := decision
-		recorded.ID = strings.TrimSpace(recorded.ID)
-		recorded.Question = strings.TrimSpace(recorded.Question)
-		recorded.Values = append([]string{}, decision.Values...)
-		if recorded.ID == "" {
-			recorded.ID = recorded.Slot
-		}
-		if recorded.ID == "" {
-			recorded.ID = recorded.Question
-		}
+		recorded := normalizeConfigDecision(decision)
 		if recorded.AnsweredAt == "" {
 			recorded.AnsweredAt = service.currentTime().UTC().Format(time.RFC3339)
+		}
+		if answerIndex := matchingConfigAnswerIndex(config.Answers, recorded); answerIndex >= 0 {
+			config.Answers[answerIndex].Question = recorded.Question
+			config.Answers[answerIndex].Values = recorded.Values
+			config.Answers[answerIndex].AnsweredAt = recorded.AnsweredAt
+			config.Decisions = withoutDecisionsMatchingAnswers(config.Decisions, config.Answers)
+			return nil
 		}
 		kept := []sharedmodels.ConfigDecision{}
 		for _, earlier := range config.Decisions {
@@ -218,6 +218,48 @@ func (service *projectConfigService) RecordDecision(decision sharedmodels.Config
 		config.Decisions = append(append([]sharedmodels.ConfigDecision{}, kept...), recorded)
 		return nil
 	})
+}
+
+// normalizeConfigDecision trims a decision, copies its values and fills an id when none is given.
+func normalizeConfigDecision(decision sharedmodels.ConfigDecision) sharedmodels.ConfigDecision {
+	recorded := decision
+	recorded.ID = strings.TrimSpace(recorded.ID)
+	recorded.Slot = strings.ToLower(strings.TrimSpace(recorded.Slot))
+	recorded.Question = strings.TrimSpace(recorded.Question)
+	recorded.Values = append([]string{}, decision.Values...)
+	recorded.AnsweredAt = strings.TrimSpace(recorded.AnsweredAt)
+	if recorded.ID == "" {
+		recorded.ID = recorded.Slot
+	}
+	if recorded.ID == "" {
+		recorded.ID = recorded.Question
+	}
+	return recorded
+}
+
+// matchingConfigAnswerForDecision finds an answer for the decision's slot or question text, in place.
+func matchingConfigAnswerIndex(answers []sharedmodels.ConfigAnswer, decision sharedmodels.ConfigDecision) int {
+	for index := range answers {
+		sameSlot := decision.Slot != "" && strings.EqualFold(answers[index].Slot, decision.Slot)
+		sameQuestion := decision.Question != "" && normalizeConfigQuestion(answers[index].Question) == normalizeConfigQuestion(decision.Question)
+		if sameSlot || sameQuestion {
+			return index
+		}
+	}
+	return -1
+}
+
+// withoutDecisionsMatchingAnswers drops every decision that repeats an answer already in config.Answers, so an
+// answer lives once. Old config files that kept both load with the duplicate removed.
+func withoutDecisionsMatchingAnswers(decisions []sharedmodels.ConfigDecision, answers []sharedmodels.ConfigAnswer) []sharedmodels.ConfigDecision {
+	kept := []sharedmodels.ConfigDecision{}
+	for _, decision := range decisions {
+		if matchingConfigAnswerIndex(answers, decision) >= 0 {
+			continue
+		}
+		kept = append(kept, decision)
+	}
+	return kept
 }
 
 // updateConfig reads the current config, lets mutate change it and saves it.
@@ -320,6 +362,36 @@ func normalizeProjectConfig(config *sharedmodels.ProjectConfig) {
 	if config.Decisions == nil {
 		config.Decisions = []sharedmodels.ConfigDecision{}
 	}
+	config.Answers = uniqueConfigAnswers(config.Answers)
+	config.Decisions = uniqueConfigDecisions(withoutDecisionsMatchingAnswers(config.Decisions, config.Answers))
+}
+
+// uniqueConfigAnswers keeps the last answer for each slot or question text, in answer order.
+func uniqueConfigAnswers(answers []sharedmodels.ConfigAnswer) []sharedmodels.ConfigAnswer {
+	kept := []sharedmodels.ConfigAnswer{}
+	for _, answer := range answers {
+		normalized := normalizeConfigAnswer(answer)
+		kept = withoutMatchingConfigAnswer(kept, normalized)
+		kept = append(kept, normalized)
+	}
+	return kept
+}
+
+// uniqueConfigDecisions keeps the last decision for each id and question pair, in decision order.
+func uniqueConfigDecisions(decisions []sharedmodels.ConfigDecision) []sharedmodels.ConfigDecision {
+	kept := []sharedmodels.ConfigDecision{}
+	for _, decision := range decisions {
+		normalized := normalizeConfigDecision(decision)
+		filtered := []sharedmodels.ConfigDecision{}
+		for _, earlier := range kept {
+			if earlier.ID == normalized.ID && earlier.Question == normalized.Question {
+				continue
+			}
+			filtered = append(filtered, earlier)
+		}
+		kept = append(filtered, normalized)
+	}
+	return kept
 }
 
 // normalizeConfigAnswer trims the answer's texts and copies its values.

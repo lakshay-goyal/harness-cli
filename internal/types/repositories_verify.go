@@ -63,3 +63,9 @@ type ReportRepository interface {
 	// FindReport loads the report at a path relative to the forge folder.
 	FindReport(relativePath string) (*verifymodels.VerifyReport, error)
 }
+
+// RunProofRepository saves and loads the S06 proof sheet at runs/<run-id>/proof.json.
+type RunProofRepository interface {
+	SaveProofSheet(runID string, sheet *verifymodels.ProofSheet) error
+	FindProofSheet(runID string) (*verifymodels.ProofSheet, error)
+}

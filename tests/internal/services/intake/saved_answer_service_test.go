@@ -128,7 +128,7 @@ func TestSavedAnswerServiceTurnsStorageFailuresIntoSavedAnswersErrors(t *testing
 			if !errors.As(err, &savedAnswersError) || savedAnswersError.Operation != testCase.wantOperation {
 				t.Fatalf("expected ErrSavedAnswers(%s), got %v", testCase.wantOperation, err)
 			}
-			if !strings.Contains(err.Error(), ".forge/answers.json") {
+			if !strings.Contains(err.Error(), ".forge/config.json") {
 				t.Errorf("error %q does not name the file", err)
 			}
 		})

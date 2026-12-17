@@ -565,15 +565,15 @@ func (service *DesignServiceImpl) LoadDesignInputs() (types.DesignInputs, error)
 	}
 	claims, err := service.researchRepository.FindClaims()
 	if err != nil {
-		return types.DesignInputs{}, designInputLoadError(researchrepositories.ResearchClaimsFile, err)
+		return types.DesignInputs{}, designInputLoadError(researchrepositories.ClaimsLocation(service.researchRepository), err)
 	}
 	reference, err := service.researchRepository.FindReference()
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return types.DesignInputs{}, designInputLoadError(researchrepositories.ResearchReferenceFile, err)
+		return types.DesignInputs{}, designInputLoadError(researchrepositories.ReferenceLocation(service.researchRepository), err)
 	}
 	gaps, err := service.researchRepository.FindGaps()
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return types.DesignInputs{}, designInputLoadError(researchrepositories.ResearchGapsFile, err)
+		return types.DesignInputs{}, designInputLoadError(researchrepositories.GapsLocation(service.researchRepository), err)
 	}
 	if err := guardResearchIsForTarget(gaps, intent); err != nil {
 		return types.DesignInputs{}, err

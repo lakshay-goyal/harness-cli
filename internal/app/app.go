@@ -100,6 +100,9 @@ type App struct {
 	installNoticeSink    types.EventSink               // the live project's, in a candidate App; nil means EventLogService
 	EventObserver        types.ObservedEventLogService // ADR 0009: the agent's TUI watches every event
 	EventRunID           string                        // feature 012: run id of the events no agent run owns, such as phase_started
+	RunSummaryService    types.RunSummaryService       // runs/<run-id>/summary.json, one page per run
+	RunCleanupService    types.RunCleanupService       // keeps the last 10 runs and clears cache/
+	projectStateExists   func() (bool, error)          // only a project run writes a run summary
 	AgentService         types.AgentService            // ADR 0009: the interactive agent `forge` runs
 	AgentToolbox         types.AgentToolbox            // ADR 0009: the tools the agent calls (tests call them too)
 	AgentModel           string                        // ADR 0009: the model the agent starts with
@@ -235,11 +238,17 @@ func NewApplication(appConfig types.Config, forgeFileStore types.FileStore, proj
 	appLogger *slog.Logger, sharedAdapters *types.AgentAdapters, currentTime func() time.Time) (*App, error) {
 	application := &App{Config: appConfig, Logger: appLogger, ProjectFileStore: projectFileStore,
 		SecretScanner: shared.NewSecretScanner(), CurrentTime: currentTime}
-	builtRepositories := NewRepositorySet(forgeFileStore, projectFileStore)
+	eventRunID, err := shared.NewPolicyRunID(currentTime())
+	if err != nil {
+		return nil, sharederrors.NewErrBuildingApplication("event run id", err)
+	}
+	application.EventRunID = eventRunID
+	builtRepositories := NewRepositorySet(forgeFileStore, projectFileStore, eventRunID)
+	builtRepositories.runProofRepository = verifyrepositories.NewRunProofRepository(forgeFileStore, scannerEventRedactor{scanner: application.SecretScanner})
 	if err := addProjectServices(application, builtRepositories); err != nil {
 		return nil, err
 	}
-	err := useLiveLogin(application, sharedAdapters)
+	err = useLiveLogin(application, sharedAdapters)
 	if err != nil {
 		return nil, err
 	}
@@ -282,7 +291,47 @@ func NewApplication(appConfig types.Config, forgeFileStore types.FileStore, proj
 		return nil, err
 	}
 	addForgeAgentService(application, builtRepositories, forgeFileStore)
+	application.RunSummaryService = shared.NewRunSummaryService(types.RunSummaryDependencies{
+		SummaryRepository:  builtRepositories.runSummaryRepository,
+		EventRepository:    builtRepositories.eventRepository,
+		ProjectRepository:  builtRepositories.projectRepository,
+		IntentRepository:   builtRepositories.intentRepository,
+		ResearchRepository: builtRepositories.researchRepository,
+		SpecRepository:     builtRepositories.specRepository,
+		ProofRepository:    builtRepositories.runProofRepository,
+		Redactor:           scannerEventRedactor{scanner: application.SecretScanner},
+		Logger:             application.Logger,
+	})
+	application.RunCleanupService = shared.NewRunCleanupService(forgeFileStore)
+	projectRepository := builtRepositories.projectRepository
+	application.projectStateExists = projectRepository.ProjectStateExists
 	return application, nil
+}
+
+// FinalizeRun writes this run's summary.json and cleans old run work. It returns the cleanup message for the user.
+func (application *App) FinalizeRun(runError error) string {
+	if application.RunSummaryService != nil && application.EventRunID != "" && application.projectStateExists != nil {
+		exists, existsErr := application.projectStateExists()
+		if existsErr != nil {
+			application.Logger.Warn("checking the project for the run summary failed", "error", existsErr)
+		} else if exists {
+			if _, err := application.RunSummaryService.WriteRunSummary(application.EventRunID, runError); err != nil {
+				application.Logger.Warn("writing the run summary failed", "run_id", application.EventRunID, "error", err)
+			}
+		}
+	}
+	if application.RunCleanupService == nil {
+		return ""
+	}
+	result, err := application.RunCleanupService.Clean()
+	if err != nil {
+		application.Logger.Warn("cleaning old run folders failed", "error", err)
+		return ""
+	}
+	if result.Message != "" {
+		application.Logger.Info(result.Message)
+	}
+	return result.Message
 }
 
 // addForgeAgentService builds the interactive agent that `forge` runs (ADR 0009). It runs last, because its tools
@@ -392,9 +441,12 @@ type RepositorySet struct {
 	auditRepository         types.AuditRepository
 	intentRepository        types.IntentRepository
 	savedAnswersRepository  types.SavedAnswersRepository
+	rubricRepository        types.RubricRepository
 	specRepository          types.SpecRepository
 	eventRepository         types.EventRepository
 	eventTextRepository     types.EventTextRepository
+	runSummaryRepository    types.RunSummaryRepository
+	runProofRepository      types.RunProofRepository
 	sessionRepository       types.SessionRepository
 	profileRepository       types.ProfileRepository
 	// Wave 2: research uses the .forge store, recipes are embedded, locks use the project store.
@@ -436,7 +488,11 @@ type RepositorySet struct {
 }
 
 // NewRepositorySet builds every repository. Most use the .forge store; the lock repository uses the project store.
-func NewRepositorySet(forgeFileStore types.FileStore, projectFileStore types.FileStore) RepositorySet {
+func NewRepositorySet(forgeFileStore types.FileStore, projectFileStore types.FileStore, runID ...string) RepositorySet {
+	workRunID := sharedrepositories.NormalizeRunID("")
+	if len(runID) > 0 {
+		workRunID = sharedrepositories.NormalizeRunID(runID[0])
+	}
 	return RepositorySet{
 		projectRepository:       sharedrepositories.NewProjectRepository(forgeFileStore),
 		lockingForgeFileStore:   storage.AsLockingFileStore(forgeFileStore),
@@ -446,24 +502,27 @@ func NewRepositorySet(forgeFileStore types.FileStore, projectFileStore types.Fil
 		auditRepository:         sharedrepositories.NewAuditRepository(forgeFileStore),
 		intentRepository:        intakerepositories.NewIntentRepository(forgeFileStore),
 		savedAnswersRepository:  intakerepositories.NewSavedAnswersRepository(forgeFileStore),
-		specRepository:          designrepositories.NewSpecRepository(forgeFileStore),
-		eventRepository:         sharedrepositories.NewEventRepository(forgeFileStore),
+		rubricRepository:        intakerepositories.NewRubricRepository(projectFileStore),
+		specRepository:          designrepositories.NewSpecRepository(forgeFileStore, workRunID),
+		eventRepository:         sharedrepositories.NewEventRepository(forgeFileStore, workRunID),
 		eventTextRepository:     sharedrepositories.NewEventTextRepository(forgeFileStore),
+		runSummaryRepository:    sharedrepositories.NewRunSummaryRepository(forgeFileStore),
+		runProofRepository:      verifyrepositories.NewRunProofRepository(forgeFileStore),
 		sessionRepository:       sharedrepositories.NewSessionRepository(forgeFileStore),
 		profileRepository:       sharedrepositories.NewProfileRepository(forgeFileStore, assets.ProfileFiles),
 
-		researchRepository: researchrepositories.NewResearchRepository(forgeFileStore),
+		researchRepository: researchrepositories.NewResearchRepository(forgeFileStore, workRunID),
 		recipeRepository:   intakerepositories.NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory),
 		lockRepository:     sharedrepositories.NewLockRepository(projectFileStore),
 
-		facetProgressRepository: researchrepositories.NewFacetProgressRepository(forgeFileStore),
+		facetProgressRepository: researchrepositories.NewFacetProgressRepository(forgeFileStore, workRunID),
 		pageCacheRepository:     researchrepositories.NewPageCacheRepository(forgeFileStore),
 
-		variantRepository:    designrepositories.NewVariantRepository(forgeFileStore),
+		variantRepository:    designrepositories.NewVariantRepository(forgeFileStore, workRunID),
 		evalRepository:       verifyrepositories.NewEvalRepository(projectFileStore, forgeFileStore),
 		simulationRepository: simulaterepositories.NewSimulationRepository(forgeFileStore, projectFileStore),
 
-		traceabilityRepository:  designrepositories.NewTraceabilityRepository(forgeFileStore),
+		traceabilityRepository:  designrepositories.NewTraceabilityRepository(forgeFileStore, workRunID),
 		holisticJudgeRepository: verifyrepositories.NewHolisticJudgeRepository(forgeFileStore),
 		acceptanceRepository:    verifyrepositories.NewAcceptanceRepository(forgeFileStore),
 		forgeReportRepository:   verifyrepositories.NewReportRepository(forgeFileStore),
@@ -484,7 +543,7 @@ func NewRepositorySet(forgeFileStore types.FileStore, projectFileStore types.Fil
 
 		notificationRepository:      monitorrepositories.NewNotificationRepository(forgeFileStore),
 		liveProbeRepository:         deployrepositories.NewLiveProbeRepository(forgeFileStore),
-		dataHandlingRepository:      designrepositories.NewDataHandlingRepository(forgeFileStore),
+		dataHandlingRepository:      designrepositories.NewDataHandlingRepository(forgeFileStore, workRunID),
 		benchContributionRepository: benchrepositories.NewBenchContributionRepository(forgeFileStore),
 	}
 }
@@ -619,14 +678,16 @@ func addContractServices(application *App, builtRepositories RepositorySet) {
 // it runs after addProjectServices. The log itself keeps the PhaseService without events: it adds costs while it
 // writes an event, and must never start a second event inside the first.
 func addEventLogService(application *App, builtRepositories RepositorySet) error {
-	eventRunID, err := shared.NewPolicyRunID(application.CurrentTime())
-	if err != nil {
-		return sharederrors.NewErrBuildingApplication(eventRunIDPart, err)
+	if application.EventRunID == "" {
+		eventRunID, err := shared.NewPolicyRunID(application.CurrentTime())
+		if err != nil {
+			return sharederrors.NewErrBuildingApplication(eventRunIDPart, err)
+		}
+		application.EventRunID = eventRunID
 	}
-	application.EventRunID = eventRunID
 	eventLogService := shared.NewEventLogService(builtRepositories.eventRepository,
 		builtRepositories.sessionRepository, application.buildCostRecorder, scannerEventRedactor{scanner: application.SecretScanner},
-		builtRepositories.eventTextRepository, application.Logger, application.CurrentTime)
+		builtRepositories.eventTextRepository, application.Logger, application.CurrentTime, application.EventRunID)
 	// Every later service writes through the observed log, so the agent's TUI can show their progress (ADR 0009).
 	application.EventObserver = shared.NewObservedEventLogService(eventLogService, scannerEventRedactor{scanner: application.SecretScanner})
 	application.EventLogService = application.EventObserver
@@ -1011,8 +1072,8 @@ func addIntakeInterviewer(application *App, builtRepositories RepositorySet, pro
 		IntentService: application.IntentService, IntentRepository: builtRepositories.intentRepository,
 		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, SavedAnswers: application.SavedAnswerService,
-		Config: application.ConfigService, PythonFinder: application.PythonFinder,
-		LookPath: application.ProcessRunner.LookPath,
+		Config: application.ConfigService, RubricRepository: builtRepositories.rubricRepository,
+		PythonFinder: application.PythonFinder, LookPath: application.ProcessRunner.LookPath,
 	}, types.IntakeSettings{WorkingDirectory: projectDirectory}, application.Logger, application.CurrentTime)
 }
 
@@ -1081,7 +1142,7 @@ func addResearchHelpers(application *App, builtRepositories RepositorySet, proje
 	textExtractor := webadapters.NewTextExtractor(nil) // D05: Go extractor until S69 wires the Python sidecar
 	application.QuoteVerifierService = research.NewQuoteVerifierService(builtRepositories.researchRepository,
 		builtRepositories.pageCacheRepository, webFetcher, textExtractor, application.JudgeAdapter,
-		application.EventLogService, types.QuoteVerifierSettings{HelperModel: HelperModelName(application.LoginModel)},
+		application.EventLogService, types.QuoteVerifierSettings{HelperModel: HelperModelName(application.LoginModel), Redactor: scannerEventRedactor{scanner: application.SecretScanner}},
 		application.Logger, application.CurrentTime, application.promptContext())
 }
 
@@ -1316,6 +1377,7 @@ func addSimulationService(application *App, builtRepositories RepositorySet, pro
 		ProofService:              proofService,
 		ProjectFileStore:          application.ProjectFileStore,
 		N8nContainer:              n8nContainer,
+		RunProofRepository:        builtRepositories.runProofRepository,
 	}, types.SimulationSettings{ProjectDirectory: projectDirectory, StateDirectory: forgeDirectory,
 		RandomSource: rand.Reader, NodeCommand: application.NodeConfig.Command,
 		FallbackPythonProgram: application.PythonConfig.ForcedCommand}, application.Logger, application.CurrentTime)

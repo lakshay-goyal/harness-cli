@@ -80,7 +80,7 @@ func TestDataHandlingRepositorySaveThenFindReturnsEqualRecord(t *testing.T) {
 		len(found.Summary.Flows) != 1 || found.Summary.Flows[0].NodeID != "draft" || found.Summary.Hosts[0] != "api.anthropic.com" {
 		t.Errorf("expected an equal record, got %+v", found)
 	}
-	data, readError := fileStore.ReadFile("data_handling.json")
+	data, readError := fileStore.ReadFile("runs/current/work/data_handling.json")
 	if readError != nil {
 		t.Fatalf("expected data_handling.json to exist: %v", readError)
 	}
@@ -143,7 +143,7 @@ func TestDataHandlingRepositoryMissingFileIsNotExistAndDeleteRemovesIt(t *testin
 	if err := repository.DeleteDataHandling(); err != nil {
 		t.Fatalf("DeleteDataHandling failed: %v", err)
 	}
-	exists, err := fileStore.FileExists("data_handling.json")
+	exists, err := fileStore.FileExists("runs/current/work/data_handling.json")
 	if err != nil || exists {
 		t.Errorf("expected the file to be gone, got exists=%v err=%v", exists, err)
 	}
@@ -155,7 +155,7 @@ func TestDataHandlingRepositoryFailedSaveWritesOnceAndKeepsTheOldFile(t *testing
 	if err := designrepositories.NewDataHandlingRepository(memoryStore).SaveDataHandling(dataHandlingRepositoryTestRecord()); err != nil {
 		t.Fatalf("first save failed: %v", err)
 	}
-	oldBytes, _ := memoryStore.ReadFile("data_handling.json")
+	oldBytes, _ := memoryStore.ReadFile("runs/current/work/data_handling.json")
 	failingStore := &dataHandlingWriteFailingStore{FileStore: memoryStore}
 	newRecord := dataHandlingRepositoryTestRecord()
 	newRecord.Variant = "c"
@@ -168,7 +168,7 @@ func TestDataHandlingRepositoryFailedSaveWritesOnceAndKeepsTheOldFile(t *testing
 	if failingStore.writeAttempts != 1 {
 		t.Errorf("expected exactly one write attempt, got %d", failingStore.writeAttempts)
 	}
-	currentBytes, _ := memoryStore.ReadFile("data_handling.json")
+	currentBytes, _ := memoryStore.ReadFile("runs/current/work/data_handling.json")
 	if !bytes.Equal(currentBytes, oldBytes) {
 		t.Errorf("expected the old content to stay, got %q", string(currentBytes))
 	}

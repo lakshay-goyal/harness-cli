@@ -21,8 +21,8 @@ import (
 
 // Facet progress paths, written out so the test checks the contract.
 const (
-	facetProgressTestFile      = "research/facets.json"
-	facetProgressTestLegalFile = "research/facet_outputs/legal.json"
+	facetProgressTestFile      = "runs/current/work/research/facets.json"
+	facetProgressTestLegalFile = "runs/current/work/research/facet_outputs/legal.json"
 	facetProgressTestHash      = "9f2c4a7e1b3d5f60718293a4b5c6d7e8f9012345678901234567890abcdef012"
 	facetProgressTestRunID     = "run-20261128T090000-a1b2c3"
 )
@@ -211,7 +211,7 @@ func TestFacetProgressRepositoryRoundTripsAndRejectsBadFiles(t *testing.T) {
 
 		_, findError := repository.FindFacetOutput("../x")
 		saveError := repository.SaveFacetOutput(output)
-		storedFiles, listError := store.ListFiles("research")
+		storedFiles, listError := store.ListFiles("runs/current/work/research")
 
 		for _, err := range []error{findError, saveError} {
 			var corruptError *researcherrors.ErrFacetProgressCorrupt
@@ -219,7 +219,7 @@ func TestFacetProgressRepositoryRoundTripsAndRejectsBadFiles(t *testing.T) {
 				t.Errorf("expected ErrFacetProgressCorrupt with reason unknown facet \"../x\", got %v", err)
 			}
 		}
-		if listError != nil || len(storedFiles) != 0 || requireFileExists(t, store, "x.json") || requireFileExists(t, store, "research/x.json") {
+		if listError != nil || len(storedFiles) != 0 || requireFileExists(t, store, "x.json") || requireFileExists(t, store, "runs/current/work/research/x.json") {
 			t.Errorf("expected nothing written, got %v (%v)", storedFiles, listError)
 		}
 	})
@@ -266,8 +266,8 @@ func TestDeleteFacetProgressRemovesProgressAndStagedOutputs(t *testing.T) {
 		if err := repository.SaveFacetOutput(facetProgressTestOutput()); err != nil {
 			t.Fatalf("seed output failed: %v", err)
 		}
-		writeStoredText(t, store, "research/facet_outputs/platform.json", `{"schema_version":1}`)
-		writeStoredText(t, store, "research/facet_outputs/notes.txt", "left by hand")
+		writeStoredText(t, store, "runs/current/work/research/facet_outputs/platform.json", `{"schema_version":1}`)
+		writeStoredText(t, store, "runs/current/work/research/facet_outputs/notes.txt", "left by hand")
 		writeStoredText(t, store, researchrepositories.ResearchClaimsFile, minimalClaimLine+"\n")
 
 		err := repository.DeleteFacetProgress()
@@ -278,7 +278,7 @@ func TestDeleteFacetProgressRemovesProgressAndStagedOutputs(t *testing.T) {
 		if requireFileExists(t, store, facetProgressTestFile) {
 			t.Error("expected facets.json to be deleted")
 		}
-		if leftFiles, listError := store.ListFiles("research/facet_outputs"); listError != nil || len(leftFiles) != 0 {
+		if leftFiles, listError := store.ListFiles("runs/current/work/research/facet_outputs"); listError != nil || len(leftFiles) != 0 {
 			t.Errorf("expected no staged outputs left, got %v (%v)", leftFiles, listError)
 		}
 		if readStoredText(t, store, researchrepositories.ResearchClaimsFile) != minimalClaimLine+"\n" {
