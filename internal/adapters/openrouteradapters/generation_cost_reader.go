@@ -16,29 +16,29 @@ const (
 	// generationPath answers with the record of one call to a model, or 404 while the record does not exist yet.
 	generationPath         = "/v1/generation?id="
 	generationMaxBodyBytes = 1 << 20
-	// GenerationCostWaitLimit is the longest wait for all records of a run. They appear 6 to 11 seconds late.
-	GenerationCostWaitLimit = 15 * time.Second
-	// GenerationCostRetryInterval is the pause before the reader asks for a missing record again.
+	// GenerationCostRetryInterval is the pause before the reader asks for the missing records again.
 	GenerationCostRetryInterval = 2 * time.Second
+	// GenerationCostRequestLimit is the longest time for one answer, so a request without one does not stop the others.
+	GenerationCostRequestLimit = 3 * time.Second
 )
 
 type generationCostReader struct {
 	apiBaseURL    string
 	apiKey        types.OpenRouterAPIKeySource
 	httpClient    *http.Client
-	waitLimit     time.Duration
 	retryInterval time.Duration
+	requestLimit  time.Duration
 }
 
 // NewGenerationCostReader builds a reader of OpenRouter's cost records. Production passes the address
 // of the chat calls and the two constants above; tests pass a local test server and short times. The key is sent in a header to apiBaseURL only.
-func NewGenerationCostReader(apiBaseURL string, apiKey types.OpenRouterAPIKeySource, waitLimit time.Duration, retryInterval time.Duration) types.GenerationCostReader {
+func NewGenerationCostReader(apiBaseURL string, apiKey types.OpenRouterAPIKeySource, retryInterval time.Duration, requestLimit time.Duration) types.GenerationCostReader {
 	return &generationCostReader{
 		apiBaseURL:    apiBaseURL,
 		apiKey:        apiKey,
 		httpClient:    &http.Client{CheckRedirect: refuseRedirects}, // the context limits the time
-		waitLimit:     waitLimit,
 		retryInterval: retryInterval,
+		requestLimit:  requestLimit,
 	}
 }
 
@@ -54,44 +54,53 @@ type generationAnswer struct {
 	} `json:"data"`
 }
 
-// ReadGenerationCosts returns the real cost of every call whose record it could read, in the order of the calls. It
-// waits for late records until the wait limit, and stops at once when ctx ends. A missing record is not an error.
-func (reader *generationCostReader) ReadGenerationCosts(ctx context.Context, calls []types.HelperCall) []types.ReportedCost {
-	costs := []types.ReportedCost{}
+// ReadGenerationCosts returns the real cost of every call whose record it could read. It asks for all missing records,
+// pauses, and asks again until the wait limit. It stops at once when ctx ends. A missing record is not an error.
+func (reader *generationCostReader) ReadGenerationCosts(ctx context.Context, calls []types.HelperCall, waitLimit time.Duration) types.GenerationCostLookup {
+	lookup := types.GenerationCostLookup{}
 	if len(calls) == 0 {
-		return costs
+		return lookup
 	}
 	apiKey, err := reader.apiKey()
 	if err != nil {
-		return costs
+		return lookup
 	}
-	waitContext, stopWaiting := context.WithTimeout(ctx, reader.waitLimit)
+	waitContext, stopWaiting := context.WithTimeout(ctx, waitLimit)
 	defer stopWaiting()
+	missingCalls := calls
+	for {
+		var costs []types.ReportedCost
+		costs, missingCalls = reader.askOnce(waitContext, apiKey, missingCalls, min(reader.requestLimit, waitLimit/2))
+		lookup.Costs = append(lookup.Costs, costs...)
+		if len(missingCalls) == 0 || waitContext.Err() != nil {
+			break
+		}
+		pause, endPause := context.WithTimeout(waitContext, min(reader.retryInterval, waitLimit/2))
+		<-pause.Done() // the pause is over, or the wait ended
+		endPause()
+	}
+	lookup.RanOutOfTime = len(missingCalls) > 0 && ctx.Err() == nil
+	return lookup
+}
+
+// askOnce asks for the record of every call once. It returns the costs it found and the calls to ask for again; a call
+// that OpenRouter refused, or whose record has no usable cost, is in neither list.
+func (reader *generationCostReader) askOnce(ctx context.Context, apiKey string, calls []types.HelperCall, requestLimit time.Duration) ([]types.ReportedCost, []types.HelperCall) {
+	costs := []types.ReportedCost{}
+	missingCalls := []types.HelperCall{}
 	for _, call := range calls {
-		// The oldest call is first, so while its record is missing the later ones are missing too.
-		answer, found := reader.waitForRecord(waitContext, apiKey, call.GenerationID)
-		if cost, usable := reportedCostOf(call, answer); found && usable {
+		requestContext, endRequest := context.WithTimeout(ctx, requestLimit)
+		answer, statusCode := reader.readRecord(requestContext, apiKey, call.GenerationID)
+		endRequest()
+		if isWorthAskingAgain(statusCode) {
+			missingCalls = append(missingCalls, call)
+			continue
+		}
+		if cost, usable := reportedCostOf(call, answer); statusCode == http.StatusOK && usable {
 			costs = append(costs, cost)
 		}
 	}
-	return costs
-}
-
-// waitForRecord asks for one record again and again until it exists, OpenRouter refuses, or the time is over.
-func (reader *generationCostReader) waitForRecord(ctx context.Context, apiKey string, generationID string) (generationAnswer, bool) {
-	for ctx.Err() == nil {
-		answer, statusCode := reader.readRecord(ctx, apiKey, generationID)
-		if statusCode == http.StatusOK {
-			return answer, true
-		}
-		if !isWorthAskingAgain(statusCode) {
-			return generationAnswer{}, false
-		}
-		pause, endPause := context.WithTimeout(ctx, reader.retryInterval)
-		<-pause.Done() // the pause is over, or ctx ended
-		endPause()
-	}
-	return generationAnswer{}, false
+	return costs, missingCalls
 }
 
 // readRecord sends one request and returns the record and the HTTP status. The status is 0 when nothing came back.

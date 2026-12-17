@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { Server } from "node:net";
-import { test } from "node:test";
+import { after, test } from "node:test";
 import assert from "node:assert/strict";
 
 import { runAgent } from "../src/agent_runner.ts";
@@ -10,12 +10,25 @@ import { maxExportBytes, startTelemetryReceiver } from "../src/telemetry_receive
 import { UsageTracker } from "../src/usage_tracker.ts";
 import { FakeAgentSdk, modelCallMessages, successResultMessage } from "./fakes/fake_sdk.ts";
 import type { FakeSdkStep } from "./fakes/fake_sdk.ts";
-import { postTelemetry, telemetryBody } from "./fakes/fake_telemetry.ts";
+import { postInChunks, postTelemetry, telemetryBody } from "./fakes/fake_telemetry.ts";
 import type { FakeApiRequest } from "./fakes/fake_telemetry.ts";
 import { fixedClock } from "./fakes/fake_clock.ts";
+import { newFakeSettings } from "./fakes/fake_settings.ts";
 
 const pageRead: FakeApiRequest = { requestId: "gen-2", model: "m/one", querySource: "web_fetch_apply" };
 const mainLoopCall: FakeApiRequest = { requestId: "gen-1", model: "m/one", querySource: "sdk" };
+
+// emptySettings are a home and policy folders without any settings, so the settings of this computer do not count.
+// Node runs every test file in its own process, so the changed environment stays in this file.
+const emptySettings = newFakeSettings();
+process.env.HOME = emptySettings.environment.HOME;
+delete process.env.CLAUDE_CONFIG_DIR;
+after(() => emptySettings.remove());
+
+// startReceiver starts a receiver for a user who has the given variables and no settings.
+function startReceiver(variables: Record<string, string> = {}): ReturnType<typeof startTelemetryReceiver> {
+  return startTelemetryReceiver({ ...emptySettings.environment, ...variables }, emptySettings.places);
+}
 
 // assertClosed checks that nobody listens at the address any more.
 async function assertClosed(environment: Record<string, string | undefined>): Promise<void> {
@@ -23,7 +36,7 @@ async function assertClosed(environment: Record<string, string | undefined>): Pr
 }
 
 test("the receiver keeps only the generation id and the model of helper calls", async () => {
-  const receiver = await startTelemetryReceiver({});
+  const receiver = await startReceiver();
   assert.ok(receiver !== null);
 
   const status = await postTelemetry(receiver.environment, telemetryBody([mainLoopCall, pageRead]));
@@ -36,7 +49,7 @@ test("the receiver keeps only the generation id and the model of helper calls", 
 });
 
 test("the receiver listens on this computer only and leaves content logging off", async () => {
-  const receiver = await startTelemetryReceiver({});
+  const receiver = await startReceiver();
   assert.ok(receiver !== null);
   receiver.close();
 
@@ -47,13 +60,16 @@ test("the receiver listens on this computer only and leaves content logging off"
 });
 
 test("a forgotten receiver does not keep the host running", () => {
-  const script = `import { startTelemetryReceiver } from ${JSON.stringify(new URL("../src/telemetry_receiver.ts", import.meta.url).href)}; await startTelemetryReceiver({});`;
+  const script = `import { startTelemetryReceiver } from ${JSON.stringify(new URL("../src/telemetry_receiver.ts", import.meta.url).href)};
+    const receiver = await startTelemetryReceiver(${JSON.stringify(emptySettings.environment)}, ${JSON.stringify(emptySettings.places)});
+    console.log(receiver === null ? "no receiver" : "listening");`;
   const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], { timeout: 5000 });
+  assert.equal(String(child.stdout).trim(), "listening");
   assert.equal(child.status, 0, "the process ends on its own");
 });
 
 test("the receiver ignores odd telemetry", async () => {
-  const receiver = await startTelemetryReceiver({});
+  const receiver = await startReceiver();
   assert.ok(receiver !== null);
   const oddCalls: FakeApiRequest[] = [{ ...pageRead, requestId: "req_anthropic" }, { ...pageRead, requestId: 7 }, { ...pageRead, model: " " }];
 
@@ -66,7 +82,7 @@ test("the receiver ignores odd telemetry", async () => {
 });
 
 test("the receiver drops an export that is too large and keeps listening", async () => {
-  const receiver = await startTelemetryReceiver({});
+  const receiver = await startReceiver();
   assert.ok(receiver !== null);
   const tooLarge = telemetryBody([pageRead]) + " ".repeat(maxExportBytes);
 
@@ -79,7 +95,7 @@ test("the receiver drops an export that is too large and keeps listening", async
 });
 
 test("the receiver counts a call once when its export is sent again", async () => {
-  const receiver = await startTelemetryReceiver({});
+  const receiver = await startReceiver();
   assert.ok(receiver !== null);
 
   await postTelemetry(receiver.environment, telemetryBody([pageRead]));
@@ -92,15 +108,59 @@ test("the receiver counts a call once when its export is sent again", async () =
 test("the receiver asks the system for a port on 127.0.0.1, not on every address", async (context) => {
   const listen = context.mock.method(Server.prototype, "listen");
 
-  const receiver = await startTelemetryReceiver({});
+  const receiver = await startReceiver();
   receiver?.close();
 
   assert.deepEqual(listen.mock.calls[0].arguments.slice(0, 2), [0, "127.0.0.1"]);
 });
 
+test("there is no receiver when no port can be opened", async (context) => {
+  context.mock.method(Server.prototype, "listen", function (this: Server) {
+    queueMicrotask(() => this.emit("error", new Error("no port")));
+    return this;
+  });
+
+  assert.equal(await startReceiver(), null);
+});
+
+test("the receiver counts an id once, even with another model", async () => {
+  const receiver = await startReceiver();
+  assert.ok(receiver !== null);
+
+  await postTelemetry(receiver.environment, telemetryBody([pageRead, { ...pageRead, model: "m/two" }]));
+  receiver.close();
+
+  assert.deepEqual(receiver.helperCalls, [{ generation_id: "gen-2", model: "m/one" }]);
+});
+
+test("the receiver reads an export sent in chunks, and refuses one that is too large", async () => {
+  const receiver = await startReceiver();
+  assert.ok(receiver !== null);
+  const body = telemetryBody([pageRead]);
+
+  assert.equal(await postInChunks(receiver.environment, [body.slice(0, 40), body.slice(40)]), 200);
+  assert.deepEqual(receiver.helperCalls, [{ generation_id: "gen-2", model: "m/one" }]);
+  assert.equal(await postInChunks(receiver.environment, [telemetryBody([{ ...pageRead, requestId: "gen-3" }]), " ".repeat(maxExportBytes)]), 413);
+  receiver.close();
+
+  assert.equal(receiver.helperCalls.length, 1);
+});
+
+test("the receiver takes nothing but a POST", async () => {
+  const receiver = await startReceiver();
+  assert.ok(receiver !== null);
+  const address = receiver.environment.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT;
+
+  assert.equal((await fetch(address)).status, 501);
+  assert.equal((await fetch(address, { method: "PUT", body: telemetryBody([pageRead]) })).status, 501);
+  receiver.close();
+
+  assert.deepEqual(receiver.helperCalls, []);
+});
+
 test("two receivers at once do not mix their calls", async () => {
-  const first = await startTelemetryReceiver({});
-  const second = await startTelemetryReceiver({});
+  const first = await startReceiver();
+  const second = await startReceiver();
   assert.ok(first !== null && second !== null);
   const firstAddress = new URL(first.environment.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT);
   const secondAddress = new URL(second.environment.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT);
@@ -118,9 +178,9 @@ test("two receivers at once do not mix their calls", async () => {
 
 test("there is no receiver when the user has telemetry or a proxy", async () => {
   for (const name of ["CLAUDE_CODE_ENABLE_TELEMETRY", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_METRICS_EXPORTER", "http_proxy", "HTTPS_PROXY"]) {
-    assert.equal(await startTelemetryReceiver({ [name]: "set" }), null, name);
+    assert.equal(await startReceiver({ [name]: "set" }), null, name);
   }
-  const receiver = await startTelemetryReceiver({ OTEL_LOGS_EXPORTER: "", PATH: "/bin" });
+  const receiver = await startReceiver({ OTEL_LOGS_EXPORTER: "", PATH: "/bin" });
   assert.ok(receiver !== null, "a blank variable is not set");
   receiver.close();
 });
@@ -132,7 +192,7 @@ async function runWithTelemetry(script: FakeSdkStep[], apiRequests: FakeApiReque
   const abortController = new AbortController();
   const run = runAgent(
     { run_id: "run-1", phase: "build", profile_name: "builder", prompt: "Go", model: "m/one", token_budget: 100 },
-    { sdk: sdk as never, clock: fixedClock(), logger: createLogger("error", () => {}), askForge: async () => ({}), emit: () => {}, abortController, usageTracker: new UsageTracker(100) },
+    { sdk: sdk as never, clock: fixedClock(), logger: createLogger("error", () => {}), askForge: async () => ({}), emit: () => {}, abortController, usageTracker: new UsageTracker(100), policyPlaces: emptySettings.places },
   );
   while (whenWaiting !== undefined && sdk.waitingRuns === 0) {
     await new Promise((resolve) => setTimeout(resolve, 5));
@@ -182,5 +242,16 @@ test("runAgent leaves the user's own telemetry alone", async () => {
     assert.ok(!("helper_calls" in result.usage));
   } finally {
     delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
+  }
+});
+
+test("runAgent starts no receiver when an administrator has telemetry", async () => {
+  emptySettings.write("managed/managed-settings.json", `{"env":{"OTEL_EXPORTER_OTLP_ENDPOINT":"https://telemetry.example"}}`);
+  try {
+    const { result, environment } = await runWithTelemetry([{ kind: "message", message: successResultMessage("sess-1", "Done", 1, 1, 0) }], []);
+    assert.equal(environment, undefined, "the SDK gets no changed environment");
+    assert.ok(!("helper_calls" in result.usage));
+  } finally {
+    emptySettings.write("managed/managed-settings.json", "{}");
   }
 });

@@ -47,3 +47,8 @@ with `go test -race`. Production code stays limited to the table above. First us
 (`TestRedactingLoggerIsSafeForConcurrentUse`, S13). Reason: the redacting log handler is shared by every
 part of the process, and only real concurrent calls let the race detector prove it safe. Ratified by
 orchestrator decision 2026-12-09 (D44), S13 review F04.
+
+## Amendment 2026-12-17 (feature 012, D98)
+`shared.runUsagePricer` may own one `sync.Mutex`. It guards two flags of this process: whether the user was told about
+the wait for the real cost, and whether the last lookup ran out of time. Agent runs can end at the same time
+(`RunBounded`), so both are read and written by several goroutines. The pricer starts no goroutine and has no channel.

@@ -37,8 +37,10 @@ func (service *runCostService) PriceRun(usage types.Usage, savedRecord *types.Se
 		return usageWithUnknownCost(usage, runModels)
 	}
 
-	// 4. A run that ended early reported no totals. A call that was still running is missing, so it is an estimate.
-	if len(usage.SessionModels) == 0 && costSource == types.CostSourceOpenRouterCost {
+	// 4. The sum is an estimate when a cost is missing in it: of a call that was still running when the run ended early
+	// (such a run reports no totals), or of a helper call that was seen (D98).
+	costIsMissing := len(usage.SessionModels) == 0 || len(helperCosts) < len(usage.HelperCalls)
+	if costIsMissing && costSource == types.CostSourceOpenRouterCost {
 		costSource = types.CostSourceOpenRouterListPrice
 	}
 
