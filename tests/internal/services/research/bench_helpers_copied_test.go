@@ -188,3 +188,19 @@ func ablationRequireInvalidAblation(t *testing.T, err error) {
 	}
 	requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 }
+
+func (service *ablationRecordingPhaseService) SetDifficulty(sharedmodels.ComplexityScore) error {
+	return nil
+}
+func (service *ablationRecordingPhaseService) SetThinkingFallback(string, string) error { return nil }
+
+// SetUserDifficulty records the user's difficulty number for this fake.
+func (service *ablationRecordingPhaseService) SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error) {
+	score := sharedmodels.ComplexityScore{Number: number, SetBy: sharedmodels.ComplexitySetByUser}
+	return score, service.SetDifficulty(score)
+}
+
+// RecordThinkingFallback reports a changed fallback for this fake.
+func (service *ablationRecordingPhaseService) RecordThinkingFallback(model string, level string) (bool, error) {
+	return false, nil
+}

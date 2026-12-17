@@ -1,9 +1,11 @@
 package judgeadapters_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -11,9 +13,14 @@ import (
 	"testing"
 
 	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/adapters/judgeadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/repositories/sharedrepositories"
+	sharedservices "harness_cli/internal/services/shared"
+	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
 )
@@ -147,4 +154,129 @@ func TestCoreJudgeWithUnwritableTempFolderReturnsPreparingError(t *testing.T) {
 	if !errors.As(err, &preparing) || len(core.Requests) != 0 {
 		t.Errorf("expected ErrPreparingJudge and no run, got %v, %d runs", err, len(core.Requests))
 	}
+}
+
+// scriptedJudgeCore records thinking levels and answers with the test's run function.
+type scriptedJudgeCore struct {
+	levels []string
+	run    func(request types.AgentRunRequest) (types.AgentRunResult, error)
+}
+
+// Run records the request's thinking level and returns the scripted answer.
+func (core *scriptedJudgeCore) Run(_ context.Context, request types.AgentRunRequest, _ types.EventSink) (types.AgentRunResult, error) {
+	core.levels = append(core.levels, request.ThinkingLevel)
+	if core.run != nil {
+		return core.run(request)
+	}
+	return codexJudgeCompletedResult(`{"score":2}`), nil
+}
+
+// Fork is never used by a judge.
+func (core *scriptedJudgeCore) Fork(context.Context, string) (string, error) { return "", nil }
+
+// newJudgeThinkingPhaseService saves a project state in memory and returns the real phase service and its store.
+func newJudgeThinkingPhaseService(t *testing.T) (types.PhaseService, types.FileStore) {
+	t.Helper()
+	store := storage.NewMemoryFileStore()
+	repository := sharedrepositories.NewProjectRepository(store)
+	state := &sharedmodels.ProjectState{
+		SchemaVersion: sharedmodels.CurrentProjectStateSchemaVersion, Name: "demo", Goal: "post every hour",
+		Phase: sharedmodels.PhaseDesign, Phases: map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{},
+	}
+	if err := repository.SaveProjectState(state); err != nil {
+		t.Fatalf("saving project state failed: %v", err)
+	}
+	phaseService := sharedservices.NewPhaseService(repository, sharedrepositories.NewAuditRepository(store), testutil.DiscardLogger(), testutil.FixedClock())
+	return sharedservices.NewLockedPhaseService(phaseService, storage.AsLockingFileStore(store), testutil.DiscardLogger()), store
+}
+
+// F1: the core adapter makes one attempt and returns a typed thinking-refusal error; retry belongs to a service wrapper.
+func TestCoreJudgeReturnsTypedThinkingRefusalAndMakesOneAttempt(t *testing.T) {
+	core := &scriptedJudgeCore{run: func(request types.AgentRunRequest) (types.AgentRunResult, error) {
+		return types.AgentRunResult{}, errors.New("HTTP 400: thinking off is not supported by this model")
+	}}
+	sink := &testutil.RecordingEventSink{}
+	request := codexJudgeValidRequest()
+	request.ThinkingLevel = "off"
+
+	_, err := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile(), sink).Judge(context.Background(), request)
+
+	var refused *verifyerrors.ErrThinkingLevelRefused
+	if !errors.As(err, &refused) {
+		t.Fatalf("expected ErrThinkingLevelRefused, got %v", err)
+	}
+	if !reflect.DeepEqual(core.levels, []string{"off"}) {
+		t.Errorf("thinking levels = %v, want one attempt at off", core.levels)
+	}
+	if calls := judgeModelCalls(t, sink); len(calls) != 0 {
+		t.Errorf("the core adapter must not emit model_call events, got %+v", calls)
+	}
+}
+
+// S09 T3: the core judge retries off once at low, saves the fallback, logs it once and reports the final level.
+func TestCoreJudgeRetriesOffSavesFallbackAndLogsOnce(t *testing.T) {
+	phaseService, _ := newJudgeThinkingPhaseService(t)
+	core := &scriptedJudgeCore{run: func(request types.AgentRunRequest) (types.AgentRunResult, error) {
+		if request.ThinkingLevel == "off" {
+			return types.AgentRunResult{}, errors.New("HTTP 400: thinking off is not supported by this model")
+		}
+		return codexJudgeCompletedResult(`{"score":2}`), nil
+	}}
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	sink := &testutil.RecordingEventSink{}
+	inner := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile(), sink)
+	judge := sharedservices.NewThinkingFallbackJudge(inner, codexJudgeProfile().Model, sink, testutil.FixedClock(), phaseService, logger)
+	request := codexJudgeValidRequest()
+	request.ThinkingLevel = "off"
+	request.Role = "spec_review"
+
+	result, err := judge.Judge(context.Background(), request)
+
+	if err != nil || string(result.VerdictJSON) != `{"score":2}` {
+		t.Fatalf("expected a verdict, got %+v, %v", result, err)
+	}
+	if !reflect.DeepEqual(core.levels, []string{"off", "low"}) {
+		t.Fatalf("thinking levels = %v, want [off low]", core.levels)
+	}
+	if count := strings.Count(logs.String(), "thinking level fallback saved"); count != 1 {
+		t.Errorf("fallback log count = %d, want 1 in %q", count, logs.String())
+	}
+	state, err := phaseService.CurrentState()
+	if err != nil || state == nil || state.ThinkingFallbacks["claude-sonnet-5-5"] != "low" {
+		t.Errorf("saved fallback = %+v, %v; want low for the judge model", state, err)
+	}
+	calls := judgeModelCalls(t, sink)
+	if len(calls) != 1 || calls[0].ThinkingLevel != "low" || calls[0].Result != eventadapters.ModelCallResultOK {
+		t.Errorf("model calls = %+v, want one ok call at low", calls)
+	}
+
+	// The next call starts at the saved low level without another retry or log line.
+	core.levels = nil
+	if _, err := judge.Judge(context.Background(), request); err != nil {
+		t.Fatalf("second Judge failed: %v", err)
+	}
+	if !reflect.DeepEqual(core.levels, []string{"low"}) {
+		t.Errorf("second call levels = %v, want [low]", core.levels)
+	}
+	if count := strings.Count(logs.String(), "thinking level fallback saved"); count != 1 {
+		t.Errorf("fallback log count after second call = %d, want 1", count)
+	}
+}
+
+// judgeModelCalls decodes the model_call events of a sink.
+func judgeModelCalls(t *testing.T, sink *testutil.RecordingEventSink) []types.ModelCallData {
+	t.Helper()
+	calls := []types.ModelCallData{}
+	for _, event := range sink.Events {
+		if event.Type != eventadapters.EventTypeModelCall {
+			continue
+		}
+		var call types.ModelCallData
+		if err := json.Unmarshal(event.Data, &call); err != nil {
+			t.Fatalf("model_call data is not JSON: %s", event.Data)
+		}
+		calls = append(calls, call)
+	}
+	return calls
 }

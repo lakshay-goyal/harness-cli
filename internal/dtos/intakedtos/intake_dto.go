@@ -28,3 +28,8 @@ type IntentSignedDTO struct {
 	ContentHash string `json:"content_hash"`
 	Gate        string `json:"gate"` // "intent_signed"
 }
+
+// DifficultySummaryDTO is the saved difficulty summary printed after the draft.
+type DifficultySummaryDTO struct {
+	Summary string `json:"summary"`
+}

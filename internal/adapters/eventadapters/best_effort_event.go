@@ -50,7 +50,7 @@ func ShortenRepairCause(data json.RawMessage) json.RawMessage {
 	return shortened
 }
 
-// ModelCall is what one finished call of a judge or a helper model looked like.
+// ModelCall is what one finished call of a judge, a phase task or a helper model looked like.
 type ModelCall struct {
 	Role           string
 	Provider       string
@@ -58,22 +58,29 @@ type ModelCall struct {
 	Usage          types.Usage
 	Duration       time.Duration
 	Err            error // nil when the call worked
+	// ThinkingLevel is the level the call sent: off, low, medium or high. Blank is written as "unknown".
+	ThinkingLevel string
 }
 
-// EmitModelCall sends the one model_call event of a finished call.
+// EmitModelCall sends the one model_call event of a finished call. A value nobody measured is "unknown", never 0.
 func EmitModelCall(sink types.EventSink, runID string, call ModelCall) {
 	usage := UsageWithModel(call.Usage, call.RequestedModel)
+	thinkingTokens, thinkingKnown := measuredThinkingTokens(usage)
+	answerTokens := measuredAnswerTokens(usage, thinkingTokens, thinkingKnown)
 	data := types.ModelCallData{
 		Role:           call.Role,
 		Provider:       call.Provider,
 		Model:          usage.Model,
 		InputTokens:    usage.InputTokens,
 		OutputTokens:   usage.OutputTokens,
-		ThinkingTokens: usage.ThinkingTokens,
+		ThinkingTokens: thinkingTokens,
+		ThinkingMS:     measuredThinkingMS(usage),
+		AnswerTokens:   answerTokens,
 		DurationMS:     call.Duration.Milliseconds(),
 		Result:         ModelCallResultOK,
 		CostUSD:        knownCostOf(usage),
 		CostSource:     usage.CostSource,
+		ThinkingLevel:  thinkingLevelText(call.ThinkingLevel),
 	}
 	if call.Err != nil {
 		data.Result = ModelCallResultError
@@ -82,6 +89,45 @@ func EmitModelCall(sink types.EventSink, runID string, call ModelCall) {
 		data.CostSource = types.CostSourceUnknown
 	}
 	EmitBestEffort(sink, runID, EventTypeModelCall, data)
+}
+
+// thinkingLevelText writes the level that was sent, or "unknown" when the call named none.
+func thinkingLevelText(level string) string {
+	if level == "" {
+		return types.MeasuredUnknown
+	}
+	return level
+}
+
+// measuredThinkingTokens returns the measured thinking token count, or "unknown" when nobody measured it.
+func measuredThinkingTokens(usage types.Usage) (any, bool) {
+	if usage.ThinkingTokensKnown || usage.ThinkingTokens > 0 {
+		return usage.ThinkingTokens, true
+	}
+	return types.MeasuredUnknown, false
+}
+
+// measuredAnswerTokens returns output tokens minus measured thinking tokens, or "unknown" when either is unknown.
+func measuredAnswerTokens(usage types.Usage, thinkingTokens any, thinkingKnown bool) any {
+	if !thinkingKnown {
+		return types.MeasuredUnknown
+	}
+	if usage.OutputTokens == 0 && !usage.ThinkingTokensKnown && usage.ThinkingTokens == 0 {
+		return types.MeasuredUnknown
+	}
+	answerTokens := usage.OutputTokens - thinkingTokens.(int)
+	if answerTokens < 0 {
+		answerTokens = 0
+	}
+	return answerTokens
+}
+
+// measuredThinkingMS returns the measured thinking time in milliseconds, or "unknown" when nobody measured it.
+func measuredThinkingMS(usage types.Usage) any {
+	if usage.ThinkingMSKnown || usage.ThinkingMS > 0 {
+		return usage.ThinkingMS
+	}
+	return types.MeasuredUnknown
 }
 
 // knownCostOf returns the cost of a usage, or nil when nobody knows it. A cost of 0 without a source was never priced

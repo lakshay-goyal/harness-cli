@@ -325,3 +325,8 @@ func acceptanceRawLedgerLine(index int, payloadField string) string {
 	return fmt.Sprintf(`{"schema_version":1,"at":"2026-12-04T13:00:00Z","run_id":"fire-%d","node_id":"publish","connector":"x","operation":"create_post","effects":"external_write",%s"idempotency_key":"key-%d"}`,
 		index, payloadField, index)
 }
+
+func (service *acceptanceFakePhaseService) SetDifficulty(sharedmodels.ComplexityScore) error {
+	return nil
+}
+func (service *acceptanceFakePhaseService) SetThinkingFallback(string, string) error { return nil }

@@ -33,6 +33,7 @@ func (adapter *eventEmittingJudgeAdapter) Judge(ctx context.Context, request typ
 		Usage:          result.Usage,
 		Duration:       adapter.clock().Sub(startedAt),
 		Err:            judgeError,
+		ThinkingLevel:  request.ThinkingLevel,
 	})
 	return result, judgeError
 }

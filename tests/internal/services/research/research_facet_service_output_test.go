@@ -101,7 +101,14 @@ func TestFacetPromptKeepsIntentTextInsideDataBlock(t *testing.T) {
 	}
 	for index, facet := range researchFacetTestOrder() {
 		request := fixture.core.requests[index]
-		lines := strings.Split(strings.TrimRight(request.Prompt, "\n"), "\n")
+		if !strings.HasPrefix(request.Prompt, "TASK: ") || !strings.Contains(request.Prompt, "FRAMEWORK: ") || !strings.Contains(request.Prompt, "THE USER ASKED FOR:") {
+			t.Fatalf("%s: expected the task card first, got %q", facet, request.Prompt[:min(len(request.Prompt), 300)])
+		}
+		_, promptAfterCard, hasCard := strings.Cut(request.Prompt, "\n\n")
+		if !hasCard {
+			t.Fatalf("%s: expected a blank line after the task card", facet)
+		}
+		lines := strings.Split(strings.TrimRight(promptAfterCard, "\n"), "\n")
 		expectedLines := []string{
 			shared.ProductLine("typescript"),
 			"Research facet: " + facet + ". Objective: " + researchFacetObjectives()[facet],

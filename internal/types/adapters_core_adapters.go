@@ -52,6 +52,8 @@ type AgentRunRequest struct {
 	WorkingDirectory string          `json:"working_directory"`
 	// ToolBudget is the live counter of this run's tool calls. It is in-process only and never goes over the wire.
 	ToolBudget ToolCallBudget `json:"-"`
+	// ThinkingLevel is off, low, medium or high, chosen by ThinkingLevelFor. Blank sends no thinking option.
+	ThinkingLevel string `json:"thinking_level,omitempty"`
 }
 
 // ToolCallBudget is the live tool counter of one agent run. The service that starts the run makes it, the sidecar

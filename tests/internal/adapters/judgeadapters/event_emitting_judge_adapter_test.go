@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -69,6 +70,7 @@ func TestEventEmittingJudgeSendsOneModelCallForASuccessfulCall(t *testing.T) {
 	judge := judgeadapters.NewEventEmittingJudgeAdapter(inner, "core", sink, slowClock())
 	request := codexJudgeValidRequest()
 	request.Role = "spec_review"
+	request.ThinkingLevel = "medium"
 
 	result, err := judge.Judge(context.Background(), request)
 
@@ -83,11 +85,14 @@ func TestEventEmittingJudgeSendsOneModelCallForASuccessfulCall(t *testing.T) {
 	if call.Role != "spec_review" || call.Provider != "core" || call.Model != "claude-sonnet-5-5" || call.Result != eventadapters.ModelCallResultOK {
 		t.Errorf("unexpected role, provider, model or result: %+v", call)
 	}
-	if call.InputTokens != 100 || call.OutputTokens != 40 || call.ThinkingTokens != 15 || call.DurationMS != 800 {
+	if call.InputTokens != 100 || call.OutputTokens != 40 || fmt.Sprint(call.ThinkingTokens) != "15" || call.DurationMS != 800 {
 		t.Errorf("expected 100/40 tokens, 15 thinking tokens and 800 ms, got %+v", call)
 	}
 	if call.CostUSD == nil || *call.CostUSD != cost || call.CostSource != types.CostSourceOpenRouterCost {
 		t.Errorf("expected the known cost and its source, got %+v", call)
+	}
+	if call.ThinkingLevel != "medium" {
+		t.Errorf("expected the judge model_call level medium, got %q", call.ThinkingLevel)
 	}
 	if sink.Events[0].RunID != request.RunID {
 		t.Errorf("expected the request's run id, got %q", sink.Events[0].RunID)

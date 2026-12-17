@@ -199,20 +199,26 @@ type ProgressData struct {
 	Total int    `json:"total"`
 }
 
-// ModelCallData is the payload of a model_call event: one call of a judge or a helper model.
+// ModelCallData is the payload of a model_call event: one call of a judge, a phase task or a helper model.
+// ThinkingTokens, ThinkingMS and AnswerTokens are an int when somebody measured the value, and "unknown" when not.
 type ModelCallData struct {
 	Role           string   `json:"role"`     // what the call was for, such as "quote_verifier"
 	Provider       string   `json:"provider"` // codex, core, openrouter, scripted or unavailable (see eventadapters.ModelProvider…)
 	Model          string   `json:"model"`
 	InputTokens    int      `json:"input_tokens"`
 	OutputTokens   int      `json:"output_tokens"`
-	ThinkingTokens int      `json:"thinking_tokens"` // already part of OutputTokens
+	ThinkingTokens any      `json:"thinking_tokens"` // int, or "unknown" when nobody measured it
+	ThinkingMS     any      `json:"thinking_ms"`     // int milliseconds, or "unknown"
+	AnswerTokens   any      `json:"answer_tokens"`   // int, or "unknown"
 	DurationMS     int64    `json:"ms"`
-	Result         string   `json:"result"`                   // ok or error
-	CostUSD        *float64 `json:"cost_usd"`                 // null when the price is unknown, never 0
-	CostSource     string   `json:"cost_source"`              // one of the CostSource constants
-	ThinkingLevel  string   `json:"thinking_level,omitempty"` // blank until the thinking level is a setting
+	Result         string   `json:"result"`         // ok or error
+	CostUSD        *float64 `json:"cost_usd"`       // null when the price is unknown, never 0
+	CostSource     string   `json:"cost_source"`    // one of the CostSource constants
+	ThinkingLevel  string   `json:"thinking_level"` // off, low, medium, high or "unknown"
 }
+
+// MeasuredUnknown is the JSON string a model_call field holds when nobody measured its value.
+const MeasuredUnknown = "unknown"
 
 // RepairData is the payload of a repair event: Forge asks an agent to repair its own work.
 type RepairData struct {
@@ -295,6 +301,11 @@ type Usage struct {
 	UnknownCostTokens int `json:"unknown_cost_tokens,omitempty"`
 	// OverBudgetTokens is how many tokens a finished run used above its token budget.
 	OverBudgetTokens int `json:"over_budget_tokens,omitempty"`
+	// ThinkingTokensKnown is true only when the host measured the run's thinking tokens (a measured 0 is known).
+	ThinkingTokensKnown bool `json:"-"`
+	// ThinkingMS is the measured thinking time in milliseconds; ThinkingMSKnown says whether it was measured.
+	ThinkingMS      int64 `json:"-"`
+	ThinkingMSKnown bool  `json:"-"`
 }
 
 // ReportedCost is what the provider charged for some calls of one run, and the tokens of those calls.
@@ -323,6 +334,8 @@ type SessionModelUsage struct {
 	ThinkingTokens   int    `json:"thinking_tokens"` // already part of OutputTokens
 	CacheReadTokens  int    `json:"cache_read_tokens"`
 	CacheWriteTokens int    `json:"cache_write_tokens"`
+	// ThinkingTokensKnown is true only when the SDK reported thinking_tokens for this model.
+	ThinkingTokensKnown bool `json:"thinking_tokens_known,omitempty"`
 	// WebSearchRequests are the model's web searches. Each one has a fee on top of its tokens.
 	WebSearchRequests int `json:"web_search_requests,omitempty"`
 }

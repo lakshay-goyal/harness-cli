@@ -46,7 +46,8 @@ export function validateAgentRunParams(params: Record<string, unknown>): Validat
     checkOptionalPositiveInteger("token_budget", params.token_budget) ??
     checkOutputSchema(params.output_schema_json) ??
     checkOptionalSessionId("resume_session_id", params.resume_session_id) ??
-    checkOptionalAbsolutePath("working_directory", params.working_directory);
+    checkOptionalAbsolutePath("working_directory", params.working_directory) ??
+    checkOptionalThinkingLevel(params.thinking_level);
   if (problem !== null) {
     return refuse(problem);
   }
@@ -111,6 +112,9 @@ function toAgentRunParams(params: Record<string, unknown>): AgentRunParams {
   }
   if (params.working_directory !== undefined) {
     runParams.working_directory = params.working_directory as string;
+  }
+  if (params.thinking_level !== undefined) {
+    runParams.thinking_level = params.thinking_level as AgentRunParams["thinking_level"];
   }
   return runParams;
 }
@@ -226,4 +230,15 @@ function isStringArray(value: unknown): value is string[] {
     }
   }
   return true;
+}
+
+// checkOptionalThinkingLevel accepts only off, low, medium or high when the field is present.
+function checkOptionalThinkingLevel(value: unknown): FieldProblem | null {
+  if (value === undefined) {
+    return null;
+  }
+  if (value === "off" || value === "low" || value === "medium" || value === "high") {
+    return null;
+  }
+  return { field: "thinking_level", reason: "must be one of off, low, medium or high" };
 }

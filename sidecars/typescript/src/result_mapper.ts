@@ -120,11 +120,13 @@ function sessionModelsOf(modelUsage: unknown): SessionModelUsage[] {
     if (model.trim() === "" || typeof totals !== "object" || totals === null) {
       continue;
     }
+    const thinkingTokens = reportedTokenCount(totals.thinkingTokens);
     const sessionModel: SessionModelUsage = {
       model,
       input_tokens: tokenCountOrZero(totals.inputTokens),
       output_tokens: tokenCountOrZero(totals.outputTokens),
-      thinking_tokens: tokenCountOrZero(totals.thinkingTokens),
+      thinking_tokens: thinkingTokens ?? 0,
+      thinking_tokens_known: thinkingTokens !== undefined,
       cache_read_tokens: tokenCountOrZero(totals.cacheReadInputTokens),
       cache_write_tokens: tokenCountOrZero(totals.cacheCreationInputTokens),
     };
@@ -137,12 +139,14 @@ function sessionModelsOf(modelUsage: unknown): SessionModelUsage[] {
   return sessionModels;
 }
 
+// reportedTokenCount returns the value when it is a whole number of at least 0, else undefined.
+function reportedTokenCount(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : undefined;
+}
+
 // tokenCountOrZero (also for the number of web searches) returns the value when it is a whole number of at least 0, else 0.
 function tokenCountOrZero(value: unknown): number {
-  if (typeof value === "number" && Number.isInteger(value) && value >= 0) {
-    return value;
-  }
-  return 0;
+  return reportedTokenCount(value) ?? 0;
 }
 
 // finiteNumberOrZero returns the value when it is a finite number, else 0.

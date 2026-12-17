@@ -141,8 +141,12 @@ type Session struct {
 	ID              string // the start time; episodes of this session carry it
 	Model           string
 	ReasoningEffort string
-	Messages        []ChatMessage
-	Usage           SessionUsage
+	// ReasoningEffortSetByUser is true after /effort chose the effort; difficulty changes then leave it alone.
+	ReasoningEffortSetByUser bool
+	// DifficultyNumber is the saved difficulty number the session's effort was last synced to.
+	DifficultyNumber int
+	Messages         []ChatMessage
+	Usage            SessionUsage
 	// LastPromptTokens is the prompt size the provider reported for the latest call; 0 after compaction.
 	LastPromptTokens int
 	// CompactionCount is how many times older messages were summarized to save context.
@@ -237,6 +241,10 @@ type AgentDependencies struct {
 	EventSink EventSink
 	// EventRunID returns the run id of those events. It is needed with EventSink.
 	EventRunID func() string
+	// PhaseService reads the saved difficulty number for the chat's default effort; nil uses number 3.
+	PhaseService PhaseService
+	// IntentService loads the signed intent for helper task cards; nil uses the session text.
+	IntentService IntentService
 }
 
 // TurnRecord collects what one turn did, for its episode.

@@ -324,6 +324,8 @@ func addForgeAgentService(application *App, builtRepositories RepositorySet, for
 		ModelPrices:                 application.ModelPriceCatalog,
 		EventSink:                   application.EventLogService,
 		EventRunID:                  application.eventRunID,
+		PhaseService:                application.PhaseService,
+		IntentService:               application.IntentService,
 	})
 }
 
@@ -639,6 +641,11 @@ func (application *App) eventRunID() string {
 	return application.EventRunID
 }
 
+// promptContext gives judge-using services the signed intent and PhaseService for task cards and thinking levels.
+func (application *App) promptContext() types.JudgePromptContext {
+	return types.JudgePromptContext{IntentService: application.IntentService, PhaseService: application.PhaseService}
+}
+
 // addFrameworkCheck makes every stage compare config.json, the files of the stage and the product itself with the signed
 // contract, at its start and its end. It runs before the stage services are built, so they all read the checked
 // PhaseService.
@@ -847,8 +854,12 @@ func newJudgeAdapter(application *App) (types.JudgeAdapter, error) {
 	if err != nil {
 		return nil, err
 	}
-	return adapters.NewJudgeAdapterFromConfig(judgeConfig, application.ProcessRunner, application.CoreAdapter,
-		*judgeProfile, application.EventLogService, application.CurrentTime)
+	reportedCore := func(core types.CoreAdapter, profile sharedmodels.AgentProfile, sink types.EventSink) types.JudgeAdapter {
+		inner := judgeadapters.NewCoreJudgeAdapter(core, profile, sink)
+		return shared.NewThinkingFallbackJudge(inner, profile.Model, sink, application.CurrentTime, application.PhaseService, application.Logger)
+	}
+	return adapters.NewJudgeAdapterFromConfigWithCoreJudge(judgeConfig, application.ProcessRunner, application.CoreAdapter,
+		*judgeProfile, application.EventLogService, application.CurrentTime, reportedCore)
 }
 
 // unavailableCoreAdapter stands in for a core whose settings are wrong; every call returns that error.
@@ -904,7 +915,9 @@ func addUsePolicyService(application *App) error {
 		VerdictSchemaJSON: assets.UsePolicyVerdictSchemaJSON,
 		HelperModel:       HelperModelName(application.LoginModel),
 		WorkingDirectory:  workingDirectory,
+		PhaseService:      application.PhaseService,
 	}
+	usePolicySettings.Framework = application.LoginService.SavedFramework()
 	application.UsePolicyService = shared.NewUsePolicyService(application.CoreAdapter,
 		application.EventLogService, usePolicySettings, application.Logger, application.CurrentTime)
 	return nil
@@ -1060,13 +1073,14 @@ func addResearchHelpers(application *App, builtRepositories RepositorySet, proje
 	application.QuoteVerifierService = research.NewQuoteVerifierService(builtRepositories.researchRepository,
 		builtRepositories.pageCacheRepository, webFetcher, textExtractor, application.JudgeAdapter,
 		application.EventLogService, types.QuoteVerifierSettings{HelperModel: HelperModelName(application.LoginModel)},
-		application.Logger, application.CurrentTime)
+		application.Logger, application.CurrentTime, application.promptContext())
 }
 
 // addDesignHelpers builds the spec reviewer (S32) and the design scorer (S33).
 func addDesignHelpers(application *App) error {
 	application.SpecReviewService = design.NewSpecReviewService(application.SpecService,
-		application.ProfileService, application.JudgeAdapter, application.Logger, application.CurrentTime)
+		application.ProfileService, application.JudgeAdapter, application.Logger, application.CurrentTime,
+		application.promptContext())
 	designScoringService, err := design.NewDesignScoringService(design.DefaultDesignWeights())
 	if err != nil {
 		return sharederrors.NewErrBuildingApplication(designWeightsPart, err)
@@ -1245,16 +1259,16 @@ func addNodeTestServices(application *App) error {
 // addEvalServices builds LLM node evals (S40) and agent trajectory evals (S41).
 func addEvalServices(application *App, builtRepositories RepositorySet, projectDirectory string, forgeDirectory string) {
 	evalSetGenerator := verify.NewEvalSetGenerator(application.CoreAdapter, application.Logger, application.EventLogService,
-		application.CurrentTime)
+		application.CurrentTime, application.PhaseService)
 	application.LLMEvalService = verify.NewLLMEvalService(application.SpecService,
 		builtRepositories.intentRepository, builtRepositories.researchRepository, builtRepositories.evalRepository,
 		evalSetGenerator, application.NodeRunner, application.JudgeAdapter,
 		types.LLMEvalSettings{ProjectDirectory: projectDirectory, ForgeDirectory: forgeDirectory,
 			CredentialsDirectory: application.CredentialsDirectory, GoldenCaseModel: BuilderModelName(application.LoginModel)},
-		application.Logger, application.CurrentTime)
+		application.Logger, application.CurrentTime, application.promptContext())
 	application.TrajectoryEvalService = verify.NewTrajectoryEvalService(application.SpecService,
 		builtRepositories.intentRepository, verify.NewEventLogTrajectorySource(builtRepositories.eventRepository, application.SpecService),
-		application.JudgeAdapter, application.Logger)
+		application.JudgeAdapter, application.Logger, application.promptContext())
 }
 
 // addSimulationService builds the L3 simulation service (S44).
@@ -1284,7 +1298,7 @@ func addBuildService(application *App, builtRepositories RepositorySet, projectD
 	exportService := build.NewFrameworkExportService(types.FrameworkExportDependencies{
 		CompileService: application.CompileService, ProfileService: application.ProfileService,
 		CoreAdapter: application.CoreAdapter, EventSink: application.EventLogService,
-		ProjectFileStore: application.ProjectFileStore,
+		ProjectFileStore: application.ProjectFileStore, PhaseService: application.PhaseService,
 	}, buildSettings, application.Logger, application.CurrentTime)
 	application.BuildService = build.NewBuildService(types.BuildDependencies{
 		PhaseService: application.PhaseService, SpecService: application.SpecService,
@@ -1308,7 +1322,7 @@ func addVerificationHelpers(application *App, builtRepositories RepositorySet) {
 		builtRepositories.researchRepository,
 		simulate.NewSecretHidingReader(builtRepositories.simulationRepository, application.SecretEnvFileService),
 		builtRepositories.holisticJudgeRepository, humanLabelSource,
-		application.JudgeAdapter, application.Logger, application.CurrentTime)
+		application.JudgeAdapter, application.Logger, application.CurrentTime, application.promptContext())
 	application.SpecDiffService = design.NewSpecDiffService()
 }
 
@@ -1536,7 +1550,8 @@ func addMonitorService(application *App, builtRepositories RepositorySet) error 
 		RegressionFixtureRepository: builtRepositories.regressionFixtureRepository,
 		JudgeAdapter:                application.JudgeAdapter, SecretScanner: application.SecretScanner,
 		SpecRepository: builtRepositories.specRepository, CostService: application.CostService,
-		Clock: application.CurrentTime, Logger: application.Logger,
+		PromptContext: application.promptContext(),
+		Clock:         application.CurrentTime, Logger: application.Logger,
 	}, types.MonitorSettings{RunTimeout: monitorRunTimeout(), JudgeModel: "", LoginModel: application.LoginService.SavedAgentModel(),
 		HighestPricePerMillionUSD: application.ModelPriceCatalog.HighestPricePerMillionUSD()}, monitor.DefaultMonitorThresholds())
 	if err != nil {
@@ -1679,7 +1694,7 @@ func (service UnavailableFixLoopService) RunFixLoop(ctx context.Context,
 // addClaimRecheckService builds the S65 claim re-check on the S53 spec diff service.
 func addClaimRecheckService(application *App, builtRepositories RepositorySet, projectDirectory string) {
 	application.ClaimRecheckService = monitor.NewClaimRecheckService(types.ClaimRecheckDependencies{
-		PhaseService: application.PhaseService, ProfileService: application.ProfileService,
+		PhaseService: application.PhaseService, IntentService: application.IntentService, ProfileService: application.ProfileService,
 		CoreAdapter: application.CoreAdapter, EventSink: application.EventLogService,
 		QuoteVerifierService: application.QuoteVerifierService,
 		ResearchRepository:   builtRepositories.researchRepository,

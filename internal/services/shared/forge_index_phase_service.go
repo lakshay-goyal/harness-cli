@@ -68,6 +68,26 @@ func (service *forgeIndexingPhaseService) CancelPhase(phase sharedmodels.Project
 	return service.inner.CancelPhase(phase, reason)
 }
 
+// SetDifficulty goes straight to the inner service.
+func (service *forgeIndexingPhaseService) SetDifficulty(score sharedmodels.ComplexityScore) error {
+	return service.inner.SetDifficulty(score)
+}
+
+// SetUserDifficulty goes straight to the inner service.
+func (service *forgeIndexingPhaseService) SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error) {
+	return service.inner.SetUserDifficulty(number)
+}
+
+// SetThinkingFallback goes straight to the inner service.
+func (service *forgeIndexingPhaseService) SetThinkingFallback(model string, level string) error {
+	return service.inner.SetThinkingFallback(model, level)
+}
+
+// RecordThinkingFallback goes straight to the inner service.
+func (service *forgeIndexingPhaseService) RecordThinkingFallback(model string, level string) (bool, error) {
+	return service.inner.RecordThinkingFallback(model, level)
+}
+
 // AddBuildCost goes straight to the inner service.
 func (service *forgeIndexingPhaseService) AddBuildCost(costUSD float64, isEstimate bool) error {
 	return service.inner.AddBuildCost(costUSD, isEstimate)

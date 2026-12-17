@@ -3,13 +3,17 @@ package verify
 import (
 	"context"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"strings"
 	"time"
 
 	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/buildmodels"
@@ -19,6 +23,7 @@ import (
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/build"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
@@ -28,10 +33,15 @@ const UseConfiguredFixTries = -1
 
 // Fixed values of the fix loop.
 const (
-	fixSpecPathForDefault   = "" // GetSpec("") loads the project's spec.yaml
-	fixAuditKindLoopBlocked = "fix_loop_blocked"
-	fixLoopAction           = "the verify fix loop"
-	fixAuditDetailPrefix    = "fix budget spent: see "
+	fixSpecPathForDefault          = "" // GetSpec("") loads the project's spec.yaml
+	fixAuditKindLoopBlocked        = "fix_loop_blocked"
+	fixLoopAction                  = "the verify fix loop"
+	fixAuditDetailPrefix           = "fix budget spent: see "
+	fixRaiseThinkingQuestionID     = "verify.raise_thinking"
+	fixRaiseThinkingQuestionFormat = "Raise the thinking from %d to %d?"
+	fixRaiseThinkingWhy            = "Two repairs failed. Raising the difficulty lets the builder think longer on the next repair. Say no to keep the current level."
+	fixRaiseAfterFailedTries       = 2
+	fixMaxDifficultyNumber         = 5
 )
 
 // How one try ended, as the loop needs to know it.
@@ -86,6 +96,7 @@ func NewFixLoopService(dependencies types.FixLoopDependencies, settings types.Fi
 // fixLoopRun is the state of one loop: what was loaded once, the newest verify run and what has been spent.
 type fixLoopRun struct {
 	request         requests.VerifyRequest // the original request, never changed
+	prompter        types.Prompter
 	budget          types.FixBudget
 	usage           types.FixBudgetUsage
 	latest          types.VerifyOutcome // the newest verify run
@@ -98,6 +109,7 @@ type fixLoopRun struct {
 	profile         *sharedmodels.AgentProfile
 	systemPrompt    string
 	writer          *build.NodeBodyWriter
+	raiseAsked      bool
 }
 
 // VerifyUntilGreen runs RunFixLoop with the configured tries and returns the last report, the blocked report
@@ -186,7 +198,51 @@ func (service *fixLoopService) fixRunRound(ctx context.Context, loop *fixLoopRun
 		outcome, err = service.fixSaveBlocked(loop, verifymodels.BlockedStopRepeatedFix, target, "")
 		return outcome, true, err
 	}
+	if loop.usage.TriesUsed >= fixRaiseAfterFailedTries && !loop.raiseAsked {
+		if err := service.fixAskToRaiseThinking(loop); err != nil {
+			return loop.outcome(), true, err
+		}
+	}
 	return types.FixLoopOutcome{}, false, nil
+}
+
+// fixAskToRaiseThinking asks the person once after two failed repairs whether to raise thinking one level.
+// Only a person's explicit yes raises; no answer, no person or a no keeps the saved number.
+func (service *fixLoopService) fixAskToRaiseThinking(loop *fixLoopRun) error {
+	if loop.raiseAsked || loop.prompter == nil || !prompteradapters.AsksPerson(loop.prompter) {
+		return nil
+	}
+	loop.raiseAsked = true
+	state, err := service.phaseService.CurrentState()
+	if err != nil {
+		service.logger.Warn("reading the difficulty for the fix loop failed", "error", err)
+		return nil
+	}
+	number := shared.ThinkingNumberForState(state)
+	if number >= fixMaxDifficultyNumber {
+		return nil
+	}
+	question := sharedmodels.Question{
+		ID: fixRaiseThinkingQuestionID, Kind: sharedmodels.QuestionKindConfirm,
+		Text: fmt.Sprintf(fixRaiseThinkingQuestionFormat, number, number+1),
+		Why:  fixRaiseThinkingWhy, Default: sharedmodels.ConfirmAnswerNo, Recommended: sharedmodels.ConfirmAnswerNo,
+	}
+	answer, err := loop.prompter.Ask(question)
+	var inputClosedError *sharederrors.ErrPromptInputClosed
+	if errors.As(err, &inputClosedError) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if len(answer.Values) != 1 || answer.Values[0] != sharedmodels.ConfirmAnswerYes {
+		return nil
+	}
+	if err := intake.SetUserDifficulty(service.phaseService, number+1); err != nil {
+		return err
+	}
+	service.logger.Info("thinking raised after two failed repairs", "from", number, "to", number+1)
+	return nil
 }
 
 // newFixLoopRun starts the loop state with the tries of the request (or the settings) and the token budget.
@@ -195,7 +251,7 @@ func (service *fixLoopService) newFixLoopRun(request types.FixLoopRequest) *fixL
 	if request.MaxTries != UseConfiguredFixTries {
 		budget.MaxTries = request.MaxTries
 	}
-	return &fixLoopRun{request: request.Verify, budget: budget, triedBodyHashes: map[string][]string{}}
+	return &fixLoopRun{request: request.Verify, prompter: request.Prompter, budget: budget, triedBodyHashes: map[string][]string{}}
 }
 
 // outcome is what the loop returns when it ends without a blocked report.
@@ -353,7 +409,9 @@ func (service *fixLoopService) fixRunBuilder(ctx context.Context, loop *fixLoopR
 			eventadapters.EmitRepair(service.eventSink, runID, fixRepairCause(target), loop.usage.TriesUsed+1)
 			isFirstCall = false
 		}
-		runResult, runError := service.coreAdapter.Run(ctx, service.fixBuilderRequest(loop, runID, prompt, allowedPaths), service.eventSink)
+		runResult, runError := shared.RunModelCall(ctx, service.coreAdapter,
+			service.fixBuilderRequest(loop, runID, prompt, allowedPaths), types.ModelRoleFixLoop,
+			shared.ThinkingTaskSmallFunction, service.eventSink, service.clock, service.phaseService, service.logger)
 		loop.usage.TokensUsed += runResult.Usage.InputTokens + runResult.Usage.OutputTokens
 		if fixBuilderCancelled(ctx, runResult, runError) {
 			return types.AgentRunResult{}, "", verifyerrors.NewErrVerificationCancelled(fixCancelCause(ctx))

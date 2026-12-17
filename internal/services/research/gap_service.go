@@ -206,7 +206,11 @@ func (service *gapService) prepareGapRequest(verifiedClaims []researchmodels.Cla
 	if err != nil {
 		return nil, types.AgentRunRequest{}, service.logGapFailure("loading the intent for the gap analysis failed", err)
 	}
-	prompt, err := buildGapAnalysisPrompt(intent, verifiedClaims)
+	card := shared.BuildTaskCardForIntent("plan_design: write the reference workflow and the gaps from the verified claims",
+		shared.FrameworkForTaskCard(intent, ""), intent,
+		"searching the web, adding facts and changing the request", "a part of the request the verified claims cannot support",
+		"JSON with the reference workflow and gaps that match the schema")
+	prompt, err := buildGapAnalysisPrompt(intent, verifiedClaims, card)
 	if err != nil {
 		return nil, types.AgentRunRequest{}, service.logGapFailure("building the gap prompt failed", err)
 	}
@@ -404,7 +408,7 @@ type gapPromptClaim struct {
 
 // buildGapAnalysisPrompt lays out the analysis prompt (§4.4). Untrusted text goes in only as json.Marshal
 // output, which escapes < and >, so a claim can never close its block (D04).
-func buildGapAnalysisPrompt(intent *intakemodels.IntentContract, verifiedClaims []researchmodels.Claim) (string, error) {
+func buildGapAnalysisPrompt(intent *intakemodels.IntentContract, verifiedClaims []researchmodels.Claim, card string) (string, error) {
 	userRequestJSON, err := json.Marshal(gapPromptUserRequest{
 		Goal: intent.Goal, Trigger: intent.Trigger, Inputs: intent.Inputs, Outputs: intent.Outputs,
 		Constraints: intent.Constraints, SuccessCriteria: intent.SuccessCriteria,
@@ -431,7 +435,7 @@ func buildGapAnalysisPrompt(intent *intakemodels.IntentContract, verifiedClaims 
 		"<verified_claims>", string(claimsJSON), "</verified_claims>",
 		gapPromptLastLine,
 	}
-	return strings.Join(lines, "\n") + "\n", nil
+	return shared.PrependTaskCard(card, strings.Join(lines, "\n")+"\n"), nil
 }
 
 // buildGapRunRequest fills the agent run request from the researcher profile, with no tools and no
@@ -482,8 +486,9 @@ func newGapRunID(now time.Time) (string, error) {
 func (service *gapService) runGapAnalysisCall(ctx context.Context, request types.AgentRunRequest) (json.RawMessage, error) {
 	callContext, cancelCall := context.WithTimeout(ctx, service.gapCallTimeout())
 	defer cancelCall()
-	result, err := shared.RunHelperModel(callContext, service.dependencies.CoreAdapter, request, types.ModelRoleGapAnalysis,
-		service.dependencies.EventSink, service.currentTime)
+	result, err := shared.RunModelCall(callContext, service.dependencies.CoreAdapter, request, types.ModelRoleGapAnalysis,
+		shared.ThinkingTaskPlanDesign, service.dependencies.EventSink, service.currentTime,
+		service.dependencies.PhaseService, service.logger)
 	if err != nil {
 		return nil, service.logGapFailure("the gap analysis call failed", researcherrors.NewErrGapAnalysisFailed("", err))
 	}

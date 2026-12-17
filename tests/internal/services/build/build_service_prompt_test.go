@@ -73,10 +73,15 @@ func TestBuildNodePromptQuotesEveryInputAsData(t *testing.T) {
 
 		prompt := build.BuildNodePrompt(input)
 
-		expectedPrefix := shared.ProductLine("typescript") + "\n" + assets.FrameworkPage("typescript") + buildPromptFixedInstruction
-		if !strings.HasPrefix(prompt, expectedPrefix) {
-			t.Errorf("expected the fixed instruction first, got %q", prompt[:min(len(prompt), 300)])
+		if !strings.HasPrefix(prompt, "TASK: small_function: write the body of workflow node draft") || !strings.Contains(prompt, "FRAMEWORK: ") || !strings.Contains(prompt, "THE USER ASKED FOR:") {
+			t.Errorf("expected the task card first, got %q", prompt[:min(len(prompt), 300)])
 		}
+		expectedPrefix := shared.ProductLine("typescript") + "\n" + assets.FrameworkPage("typescript") + buildPromptFixedInstruction
+		_, promptAfterCard, hasCard := strings.Cut(prompt, "\n\n")
+		if !hasCard || !strings.HasPrefix(promptAfterCard, expectedPrefix) {
+			t.Errorf("expected the fixed instruction after the card, got %q", promptAfterCard[:min(len(promptAfterCard), 300)])
+		}
+		prompt = promptAfterCard
 		blockNames := []string{"node", "output_schema", "criteria", "current_body", "current_prompt", "earlier_failures", "answer_problem"}
 		lastIndex := -1
 		for _, blockName := range blockNames {
@@ -130,8 +135,10 @@ func TestBuildNodePromptQuotesEveryInputAsData(t *testing.T) {
 		if !present || schemaText != "{}" {
 			t.Errorf("expected an output_schema block of {} for a node without out.schema, got %q (present %v)", schemaText, present)
 		}
-		if !strings.Contains(prompt, `Write the body of workflow node "guard" (kind check).`) {
-			t.Errorf("unexpected instruction %q", prompt[:min(len(prompt), 120)])
+		_, promptAfterCard, hasCard := strings.Cut(prompt, "\n\n")
+		expectedPrefix := shared.ProductLine("typescript") + "\n" + assets.FrameworkPage("typescript") + `Write the body of workflow node "guard" (kind check).`
+		if !hasCard || !strings.HasPrefix(prompt, "TASK: small_function: write the body of workflow node guard") || !strings.HasPrefix(promptAfterCard, expectedPrefix) {
+			t.Errorf("unexpected instruction %q", prompt[:min(len(prompt), 250)])
 		}
 	})
 }

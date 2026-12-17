@@ -74,6 +74,8 @@ type IntakeService interface {
 	RunIntake(ctx context.Context, request requests.IntakeRequest, prompter Prompter) (*intakemodels.IntentContract, error)
 	// SignIntent checks the draft, re-runs the use policy, signs it and passes the intent_signed gate.
 	SignIntent(ctx context.Context, request requests.SignIntentRequest) (*intakemodels.IntentContract, error)
+	// DifficultySummary returns the saved difficulty with its reasons for the intake command, or "" when none is saved.
+	DifficultySummary() (string, error)
 }
 
 // FrameworkNoticeSource says whether config.json agrees with the signed framework, for `forge status` and project_status.

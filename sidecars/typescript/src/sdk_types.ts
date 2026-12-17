@@ -78,6 +78,8 @@ export type QueryOptions = {
   outputFormat?: { type: "json_schema"; schema: Record<string, unknown> };
   resume?: string;
   cwd?: string;
+  thinking?: { type: "adaptive" } | { type: "enabled"; budgetTokens: number } | { type: "disabled" };
+  effort?: "low" | "medium" | "high" | "xhigh" | "max";
   // The whole environment of the SDK's child process; left out, it is the host's own.
   env?: Record<string, string | undefined>;
   abortController: AbortController;

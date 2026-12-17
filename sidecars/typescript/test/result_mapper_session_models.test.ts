@@ -27,8 +27,8 @@ test("toAgentRunResult maps modelUsage to usage.session_models", async (t) => {
     });
 
     assert.deepEqual(usage.session_models, [
-      { model: "claude-opus-5-5", input_tokens: 122014, output_tokens: 29965, thinking_tokens: 1000, cache_read_tokens: 62208, cache_write_tokens: 7 },
-      { model: "claude-haiku-5-5", input_tokens: 900, output_tokens: 40, thinking_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 },
+      { model: "claude-opus-5-5", input_tokens: 122014, output_tokens: 29965, thinking_tokens: 1000, thinking_tokens_known: true, cache_read_tokens: 62208, cache_write_tokens: 7 },
+      { model: "claude-haiku-5-5", input_tokens: 900, output_tokens: 40, thinking_tokens: 0, thinking_tokens_known: false, cache_read_tokens: 0, cache_write_tokens: 0 },
     ]);
     assert.equal(usage.input_tokens, 100, "the main loop usage is kept as it is");
   });
@@ -48,7 +48,7 @@ test("toAgentRunResult maps modelUsage to usage.session_models", async (t) => {
     });
 
     assert.deepEqual(usage.session_models, [
-      { model: "model-a", input_tokens: 0, output_tokens: 0, thinking_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 },
+      { model: "model-a", input_tokens: 0, output_tokens: 0, thinking_tokens: 0, thinking_tokens_known: false, cache_read_tokens: 0, cache_write_tokens: 0 },
     ]);
   });
 });
@@ -60,4 +60,15 @@ test("toAgentRunResult passes on the web searches of a model", () => {
 
   const searches = (usage.session_models as Record<string, unknown>[]).map((sessionModel) => sessionModel.web_search_requests);
   assert.deepEqual(searches, [2, undefined, undefined, undefined], "a count that is missing, 0 or odd is left out");
+});
+
+test("reported zero thinking tokens is known while missing thinkingTokens is unknown", () => {
+  const usage = usageOf({
+    "model-zero": { inputTokens: 1, outputTokens: 2, thinkingTokens: 0 },
+    "model-missing": { inputTokens: 1, outputTokens: 2 },
+  });
+  assert.deepEqual((usage.session_models as Record<string, unknown>[]).map((row) => [row.model, row.thinking_tokens, row.thinking_tokens_known]), [
+    ["model-zero", 0, true],
+    ["model-missing", 0, false],
+  ]);
 });

@@ -312,3 +312,15 @@ Order: 1, 2, 3, 4, 7, 6, 5, 8. Steps 2 and 6 help even if a model ignores thinki
   the number. Compare numbers and results in the bench, then adjust the points.
 - **Open question for you:** will you rate the ten bench requests from 1 to 5 yourself? This is the best way to check the
   points. Suggested answer: yes, it takes a few minutes.
+
+### Live timing note (slice 11, 17 Dec 2026)
+
+S09-031 was run through the TypeScript sidecar with the project model `z-ai/glm-5.3-flash` and `qwen/qwen4-35b-a3b`
+on one fixed question, `off` and `high`, at about 0.007 USD total:
+
+- `z-ai/glm-5.3-flash`: off 8.6 s, 286 in / 6 out (5 thinking) tokens; high 1.7 s, 286 in / 3 out (0 thinking) tokens.
+- `qwen/qwen4-35b-a3b`: off 1.9 s, 284 in / 30 out (27 thinking) tokens; high 4.1 s, 284 in / 63 out (60 thinking) tokens.
+
+`thinking_level` changed the Qwen call's thinking tokens and time; the project model still answered "4" at both levels.
+Both sidecars send the same SDK options: `thinking: {type: disabled}` for `off`, and adaptive thinking plus `effort`
+for `low`, `medium` and `high`.
