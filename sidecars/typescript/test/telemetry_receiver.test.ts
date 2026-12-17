@@ -144,6 +144,19 @@ test("closing the receiver notes an export that is still open, also one that sta
   assert.equal(noted, true);
 });
 
+// F08: close() between reading an export and keeping its calls must still see it as open.
+test("an export stays open until its helper calls are kept", async () => {
+  const receiver = await startReceiver();
+  assert.ok(receiver !== null);
+  const openCounts: number[] = [];
+  receiver.helperCalls.push = () => openCounts.push(receiver.openExportCount);
+
+  await postTelemetry(receiver.environment, telemetryBody([pageRead]));
+  receiver.close();
+
+  assert.deepEqual(openCounts, [1]);
+});
+
 test("closing the receiver after a finished export notes nothing", async () => {
   const receiver = await startReceiver();
   assert.ok(receiver !== null);
