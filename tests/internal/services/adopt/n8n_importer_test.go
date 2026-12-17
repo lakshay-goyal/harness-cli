@@ -375,11 +375,14 @@ func TestImportN8nWorkflowMapsLeadReplyFixture(t *testing.T) {
 	}
 	draftNode := adoptTestFindNode(t, workflow, "draft_reply")
 	if draftNode.Kind != designmodels.NodeKindLLM || draftNode.Model != "claude-sonnet-4-5" ||
-		draftNode.Prompt != "prompts/draft_reply.md" || draftNode.Out.Schema != "draft_reply_output" {
+		draftNode.Prompt != "prompts/draft_reply.md" || draftNode.Out.Schema != "DraftReplyOutput" {
 		t.Errorf("unexpected draft_reply node %+v", draftNode)
 	}
-	if workflow.Spec.Schemas["draft_reply_output"].Type != "string" {
-		t.Errorf("expected schema draft_reply_output of type string, got %+v", workflow.Spec.Schemas)
+	wantSchemas := map[string]designmodels.JSONSchemaSubset{"DraftReplyOutput": {
+		Type: "object", Required: []string{"text"}, Properties: map[string]designmodels.JSONSchemaSubset{"text": {Type: "string"}},
+	}}
+	if !reflect.DeepEqual(workflow.Spec.Schemas, wantSchemas) {
+		t.Errorf("expected an object schema the build accepts, got %+v", workflow.Spec.Schemas)
 	}
 	if adoptTestFindNode(t, workflow, "format").Kind != designmodels.NodeKindTransform {
 		t.Errorf("expected the code node to become a transform")

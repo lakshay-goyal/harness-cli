@@ -212,7 +212,7 @@ func agentEvalDefaultDependencies(t *testing.T, script agentEvalScript) (types.A
 		FixturesDirectory:   filepath.Join(root, "fixtures"),
 		SDKModulesDirectory: filepath.Join(root, "node_modules"),
 		LoginService:        testutil.LoggedInLoginService(),
-		RunCostService:      shared.NewRunCostService(agentEvalPrices()),
+		RunCostService:      shared.NewRunCostService(testutil.NewCostServiceWithPrices(t, agentEvalPrices())),
 	}, nodeRunner, eventStore
 }
 

@@ -3,6 +3,7 @@
 
 import { FakeAgentSdk, modelCallMessages } from "./fake_sdk.ts";
 import type { FakeModelCall, FakeSdkStep } from "./fake_sdk.ts";
+import { telemetryBody } from "./fake_telemetry.ts";
 
 // stopReasonSubtypes maps a wire stop_reason to the SDK result subtype that produces it (spec D11).
 const stopReasonSubtypes: Record<string, string> = {
@@ -17,7 +18,7 @@ export function fakeSdkFromCore(fakeCore: Record<string, unknown>): FakeAgentSdk
   return new FakeAgentSdk([scriptFromCore(fakeCore)]);
 }
 
-// scriptFromCore lists the steps in fake_core order: init, model calls, events, tool calls, then the end of the run.
+// scriptFromCore lists the steps in fake_core order: init, model calls, telemetry, events, tool calls, then the end of the run.
 export function scriptFromCore(fakeCore: Record<string, unknown>): FakeSdkStep[] {
   const result = (fakeCore.result ?? {}) as Record<string, unknown>;
   const usage = (result.usage ?? {}) as Record<string, unknown>;
@@ -27,6 +28,10 @@ export function scriptFromCore(fakeCore: Record<string, unknown>): FakeSdkStep[]
     for (const message of modelCallMessages(fakeModelCallFrom(modelCall))) {
       steps.push({ kind: "message", message });
     }
+  }
+  if (fakeCore.telemetry_calls !== undefined) {
+    const calls = fakeCore.telemetry_calls as Record<string, unknown>[];
+    steps.push({ kind: "telemetry", body: telemetryBody(calls.map((call) => ({ requestId: call.request_id, model: call.model, querySource: String(call.query_source) }))) });
   }
   const events = (fakeCore.events ?? []) as Record<string, unknown>[];
   for (let index = 0; index < events.length; index += 1) {

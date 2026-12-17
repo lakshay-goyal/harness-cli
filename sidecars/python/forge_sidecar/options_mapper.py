@@ -27,6 +27,8 @@ class QueryOptions:
     pre_tool_use_hook: Callable[[dict, str | None], Awaitable[GateDecision]]
     can_use_tool: Callable[[str, dict, str], Awaitable[GateDecision]]
     on_sdk_stderr: Callable[[str], None]
+    # Variables added to the environment of the SDK's child process.
+    environment: dict[str, str] | None = None
 
 
 def to_query_options(params: AgentRunParams, gate: ToolGate, logger: logging.Logger) -> QueryOptions:

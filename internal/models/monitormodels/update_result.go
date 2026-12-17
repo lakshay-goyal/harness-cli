@@ -113,6 +113,8 @@ type UpdateRecord struct {
 	ArchitectCostUSD           float64                    `json:"architect_cost_usd"`
 	ArchitectUnknownCostTokens int                        `json:"architect_unknown_cost_tokens,omitempty"` // tokens without a known price
 	sharedmodels.CostQuality                              // of ArchitectCostUSD
+	SchemaNote                 string                     `json:"schema_note,omitempty"` // which schema names Forge corrected; "" for none
+	Warnings                   []string                   `json:"warnings,omitempty"`    // lint warnings of the proposal, one line each
 	Baseline                   UpdateWorkspace            `json:"baseline"`
 	Candidate                  UpdateWorkspace            `json:"candidate"`
 	Cause                      string                     `json:"cause,omitempty"`
@@ -138,5 +140,7 @@ type UpdateResult struct {
 	GoodCanaryRuns     int
 	Cause              string
 	Reasons            []string
-	Warning            string // the restored version cannot run yet, why, and the command that repairs it; "" when it can
+	Warning            string   // the restored version cannot run yet, why, and the command that repairs it; "" when it can
+	SchemaNote         string   // which schema names Forge corrected; "" for none
+	Warnings           []string // lint warnings of the proposal, one line each
 }

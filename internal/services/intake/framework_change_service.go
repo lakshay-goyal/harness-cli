@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
@@ -454,7 +453,7 @@ func (service *frameworkChangeService) signForFramework(ctx context.Context, int
 		return err
 	}
 	signedBy := intent.Signature.SignedBy
-	setFramework(intent, framework)
+	SetFramework(intent, framework)
 	contentHash, err := service.intake.dependencies.IntentService.IntentHash(intentWithoutSignature(intent))
 	if err != nil {
 		return err
@@ -475,19 +474,7 @@ func (service *frameworkChangeService) emitLine(line string) error {
 	if err != nil {
 		return err
 	}
-	return EmitNotice(service.intake.dependencies.EventSink, runID, service.intake.currentTime(), line)
-}
-
-// EmitNotice sends one line that Forge itself says to the person (not a model) to the event sink. Every notice of the
-// framework check and of research uses it.
-func EmitNotice(sink types.EventSink, runID string, at time.Time, text string) error {
-	event, err := eventadapters.NewEvent(runID, eventadapters.EventTypeAssistantText, types.AssistantTextData{Text: text, Notice: true})
-	if err != nil {
-		return err
-	}
-	event.At = at
-	event.SchemaVersion = eventadapters.CurrentEventSchemaVersion
-	return sink.Emit(event)
+	return shared.EmitNotice(service.intake.dependencies.EventSink, runID, service.intake.currentTime(), line)
 }
 
 // uncheckedFrameworkService is the explicit "no framework check": every check passes. Only a deploy that restores the

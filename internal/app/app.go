@@ -124,6 +124,7 @@ type App struct {
 	SpecReviewService    types.SpecReviewService    // S32, for S38 via S45
 	DesignScoringService types.DesignScoringService // S33, for S38 via S45
 	CompileService       types.CompileService       // S34
+	SpecBuildChecker     types.SpecBuildChecker     // the same compile service, for lint rule L0-17
 	NodeConfig           types.NodeConfig           // S34; shared with later waves
 	PythonConfig         types.PythonConfig         // framework exports (D1671): python, crewai, langgraph
 	PythonFinder         types.PythonFinder         // finds a Python that fits the picked framework
@@ -244,7 +245,6 @@ func NewApplication(appConfig types.Config, forgeFileStore types.FileStore, proj
 	if err != nil {
 		return nil, err
 	}
-	addLintService(application, builtRepositories)
 	addRecipeService(application, builtRepositories)
 	addAgentAdapters(application, builtRepositories, sharedAdapters)
 	err = addSlotEngine(application)
@@ -259,6 +259,7 @@ func NewApplication(appConfig types.Config, forgeFileStore types.FileStore, proj
 	if err != nil {
 		return nil, err
 	}
+	addLintService(application, builtRepositories) // after the compile service, which answers rule L0-17
 	err = addWaveFiveServices(application, builtRepositories)
 	if err != nil {
 		return nil, err
@@ -651,7 +652,7 @@ func (redactor scannerEventRedactor) RedactText(text string) string {
 // addLintService builds the L0 lint service with the post-build test index (S84). Before the build it lints like S12.
 func addLintService(application *App, builtRepositories RepositorySet) {
 	application.SpecLintService = newTestIndexedLintService(application, builtRepositories,
-		NewLintRules(application.CostService, application.SecretScanner))
+		NewLintRules(application.CostService, application.SecretScanner, application.SpecBuildChecker))
 }
 
 // newTestIndexedLintService is the one place that calls S84's constructor, for the live and the no-research rule lists.
@@ -674,7 +675,7 @@ func addCostService(application *App) error {
 }
 
 // NewLintRules lists every L0 rule in rule-id order (D01). Each wire spec appends its wave's rules here.
-func NewLintRules(costService types.CostService, secretScanner types.SecretScanner) []types.Rule {
+func NewLintRules(costService types.CostService, secretScanner types.SecretScanner, buildChecker types.SpecBuildChecker) []types.Rule {
 	return []types.Rule{
 		lintrules.NewDAGRule(),                         // L0-01 (S12)
 		lintrules.NewBindingsRule(),                    // L0-02 (S12)
@@ -685,6 +686,7 @@ func NewLintRules(costService types.CostService, secretScanner types.SecretScann
 		lintrules.NewTraceabilityRule(),                // L0-07 (S23)
 		lintrules.NewCostBudgetRule(costService),       // L0-08 (S22)
 		lintrules.NewDataEgressRule(),                  // L0-09 (S23)
+		lintrules.NewCanBeBuiltRule(buildChecker),      // L0-17 (feature 012)
 	}
 }
 
@@ -728,8 +730,11 @@ func newCoreAdapter(application *App, builtRepositories RepositorySet) (types.Cl
 	if err != nil {
 		return nil, err
 	}
-	runUsagePricer := shared.NewRunUsagePricer(shared.NewRunCostService(application.ModelPriceCatalog),
-		builtRepositories.sessionRepository, application.Logger, application.CurrentTime)
+	// The cost records are read at the address of the chat calls, so the key goes to no other place.
+	generationCostReader := openrouteradapters.NewGenerationCostReader(config.LoadAgentConfig().APIBaseURL,
+		application.LoginService.SavedOpenRouterAPIKey, openrouteradapters.GenerationCostRetryInterval, openrouteradapters.GenerationCostRequestLimit)
+	runUsagePricer := shared.NewRunUsagePricer(shared.NewRunCostService(application.CostService),
+		builtRepositories.sessionRepository, generationCostReader, application.EventLogService, application.Logger, application.CurrentTime)
 	return adapters.NewPricedCoreAdapterFromConfig(coreConfig, sidecarConfig, application.ToolGateService,
 		application.LoginService.SavedOpenRouterAPIKey, runUsagePricer, application.Logger)
 }
@@ -958,6 +963,7 @@ func addCompileService(application *App) error {
 		return sharederrors.NewErrBuildingApplication(compileTargetsPart, err)
 	}
 	application.CompileService = compileService
+	application.SpecBuildChecker = compileService
 	return nil
 }
 
@@ -1072,7 +1078,7 @@ func newDesignDependencies(application *App, builtRepositories RepositorySet,
 		SpecRepository: builtRepositories.specRepository, VariantRepository: builtRepositories.variantRepository,
 		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, SpecLintService: specLintService,
-		LintRules:         NewLintRules(application.CostService, application.SecretScanner), // same rules, same order
+		LintRules:         NewLintRules(application.CostService, application.SecretScanner, application.SpecBuildChecker), // same rules, same order
 		SpecReviewService: application.SpecReviewService, CostService: application.CostService,
 		DesignScoringService: application.DesignScoringService, WorkingDirectory: application.AbsoluteProjectDirectory,
 		Logger: application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,
@@ -1185,7 +1191,7 @@ func addDeployServices(application *App, builtRepositories RepositorySet, forgeF
 	application.ApprovalService = deploy.NewApprovalService(builtRepositories.approvalRepository,
 		application.SecretScanner, application.Logger, application.CurrentTime)
 	application.RunQueryService = deploy.NewRunQueryService(builtRepositories.runRepository,
-		application.SecretScanner, application.ModelPriceCatalog, application.Logger)
+		application.SecretScanner, application.CostService, application.Logger)
 	deployConfig, err := config.LoadDeployConfig()
 	if err != nil {
 		unavailableService := UnavailableDeployService{Reason: err} // fail on first use, not at start-up
@@ -1367,7 +1373,7 @@ func newAgentEvalRunner(application *App, builtRepositories RepositorySet, proje
 		FixturesDirectory:   filepath.Join(projectDirectory, "tests", "fixtures"),
 		SDKModulesDirectory: filepath.Join(sidecarConfig.Home, "typescript", "node_modules"),
 		LoginService:        application.LoginService,
-		RunCostService:      shared.NewRunCostService(application.ModelPriceCatalog),
+		RunCostService:      shared.NewRunCostService(application.CostService),
 	})
 	if err != nil {
 		return nil, sharederrors.NewErrBuildingApplication(agentEvalRunnerPart, err)
@@ -1385,7 +1391,7 @@ func addMonitorService(application *App, builtRepositories RepositorySet) error 
 		AlertRepository:             builtRepositories.alertRepository,
 		RegressionFixtureRepository: builtRepositories.regressionFixtureRepository,
 		JudgeAdapter:                application.JudgeAdapter, SecretScanner: application.SecretScanner,
-		SpecRepository: builtRepositories.specRepository, ModelPrices: application.ModelPriceCatalog,
+		SpecRepository: builtRepositories.specRepository, CostService: application.CostService,
 		Clock: application.CurrentTime, Logger: application.Logger,
 	}, types.MonitorSettings{RunTimeout: monitorRunTimeout(), JudgeModel: "", LoginModel: application.LoginService.SavedAgentModel(),
 		HighestPricePerMillionUSD: application.ModelPriceCatalog.HighestPricePerMillionUSD()}, monitor.DefaultMonitorThresholds())
@@ -1543,7 +1549,7 @@ func addAdoptService(application *App, builtRepositories RepositorySet, forgeFil
 		PhaseService: application.PhaseService, SpecService: application.SpecService,
 		SpecRepository: builtRepositories.specRepository, IntentService: application.IntentService,
 		IntentRepository: builtRepositories.intentRepository, VerifyService: application.VerifyService,
-		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
+		FrameworkChangeService: application.FrameworkChangeService, ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, SecretScanner: application.SecretScanner,
 		ProjectFileStore: application.ProjectFileStore, ForgeFileStore: forgeFileStore,
 		N8nNodeTypesJSON: assets.N8nNodeTypesJSON, Logger: application.Logger,
@@ -1693,12 +1699,22 @@ func (factory CandidateServicesFactory) OpenWorkspace(workspace monitormodels.Up
 		PhaseService:         candidateApplication.PhaseService,
 		SpecService:          candidateApplication.SpecService,
 		SpecRepository:       designrepositories.NewSpecRepository(candidateForgeStore),
+		SpecLintService:      newProposalLintService(candidateApplication, candidateForgeStore),
 		BuildService:         candidateApplication.BuildService,
 		VerifyService:        candidateApplication.VerifyService,
 		SimulationService:    candidateApplication.SimulationService,
 		SimulationRepository: simulaterepositories.NewSimulationRepository(candidateForgeStore, candidateProjectStore),
 		LockRepository:       sharedrepositories.NewLockRepository(candidateProjectStore),
 	}, nil
+}
+
+// newProposalLintService builds the lint of an update's proposal: the live rules without the test index. The copied
+// state says "build passed", but the copied tests belong to the old design, so they cannot prove anything about it.
+func newProposalLintService(candidateApplication *App, candidateForgeStore types.FileStore) types.SpecLintService {
+	lintRules := NewLintRules(candidateApplication.CostService, candidateApplication.SecretScanner, candidateApplication.SpecBuildChecker)
+	return design.NewSpecLintService(designrepositories.NewSpecRepository(candidateForgeStore),
+		intakerepositories.NewIntentRepository(candidateForgeStore), researchrepositories.NewResearchRepository(candidateForgeStore),
+		lintRules, candidateApplication.CurrentTime, candidateApplication.Logger)
 }
 
 // addWaveNineServices builds the pipeline (S69), the ablated pipelines (S75) and the A/B runner (S70).
@@ -1814,7 +1830,7 @@ func addAblationServices(application *App, builtRepositories RepositorySet) erro
 	projectDirectory := application.AbsoluteProjectDirectory
 	// 1. The no-research lint service: the live rules with L0-06 swapped.
 	noResearchLintService := newTestIndexedLintService(application, builtRepositories,
-		newNoResearchLintRules(application.CostService, application.SecretScanner))
+		newNoResearchLintRules(application.CostService, application.SecretScanner, application.SpecBuildChecker))
 	application.NoResearchSpecLintService = noResearchLintService
 	// 2. Traceability, 3. verify and 4. the fix loop use the lint and traceability services of the ablation.
 	noResearchVerifyService, err := newNoResearchVerifyService(application, builtRepositories, noResearchLintService,
@@ -1871,8 +1887,8 @@ func newNoResearchDesignService(application *App, builtRepositories RepositorySe
 
 // newNoResearchLintRules returns newLintRules(...) with rule L0-06 replaced by its ablated version.
 // Every other rule is the same value.
-func newNoResearchLintRules(costService types.CostService, secretScanner types.SecretScanner) []types.Rule {
-	liveRules := NewLintRules(costService, secretScanner)
+func newNoResearchLintRules(costService types.CostService, secretScanner types.SecretScanner, buildChecker types.SpecBuildChecker) []types.Rule {
+	liveRules := NewLintRules(costService, secretScanner, buildChecker)
 	noResearchRules := make([]types.Rule, 0, len(liveRules))
 	for _, rule := range liveRules {
 		if rule.ID() == rateLimitClaimRuleID {

@@ -18,6 +18,7 @@ type BuildDTO struct {
 	GateApproved      bool           `json:"gate_approved"`
 	Export            BuildExportDTO `json:"export"`
 	Secrets           BuildSecretDTO `json:"secrets"`
+	Warnings          []string       `json:"warnings"` // build check warnings; the build went on
 }
 
 // BuildSecretDTO lists the secret names the user fills in .env after the build (feature 006). Never values.

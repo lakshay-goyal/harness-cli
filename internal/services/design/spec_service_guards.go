@@ -16,6 +16,7 @@ import (
 	// answer on every machine, even one without system time zone files.
 	_ "time/tzdata"
 
+	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
@@ -121,14 +122,13 @@ const maxSpecIDLength = 60
 
 var (
 	specIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
-	// NodeIDPattern is the shape of a node ID: lower case, digits and underscores, starting with a letter.
-	NodeIDPattern          = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	// NodeIDPattern is the shape of a node ID. The one copy lives in definitions, so lint and build cannot differ.
+	NodeIDPattern          = definitions.NodeIDPattern
 	asciiIdentifierPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	// BindingPattern is the shape of a binding: a node ID, then ".out", then optional field names.
 	BindingPattern   = regexp.MustCompile(`^[a-z][a-z0-9_]*\.out(\.[A-Za-z_][A-Za-z0-9_]*)*$`)
 	rateLimitPattern = regexp.MustCompile(`^research://claims/C[1-9][0-9]*$`)
 	coversPattern    = regexp.MustCompile(`^SC[1-9][0-9]*$`)
-	routePattern     = regexp.MustCompile(`^route\((.*)\)$`)
 )
 
 // specCronFieldCount is how many space-separated fields a cron line has (minute hour day month weekday).
@@ -185,6 +185,8 @@ const (
 	ruleMessageBadThresholdName  = "threshold names must be ASCII identifiers"
 	ruleMessageBadThresholdValue = "threshold must be between 0 and 1"
 	ruleMessageEmptyEntry        = "entry is empty"
+	ruleMessageNegativeStepCap   = "step_cap cannot be negative"
+	ruleMessageNegativeVerifyK   = "verify.k cannot be negative"
 )
 
 // specProblem builds one validation problem.
@@ -374,12 +376,11 @@ func checkSpecNodes(spec *designmodels.WorkflowSpec) []designmodels.SpecValidati
 	}
 
 	knownNodeIDs := nodeIDSet(spec.Nodes)
-	seenNodeIDs := map[string]bool{}
+	repeatedNodeIndexes := definitions.RepeatedNodeIndexes(spec.Nodes)
 	problems := []designmodels.SpecValidationProblem{}
 	for index, node := range spec.Nodes {
 		nodePath := fmt.Sprintf("nodes[%d]", index)
-		problems = append(problems, checkNodeID(nodePath, node.ID, seenNodeIDs)...)
-		seenNodeIDs[node.ID] = true
+		problems = append(problems, checkNodeID(nodePath, node.ID, repeatedNodeIndexes[index], definitions.IsOlderSpec(spec))...)
 		problems = append(problems, checkNodeKindFields(nodePath, node)...)
 		problems = append(problems, checkNodeBindings(nodePath, node.In, knownNodeIDs)...)
 		problems = append(problems, checkNodeOutputSchema(nodePath, node.Out, spec.Schemas)...)
@@ -400,12 +401,17 @@ func nodeIDSet(nodes []designmodels.SpecNode) map[string]bool {
 	return nodeIDs
 }
 
-// checkNodeID checks the id shape and that no earlier node used it (W14).
-func checkNodeID(nodePath string, nodeID string, seenNodeIDs map[string]bool) []designmodels.SpecValidationProblem {
+// checkNodeID checks the id shape, its length (files are named after it) and that no earlier node used it (W14).
+func checkNodeID(nodePath string, nodeID string, isRepeated bool, isOlderSpec bool) []designmodels.SpecValidationProblem {
 	if !NodeIDPattern.MatchString(nodeID) {
 		return []designmodels.SpecValidationProblem{specProblem(nodePath+".id", ruleMessageBadNodeID)}
 	}
-	if seenNodeIDs[nodeID] {
+	// The length limit is new in slice 8: for a spec without a target the build check only warns.
+	if len(nodeID) > definitions.MaxNodeIDLength && !isOlderSpec {
+		message := fmt.Sprintf("node id must be at most %d characters", definitions.MaxNodeIDLength)
+		return []designmodels.SpecValidationProblem{specProblem(nodePath+".id", message)}
+	}
+	if isRepeated {
 		message := fmt.Sprintf("node id %q is used twice", nodeID)
 		return []designmodels.SpecValidationProblem{specProblem(nodePath+".id", message)}
 	}
@@ -582,14 +588,14 @@ func isPositiveDuration(text string) bool {
 	return err == nil && duration > 0
 }
 
-// checkNodeOnFailRoute checks that on_fail: route(<x>) names an existing node (W29).
-// Any other on_fail text is free text.
+// checkNodeOnFailRoute checks that on_fail: route(<x>) names an existing node (W29). The route form is read by
+// definitions.OnFailRouteText, the same function the build targets use. Whether any other on_fail text is allowed
+// is the build check's rule, not this one.
 func checkNodeOnFailRoute(nodePath string, onFail string, knownNodeIDs map[string]bool) []designmodels.SpecValidationProblem {
-	routeMatch := routePattern.FindStringSubmatch(onFail)
-	if routeMatch == nil {
+	routeTarget, hasRouteShape := definitions.OnFailRouteText(onFail)
+	if !hasRouteShape {
 		return nil
 	}
-	routeTarget := routeMatch[1]
 	if knownNodeIDs[routeTarget] {
 		return nil
 	}
@@ -601,10 +607,10 @@ func checkNodeOnFailRoute(nodePath string, onFail string, knownNodeIDs map[strin
 func checkNodeCounts(nodePath string, node designmodels.SpecNode) []designmodels.SpecValidationProblem {
 	problems := []designmodels.SpecValidationProblem{}
 	if node.StepCap < 0 {
-		problems = append(problems, specProblem(nodePath+".step_cap", "step_cap cannot be negative"))
+		problems = append(problems, specProblem(nodePath+".step_cap", ruleMessageNegativeStepCap))
 	}
 	if node.Verify.K < 0 {
-		problems = append(problems, specProblem(nodePath+".verify.k", "verify.k cannot be negative"))
+		problems = append(problems, specProblem(nodePath+".verify.k", ruleMessageNegativeVerifyK))
 	}
 	return problems
 }

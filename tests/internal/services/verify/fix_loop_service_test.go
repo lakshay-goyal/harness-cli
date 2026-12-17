@@ -779,7 +779,7 @@ func TestRunFixLoopBlocksAtOnceWhenNothingIsFixable(t *testing.T) {
 	}{
 		{
 			name: "L0 lint", report: lintReport, failedLayer: verifymodels.LayerL0,
-			expectedReason:  "L0 lint failed; fix spec.yaml (forge design), the builder cannot",
+			expectedReason:  "L0 lint failed; ask Forge in the chat to fix the design, the builder cannot",
 			expectedMessage: "verification is blocked: L0 failed and the builder cannot fix it (report: " + fixLoopBlockedPath + ")",
 		},
 		{
