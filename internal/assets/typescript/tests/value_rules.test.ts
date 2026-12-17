@@ -49,7 +49,7 @@ after(() => {
 });
 
 const formats = ["date", "date-time", "uri", "email"];
-const badValues = ["yesterday", "2026-13-45", "not a url", "not-an-email", "xk2q"];
+const badValues = ["yesterday", "2026-13-45", "not a url", "not-an-email", "xk2q", "2026-01-15\n", "2026-01-15T09:30:00Z\n", "https://example.com/a\n", "person@example.com\n"];
 
 function seededRandom(seed: number): () => number {
   let state = seed + 1;

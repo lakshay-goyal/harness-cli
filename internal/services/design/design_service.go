@@ -84,6 +84,7 @@ const (
 	contextPromptCitationLine  = "When a node follows a research claim, cite it as research://claims/<claim id> in that node's rate_limit or rules. Cite every \"must\" claim the design follows."
 	contextPromptRuleListLine  = "Every spec must pass these lint rules:"
 	contextPromptSchemaLine    = "The spec of every proposal must follow the JSON Schema in the spec_schema block: field names, types and the fields each node kind needs."
+	contextPromptChangeLine    = "Apply change_request to the design and keep every other requirement, quoted data unchanged."
 	variantPromptReturnLine    = "Return exactly one proposal through the output schema: \"variant\" is \"%s\", \"style\" is \"%s\", and \"spec\" is a complete workflow spec that passes every lint rule listed in the design context."
 	repairPromptRejectedLine   = "Your proposal for variant %s was rejected. The problems are listed as data below. Return a corrected proposal through the output schema."
 	lintRepairPromptLine       = "Your proposal for variant %s failed these lint rules. The errors are listed as data below. Return the whole corrected proposal through the output schema."
@@ -360,7 +361,11 @@ func (service *DesignServiceImpl) changeSingleVariant(ctx context.Context, outco
 	if err != nil {
 		return outcome, err
 	}
-	variants, err := service.reproposeChangedSingle(ctx, outcome, firstAnswerValue(answer))
+	changeText := strings.TrimSpace(firstAnswerValue(answer))
+	if changeText == "" {
+		return outcome, sharederrors.NewErrInvalidInput(changeQuestionSlot, "the change must not be blank")
+	}
+	variants, err := service.reproposeChangedSingle(ctx, outcome, changeText)
 	if err != nil {
 		return outcome, err
 	}
@@ -602,6 +607,9 @@ func (service *DesignServiceImpl) buildDesignContextPrompt(run designRun) (strin
 	prompt.WriteString(contextPromptRuleListLine + "\n")
 	prompt.WriteString(formatLintRuleList(service.lintRules))
 	prompt.WriteString(contextPromptSchemaLine + "\n")
+	if strings.TrimSpace(run.changeNote) != "" {
+		prompt.WriteString(contextPromptChangeLine + "\n")
+	}
 	var referenceValue any = noneRecordedText
 	if run.inputs.Reference != nil {
 		referenceValue = run.inputs.Reference
@@ -629,15 +637,16 @@ func (service *DesignServiceImpl) buildDesignContextPrompt(run designRun) (strin
 }
 
 // extendVariants proposes the letters a one-variant run is missing, keeping the saved variant.
+// A failure removes any partially saved new letters and leaves the old variant and phase unchanged.
 func (service *DesignServiceImpl) extendVariants(ctx context.Context, existing []designmodels.DesignVariant) ([]designmodels.DesignVariant, error) {
 	runIdentifier := existing[0].Record.DesignRunID
 	inputs, err := service.LoadDesignInputs()
 	if err != nil {
-		return nil, service.blockDesign(runIdentifier, err)
+		return nil, err
 	}
 	profile, systemPrompt, err := service.loadArchitect()
 	if err != nil {
-		return nil, service.blockDesign(runIdentifier, err)
+		return nil, err
 	}
 	run := designRun{
 		runIdentifier: runIdentifier,
@@ -648,20 +657,38 @@ func (service *DesignServiceImpl) extendVariants(ctx context.Context, existing [
 	}
 	run.baseSessionIdentifier, err = service.runDesignContext(ctx, run)
 	if err != nil {
-		return nil, service.blockDesign(runIdentifier, err)
+		return nil, err
 	}
+	missingLetters := missingVariantLetters(existing)
 	expanded := append([]designmodels.DesignVariant{}, existing...)
-	for _, letter := range missingVariantLetters(existing) {
+	cleanup := func(original error) error {
+		if cleanupError := service.deleteVariantLetters(missingLetters); cleanupError != nil {
+			service.logger.Error("removing partial alternatives failed", "run_id", runIdentifier)
+			return errors.Join(original, cleanupError)
+		}
+		return original
+	}
+	for _, letter := range missingLetters {
 		variant, err := service.proposeAndSaveVariant(ctx, run, letter)
 		if err != nil {
-			return nil, service.blockDesign(runIdentifier, err)
+			return nil, cleanup(err)
 		}
 		expanded = append(expanded, variant)
 	}
 	if err := service.recordVariantsProposed(runIdentifier, expanded[len(existing):]); err != nil {
-		return nil, service.blockDesign(runIdentifier, err)
+		return nil, cleanup(err)
 	}
 	return expanded, nil
+}
+
+// deleteVariantLetters removes every file of the given letters.
+func (service *DesignServiceImpl) deleteVariantLetters(letters []string) error {
+	for _, letter := range letters {
+		if err := service.variantRepository.DeleteVariant(letter); err != nil {
+			return designerrors.NewErrSavingVariant(letter, designVariantsDirectory+"/"+letter, err)
+		}
+	}
+	return nil
 }
 
 // missingVariantLetters lists the letters a...c that the existing variants do not have, in order.
@@ -680,18 +707,31 @@ func missingVariantLetters(existing []designmodels.DesignVariant) []string {
 }
 
 // reproposeChangedSingle replaces the one variant with a new design that includes the requested change.
+// On any failure all five files of the old variant are restored and the phase stays running.
 func (service *DesignServiceImpl) reproposeChangedSingle(ctx context.Context, outcome designmodels.DesignOutcome, changeText string) ([]designmodels.DesignVariant, error) {
 	runIdentifier := outcome.DesignRunID
+	letter := outcome.Variants[0].Record.Letter
+	previous, err := service.loadVariant(letter)
+	if err != nil {
+		return nil, err
+	}
 	inputs, err := service.LoadDesignInputs()
 	if err != nil {
-		return nil, service.blockDesign(runIdentifier, err)
+		return nil, err
 	}
 	profile, systemPrompt, err := service.loadArchitect()
 	if err != nil {
-		return nil, service.blockDesign(runIdentifier, err)
+		return nil, err
+	}
+	restore := func(original error) error {
+		if restoreError := service.restoreVariant(previous); restoreError != nil {
+			service.logger.Error("restoring the previous variant failed", "letter", letter, "run_id", runIdentifier)
+			return errors.Join(original, restoreError)
+		}
+		return original
 	}
 	if err := service.deleteOldVariants(); err != nil {
-		return nil, service.blockDesign(runIdentifier, err)
+		return nil, restore(err)
 	}
 	run := designRun{
 		runIdentifier: runIdentifier,
@@ -703,16 +743,29 @@ func (service *DesignServiceImpl) reproposeChangedSingle(ctx context.Context, ou
 	}
 	run.baseSessionIdentifier, err = service.runDesignContext(ctx, run)
 	if err != nil {
-		return nil, service.blockDesign(runIdentifier, err)
+		return nil, restore(err)
 	}
 	variants, err := service.proposeAllVariants(ctx, run, 1)
 	if err != nil {
-		return nil, service.blockDesign(runIdentifier, err)
+		return nil, restore(err)
 	}
 	if err := service.recordVariantsProposed(runIdentifier, variants); err != nil {
-		return nil, service.blockDesign(runIdentifier, err)
+		return nil, restore(err)
 	}
 	return variants, nil
+}
+
+// restoreVariant writes all five saved files of a variant back, record last.
+func (service *DesignServiceImpl) restoreVariant(variant designmodels.DesignVariant) error {
+	letter := variant.Record.Letter
+	specPath := service.variantRepository.VariantSpecPath(letter)
+	return errors.Join(
+		service.specRepository.SaveSpec(specPath, variant.Spec),
+		service.variantRepository.SaveVariantLint(letter, &variant.Lint),
+		service.variantRepository.SaveVariantReview(letter, &variant.Review),
+		service.variantRepository.SaveVariantScore(letter, &variant.Score),
+		service.variantRepository.SaveVariantRecord(&variant.Record),
+	)
 }
 
 // formatLintRuleList writes one "- <rule id> <rule title>" line per rule, sorted by id.

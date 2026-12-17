@@ -60,6 +60,12 @@ func execTestDesignPickQuestion() sharedmodels.Question {
 		Options: []sharedmodels.QuestionOption{{Value: "a"}, {Value: "b"}, {Value: "c"}}, Recommended: "b"}
 }
 
+// execTestSingleDesignQuestion is the S05 one-variant design gate question with accept recommended.
+func execTestSingleDesignQuestion() sharedmodels.Question {
+	return sharedmodels.Question{ID: "design.single_variant", Kind: sharedmodels.QuestionKindSingleChoice, Text: "What do you want to do with this design?",
+		Options: []sharedmodels.QuestionOption{{Value: "accept"}, {Value: "change"}, {Value: "alternatives"}}, Recommended: "accept"}
+}
+
 // execTestAcceptQuestion is the S49 acceptance gate question.
 func execTestAcceptQuestion() sharedmodels.Question {
 	return sharedmodels.Question{ID: "acceptance.decision", Kind: sharedmodels.QuestionKindConfirm, Text: "Accept the labelled samples?", Default: sharedmodels.ConfirmAnswerNo}
@@ -352,6 +358,54 @@ func TestHeadlessPrompterApprovesOnlyTheGatesThePersonaLists(t *testing.T) {
 		}
 		if prompter.QuestionsAsked != 5 {
 			t.Errorf("expected five questions counted, got %d", prompter.QuestionsAsked)
+		}
+	})
+
+	t.Run("seed persona single design gate", func(t *testing.T) {
+		sink := &execRecordingEventSink{}
+		persona, err := prompteradapters.NewPersonaPrompter(execTestPersona(map[string]string{
+			sharedmodels.PersonaGateSignIntent: sharedmodels.PersonaGateApprove, sharedmodels.PersonaGateDesignPick: sharedmodels.PersonaGatePickRecommended,
+		}), sink, execTestRunID, testutil.FixedClock())
+		if err != nil {
+			t.Fatalf("could not build the persona prompter: %v", err)
+		}
+		prompter := execTestNewHeadlessPrompter(persona, sink, false)
+
+		signAnswer, signError := prompter.Ask(execTestSignQuestion())
+		singleAnswer, singleError := prompter.Ask(execTestSingleDesignQuestion())
+
+		if signError != nil || singleError != nil {
+			t.Fatalf("expected both gates answered, got %v and %v", signError, singleError)
+		}
+		if strings.Join(signAnswer.Values, ",") != "yes" || strings.Join(singleAnswer.Values, ",") != "accept" || singleAnswer.UsedDefault {
+			t.Errorf("expected yes and accept from the listed gates, got %#v and %#v", signAnswer, singleAnswer)
+		}
+		if strings.Join(persona.ApprovedGates(), ",") != "design_pick,sign_intent" {
+			t.Errorf("expected design_pick and sign_intent approved, got %v", persona.ApprovedGates())
+		}
+		if len(prompter.Overrides) != 0 {
+			t.Errorf("expected no overrides, got %v", prompter.Overrides)
+		}
+	})
+
+	t.Run("unlisted single design pick fails closed", func(t *testing.T) {
+		persona, err := prompteradapters.NewPersonaPrompter(execTestPersona(map[string]string{sharedmodels.PersonaGateSignIntent: sharedmodels.PersonaGateApprove}), nil, execTestRunID, testutil.FixedClock())
+		if err != nil {
+			t.Fatalf("could not build the persona prompter: %v", err)
+		}
+		prompter := execTestNewHeadlessPrompter(persona, &execRecordingEventSink{}, false)
+
+		_, pickError := prompter.Ask(execTestSingleDesignQuestion())
+
+		var gateUnanswered *bencherrors.ErrPersonaGateUnanswered
+		if !errors.As(pickError, &gateUnanswered) || gateUnanswered.Gate != sharedmodels.PersonaGateDesignPick || gateUnanswered.Reason != "not listed in gates" {
+			t.Fatalf("expected ErrPersonaGateUnanswered for design_pick, got %T: %v", pickError, pickError)
+		}
+		if sharederrors.ExitCodeFor(pickError) != sharederrors.ExitCodeGateNotPassed {
+			t.Errorf("expected exit 5, got %d", sharederrors.ExitCodeFor(pickError))
+		}
+		if len(persona.Transcript()) != 0 || len(persona.ApprovedGates()) != 0 {
+			t.Errorf("expected no transcript and no approved gates, got %#v and %v", persona.Transcript(), persona.ApprovedGates())
 		}
 	})
 
