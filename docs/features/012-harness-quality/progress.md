@@ -60,3 +60,5 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 4b · review of 1d48e645: 0 blockers, 0 majors, 3 minors, 1 nit; all four are fixed before the gate, because N1 lets a yes count for another framework
 - 2026-12-17 · coordinator · slice 1b · validation of 909efd2c: S08-003, S08-007 and S08-076 pass, 0 blockers, 1 major (existing telemetry can change or be redirected), 6 minor, 0 USD spent; goes back to its agent (D98) in the next free slot
 - 2026-12-17 · coordinator · slice 8 · F01 (D59) and F07 (D64) started on 36093044
+- 2026-12-17 · coordinator · slice 4b · N1 to N3 and the nit fixed in 8e65b8e4, diff read, no new finding; make verify started
+- 2026-12-17 · coordinator · slice 1b · fixes for M1 and N1 to N6 started (D98)
