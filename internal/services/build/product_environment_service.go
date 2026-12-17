@@ -185,7 +185,7 @@ func (service *productEnvironmentService) RepairProductEnvironment(ctx context.C
 	// 1. Nothing happens when the product is ready.
 	environment, err := service.CheckProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: framework})
 	if err != nil || environment.Status == types.ProductEnvironmentReady {
-		return environment, err
+		return environment, buildCancelledWhenContextEnded(ctx, err)
 	}
 	run, err := service.newRunOfProduct(framework)
 	if err != nil {
@@ -635,6 +635,10 @@ func (service *productEnvironmentService) askToInstall(run productEnvironmentRun
 	if !isYes {
 		return false, service.guardFolderMayBeEmptied(run.framework)
 	}
+	// The folder can have become a link while the person answered, so check it again before writing the mark.
+	if err := service.guardInstallUsesNoLink(run, pythonInstallStartsReason); err != nil {
+		return false, err
+	}
 	return true, service.writeOwnerMark(run.framework) // the install may come later, when nobody is asked any more
 }
 
@@ -766,6 +770,10 @@ func (service *productEnvironmentService) createEmptyEnvironment(ctx context.Con
 		return builderrors.NewErrPythonEnvironmentFailed(run.framework, pythonEnvironmentCreateStep, err.Error(), err)
 	}
 	createError := service.runStep(ctx, run, pythonEnvironmentCreateStep, createEnvironmentCommand(run, foundPython), pythonEnvironmentCreateTimeout)
+	// The folder can have become a link while the create step ran, so never write the mark through it.
+	if err := service.guardInstallUsesNoLink(run, pythonInstallStartsReason); err != nil {
+		return err
+	}
 	// The folder is Forge's also when this step failed or was stopped, so the next install may empty it without a question.
 	markError := service.writeOwnerMark(run.framework)
 	if createError != nil {

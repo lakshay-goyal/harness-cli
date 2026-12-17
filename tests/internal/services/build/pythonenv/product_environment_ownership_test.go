@@ -3,6 +3,7 @@ package pythonenv_test
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -191,5 +192,63 @@ func TestTheQuestionNamesTheSize(t *testing.T) {
 				t.Errorf("questions = %+v, want %q in Why", prompter.Questions, testCase.wantSize)
 			}
 		})
+	}
+}
+
+// Major (D101, ADR 0010): while the question waits, an unmarked environment folder is replaced by a link to outside.
+// The yes must not write the owner mark through the link.
+func TestALinkMadeDuringTheQuestionGetsNoOwnerMarkOutside(t *testing.T) {
+	fixture := newOwnFolderFixture(t, "")
+	ownFolder := filepath.Join(fixture.projectStore.RootDirectory(), "exports", "crewai", ".venv")
+	outside := t.TempDir()
+	prompter := &changingPrompter{FakeQuestionPrompter: yesPrompter(), changeProject: func() error {
+		if err := os.RemoveAll(ownFolder); err != nil {
+			return err
+		}
+		return os.Symlink(outside, ownFolder)
+	}}
+
+	_, err := fixture.service().PrepareProductEnvironment(context.Background(), "crewai", prompter)
+
+	var linkError *builderrors.ErrPythonEnvironmentIsLink
+	if !errors.As(err, &linkError) {
+		t.Fatalf("err = %v, want ErrPythonEnvironmentIsLink", err)
+	}
+	if _, statError := os.Stat(filepath.Join(outside, "forge-made.txt")); !errors.Is(statError, fs.ErrNotExist) {
+		t.Errorf("owner mark was written outside the project: %v", statError)
+	}
+}
+
+// Major (D101, ADR 0010): the folder becomes a link while the create step runs. No owner mark is written through it.
+func TestALinkMadeDuringTheCreateStepGetsNoOwnerMarkOutside(t *testing.T) {
+	fixture := newEnvironmentFixture()
+	projectRoot := t.TempDir()
+	fixture.projectStore = storage.NewLocalFileStore(projectRoot)
+	outside := t.TempDir()
+	answer := fixture.runner.Handler
+	fixture.runner.Handler = func(request types.ProcessRequest) *testutil.FakeAnswer {
+		if createsEnvironment(request.Command) && fixture.createdCounter == 0 {
+			venv := filepath.Join(projectRoot, "exports", "crewai", ".venv")
+			if err := os.MkdirAll(filepath.Dir(venv), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(outside, venv); err != nil {
+				t.Fatal(err)
+			}
+			return &testutil.FakeAnswer{}
+		}
+		return answer(request)
+	}
+
+	_, err := fixture.service().PrepareProductEnvironment(context.Background(), "crewai", yesPrompter())
+
+	var linkError *builderrors.ErrPythonEnvironmentIsLink
+	if !errors.As(err, &linkError) {
+		t.Fatalf("err = %v, want ErrPythonEnvironmentIsLink", err)
+	}
+	for _, name := range []string{"forge-made.txt", "forge-ready.txt"} {
+		if _, statError := os.Stat(filepath.Join(outside, name)); !errors.Is(statError, fs.ErrNotExist) {
+			t.Errorf("%s was written outside the project: %v", name, statError)
+		}
 	}
 }
