@@ -19,7 +19,7 @@ import { isJsonObject, simulationLedgerPath } from "../../../src/runtime/ledger.
 import type { LlmClient, LlmResponse } from "../../../src/runtime/llm_client.ts";
 import { createNodeContext } from "../../../src/forge/node_context.ts";
 import type { ConnectorRegistry, NodeContext, NodeContextOptions, NodeDefinition } from "../../../src/forge/node_context.ts";
-import { resolveInputs } from "../../../src/forge/run_node.ts";
+import { resolveInputs } from "../../../src/forge/input_bindings.ts";
 import { WorkflowError } from "../../../src/forge/workflow_errors.ts";
 
 // PlanAssert is one verify.assert entry; problem is set when it is outside the `out.<path> ==|!= <literal>` grammar.
@@ -441,7 +441,7 @@ function hasSchemaType(value: unknown, type: unknown): boolean {
   return typeof value === type;
 }
 
-// collectTextProblems checks enum, minLength and maxLength (lengths in characters, as JSON Schema counts them).
+// collectTextProblems checks enum, minLength, maxLength, pattern and date/date-time formats.
 function collectTextProblems(value: string, schema: Record<string, unknown>, where: string, problems: string[]): void {
   const length = Array.from(value).length;
   if (Array.isArray(schema.enum) && !schema.enum.includes(value)) {
@@ -453,6 +453,38 @@ function collectTextProblems(value: string, schema: Record<string, unknown>, whe
   if (typeof schema.maxLength === "number" && length > schema.maxLength) {
     problems.push(`${where} must have at most ${schema.maxLength} characters`);
   }
+  if (typeof schema.pattern === "string") {
+    try {
+      if (!new RegExp(schema.pattern).test(value)) {
+        problems.push(`${where} must match pattern ${JSON.stringify(schema.pattern)}`);
+      }
+    } catch {
+      // An invalid schema pattern is not checked here.
+    }
+  }
+  if (schema.format === "date" && !validDateText(value)) {
+    problems.push(`${where} must be a date`);
+  }
+  if (schema.format === "date-time" && !validDateTimeText(value)) {
+    problems.push(`${where} must be a date-time`);
+  }
+}
+
+// validDateText reports whether text is a real calendar date in YYYY-MM-DD form.
+function validDateText(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) {
+    return false;
+  }
+  const parsed = new Date(`${text}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === text;
+}
+
+// validDateTimeText reports whether text is an RFC 3339 date and time.
+function validDateTimeText(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(text)) {
+    return false;
+  }
+  return !Number.isNaN(Date.parse(text));
 }
 
 // collectObjectProblems checks that every required property is there and every known property matches its schema.
@@ -467,6 +499,13 @@ function collectObjectProblems(value: Record<string, unknown>, schema: Record<st
   for (const name of Object.keys(properties)) {
     if (name in value) {
       collectSchemaProblems(value[name], properties[name], `${where}.${name}`, problems);
+    }
+  }
+  if (schema.additionalProperties === false) {
+    for (const name of Object.keys(value)) {
+      if (!(name in properties)) {
+        problems.push(`${where}.${name} is not allowed`);
+      }
     }
   }
 }

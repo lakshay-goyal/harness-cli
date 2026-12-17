@@ -1,0 +1,176 @@
+{
+  "schema_version": 1,
+  "id": "approval-covers-two-sequential-writes",
+  "about": "A human approval covers two sequential writes: the second write cannot send an input that was not in the approved payload.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "notify_target": "chat:#ops",
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "draft",
+        "kind": "transform"
+      },
+      {
+        "id": "approve",
+        "kind": "human",
+        "inputs": {
+          "text": {
+            "node": "draft",
+            "field": "text"
+          }
+        },
+        "human": {
+          "channel": "cli",
+          "timeout_ms": 3600000
+        }
+      },
+      {
+        "id": "write_a",
+        "kind": "action",
+        "effects": "external_write",
+        "connector": "mail",
+        "operation": "send",
+        "inputs": {
+          "text": {
+            "node": "approve",
+            "field": "text"
+          }
+        },
+        "idempotency_key": [
+          {
+            "run_id": true
+          }
+        ]
+      },
+      {
+        "id": "write_b",
+        "kind": "action",
+        "effects": "external_write",
+        "connector": "archive",
+        "operation": "save",
+        "inputs": {
+          "token": {
+            "node": "write_a",
+            "field": "token"
+          },
+          "text": {
+            "node": "approve",
+            "field": "text"
+          }
+        },
+        "idempotency_key": [
+          {
+            "run_id": true
+          }
+        ]
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "draft"
+      ],
+      [
+        "draft",
+        "approve"
+      ],
+      [
+        "approve",
+        "write_a"
+      ],
+      [
+        "write_a",
+        "write_b"
+      ]
+    ]
+  },
+  "answers": {
+    "connectors": {
+      "mail.send": [
+        {
+          "returns": {
+            "token": "tok-1"
+          }
+        }
+      ],
+      "archive.save": [
+        {
+          "returns": {
+            "ok": true
+          }
+        }
+      ],
+      "chat.notify": [
+        {
+          "returns": {
+            "ok": true
+          }
+        }
+      ]
+    },
+    "steps": {
+      "draft": [
+        {
+          "returns": {
+            "text": "hello"
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "asks",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "waiting_approval",
+        "approval_payload": {
+          "approve": {
+            "text": "hello"
+          }
+        },
+        "approval_hash_valid": [
+          "approve"
+        ],
+        "calls": [
+          {
+            "target": "step:draft"
+          }
+        ]
+      }
+    },
+    {
+      "name": "approved, second write has an unapproved input",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "before": [
+        {
+          "op": "approve",
+          "node": "approve"
+        }
+      ],
+      "expect": {
+        "status": "failed",
+        "failed_node": "write_b",
+        "error_code": "approval_mismatch",
+        "calls": [
+          {
+            "target": "mail.send"
+          },
+          {
+            "target": "chat.notify"
+          }
+        ]
+      }
+    }
+  ]
+}

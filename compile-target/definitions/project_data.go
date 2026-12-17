@@ -51,8 +51,17 @@ func BuildProjectTemplateData(spec *designmodels.WorkflowSpec, intent *intakemod
 		SchemasJSON:           schemasJSON,
 		ConnectorsExampleJSON: connectorsExampleJSON,
 		NotifyTargetJSON:      shared.JSONText(failureNotifyTarget(spec, intent)),
+		SecretsJSON:           shared.JSONText(secretsOrEmpty(spec.Secrets)),
 	}
 	return projectData, nodeDataByID, nil
+}
+
+// secretsOrEmpty returns the spec's secret names, or an empty list (never JSON null).
+func secretsOrEmpty(secrets []string) []string {
+	if secrets == nil {
+		return []string{}
+	}
+	return secrets
 }
 
 // failureNotifyTarget is where the generated workflow reports a failed run: the spec's on_error.notify, else the
