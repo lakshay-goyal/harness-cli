@@ -216,3 +216,21 @@ func (e *ErrFrameworkVersionMissing) Error() string {
 func (e *ErrFrameworkVersionMissing) Unwrap() error     { return e.Cause }
 func (e *ErrFrameworkVersionMissing) ExitCode() int     { return ExitCodeInternalError }
 func (e *ErrFrameworkVersionMissing) ErrorCode() string { return "framework_version_missing" }
+
+// ErrFrameworkHasNoStrategy means no build strategy is registered for a framework. It is an internal wiring error,
+// never a fallback to another framework.
+type ErrFrameworkHasNoStrategy struct {
+	Framework string
+}
+
+// NewErrFrameworkHasNoStrategy creates an ErrFrameworkHasNoStrategy.
+func NewErrFrameworkHasNoStrategy(framework string) error {
+	return &ErrFrameworkHasNoStrategy{Framework: framework}
+}
+
+func (e *ErrFrameworkHasNoStrategy) Error() string {
+	return "no build strategy is registered for framework " + e.Framework + "; register one in internal/app/app.go"
+}
+
+func (e *ErrFrameworkHasNoStrategy) ExitCode() int     { return ExitCodeInternalError }
+func (e *ErrFrameworkHasNoStrategy) ErrorCode() string { return "framework_has_no_strategy" }

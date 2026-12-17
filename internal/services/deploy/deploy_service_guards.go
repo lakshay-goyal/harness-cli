@@ -117,6 +117,26 @@ func guardDeployTrigger(spec *designmodels.WorkflowSpec) error {
 	return nil
 }
 
+// guardProductProgramExists checks the entry file of the product program: src/main.ts for TypeScript, or the
+// framework export entry (main.py, src/main.ts) in exports/<framework>.
+func (service *deployService) guardProductProgramExists(program shared.ProductProgram) error {
+	exists, err := service.projectFileStore.FileExists(program.EntryPath())
+	if err != nil {
+		return shared.LoadingDeployFilesError(service.logger, err)
+	}
+	if !exists {
+		if program.Framework == intakemodels.FrameworkTypeScript {
+			return deployerrors.NewErrCompiledWorkflowNotFound(service.settings.ProjectDirectory)
+		}
+		service.logger.Error("the framework export is missing", "framework", program.Framework, "path", program.EntryPath())
+		return deployerrors.NewErrFrameworkExportNotFound(program.Framework, program.EntryPath())
+	}
+	if program.Framework == intakemodels.FrameworkAgentSDK {
+		return service.guardAgentSDKPackagesInstalled(program.Framework, program.Directory)
+	}
+	return nil
+}
+
 // guardCompiledProjectExists needs src/main.ts in the project folder: the scheduler runs it.
 func (service *deployService) guardCompiledProjectExists() error {
 	exists, err := service.projectFileStore.FileExists(verifymodels.CompiledEntryFile)

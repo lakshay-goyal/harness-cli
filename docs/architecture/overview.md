@@ -39,6 +39,11 @@ wiring:         app.NewApp()   ← the only place objects are created
 
 The sidecar hosts are explained in [`polyglot-sidecars.md`](polyglot-sidecars.md).
 
+Builds use six `BuildStrategy` implementations over three runtime families (Node, Python, n8n), registered in
+`internal/app/app.go`; a missing strategy is `framework_has_no_strategy` and never a fallback to TypeScript.
+Verify, simulate and deploy get the product program from one `shared.ProductProgramFor(target)` instead of a
+fixed `src/main.ts` (ADR 0011).
+
 A layer only calls the layer directly below it. A command never touches a repository, and a
 repository never logs.
 
