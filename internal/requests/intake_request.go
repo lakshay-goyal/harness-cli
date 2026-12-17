@@ -4,6 +4,7 @@ import (
 	"unicode"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/validators"
 )
 
@@ -79,6 +80,17 @@ func validateAnswerChanges(changes []IntakeAnswerChange) error {
 // SignIntentRequest is the input of `forge intent sign`.
 type SignIntentRequest struct {
 	SignedBy string
+	// Prompter is who can be asked when the contract's framework and config.json differ at signing; nil means nobody.
+	Prompter SignQuestioner
+	// ConfirmedFramework is the framework named in a question a person just said yes to (the sign question of the
+	// chat or of `forge new`). It is blank when no person was asked: an answers file is not a person. Signing skips its
+	// own question only when this equals the framework it is about to sign.
+	ConfirmedFramework string
+}
+
+// SignQuestioner asks one question. types.Prompter has the same method; this copy keeps requests free of types.
+type SignQuestioner interface {
+	Ask(question sharedmodels.Question) (sharedmodels.Answer, error)
 }
 
 // Validate checks that SignedBy is not blank, is at most 100 runes and holds no control character.

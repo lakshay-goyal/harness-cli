@@ -717,6 +717,7 @@ type updateFakeDeployService struct {
 	liveSpecAtUndeploy   []string
 	contextErrorsAtCall  []error
 	cancelOnUndeploy     context.CancelFunc
+	restoredFrameworks   []string // the framework of every RestoreDeployment call
 }
 
 // scriptedError returns the error of call number callNumber (1-based), or nil.
@@ -774,6 +775,11 @@ func (fakeDeploy *updateFakeDeployService) Deploy(ctx context.Context, target st
 	deployment := updateTestDeployment(deploymodels.DeploymentStatusCanary, specHash)
 	deployment.GoodCanaryRuns = 0
 	return deployment, fakeDeploy.deploymentRepository.SaveDeployment(deployment)
+}
+
+func (fakeDeploy *updateFakeDeployService) RestoreDeployment(ctx context.Context, target string, framework string) (*deploymodels.Deployment, error) {
+	fakeDeploy.restoredFrameworks = append(fakeDeploy.restoredFrameworks, framework)
+	return fakeDeploy.Deploy(ctx, target)
 }
 
 func (fakeDeploy *updateFakeDeployService) StartRun(ctx context.Context, scheduled bool) (deploymodels.RunOutcome, error) {
@@ -924,6 +930,7 @@ type updateTestKit struct {
 	shadow          *updateFakeShadowRunService
 	specDiffService *updateFakeSpecDiffService
 	deployService   *updateFakeDeployService
+	frameworkChange *testutil.FakeFrameworkChangeService // agrees unless a test changes it
 	versionService  *updateFakeVersionService
 	monitorService  *updateFakeMonitorService
 	liveProbe       *liveProbeFakeService // S77: always passed unless a test changes it
@@ -997,6 +1004,7 @@ func (kit *updateTestKit) wireFakes() {
 	kit.specDiffService = newUpdateFakeSpecDiffService()
 	deploymentRepository := deployrepositories.NewDeploymentRepository(kit.forgeStore)
 	kit.deployService = &updateFakeDeployService{callOrder: &kit.callOrder, forgeStore: kit.forgeStore, deploymentRepository: deploymentRepository, specService: kit.liveSpecService}
+	kit.frameworkChange = &testutil.FakeFrameworkChangeService{}
 	kit.versionService = &updateFakeVersionService{callOrder: &kit.callOrder, forgeStore: kit.forgeStore, promoteDecision: deploymodels.PromotionDecision{Allowed: true}}
 	kit.monitorService = &updateFakeMonitorService{callOrder: &kit.callOrder, report: updateTestMonitorReport(monitormodels.MonitorStatusOK)}
 	kit.liveProbe = &liveProbeFakeService{callOrder: &kit.callOrder, record: liveProbeTestPassedRecord()}
@@ -1008,6 +1016,7 @@ func (kit *updateTestKit) wireFakes() {
 		SpecService:                 kit.liveSpecService,
 		DeploymentRepository:        deploymentRepository,
 		DeployService:               kit.deployService,
+		FrameworkChangeService:      kit.frameworkChange,
 		VersionService:              kit.versionService,
 		VersionRepository:           updateRecordingVersionRepository{VersionRepository: deployrepositories.NewVersionRepository(kit.forgeStore, kit.projectStore), callOrder: &kit.callOrder, readFileError: map[string]error{}},
 		SpecDiffService:             kit.specDiffService,

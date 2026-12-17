@@ -8,6 +8,7 @@ import (
 
 	intake "harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -33,8 +34,8 @@ func TestRunIntakeUsesTheFrameworkFromConfigAndNeverAsksIt(t *testing.T) {
 	if harness.prompter.askCount("framework") != 0 {
 		t.Fatalf("framework was asked %d times, want 0: it was chosen at login and saved in config.json", harness.prompter.askCount("framework"))
 	}
-	if intake.FrameworkOf(intent) != "python" {
-		t.Fatalf("framework = %q, want python", intake.FrameworkOf(intent))
+	if framework, frameworkErr := intake.FrameworkOf(intent); frameworkErr != nil || framework != "python" {
+		t.Fatalf("framework = %q, err = %v; want python", framework, frameworkErr)
 	}
 	config := configProjectOf(t, harness)
 	if config.Framework != "python" || config.Model != sharedmodels.DefaultAgentModel {
@@ -90,7 +91,7 @@ func TestRunIntakeForgetAnswersStillAsksEvenWhenConfigHasTheAnswer(t *testing.T)
 	}
 }
 
-func TestRunIntakeFromAnAnswersFileIgnoresTheConfig(t *testing.T) {
+func TestRunIntakeFromAnAnswersFileTakesOnlyTheFrameworkFromTheConfig(t *testing.T) {
 	harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
 	requireNoError(t, harness.config.SetPreferences(map[string]string{"framework": "python"}), "saving framework")
 	request := intakeTestRequest()
@@ -102,8 +103,51 @@ func TestRunIntakeFromAnAnswersFileIgnoresTheConfig(t *testing.T) {
 	intent, err := harness.runIntake(request)
 
 	requireNoError(t, err, "RunIntake")
-	if intake.FrameworkOf(intent) != "typescript" || harness.prompter.askCount("framework") != 1 {
-		t.Fatalf("framework = %q asked %d; want the answers file to decide", intake.FrameworkOf(intent), harness.prompter.askCount("framework"))
+	framework, frameworkErr := intake.FrameworkOf(intent)
+	if frameworkErr != nil || framework != "python" || harness.prompter.askCount("framework") != 0 {
+		t.Fatalf("framework = %q, err = %v, asked %d; want python from the login, never asked", framework, frameworkErr, harness.prompter.askCount("framework"))
+	}
+	if harness.prompter.askCount("schedule") != 1 {
+		t.Errorf("schedule asked %d times, want once: the file decides every other slot", harness.prompter.askCount("schedule"))
+	}
+	wantNotice := "Framework: python (from your login). A framework in the answers file is not used."
+	if !hasNotice(harness.sink.Events, wantNotice) {
+		t.Errorf("events = %+v, want the notice %q", harness.sink.Events, wantNotice)
+	}
+}
+
+// hasNotice reports whether Forge itself sent the line to the user.
+func hasNotice(events []types.Event, line string) bool {
+	for _, event := range events {
+		var data types.AssistantTextData
+		if event.Type == "assistant_text" && json.Unmarshal(event.Data, &data) == nil && data.Notice && data.Text == line {
+			return true
+		}
+	}
+	return false
+}
+
+func TestRunIntakeFromAnAnswersFileSavesItsFrameworkWhenNoneIsSavedYet(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
+	request := intakeTestRequest()
+	request.AnswersFlagGiven = true
+	request.AnswersPath = intakeTestAnswersPath
+	harness.prompter.answers["framework"] = []string{"langgraph"}
+
+	intent, err := harness.runIntake(request)
+
+	requireNoError(t, err, "RunIntake")
+	// D75, D89: the draft holds the file's answer but no target, and intake writes no framework; signing does both.
+	if answer, found := intake.FindAssumption(intent, "framework"); intent.Target != nil || !found || answer.Value != "langgraph" {
+		t.Errorf("draft: target = %+v, slot answer = %+v, want no target and langgraph as the answer", intent.Target, answer)
+	}
+	if exists, _ := harness.memoryStore.FileExists("config.json"); exists && configProjectOf(t, harness).Framework != "" {
+		t.Errorf("config framework = %q, want nothing saved by the interview", configProjectOf(t, harness).Framework)
+	}
+	signed, err := harness.signIntent()
+	requireNoError(t, err, "SignIntent")
+	if signed.Target == nil || signed.Target.Framework != "langgraph" || configProjectOf(t, harness).Framework != "langgraph" {
+		t.Errorf("after signing: target = %+v, config framework = %q, want langgraph, the file's first choice, saved", signed.Target, configProjectOf(t, harness).Framework)
 	}
 }
 

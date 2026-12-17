@@ -31,12 +31,13 @@ func TestToolboxReportsHowEveryToolCallEnded(t *testing.T) {
 	phaseRuns := &recordingPhaseRuns{}
 	facetError := errors.New("research stopped")
 	toolbox := agent.NewToolbox(types.ToolboxDependencies{
-		PhaseService:         &fakeResearchPhaseService{log: &researchCallLog{}},
-		PhaseRuns:            phaseRuns,
-		IntentService:        &fakeResearchIntentService{},
-		ResearchFacetService: &fakeResearchFacetService{log: &researchCallLog{}, runError: facetError},
-		SavedAnswerService:   newTestSavedAnswerService(),
-		Logger:               testutil.DiscardLogger(),
+		PhaseService:           &fakeResearchPhaseService{log: &researchCallLog{}},
+		PhaseRuns:              phaseRuns,
+		IntentService:          &fakeResearchIntentService{},
+		ResearchFacetService:   &fakeResearchFacetService{log: &researchCallLog{}, runError: facetError},
+		SavedAnswerService:     newTestSavedAnswerService(),
+		FrameworkChangeService: &testutil.FakeFrameworkChangeService{},
+		Logger:                 testutil.DiscardLogger(),
 	}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

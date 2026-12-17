@@ -60,9 +60,13 @@ func (observer ScreenObserver) ToolFinished(call types.ToolCall, result types.To
 	observer.Sender.send(types.ToolFinishedMessage{Call: call, Result: result})
 }
 
-// forwardEvent turns an event of a phase service's own agent into a progress line on screen. A Codex call is also
-// counted for /cost, because the agent's own session does not know about it.
+// forwardEvent turns an event of a phase service's own agent into a progress line on screen. A notice from Forge
+// itself stays on screen. A Codex call is also counted for /cost, because the agent's own session does not know about it.
 func (observer ScreenObserver) forwardEvent(event types.Event) {
+	if notice := noticeOfEvent(event); notice != "" {
+		observer.Sender.send(types.NoticeMessage{Text: notice})
+		return
+	}
 	tokens, isCodexCall := codexTokensOf(event)
 	if isCodexCall {
 		observer.Sender.send(types.CodexCallMessage{Tokens: tokens})
@@ -96,6 +100,9 @@ type ScreenPrompter struct {
 func NewScreenPrompter(ctx context.Context, sender *MessageSender) ScreenPrompter {
 	return ScreenPrompter{Sender: sender, turnEnded: ctx.Done()}
 }
+
+// AsksPerson says that the person at the screen answers.
+func (prompter ScreenPrompter) AsksPerson() bool { return true }
 
 // Ask shows the question and waits for the user's answer or for the turn to end.
 func (prompter ScreenPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {

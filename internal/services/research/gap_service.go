@@ -27,6 +27,7 @@ import (
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
@@ -108,8 +109,8 @@ func (service *gapService) LoadOrAnalyzeGaps(ctx context.Context, refresh bool) 
 	if refresh {
 		return service.runGapAnalysis(ctx)
 	}
-	// 2. Without a saved gaps.json nothing was analysed yet, so analyse now.
-	savedGaps, found, err := service.findSavedGaps()
+	// 2. Without a saved gaps.json for this framework nothing was analysed yet, so analyse now.
+	savedGaps, found, err := service.findGapsForSignedTarget()
 	if err != nil {
 		return types.GapAnalysis{}, err
 	}
@@ -134,8 +135,9 @@ func (service *gapService) LoadOrAnalyzeGaps(ctx context.Context, refresh bool) 
 
 // runGapAnalysis is the story of one gap analysis: from the verified claims to the three saved files.
 func (service *gapService) runGapAnalysis(ctx context.Context) (types.GapAnalysis, error) {
-	// 1. Start the research phase unless it is already running (the pipeline started it); intake must have passed.
-	if err := service.startResearchForGapAnalysis(); err != nil {
+	// 1. Check the framework and start the research phase unless it is already running (the pipeline started it);
+	//    intake must have passed.
+	if err := service.startResearchForGapAnalysis(ctx); err != nil {
 		return types.GapAnalysis{}, service.logGapFailure("starting research for the gap analysis failed", err)
 	}
 	// 2. Keep only the claims research verified and that are still fresh; with none, block research (naming the
@@ -171,6 +173,7 @@ func (service *gapService) runGapAnalysis(ctx context.Context) (types.GapAnalysi
 	}
 	// 7. Number the steps and gaps; every gap starts pending.
 	reference, gapList := toGapModels(filteredProposal)
+	reference.Target, gapList.Target = intent.Target, intent.Target
 	citedClaims := selectCitedGapClaims(verifiedClaims, reference, gapList)
 	// 8. Keep the saved analysis, then say so in the audit log first when a refresh throws decisions away.
 	previousAnalysis, err := service.loadPreviousAndAuditRefresh()
@@ -246,6 +249,24 @@ func (service *gapService) findSavedGaps() (*researchmodels.GapList, bool, error
 	}
 	if err != nil {
 		return nil, false, service.logGapFailure("loading gaps.json failed", researcherrors.NewErrLoadingResearch(researchrepositories.ResearchGapsFile, err))
+	}
+	return gapList, true, nil
+}
+
+// findGapsForSignedTarget loads gaps.json, like findSavedGaps, but a list made for another framework than the signed
+// intent names counts as not found, so it is never used.
+func (service *gapService) findGapsForSignedTarget() (*researchmodels.GapList, bool, error) {
+	gapList, found, err := service.findSavedGaps()
+	if err != nil || !found {
+		return nil, false, err
+	}
+	intent, err := service.dependencies.IntentService.GetIntent()
+	if err != nil {
+		return nil, false, service.logGapFailure("loading the intent for the saved gaps failed", err)
+	}
+	if !shared.IsMadeForTarget(gapList.Target, intent.Target) {
+		service.logger.Warn("the saved gaps are for another framework and are not used")
+		return nil, false, nil
 	}
 	return gapList, true, nil
 }
@@ -756,7 +777,11 @@ func (service *gapService) logGapAnalysisSaved(runID string, reference *research
 }
 
 // startResearchForGapAnalysis reads the state and starts research unless it is already running.
-func (service *gapService) startResearchForGapAnalysis() error {
+func (service *gapService) startResearchForGapAnalysis(ctx context.Context) error {
+	// Nobody can be asked here: another framework in config.json stops the analysis.
+	if err := intake.CheckFramework(ctx, service.dependencies.FrameworkChangeService, nil); err != nil {
+		return err
+	}
 	state, err := service.dependencies.PhaseService.CurrentState()
 	if err != nil {
 		return err
@@ -794,6 +819,10 @@ func (service *gapService) logGapFailure(message string, err error) error {
 
 // DecideGaps asks the user about every open gap and records the gaps_acknowledged gate.
 func (service *gapService) DecideGaps(prompter types.Prompter) error {
+	// Another framework in config.json is asked about first: the gaps are for the signed one.
+	if err := intake.CheckFramework(context.Background(), service.dependencies.FrameworkChangeService, prompter); err != nil {
+		return err
+	}
 	// 1. Load the saved gaps; without gaps.json there is nothing to decide.
 	gapList, err := service.loadGapsToDecide()
 	if err != nil {
@@ -835,9 +864,9 @@ func (service *gapService) LoadSavedGaps() (*researchmodels.GapList, error) {
 	return service.loadGapsToDecide()
 }
 
-// loadGapsToDecide loads gaps.json; a missing file is ErrResearchArtifactNotFound.
+// loadGapsToDecide loads gaps.json; a missing file, or one for another framework, is ErrResearchArtifactNotFound.
 func (service *gapService) loadGapsToDecide() (*researchmodels.GapList, error) {
-	gapList, found, err := service.findSavedGaps()
+	gapList, found, err := service.findGapsForSignedTarget()
 	if err != nil {
 		return nil, err
 	}

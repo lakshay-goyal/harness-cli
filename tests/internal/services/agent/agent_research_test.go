@@ -162,6 +162,8 @@ func newResearchToolboxOnRepository(t *testing.T, repository types.ResearchRepos
 		GapService:           fakes.gaps,
 		SavedAnswerService:   newTestSavedAnswerService(),
 		Logger:               testutil.DiscardLogger(),
+
+		FrameworkChangeService: &testutil.FakeFrameworkChangeService{},
 	}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
 	return toolbox, fakes
 }
