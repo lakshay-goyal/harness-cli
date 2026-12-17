@@ -37,7 +37,7 @@ before(async () => {
   writeStub(temporaryDirectory, "src/runtime/idempotency_store.ts", "export class IdempotencyStore { constructor(..._arguments: unknown[]) {} }\nexport function idempotencyStorePath(..._arguments: unknown[]): string { return \"\"; }\n");
   writeStub(temporaryDirectory, "src/runtime/ledger.ts", "export function isJsonObject(value: unknown): value is Record<string, unknown> { return typeof value === \"object\" && value !== null && !Array.isArray(value); }\nexport function simulationLedgerPath(..._arguments: unknown[]): string { return \"\"; }\n");
   writeStub(temporaryDirectory, "src/forge/node_context.ts", "export function createNodeContext(..._arguments: unknown[]): unknown { return {}; }\n");
-  writeStub(temporaryDirectory, "src/forge/run_node.ts", "export function resolveInputs(..._arguments: unknown[]): Record<string, unknown> { return {}; }\n");
+  writeStub(temporaryDirectory, "src/forge/input_bindings.ts", "export function resolveInputs(..._arguments: unknown[]): Record<string, unknown> { return {}; }\n");
   writeStub(temporaryDirectory, "src/forge/workflow_errors.ts", "export class WorkflowError extends Error {}\n");
   kit = (await import(pathToFileURL(join(supportDirectory, "node_test_kit.ts")).href)) as typeof kit;
 });

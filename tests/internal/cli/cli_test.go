@@ -742,13 +742,13 @@ func TestAppBuildsWithBadCoreSettingsAndTheDefaultHelperModel(t *testing.T) {
 	}
 }
 
-// S28 T03 (R02, E03, E04): lint through the App runs all ten rules and L0-08 fails an over-budget project.
+// S28 T03 (R02, E03, E04): lint through the App runs all eleven rules and L0-08 fails an over-budget project.
 func TestLintThroughTheAppRunsAllTenRules(t *testing.T) {
 	passing := runForge(waveThreeNewAppWithXPostingProject(t, 15), "lint")
 	failing := runForge(waveThreeNewAppWithXPostingProject(t, 0.01), "lint")
 
-	if passing.exitCode != sharederrors.ExitCodeSuccess || !strings.Contains(passing.standardOutput, "10 rules") {
-		t.Errorf("expected exit 0 and 10 rules, got %d:\n%s%s", passing.exitCode, passing.standardOutput, passing.errorOutput)
+	if passing.exitCode != sharederrors.ExitCodeSuccess || !strings.Contains(passing.standardOutput, "11 rules") {
+		t.Errorf("expected exit 0 and 11 rules, got %d:\n%s%s", passing.exitCode, passing.standardOutput, passing.errorOutput)
 	}
 	if failing.exitCode != sharederrors.ExitCodeCheckFailed || !strings.Contains(failing.standardOutput, "error L0-08") {
 		t.Errorf("expected exit 6 and error L0-08, got %d:\n%s%s", failing.exitCode, failing.standardOutput, failing.errorOutput)
@@ -2012,7 +2012,7 @@ func TestLintBeforeBuildIsUnchangedAndNoResearchLintWarnsOnlyOnRuleL006(t *testi
 		t.Errorf("expected the same number of findings, live %d, no-research %d", len(liveReport.Findings), len(ablatedReport.Findings))
 	}
 	before := runForge(waveThreeNewAppWithXPostingProject(t, 15), "lint")
-	if before.exitCode != 0 || !strings.Contains(before.standardOutput, "10 rules") {
+	if before.exitCode != 0 || !strings.Contains(before.standardOutput, "11 rules") {
 		t.Errorf("expected forge lint before a build to print what S12 printed, got %d:\n%s", before.exitCode, before.standardOutput)
 	}
 }
