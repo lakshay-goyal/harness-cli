@@ -13,6 +13,12 @@ const answers = [
     { id: "SC1", text: "At most 1 weather summary is written per day", check: "deterministic" },
     { id: "SC2", text: "The summary is written by 07:30 in the owner time zone", check: "simulated-clock" },
   ] }],
+  ["complexity_facts", { steps: { value: "up to 4", quote: "weather summary" },
+    outside_services: { value: "up to 2", quote: "weather summary" },
+    decisions: { value: "none", quote: "weather summary" },
+    ai_work: { value: "none or one text", quote: "weather summary" },
+    own_logic: { value: "none", quote: "weather summary" },
+    risk: { value: "sends only to the user", quote: "weather summary" } }],
 ];
 
 export async function* query({ prompt, options }) {
