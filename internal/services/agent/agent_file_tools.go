@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/agenterrors"
+	"harness_cli/internal/services/build"
 	"harness_cli/internal/types"
 )
 
@@ -26,6 +27,9 @@ const (
 	listProjectFilesToolName = "list_project_files"
 	grepProjectToolName      = "grep_project"
 	readProjectFileToolName  = "read_project_file"
+
+	// forgeRecordFolder starts the path of every file Forge writes about the project.
+	forgeRecordFolder = ".forge/"
 
 	defaultListDepth      = 3
 	maxListDepth          = 8
@@ -131,8 +135,12 @@ func (toolbox *Toolbox) GrepProject(ctx context.Context, arguments json.RawMessa
 	if err != nil {
 		return nil, err
 	}
+	secretTexts, err := toolbox.envValuesToHide()
+	if err != nil {
+		return nil, err
+	}
 	search := &projectSearch{root: root, expression: expression, glob: input.Glob, maxResults: maxResults,
-		maxFilesSearched: toolbox.maxGrepFilesSearched()}
+		maxFilesSearched: toolbox.maxGrepFilesSearched(), secretTexts: secretTexts}
 	walkErr := filepath.WalkDir(root.startPath, func(path string, entry fs.DirEntry, err error) error {
 		return search.visit(ctx, path, entry, err)
 	})
@@ -264,6 +272,41 @@ func displayPath(projectPath string, path string) string {
 	return filepath.ToSlash(relativePath)
 }
 
+// isForgeRecord reports whether a path inside the project is one of Forge's own files. Case is ignored, because macOS
+// opens .FORGE as .forge.
+func isForgeRecord(shownPath string) bool {
+	return strings.HasPrefix(strings.ToLower(shownPath), forgeRecordFolder)
+}
+
+// envValuesToHide returns the filled .env values, plain and as written inside JSON.
+func (toolbox *Toolbox) envValuesToHide() ([]string, error) {
+	if toolbox.dependencies.SecretEnvFileService == nil {
+		return nil, nil
+	}
+	secretEnvironment, err := toolbox.dependencies.SecretEnvFileService.SecretEnvironment()
+	if err != nil {
+		return nil, err
+	}
+	return build.SecretTextsInJSON(secretEnvironment.SecretValues), nil
+}
+
+// hideEnvValuesInRecord hides the .env values in the text of one of Forge's own files, such as the ledger of a
+// simulation. Other files are the user's code and stay as they are. realPath has its links resolved.
+func (toolbox *Toolbox) hideEnvValuesInRecord(realPath string, text string) (string, error) {
+	realProject, err := filepath.EvalSymlinks(toolbox.settings.ProjectDirectory)
+	if err != nil {
+		return "", agenterrors.NewErrProjectFileRefused(filepath.Base(realPath), errUnreadableFile.Error())
+	}
+	if !isForgeRecord(displayPath(realProject, realPath)) {
+		return text, nil
+	}
+	secretTexts, err := toolbox.envValuesToHide()
+	if err != nil {
+		return "", err
+	}
+	return build.HideSecrets(text, secretTexts), nil
+}
+
 // fileListing collects the entries of list_project_files while the walk runs.
 type fileListing struct {
 	root     searchRoot
@@ -361,6 +404,7 @@ type projectSearch struct {
 	filesSearched    int
 	maxFilesSearched int
 	reachedFileCap   bool
+	secretTexts      []string // .env values, hidden in Forge's own records
 }
 
 // visit handles one entry of the walk and stops it once max_results matches are found.
@@ -400,7 +444,11 @@ func (search *projectSearch) searchFile(path string, entry fs.DirEntry) {
 	}
 	search.filesSearched++
 	shownPath := displayPath(search.root.projectPath, path)
-	for index, line := range strings.Split(string(content), "\n") {
+	text := string(content)
+	if isForgeRecord(shownPath) {
+		text = build.HideSecrets(text, search.secretTexts)
+	}
+	for index, line := range strings.Split(text, "\n") {
 		if !search.expression.MatchString(line) {
 			continue
 		}
