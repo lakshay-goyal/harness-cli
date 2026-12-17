@@ -32,3 +32,17 @@ func TestEvaluateShipRuleDoesNotTakeAnUnknownCostAsFree(t *testing.T) {
 		})
 	}
 }
+
+// F04: a run with an unknown cost and not one counted token is unknown too, so a candidate with it must not ship.
+func TestEvaluateShipRuleDoesNotTakeAnUnknownRunWithoutTokensAsFree(t *testing.T) {
+	candidate := shipRuleTestHeadline()
+	candidate.TotalCostUSD = 0
+	candidate.MeanCostUSD = 0
+	candidate.HasUnknownCost = true
+
+	outcome := deploy.EvaluateShipRule(shipRuleTestHeadline(), candidate)
+
+	if outcome.Verdict != benchmodels.ABVerdictMustNotShip || len(outcome.Reasons) != 2 {
+		t.Errorf("expected must-not-ship for both cost metrics, got %s %v", outcome.Verdict, outcome.Reasons)
+	}
+}

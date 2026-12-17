@@ -69,3 +69,24 @@ func TestRunTurnAddsTokensWithoutAPriceToTheSessionUsage(t *testing.T) {
 		t.Errorf("expected 120 tokens without a price, got %+v (%v)", session.Usage, err)
 	}
 }
+
+// F04: a call with an unknown cost and no counted token still marks the session's usage as unknown, and the mark stays
+// when a later call has a known cost.
+func TestRunTurnKeepsTheUnknownCostMarkOfACallWithoutTokens(t *testing.T) {
+	unknownCall := testutil.AssistantText("done")
+	unknownCall.Usage = types.ChatUsage{CostIsUnknown: true}
+	knownCall := testutil.AssistantText("again")
+	knownCall.Usage = types.ChatUsage{PromptTokens: 10, CompletionTokens: 5, CostUSD: 0.01}
+	agentService := newTestAgent(&testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{{Response: unknownCall}, {Response: knownCall}}}, t.TempDir())
+	session := agentService.NewSession("claude-opus-5-5")
+
+	for _, prompt := range []string{"first", "second"} {
+		if err := agentService.RunTurn(context.Background(), session, prompt, &testutil.FakeQuestionPrompter{}, &recordingObserver{}); err != nil {
+			t.Fatalf("turn %s: %v", prompt, err)
+		}
+	}
+
+	if !session.Usage.HasUnknownCost || session.Usage.CostUSD != 0.01 {
+		t.Errorf("expected the unknown mark with the known $0.01, got %+v", session.Usage)
+	}
+}
