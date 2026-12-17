@@ -187,7 +187,7 @@ func runDemoProof(t *testing.T, framework string) *verifymodels.ProofSheet {
 	project := compileProofProduct(t, framework)
 	pythonProgram := ""
 	runner := execNodeRunner{}
-	if framework == "python" {
+	if framework == "python" || framework == "crewai" {
 		pythonProgram = proofPythonCommandOrSkip(t)
 	} else {
 		runner.nodeCommand = proofNodeCommandOrSkip(t)
@@ -249,6 +249,41 @@ func TestDemoProofSheetsPassEveryRowExceptRealEmail(t *testing.T) {
 	}
 	if nodeSheet.FrameworkSteps != pythonSheet.FrameworkSteps {
 		t.Errorf("framework_steps differs between Node %d and Python %d", nodeSheet.FrameworkSteps, pythonSheet.FrameworkSteps)
+	}
+}
+
+// proofCrewAIInstalledOrSkip skips with the S06 wording when the real CrewAI package is missing.
+func proofCrewAIInstalledOrSkip(t *testing.T, command string) {
+	t.Helper()
+	output, err := exec.CommandContext(t.Context(), command, "-c", "import importlib.util; print(importlib.util.find_spec('crewai') is not None)").Output()
+	if err != nil || strings.TrimSpace(string(output)) != "True" {
+		t.Skip("not done: CrewAI is not installed")
+	}
+}
+
+// T5 (S06-071, S06-101): the demo workflow passes every proof sheet row except the real email in CrewAI, and the
+// proof proves the expected agent ran with tokens above 0. Without CrewAI installed the test is "not done", never
+// passed.
+func TestCrewAIDemoProofSheetPassesEveryRowExceptRealEmail(t *testing.T) {
+	command := proofPythonCommandOrSkip(t)
+	proofCrewAIInstalledOrSkip(t, command)
+	t.Setenv("FORGE_PYTHON_COMMAND", command)
+
+	sheet := runDemoProof(t, "crewai")
+
+	if sheet.Framework != "crewai" || sheet.FrameworkSteps <= 0 {
+		t.Errorf("expected CrewAI framework steps above 0, got %+v", sheet)
+	}
+	for _, row := range sheet.Rows {
+		if row.ID == verifymodels.ProofRowRealEmail {
+			if row.Status != verifymodels.ProofStatusNotDone || !strings.Contains(row.Detail, "send one test") {
+				t.Errorf("real email row must be not done: %+v", row)
+			}
+			continue
+		}
+		if row.Status != verifymodels.ProofStatusPassed {
+			t.Errorf("row %s (%s) should pass for CrewAI: %+v", row.ID, row.Label, row)
+		}
 	}
 }
 

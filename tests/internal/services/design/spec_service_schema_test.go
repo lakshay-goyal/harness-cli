@@ -31,7 +31,7 @@ func TestWorkflowSpecSchemaMatchesTheModel(t *testing.T) {
 	})
 	nodeDefinition := objectAt(t, definitions, "node")
 	assertPropertyNames(t, "node", nodeDefinition, []string{
-		"id", "kind", "block", "settings", "uses", "effects", "model", "prompt", "in", "out", "rules", "on_fail", "human",
+		"id", "kind", "block", "settings", "role", "goal", "backstory", "uses", "effects", "model", "prompt", "in", "out", "rules", "on_fail", "human",
 		"idempotency_key", "replay", "retry", "rate_limit", "timeout", "tools", "step_cap", "data_egress", "covers", "verify",
 	})
 	assertPropertyNames(t, "trigger", objectAt(t, definitions, "trigger"), []string{"type", "cron", "every", "tz"})

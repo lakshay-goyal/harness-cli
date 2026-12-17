@@ -696,6 +696,9 @@ func (service *simulationService) productExecutable(ctx context.Context, program
 			return environment.PythonPath
 		}
 	}
+	if service.settings.FallbackPythonProgram != "" {
+		return service.settings.FallbackPythonProgram
+	}
 	return program.EnvironmentProgramIn(service.settings.ProjectDirectory)
 }
 

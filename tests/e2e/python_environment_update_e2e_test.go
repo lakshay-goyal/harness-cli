@@ -27,6 +27,11 @@ func pythonPortEntries() []map[string]any {
 				"node_id": node.id, "body_py": pythonPortBodies[node.id], "prompt_md": prompt, "notes": "e2e fixture"})
 		entry["max_uses"] = 0
 		entries = append(entries, entry)
+		directEntry := waveFiveCoreEntry("builder", fmt.Sprintf("Write the body of workflow node %q (kind %s) in Python", node.id, node.kind),
+			"body written", "sess-update-direct-"+node.id, map[string]any{
+				"node_id": node.id, "body_py": pythonPortBodies[node.id], "prompt_md": prompt, "notes": "e2e fixture"})
+		directEntry["max_uses"] = 0
+		entries = append(entries, directEntry)
 	}
 	return entries
 }

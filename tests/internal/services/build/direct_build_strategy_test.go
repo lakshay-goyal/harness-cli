@@ -274,7 +274,7 @@ func TestPythonStrategyStopsWhenAPartFailsItsSharedCases(t *testing.T) {
 
 // T4: unfinished frameworks keep today's path and say "converted, not tested", never "tested".
 func TestUnfinishedFrameworksAreLabelledConvertedNotTested(t *testing.T) {
-	for _, framework := range []string{"crewai", "langgraph", "agent-sdk"} {
+	for _, framework := range []string{"langgraph", "agent-sdk"} {
 		t.Run(framework, func(t *testing.T) {
 			fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
 			fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: framework, Hosting: sharedmodels.HostingThisComputer}
@@ -360,13 +360,13 @@ func TestDirectBuildADRAndDocsArePresent(t *testing.T) {
 	}
 }
 
-// T6/T7: the demo design and every spec CheckSpec accepts compile for TypeScript and Python, and every framework
-// has the parts this branch owns: a strategy, a product program and its pinned version entry.
-func TestDemoAndAcceptedSpecsCompileForTypeScriptAndPython(t *testing.T) {
+// T6/T7: the demo design and every spec CheckSpec accepts compile for TypeScript, Python and CrewAI, and every
+// framework has the parts this branch owns: a strategy, a product program and its pinned version entry.
+func TestDemoAndAcceptedSpecsCompileForTypeScriptPythonAndCrewAI(t *testing.T) {
 	targets := oneCheckAllTargets(t)
 	specs := oneCheckExampleSpecs(t)
 	for name, spec := range specs {
-		for _, framework := range []string{intakemodels.FrameworkTypeScript, intakemodels.FrameworkPython} {
+		for _, framework := range []string{intakemodels.FrameworkTypeScript, intakemodels.FrameworkPython, intakemodels.FrameworkCrewAI} {
 			frameworkSpec := oldSpecWithTarget(spec, framework)
 			if len(targets[framework].CheckSpec(frameworkSpec, testutil.NewXPostingIntent())) > 0 {
 				continue // CheckSpec refuses it for this framework, so Compile must refuse it too (tested elsewhere)
@@ -381,6 +381,9 @@ func TestDemoAndAcceptedSpecsCompileForTypeScriptAndPython(t *testing.T) {
 	}
 	if _, err := targets[intakemodels.FrameworkPython].Compile(oldSpecWithTarget(newXPostingCompileSpec(), intakemodels.FrameworkPython), testutil.NewXPostingIntent(), storage.NewMemoryFileStore()); err != nil {
 		t.Errorf("demo x-posting design must compile for Python: %v", err)
+	}
+	if _, err := targets[intakemodels.FrameworkCrewAI].Compile(oldSpecWithTarget(newXPostingCompileSpec(), intakemodels.FrameworkCrewAI), testutil.NewXPostingIntent(), storage.NewMemoryFileStore()); err != nil {
+		t.Errorf("demo x-posting design must compile for CrewAI: %v", err)
 	}
 	versions := readFrameworkVersions(t)
 	fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
@@ -400,7 +403,7 @@ func TestDemoAndAcceptedSpecsCompileForTypeScriptAndPython(t *testing.T) {
 		"typescript": {{"name in FrameworkOptions", true, ""}, {"build strategy", true, ""}, {"product program", true, ""}, {"pinned version", true, ""}, {"detector", false, "slice 5"}, {"block writers", false, "slice 16"}, {"framework page", false, "slice 16"}, {"one bench request", false, "slice 9"}},
 		"python":     {{"name in FrameworkOptions", true, ""}, {"build strategy", true, ""}, {"product program", true, ""}, {"pinned version", true, ""}, {"detector", false, "slice 5"}, {"block writers", false, "slice 16"}, {"framework page", false, "slice 16"}, {"one bench request", false, "slice 9"}},
 		"n8n":        {{"name in FrameworkOptions", true, ""}, {"build strategy", true, ""}, {"product program", true, ""}, {"pinned version", true, ""}, {"detector", true, ""}, {"block writers", true, ""}, {"framework page", true, ""}, {"one bench request", false, "slice 9"}},
-		"crewai":     {{"name in FrameworkOptions", true, ""}, {"build strategy", true, ""}, {"product program", true, ""}, {"pinned version", true, ""}, {"detector", false, "slice 5"}, {"block writers", false, "slice 20"}, {"framework page", false, "slice 16"}, {"one bench request", false, "slice 9"}},
+		"crewai":     {{"name in FrameworkOptions", true, ""}, {"build strategy", true, ""}, {"product program", true, ""}, {"pinned version", true, ""}, {"detector", false, "slice 5"}, {"block writers", true, ""}, {"framework page", true, ""}, {"one bench request", false, "slice 9"}},
 		"langgraph":  {{"name in FrameworkOptions", true, ""}, {"build strategy", true, ""}, {"product program", true, ""}, {"pinned version", true, ""}, {"detector", false, "slice 5"}, {"block writers", false, "slice 21"}, {"framework page", false, "slice 16"}, {"one bench request", false, "slice 9"}},
 		"agent-sdk":  {{"name in FrameworkOptions", true, ""}, {"build strategy", true, ""}, {"product program", true, ""}, {"pinned version", true, ""}, {"detector", false, "slice 5"}, {"block writers", false, "slice 22"}, {"framework page", false, "slice 16"}, {"one bench request", false, "slice 9"}},
 	}

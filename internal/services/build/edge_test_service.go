@@ -48,11 +48,13 @@ func EdgeTestFilePath(from string, to string) string {
 
 // edgeTestService is the implementation of EdgeTestService.
 type edgeTestService struct {
-	specService      types.SpecService
-	testFileRunner   types.EdgeTestFileRunner
-	projectFileStore types.FileStore
-	settings         types.EdgeTestSettings
-	logger           *slog.Logger
+	specService        types.SpecService
+	testFileRunner     types.EdgeTestFileRunner
+	pythonRunner       types.NodeRunner
+	environmentChecker types.ProductEnvironmentChecker
+	projectFileStore   types.FileStore
+	settings           types.EdgeTestSettings
+	logger             *slog.Logger
 }
 
 // NewEdgeTestService builds the L2 edge test service.
@@ -63,12 +65,27 @@ func NewEdgeTestService(
 	settings types.EdgeTestSettings,
 	logger *slog.Logger,
 ) types.EdgeTestService {
+	return NewEdgeTestServiceWithPython(specService, testFileRunner, nil, nil, projectFileStore, settings, logger)
+}
+
+// NewEdgeTestServiceWithPython builds the L2 edge test service for TypeScript and directly built Python products.
+func NewEdgeTestServiceWithPython(
+	specService types.SpecService,
+	testFileRunner types.EdgeTestFileRunner,
+	pythonRunner types.NodeRunner,
+	environmentChecker types.ProductEnvironmentChecker,
+	projectFileStore types.FileStore,
+	settings types.EdgeTestSettings,
+	logger *slog.Logger,
+) types.EdgeTestService {
 	return &edgeTestService{
-		specService:      specService,
-		testFileRunner:   testFileRunner,
-		projectFileStore: projectFileStore,
-		settings:         settings,
-		logger:           logger,
+		specService:        specService,
+		testFileRunner:     testFileRunner,
+		pythonRunner:       pythonRunner,
+		environmentChecker: environmentChecker,
+		projectFileStore:   projectFileStore,
+		settings:           settings,
+		logger:             logger,
 	}
 }
 
@@ -119,6 +136,16 @@ func (service *edgeTestService) RunEdgeTests(ctx context.Context) (verifymodels.
 	}
 	// 4. Run the static check on every distinct edge, in spec order.
 	plans, notes := service.planEdges(spec)
+	// 4b. A directly built Python product runs its own edge tests, never the TypeScript harness.
+	program, programError := shared.ProductProgramFor(spec.Target)
+	if programError == nil && isDirectPythonProduct(program) && service.pythonRunner != nil && service.environmentChecker != nil {
+		layer, err := service.runPythonEdgeTests(ctx, program, spec, plans, notes)
+		if err != nil {
+			return verifymodels.LayerResult{}, err
+		}
+		service.logFinished(layer)
+		return layer, nil
+	}
 	// 5. Make sure node and the shared harness are ready. Failures become error_infra edges.
 	nodeVersion, err := service.prepareNodeAndHarness(ctx, plans)
 	if err != nil {
