@@ -652,6 +652,9 @@ func TestBuildXPostingWritesOnlyBodiesAndPassesTheGate(t *testing.T) {
 		if len(request.AllowedTools) != 0 {
 			t.Errorf("request %d: expected a new builder step to have no tools, got %v", index, request.AllowedTools)
 		}
+		if request.ToolBudget == nil {
+			t.Errorf("request %d: expected a tool budget on the builder request", index)
+		}
 		if !reflect.DeepEqual(request.WriteAllowlist, expectedAllowlists[index]) {
 			t.Errorf("request %d: expected write allowlist %v, got %v", index, expectedAllowlists[index], request.WriteAllowlist)
 		}

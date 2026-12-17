@@ -245,7 +245,7 @@ func TestResearchDeepResumeSeedsTheSharedWebCap(t *testing.T) {
 	intent := researchFacetSignedIntent()
 	intent.DeepResearch = true
 
-	claims, err := fixture.service().RunFacets(context.Background(), intent)
+	claims, err := fixture.service().RunFacets(shared.WithPersonRequest(context.Background(), true), intent)
 
 	if err != nil {
 		t.Fatalf("expected the deep resume to succeed, got %v", err)
@@ -300,5 +300,39 @@ func TestResearchResumeSeedsAllSavedBudgetCounters(t *testing.T) {
 	}
 	if stats.CallsByTool["WebFetch"] != 1 || stats.CallsByTool["WebSearch"] != 2 {
 		t.Errorf("expected the saved per-tool counts and the new search, got %+v", stats.CallsByTool)
+	}
+}
+
+// M2 regression: a headless RunFacets must not trust deep_research saved in the intent file.
+func TestResearchHeadlessIgnoresDeepResearchInIntent(t *testing.T) {
+	fixture := newResearchFacetTestFixture()
+	fake := &searchingFacetCore{failLastTurns: map[string]bool{}}
+	fixture.coreOverride = shared.NewToolLimitCoreAdapter(fake)
+	intent := researchFacetSignedIntent()
+	intent.DeepResearch = true
+
+	_, err := fixture.service().RunFacets(context.Background(), intent)
+
+	if err != nil {
+		t.Fatalf("expected headless research to finish, got %v", err)
+	}
+	foundFirst := false
+	for _, request := range fake.requests {
+		if len(request.AllowedTools) == 0 || !strings.Contains(request.Prompt, "Research facet: ") {
+			continue
+		}
+		foundFirst = true
+		budget, ok := request.ToolBudget.(*shared.ToolBudget)
+		if !ok || budget == nil {
+			t.Fatalf("expected a budget on the research request")
+		}
+		if budget.MaxWebCalls != 2 || budget.SharedWeb.Total() != 12 || budget.SharedWeb.PerQuestion() != 2 {
+			t.Errorf("expected the normal 12/2 caps for headless research, got web=%d total=%d per=%d",
+				budget.MaxWebCalls, budget.SharedWeb.Total(), budget.SharedWeb.PerQuestion())
+		}
+		break
+	}
+	if !foundFirst {
+		t.Fatalf("expected a research facet request")
 	}
 }

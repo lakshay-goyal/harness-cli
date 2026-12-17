@@ -351,6 +351,9 @@ func TestProposeVariantsForksTheBaseSessionOncePerVariantInLetterOrder(t *testin
 		if request.MaxTurns != 5 || request.TokenBudget != profile.TokenBudget {
 			t.Errorf("expected 5 max turns (3 rounds + 2) and the profile's budget, got %d and %d", request.MaxTurns, request.TokenBudget)
 		}
+		if request.ToolBudget == nil {
+			t.Errorf("expected a tool budget on the design request")
+		}
 		if request.WorkingDirectory != designTestWorkingDirectory {
 			t.Errorf("expected the working directory %q unchanged, got %q", designTestWorkingDirectory, request.WorkingDirectory)
 		}

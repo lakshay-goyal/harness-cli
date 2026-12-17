@@ -182,8 +182,10 @@ func (service *researchFacetService) RunFacets(ctx context.Context, intent *inta
 		return service.findClaimsOfThisRun(progress)
 	}
 	// 6. Reuse the staged outputs that a crash left behind.
-	// 7. Plan one run per unfinished facet and save them as running before anything starts.
-	runs, err := service.planUnfinishedFacetRuns(progress, researcher, intent, now)
+	// 7. Plan one run per unfinished facet and save them as running before anything starts. Raises apply only
+	//    when a person asked for deep research in this run; a saved intent file or a headless run never raises it.
+	deepResearch := intent.DeepResearch && shared.PersonRequest(ctx)
+	runs, err := service.planUnfinishedFacetRuns(progress, researcher, intent, now, deepResearch)
 	if err != nil {
 		return nil, service.logResearchFailure(err)
 	}
@@ -232,11 +234,11 @@ func (service *researchFacetService) loadProgressAndFinishAppend(intent *intakem
 
 // planUnfinishedFacetRuns reuses the staged outputs a crash left behind, then plans one run per unfinished facet.
 func (service *researchFacetService) planUnfinishedFacetRuns(progress *researchmodels.FacetProgress, researcher types.ResearcherRunSettings,
-	intent *intakemodels.IntentContract, now time.Time) ([]*FacetRun, error) {
+	intent *intakemodels.IntentContract, now time.Time, deepResearch bool) ([]*FacetRun, error) {
 	if err := service.markStagedFacets(progress); err != nil {
 		return nil, err
 	}
-	return service.planFacetRuns(progress, researcher, intent, now)
+	return service.planFacetRuns(progress, researcher, intent, now, deepResearch)
 }
 
 // recordFacetResultsAndCheckEvents saves what every facet did, then returns the first event error unchanged.
@@ -421,7 +423,7 @@ func markFacetStaged(record *researchmodels.FacetRecord, claimCount int) {
 // planFacetRuns builds one facetRun per unfinished facet and saves those facets as running, with a new
 // run id and one more attempt, before any of them starts (R07, R22).
 func (service *researchFacetService) planFacetRuns(progress *researchmodels.FacetProgress, researcher types.ResearcherRunSettings,
-	intent *intakemodels.IntentContract, now time.Time) ([]*FacetRun, error) {
+	intent *intakemodels.IntentContract, now time.Time, deepResearch bool) ([]*FacetRun, error) {
 	intentDataBlock, err := buildIntentDataBlock(intent)
 	if err != nil {
 		return nil, researcherrors.NewErrResearchInternal("intent_data", err)
@@ -429,7 +431,7 @@ func (service *researchFacetService) planFacetRuns(progress *researchmodels.Face
 	today := now.Format(ResearchDateLayout)
 	runs := []*FacetRun{}
 	finished := &finishedFacetCounter{total: len(progress.Facets), eventSink: service.eventSink}
-	sharedWeb := service.restoredSharedWebLimiter(progress, intent.DeepResearch)
+	sharedWeb := service.restoredSharedWebLimiter(progress, deepResearch)
 	for index := range progress.Facets {
 		record := &progress.Facets[index]
 		if !facetNeedsRun(record.Status) {
@@ -443,7 +445,7 @@ func (service *researchFacetService) planFacetRuns(progress *researchmodels.Face
 		priorState := service.restoredToolBudgetState(*record)
 		markFacetRunning(record, runID, now)
 		prompt := buildFacetPrompt(record.Facet, intentDataBlock, today)
-		request := service.buildFacetRequest(runID, prompt, researcher, record.Facet, intent.DeepResearch, sharedWeb, priorState)
+		request := service.buildFacetRequest(runID, prompt, researcher, record.Facet, deepResearch, sharedWeb, priorState)
 		budget, _ := request.ToolBudget.(*shared.ToolBudget)
 		runs = append(runs, &FacetRun{service: service, Facet: record.Facet, recordIndex: index, request: request, retrievedDate: today, finished: finished, budget: budget})
 	}

@@ -7,6 +7,7 @@ import (
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -67,7 +68,7 @@ func (adapter *coreJudgeAdapter) buildRunRequest(request types.JudgeRequest, pro
 	if model == "" {
 		model = adapter.judgeProfile.Model
 	}
-	return types.AgentRunRequest{
+	runRequest := types.AgentRunRequest{
 		RunID:            request.RunID,
 		ProfileName:      adapter.judgeProfile.Name,
 		SystemPrompt:     coreJudgeSystemPrompt,
@@ -75,12 +76,15 @@ func (adapter *coreJudgeAdapter) buildRunRequest(request types.JudgeRequest, pro
 		Model:            model,
 		AllowedTools:     []string{},
 		WriteAllowlist:   []string{},
-		MaxTurns:         adapter.judgeProfile.MaxTurns,
 		TokenBudget:      adapter.judgeProfile.TokenBudget,
 		OutputSchemaJSON: request.OutputSchemaJSON,
 		ResumeSessionID:  "",
 		WorkingDirectory: folder,
 	}
+	shared.ApplyTaskPolicy(&runRequest, shared.TaskPolicyOptions{
+		Task: shared.TaskReviewerFactCheck, Role: sharedmodels.ProfileJudge, Profile: adapter.judgeProfile,
+	})
+	return runRequest
 }
 
 // guardCoreVerdict checks that the run completed and gave one JSON object.

@@ -387,6 +387,9 @@ func researchFacetRequireRequestSettings(t *testing.T, facet string, request typ
 	if request.MaxTurns != 7 {
 		t.Errorf("%s: expected max turns 7 (5 rounds + 2), got %d", facet, request.MaxTurns)
 	}
+	if request.ToolBudget == nil {
+		t.Errorf("%s: expected a tool budget on the request", facet)
+	}
 	if request.TokenBudget != expectedBudget {
 		t.Errorf("%s: expected token budget %d, got %d", facet, expectedBudget, request.TokenBudget)
 	}

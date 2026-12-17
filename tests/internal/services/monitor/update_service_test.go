@@ -692,6 +692,9 @@ func TestUpdateRunsArchitectInNewSessionWithDataBlocks(t *testing.T) {
 		if len(request.AllowedTools) != 0 {
 			t.Errorf("expected the design task to have no tools, got %v", request.AllowedTools)
 		}
+		if request.ToolBudget == nil {
+			t.Errorf("expected a tool budget on the architect request")
+		}
 		if !updateTestContains(kit.profileService.askedNames, sharedmodels.ProfileArchitect) {
 			t.Errorf("expected the architect profile loaded, got %v", kit.profileService.askedNames)
 		}
