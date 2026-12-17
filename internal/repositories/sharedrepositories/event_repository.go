@@ -86,5 +86,33 @@ func decodeEventLine(lineNumber int, line string) (types.Event, error) {
 	if event.SchemaVersion != eventadapters.CurrentEventSchemaVersion {
 		return types.Event{}, sharederrors.NewErrEventLogCorrupt(lineNumber, "schema_version must be 1", nil)
 	}
-	return event, nil
+	return markOldRunCostAsLegacy(event), nil
+}
+
+// markOldRunCostAsLegacy gives a run_finished event of an older Forge, whose usage names no cost source, the source
+// "legacy_sdk": its cost is the Agent SDK's own figure. Only the copy in memory changes, the saved file does not.
+func markOldRunCostAsLegacy(event types.Event) types.Event {
+	if event.Type != eventadapters.EventTypeRunFinished {
+		return event
+	}
+	var data map[string]json.RawMessage
+	var usage map[string]json.RawMessage
+	if err := json.Unmarshal(event.Data, &data); err != nil || json.Unmarshal(data["usage"], &usage) != nil {
+		return event
+	}
+	if string(usage["cost_source"]) != "" && string(usage["cost_source"]) != `""` {
+		return event
+	}
+	usage["cost_source"] = json.RawMessage(`"` + types.CostSourceLegacySDK + `"`)
+	encodedUsage, err := json.Marshal(usage)
+	if err != nil {
+		return event
+	}
+	data["usage"] = encodedUsage
+	encodedData, err := json.Marshal(data)
+	if err != nil {
+		return event
+	}
+	event.Data = encodedData
+	return event
 }
