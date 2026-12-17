@@ -9,6 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/migrations"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/types"
@@ -53,8 +54,12 @@ func (repository *researchRepository) FindClaims() ([]researchmodels.Claim, erro
 		return nil, err
 	}
 
+	upgradedData, err := migrations.UpgradeClaims(data)
+	if err != nil {
+		return nil, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, 0, "cannot decode: "+err.Error(), err)
+	}
 	claims := []researchmodels.Claim{}
-	lines := strings.Split(string(data), "\n")
+	lines := strings.Split(string(upgradedData), "\n")
 	for index, line := range lines {
 		isEmptyPieceAfterFinalNewline := index == len(lines)-1 && line == ""
 		if isEmptyPieceAfterFinalNewline {
@@ -174,12 +179,6 @@ func encodeClaimLines(claims []researchmodels.Claim) ([]byte, error) {
 	return allLines.Bytes(), nil
 }
 
-// storedClaimLine reads both the current claim shape and the version-1 "claim" field.
-type storedClaimLine struct {
-	researchmodels.Claim
-	LegacyClaim string `json:"claim"`
-}
-
 // decodeClaimLine reads one line and says exactly what is wrong with it if it is bad.
 func decodeClaimLine(lineNumber int, line []byte) (researchmodels.Claim, error) {
 	trimmed := bytes.TrimSpace(line)
@@ -189,11 +188,10 @@ func decodeClaimLine(lineNumber int, line []byte) (researchmodels.Claim, error) 
 	if string(trimmed) == "null" {
 		return researchmodels.Claim{}, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "not a JSON object", nil)
 	}
-	var storedClaim storedClaimLine
-	if err := json.Unmarshal(line, &storedClaim); err != nil {
+	var claim researchmodels.Claim
+	if err := json.Unmarshal(line, &claim); err != nil {
 		return researchmodels.Claim{}, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "cannot decode: "+err.Error(), err)
 	}
-	claim := storedClaim.Claim
 	if strings.TrimSpace(claim.ID) == "" {
 		return researchmodels.Claim{}, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "id is missing", nil)
 	}
@@ -203,10 +201,6 @@ func decodeClaimLine(lineNumber int, line []byte) (researchmodels.Claim, error) 
 	if claim.SchemaVersion > researchmodels.CurrentClaimSchemaVersion {
 		return researchmodels.Claim{}, researcherrors.NewErrUnsupportedResearchVersion(
 			ResearchClaimsFile, lineNumber, claim.SchemaVersion, researchmodels.CurrentClaimSchemaVersion)
-	}
-	// Version 1 stored the checked text as "claim". The migration copies it into fact; meaning stays empty.
-	if strings.TrimSpace(claim.Fact) == "" && storedClaim.LegacyClaim != "" {
-		claim.Fact = storedClaim.LegacyClaim
 	}
 	claim.SchemaVersion = researchmodels.CurrentClaimSchemaVersion
 	return claim, nil

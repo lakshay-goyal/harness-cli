@@ -2,7 +2,7 @@ package testutil
 
 import "harness_cli/internal/models/researchmodels"
 
-// PRDExampleClaimLine is the PRD §9.2 claim line with a fixture URL and quote (no trailing newline).
+// PRDExampleClaimLine is the legacy version-1 PRD §9.2 claim line (claim field) used by migration tests (no trailing newline).
 const PRDExampleClaimLine = `{"id":"C14","facet":"platform","claim":"Bulk senders to Gmail must support one-click unsubscribe","level":"must","sources":[{"url":"https://example.com/sender-guidelines?lang=en&section=unsubscribe","quote":"Bulk senders must support one-click unsubscribe","retrieved":"2026-11-27","published":"2023-10"}],"corroboration":2,"confidence":"high","applies_to":["draft","send"]}`
 
 // NewTestClaim returns a verified claim with one primary source, checked at FixedTime.

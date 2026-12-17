@@ -186,3 +186,7 @@ Each spec ends with its own question and a suggested answer.
 - No Forge code was changed and no tests were run.
 - These files were written directly, not with the repo's `feature-spec` skill. Run `/build-feature` with this folder as
   input if you want the full set of requirement and test files.
+
+## Data migrations
+
+Slice 13 changed `research/claims.jsonl` claims from schema version 1 (`claim`) to version 2 (`fact` and `meaning`). Older claims and staged `research/facet_outputs/*.json` files (version 1) are upgraded when loaded by `internal/migrations` (`UpgradeClaims`, `UpgradeFacetOutput`); staged facet outputs are now schema version 2. Fixtures live in `tests/fixtures/claims_v1.json` and `tests/fixtures/facet_output_v1.json`.
