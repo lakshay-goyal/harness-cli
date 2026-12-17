@@ -55,7 +55,8 @@
       },
       "additionalProperties": false
     },
-    "stop_reason": {"enum": ["completed", "max_turns", "budget", "aborted", "error"]}
+    "stop_reason": {"enum": ["completed", "max_turns", "budget", "aborted", "error"]},
+    "num_turns": {"type": "integer", "minimum": 0, "description": "How many turns the agent took. 0 when the SDK gives no usable number. Absent when the run ended without an SDK result, or from an older sidecar."}
   },
   "additionalProperties": false
 }

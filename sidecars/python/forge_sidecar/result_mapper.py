@@ -4,7 +4,7 @@ import math
 from dataclasses import dataclass
 
 from forge_sidecar.host_services import ABORT_REASON_BUDGET
-from forge_sidecar.usage_tracker import UsageTracker, whole_token_count
+from forge_sidecar.usage_tracker import UsageTracker, count_or, whole_token_count
 
 STOP_REASON_COMPLETED = "completed"
 STOP_REASON_MAX_TURNS = "max_turns"
@@ -58,6 +58,8 @@ def to_agent_run_result(result_message: dict | None, run_state: RunState) -> dic
         "usage": result_usage(message, run_state),
         "stop_reason": result_stop_reason(result_message, run_state),
     }
+    if result_message is not None:
+        result["num_turns"] = count_or(message.get("num_turns"), 0)
     if message.get("structured_output") is not None:
         result["structured_output_json"] = message["structured_output"]
     return result

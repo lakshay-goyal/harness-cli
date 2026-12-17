@@ -100,6 +100,7 @@
           "session_id": "sess-1",
           "final_text": "Done",
           "stop_reason": "completed",
+          "num_turns": 1,
           "usage": {
             "model": "z-ai/glm-5.3-flash",
             "input_tokens": 842,

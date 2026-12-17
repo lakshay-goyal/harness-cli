@@ -16,7 +16,7 @@ const truncatedMarker = "…[truncated]";
 
 // recordsTestEvent builds one event.
 function recordsTestEvent(type: string, data: Record<string, unknown>): ForgeEvent {
-  return { at: "2026-11-28T07:00:00.000Z", run_id: recordsTestRunId, type, data, schema_version: 1 };
+  return { at: "2026-11-28T07:00:00.000Z", run_id: recordsTestRunId, type, data, schema_version: 2 };
 }
 
 // recordsTestSummary builds a summary.
@@ -78,7 +78,7 @@ test("runAgentOnce writes S07-shaped events and an atomic run record", async () 
   }
   assert.ok(types.indexOf("tool_call") < types.indexOf("tool_result"));
   for (const event of events) {
-    assert.equal(event.schema_version, 1);
+    assert.equal(event.schema_version, 2);
     assert.equal(event.run_id, recordsTestRunId);
     assert.match(event.at, /^\d{4}-\d{2}-\d{2}T/);
   }

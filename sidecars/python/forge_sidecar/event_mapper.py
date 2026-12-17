@@ -4,7 +4,7 @@ import json
 from collections.abc import Callable
 from datetime import datetime, timezone
 
-EVENT_SCHEMA_VERSION = 1
+EVENT_SCHEMA_VERSION = 2
 MAX_EVENT_TEXT_CHARACTERS = 8192
 MAX_EVENT_INPUT_BYTES = 32768
 TRUNCATED_SUFFIX = "…[truncated]"
