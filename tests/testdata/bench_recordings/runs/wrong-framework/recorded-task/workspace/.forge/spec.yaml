@@ -7,7 +7,7 @@ nodes:
     kind: trigger
   - id: approve
     kind: human
-    human: { when: "intent.autonomy in [L1]" }
+    human: { when: "intent.autonomy in [L1]", policy: every_run }
   - id: send
     kind: action
     uses: mcp:email/send_email
