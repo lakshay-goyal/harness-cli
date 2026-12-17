@@ -26,6 +26,7 @@ type BenchScoreRowDTO struct {
 	Key            string
 	RequestsPassed int
 	RequestsTotal  int
+	RequestsNotRun int
 	RunsPassed     int
 	RunsTotal      int
 	NotRun         int

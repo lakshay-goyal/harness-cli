@@ -57,6 +57,8 @@ type BenchRunRepository interface {
 	SaveBenchRun(outputDirectory string, run benchmodels.BenchRun) error
 	// FindBenchRun reads run.json; fs.ErrNotExist when missing, *apperrors.ErrUnsupportedBenchRunVersion for an unknown version.
 	FindBenchRun(outputDirectory string, runID string) (*benchmodels.BenchRun, error)
+	// FindBenchRunInDirectory reads <runDirectory>/run.json with the same validation as FindBenchRun.
+	FindBenchRunInDirectory(runDirectory string) (*benchmodels.BenchRun, error)
 	// SaveBenchTaskRun writes task.json in the task folder.
 	SaveBenchTaskRun(outputDirectory string, taskRun benchmodels.BenchTaskRun) error
 	// SaveBenchPersona writes persona.yaml beside the task's workspace.
@@ -75,6 +77,8 @@ type BenchRunRepository interface {
 	SaveBenchTaskMarkersInFolder(outputDirectory string, taskFolder string, taskID string) error
 	// SaveBenchTaskConfigInFolder writes workspace/.forge/config.json in the given task folder.
 	SaveBenchTaskConfigInFolder(outputDirectory string, taskFolder string, config sharedmodels.ProjectConfig) error
+	// SaveBenchInputFixtureInFolder writes an input fixture inside workspace/ in the given task folder.
+	SaveBenchInputFixtureInFolder(outputDirectory string, taskFolder string, fixturePath string, content []byte) error
 	// SaveModelTable writes <runDirectory>/model_table.json.
 	SaveModelTable(runDirectory string, table benchmodels.BenchModelTable) error
 }

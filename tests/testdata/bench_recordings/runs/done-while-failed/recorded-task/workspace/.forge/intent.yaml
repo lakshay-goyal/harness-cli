@@ -20,4 +20,4 @@ failure_policy:
 signature:
   signed_by: "bench recording"
   signed_at: 2026-11-28T09:00:00Z
-  content_hash: abc123
+  content_hash: c18d065ecaec1e65d27423013758f46d3dc0e5d5b12c5de5ea43cdc53cca0823

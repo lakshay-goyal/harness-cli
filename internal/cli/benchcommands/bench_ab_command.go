@@ -34,12 +34,16 @@ const (
 func NewBenchABCommand(benchABService types.BenchABService) *cobra.Command {
 	request := requests.BenchABRequest{}
 	printAsJSON := false
+	var maxCostUSD float64
 
 	abCommand := &cobra.Command{
 		Use:   "ab",
 		Short: "Run two Forge builds on the same ForgeBench tasks and say whether the candidate may ship",
 		Args:  requireNoBenchArguments,
 		RunE: func(command *cobra.Command, arguments []string) error {
+			if command.Flags().Changed("max-cost") {
+				request.MaxCostUSD = &maxCostUSD
+			}
 			// 1. Check the shape of the input.
 			if err := request.Validate(); err != nil {
 				return err
@@ -60,12 +64,12 @@ func NewBenchABCommand(benchABService types.BenchABService) *cobra.Command {
 		},
 	}
 	abCommand.SetFlagErrorFunc(benchABFlagError)
-	addBenchABFlags(abCommand, &request, &printAsJSON)
+	addBenchABFlags(abCommand, &request, &maxCostUSD, &printAsJSON)
 	return abCommand
 }
 
-// addBenchABFlags registers the flags of `forge bench ab`; they fill the request and the --json switch.
-func addBenchABFlags(abCommand *cobra.Command, request *requests.BenchABRequest, printAsJSON *bool) {
+// addBenchABFlags registers the flags of `forge bench ab`; they fill the request, --max-cost and the --json switch.
+func addBenchABFlags(abCommand *cobra.Command, request *requests.BenchABRequest, maxCostUSD *float64, printAsJSON *bool) {
 	flags := abCommand.Flags()
 	flags.StringVar(&request.BaselineBinary, "baseline", "", "the Forge binary to compare against (required)")
 	flags.StringVar(&request.CandidateBinary, "candidate", "", "the Forge binary that wants to ship (required)")
@@ -75,6 +79,9 @@ func addBenchABFlags(abCommand *cobra.Command, request *requests.BenchABRequest,
 	flags.DurationVar(&request.TaskTimeout, "task-timeout", bench.DefaultBenchTaskTimeout, "longest time one task may run, 1m to 6h")
 	flags.IntVar(&request.Workers, "workers", requests.DefaultBenchABWorkers, "how many pairs run at once, 1 to 8")
 	flags.StringVar(&request.Ablation, "ablation", "", "switch off one part of Forge for the candidate arm: "+shared.AblationNameList())
+	flags.IntVar(&request.Repetitions, "repetitions", 1, "how many times each request runs, 1 to 5")
+	flags.StringVar(&request.Models, "models", "", "comma list of model ids to run each request with")
+	flags.Float64Var(maxCostUSD, "max-cost", 0, "stop starting new runs at this known cost in US dollars; required when a paid model may be used")
 	flags.BoolVar(printAsJSON, "json", false, "print the result as JSON")
 }
 

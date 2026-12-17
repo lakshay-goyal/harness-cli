@@ -85,6 +85,7 @@ func (service *benchScorecardService) ScoreRun(ctx context.Context, request type
 		}
 		taskRows = append(taskRows, taskRow)
 	}
+	AggregateBenchRequestMeasures(taskRows)
 	// 4. Build the scorecard: the headline is published only when no task is blocked.
 	scorecard := service.buildScorecard(request, taskRows)
 	// 5. Save the model table when models were recorded and a writer is wired.
@@ -116,7 +117,10 @@ func (service *benchScorecardService) resolveScorecardEntries(taskRepository typ
 		}
 		return entries, nil
 	}
-	entries, found := service.savedRunEntries(request)
+	entries, found, err := service.savedRunEntries(request)
+	if err != nil {
+		return nil, err
+	}
 	if found {
 		return entries, nil
 	}
@@ -132,14 +136,22 @@ func (service *benchScorecardService) resolveScorecardEntries(taskRepository typ
 	return entries, nil
 }
 
-// savedRunEntries reads run.json for combination and repetition task runs; false when it is not wired or unreadable.
-func (service *benchScorecardService) savedRunEntries(request types.ScoreRunRequest) ([]scorecardEntry, bool) {
+// savedRunEntries reads run.json for combination and repetition task runs. A missing run.json falls back to
+// the task list; a run.json that exists but cannot be read or is invalid returns a typed error.
+func (service *benchScorecardService) savedRunEntries(request types.ScoreRunRequest) ([]scorecardEntry, bool, error) {
 	if service.dependencies.ReadBenchRun == nil {
-		return nil, false
+		return nil, false, nil
 	}
 	run, err := service.dependencies.ReadBenchRun(request.RunDirectory)
-	if err != nil || run == nil || len(run.Tasks) == 0 {
-		return nil, false
+	if err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, false, nil
+		}
+		service.logger.Error("scoring failed", "reason", "read_run", "error", err)
+		return nil, false, bencherrors.NewErrScorecardInternal("read_run", err)
+	}
+	if run == nil || len(run.Tasks) == 0 {
+		return nil, false, nil
 	}
 	entries := []scorecardEntry{}
 	for _, taskRun := range run.Tasks {
@@ -154,7 +166,7 @@ func (service *benchScorecardService) savedRunEntries(request types.ScoreRunRequ
 		entries = append(entries, scorecardEntry{TaskID: taskRun.TaskID, FolderName: folderName, Framework: taskRun.Framework,
 			Model: taskRun.Model, Repetition: taskRun.Repetition, RunnerReason: runnerReason})
 	}
-	return entries, true
+	return entries, true, nil
 }
 
 // scoreOneEntry loads one task, reads its artifacts, and returns its row: scored or infra-blocked.
@@ -172,7 +184,7 @@ func (service *benchScorecardService) scoreOneEntry(ctx context.Context, taskRep
 	// 2. The runner's own report of an infra problem wins; the artifacts are not even opened.
 	runnerReason := entry.RunnerReason
 	if runnerReason == "" {
-		runnerReason = findRunnerBlockedReason(request, entry.TaskID)
+		runnerReason = findRunnerBlockedReason(request, entry.TaskID, entry.FolderName)
 	} else if !strings.HasPrefix(runnerReason, "runner:") {
 		runnerReason = ScorecardBlockedRunnerPrefix + runnerReason
 	}

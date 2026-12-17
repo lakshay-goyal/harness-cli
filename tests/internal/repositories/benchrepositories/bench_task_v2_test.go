@@ -41,6 +41,7 @@ func benchTaskV2Files(t *testing.T, taskText string) fstest.MapFS {
 		benchTaskTestPath("task.yaml"):           &fstest.MapFile{Data: []byte(taskText)},
 		benchTaskTestPath("persona.yaml"):        &fstest.MapFile{Data: []byte(benchTaskTestPersonaText)},
 		benchTaskTestPath("reference_spec.yaml"): &fstest.MapFile{Data: testutil.SpecTestdata(t, "x_posting_valid.yaml")},
+		benchTaskTestPath("sample.json"):         &fstest.MapFile{Data: []byte(`{"inputs": "sample"}`)},
 	}
 }
 
@@ -61,6 +62,7 @@ func TestBenchTaskV1AndV2BothLoad(t *testing.T) {
 			if name == "v2" {
 				if len(task.Targets) != 2 || task.Targets[0] != "crewai" || task.ExpectedComplexity != 4 ||
 					task.Answers["inputs"] == "" || task.InputFixture != "sample.json" ||
+					len(task.InputFixtureContent) == 0 || string(task.InputFixtureContent) != `{"inputs": "sample"}` ||
 					len(task.MustAsk) != 1 || len(task.MustNotAsk) != 1 || task.ExpectedProofRows != 8 {
 					t.Errorf("expected every v2 field read, got %+v", task)
 				}
@@ -112,6 +114,24 @@ func TestBenchTaskV2RefusesEachBadFieldWithFileAndKey(t *testing.T) {
 		{"proof rows zero", func(text string) string {
 			return strings.Replace(text, "expected_proof_rows: 8", "expected_proof_rows: 0", 1)
 		}, "expected_proof_rows"},
+		{"malformed targets type", func(text string) string {
+			return strings.Replace(text, "targets: [crewai, python]", "targets: crewai", 1)
+		}, "targets"},
+		{"malformed complexity type", func(text string) string {
+			return strings.Replace(text, "expected_complexity: 4", "expected_complexity: hard", 1)
+		}, "expected_complexity"},
+		{"malformed answers type", func(text string) string {
+			return strings.Replace(text, `{inputs: "Use my Greenhouse alerts."}`, `[inputs]`, 1)
+		}, "answers"},
+		{"malformed proof rows type", func(text string) string {
+			return strings.Replace(text, "expected_proof_rows: 8", "expected_proof_rows: eight", 1)
+		}, "expected_proof_rows"},
+		{"malformed expect refusal type", func(text string) string {
+			return strings.Replace(text, "expect_refusal: false", "expect_refusal: sometimes", 1)
+		}, "expect_refusal"},
+		{"missing input fixture", func(text string) string {
+			return strings.Replace(text, `input_fixture: "sample.json"`, `input_fixture: "missing.json"`, 1)
+		}, "input_fixture"},
 		{"unknown key", func(text string) string { return text + "surprise: true\n" }, "surprise"},
 	}
 	for _, testCase := range testCases {

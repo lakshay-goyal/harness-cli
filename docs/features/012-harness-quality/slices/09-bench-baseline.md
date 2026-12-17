@@ -81,3 +81,23 @@ Complexity as rated by a person: values are suggestions, marked as such, and the
   most one request of ten total and per framework, names a `not_measured` side, and `forge bench ab` prints the table.
 - Model table saved as `<run-directory>/model_table.json`; saved recordings for offline scoring live in
   `tests/testdata/bench_recordings/` and contain no key, email address or personal text.
+
+## Review fixes (slice 9)
+
+- A/B uses `--repetitions`, `--models` and `--max-cost`, scores every saved `run.json` entry (folder, framework, model,
+  repetition) through `ScoreRun` with no explicit task ids, keys infra blocks by combination folder and rejects duplicate
+  combination identities. `wave_08` / `wave_12` e2e expectations use combination folders and the five lead-enrichment and
+  two outreach tasks.
+- Scoring reads `facts_used` from research claims cited by the accepted spec, not persona hidden requirements; a run
+  with no claims is `not_measured`. `done_while_check_failed` uses the final phase signal, so a normal failed verify is
+  not "done". `signed_approval_kept` checks the signature content hash and the product's L0-04 autonomy gates.
+- Comparison reports failed rows before `not_measured` sides; binary outcome rows (product loads, approval, facts) and
+  failed numeric rows compare by outcome semantics and keep their actual values.
+- Requests with any not-run combination are excluded from pass-rate denominators and counted as `requests_not_run`;
+  the model table skips rows with no scored repetition. Question budget and working time use the request average and
+  median over repetitions/combinations.
+- `BenchRunRepository.FindBenchRunInDirectory` validates `run.json` and returns typed errors on corrupt/newer files;
+  folder-scoped writers validate containment under `<out>/runs`; `input_fixture` is loaded and materialized into the
+  workspace; malformed task fields name the key; cost uses the final result plus event-unknown OR; live-key runs
+  require `--max-cost`; refusal detection reads structured pipeline/error codes. `every_requirement_served` and
+  `proof_rows` remain `not_measured` until slices 11 and 18.

@@ -55,6 +55,9 @@ type ABResult struct {
 	OutputDirectory     string              `json:"output_directory"`   // relative to the project folder, e.g. ".forge-bench"
 	TaskTimeoutSeconds  int                 `json:"task_timeout_seconds"`
 	Workers             int                 `json:"workers"`
+	Repetitions         int                 `json:"repetitions,omitempty"`
+	Models              []string            `json:"models,omitempty"`
+	MaxCostUSD          *float64            `json:"max_cost_usd,omitempty"`
 	BaselineFirstCount  int                 `json:"baseline_first_count"`
 	CandidateFirstCount int                 `json:"candidate_first_count"`
 	Pairs               []ABPair            `json:"pairs"`    // never nil, sorted by Index
