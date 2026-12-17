@@ -171,12 +171,12 @@ func TestEachDetectorFailsAndNamesTheConditionThatIsChanged(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, []string{"requirements", "missing"}},
-		{"python: comment-only requirements", "python", func(t *testing.T, p *frameworkProduct) {
+		{"python: requirements name langgraph", "python", func(t *testing.T, p *frameworkProduct) {
 			t.Helper()
-			if err := p.store.WriteFile(p.filePath("requirements.txt"), []byte("# mcp\n")); err != nil {
+			if err := p.store.WriteFile(p.filePath("requirements.txt"), []byte("langgraph>=0.2\nmcp>=1.0\n")); err != nil {
 				t.Fatal(err)
 			}
-		}, []string{"requirements", "names no packages"}},
+		}, []string{"requirements", "langgraph"}},
 		{"n8n: a src folder", "n8n", func(t *testing.T, p *frameworkProduct) {
 			t.Helper()
 			if err := p.store.WriteFile("exports/n8n/src/main.ts", []byte("console.log(1)\n")); err != nil {

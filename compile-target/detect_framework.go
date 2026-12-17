@@ -299,15 +299,13 @@ func stripPythonCommentsAndStrings(text string) string {
 	return string(stripped)
 }
 
-// failedRequirementConditions: plain Python installs neither framework; CrewAI and LangGraph install their own.
+// failedRequirementConditions: plain Python installs neither framework and may need no packages; CrewAI and
+// LangGraph install their own.
 func (product productFolder) failedRequirementConditions(framework string) []failedCondition {
 	if !product.hasFile(pythonRequirements) {
 		return []failedCondition{{reason: pythonRequirements + " is missing"}}
 	}
 	required := namesInRequirements(product.readText(pythonRequirements))
-	if len(required) == 0 {
-		return []failedCondition{{reason: pythonRequirements + " names no packages"}}
-	}
 	if framework != intakemodels.FrameworkPython {
 		if required[framework] {
 			return nil
