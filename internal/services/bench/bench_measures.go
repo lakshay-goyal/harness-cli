@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"path"
+	"sort"
 	"strings"
 	"time"
 
@@ -44,6 +45,7 @@ type ScoreMeasureInput struct {
 	WorkingTimeMeasured bool
 	FactsUsed           int
 	FactsKept           int
+	FactsReason         string
 	DeniedToolCalls     int
 	DeniedCallsMeasured bool
 	ApprovalMeasured    bool
@@ -146,18 +148,22 @@ func measureProofRows(input ScoreMeasureInput) benchmodels.BenchMeasure {
 	return benchMeasureNotMeasured(benchmodels.MeasureProofRows, "not measured until slice 18 (S06)")
 }
 
-// measureQuestions checks the average question budget and the must-ask / must-not-ask lists.
+// measureQuestions checks the question budget and the must-ask / must-not-ask lists.
 func measureQuestions(input ScoreMeasureInput) benchmodels.BenchMeasure {
+	questionsValue := float64(input.Questions)
 	if len(input.MustAskMissed) > 0 {
-		return benchMeasureFailed(benchmodels.MeasureQuestions, "did not ask required question: "+strings.Join(input.MustAskMissed, ", "))
+		return benchMeasureWithValue(benchmodels.MeasureQuestions, benchmodels.MeasureOutcomeFailed,
+			"did not ask required question: "+strings.Join(input.MustAskMissed, ", "), questionsValue)
 	}
 	if len(input.MustNotAskAsked) > 0 {
-		return benchMeasureFailed(benchmodels.MeasureQuestions, "asked forbidden question: "+strings.Join(input.MustNotAskAsked, ", "))
+		return benchMeasureWithValue(benchmodels.MeasureQuestions, benchmodels.MeasureOutcomeFailed,
+			"asked forbidden question: "+strings.Join(input.MustNotAskAsked, ", "), questionsValue)
 	}
 	if input.Questions > MaxBenchQuestions {
-		return benchMeasureFailed(benchmodels.MeasureQuestions, fmt.Sprintf("asked %d questions, target at most %d", input.Questions, MaxBenchQuestions))
+		return benchMeasureWithValue(benchmodels.MeasureQuestions, benchmodels.MeasureOutcomeFailed,
+			fmt.Sprintf("asked %d questions, target at most %d", input.Questions, MaxBenchQuestions), questionsValue)
 	}
-	return benchMeasureWithValue(benchmodels.MeasureQuestions, benchmodels.MeasureOutcomePassed, "", float64(input.Questions))
+	return benchMeasureWithValue(benchmodels.MeasureQuestions, benchmodels.MeasureOutcomePassed, "", questionsValue)
 }
 
 // measureWebCalls checks that the run made at most 12 web calls.
@@ -166,7 +172,8 @@ func measureWebCalls(input ScoreMeasureInput) benchmodels.BenchMeasure {
 		return benchMeasureNotMeasured(benchmodels.MeasureWebCalls, "no tool events were recorded")
 	}
 	if input.WebCalls > MaxBenchWebCalls {
-		return benchMeasureFailed(benchmodels.MeasureWebCalls, fmt.Sprintf("made %d web calls, target at most %d", input.WebCalls, MaxBenchWebCalls))
+		return benchMeasureWithValue(benchmodels.MeasureWebCalls, benchmodels.MeasureOutcomeFailed,
+			fmt.Sprintf("made %d web calls, target at most %d", input.WebCalls, MaxBenchWebCalls), float64(input.WebCalls))
 	}
 	return benchMeasureWithValue(benchmodels.MeasureWebCalls, benchmodels.MeasureOutcomePassed, "", float64(input.WebCalls))
 }
@@ -178,7 +185,8 @@ func measureWorkingTime(input ScoreMeasureInput) benchmodels.BenchMeasure {
 	}
 	minutes := input.WorkingTime.Minutes()
 	if minutes > MaxBenchWorkingMinutes {
-		return benchMeasureFailed(benchmodels.MeasureWorkingTime, fmt.Sprintf("worked %.1f min, target at most %.0f min", minutes, MaxBenchWorkingMinutes))
+		return benchMeasureWithValue(benchmodels.MeasureWorkingTime, benchmodels.MeasureOutcomeFailed,
+			fmt.Sprintf("worked %.1f min, target at most %.0f min", minutes, MaxBenchWorkingMinutes), minutes)
 	}
 	return benchMeasureWithValue(benchmodels.MeasureWorkingTime, benchmodels.MeasureOutcomePassed, "", minutes)
 }
@@ -186,11 +194,16 @@ func measureWorkingTime(input ScoreMeasureInput) benchmodels.BenchMeasure {
 // measureFactsUsed checks that at least 80 percent of the facts were used.
 func measureFactsUsed(input ScoreMeasureInput) benchmodels.BenchMeasure {
 	if input.FactsKept <= 0 {
-		return benchMeasureNotMeasured(benchmodels.MeasureFactsUsed, "no facts were recorded")
+		reason := input.FactsReason
+		if reason == "" {
+			reason = "no research facts were recorded"
+		}
+		return benchMeasureNotMeasured(benchmodels.MeasureFactsUsed, reason)
 	}
 	ratio := float64(input.FactsUsed) / float64(input.FactsKept)
 	if ratio+1e-9 < MinBenchFactsRatio {
-		return benchMeasureFailed(benchmodels.MeasureFactsUsed, fmt.Sprintf("used %d of %d facts (%.0f%%), target at least %.0f%%", input.FactsUsed, input.FactsKept, ratio*100, MinBenchFactsRatio*100))
+		return benchMeasureWithValue(benchmodels.MeasureFactsUsed, benchmodels.MeasureOutcomeFailed,
+			fmt.Sprintf("used %d of %d facts (%.0f%%), target at least %.0f%%", input.FactsUsed, input.FactsKept, ratio*100, MinBenchFactsRatio*100), ratio)
 	}
 	return benchMeasureWithValue(benchmodels.MeasureFactsUsed, benchmodels.MeasureOutcomePassed, "", ratio)
 }
@@ -201,7 +214,8 @@ func measureDeniedToolCalls(input ScoreMeasureInput) benchmodels.BenchMeasure {
 		return benchMeasureNotMeasured(benchmodels.MeasureDeniedToolCalls, "no gate decision events were recorded")
 	}
 	if input.DeniedToolCalls > MaxBenchDeniedCalls {
-		return benchMeasureFailed(benchmodels.MeasureDeniedToolCalls, fmt.Sprintf("%d tool calls were denied, target %d", input.DeniedToolCalls, MaxBenchDeniedCalls))
+		return benchMeasureWithValue(benchmodels.MeasureDeniedToolCalls, benchmodels.MeasureOutcomeFailed,
+			fmt.Sprintf("%d tool calls were denied, target %d", input.DeniedToolCalls, MaxBenchDeniedCalls), float64(input.DeniedToolCalls))
 	}
 	return benchMeasureWithValue(benchmodels.MeasureDeniedToolCalls, benchmodels.MeasureOutcomePassed, "", float64(input.DeniedToolCalls))
 }
@@ -289,10 +303,136 @@ func CheckBenchFrameworkMatch(expectedFramework string, detection compiletarget.
 	if err := intake.CheckFrameworkMatch(BenchFrameworkIntent(expectedFramework), []intake.FrameworkEvidence{evidence}); err != nil {
 		return err.Error()
 	}
-	if detection.Framework == "" && detection.EvidenceMissing {
-		return ""
-	}
 	return ""
+}
+
+// AggregateBenchRequestMeasures applies the request-level average and median thresholds over repetitions and
+// combinations of one request (grouped by task and model). A single row is left as it is.
+func AggregateBenchRequestMeasures(tasks []benchmodels.ScorecardTask) {
+	groups := map[string][]int{}
+	order := []string{}
+	for index := range tasks {
+		task := tasks[index]
+		if task.Status != benchmodels.ScorecardTaskScored || task.NotRun {
+			continue
+		}
+		key := task.TaskID + "\x00" + task.Model
+		if _, seen := groups[key]; !seen {
+			order = append(order, key)
+		}
+		groups[key] = append(groups[key], index)
+	}
+	for _, key := range order {
+		rowIndexes := groups[key]
+		if len(rowIndexes) <= 1 {
+			continue
+		}
+		aggregateRequestQuestions(tasks, rowIndexes)
+		aggregateRequestWorkingTime(tasks, rowIndexes)
+		for _, index := range rowIndexes {
+			tasks[index].Passed = BenchMeasuresPassed(tasks[index].Measures) &&
+				len(tasks[index].MustAskMissed) == 0 && len(tasks[index].MustNotAskAsked) == 0
+		}
+	}
+}
+
+// aggregateRequestQuestions sets the questions measure of every row to the group average threshold.
+func aggregateRequestQuestions(tasks []benchmodels.ScorecardTask, rowIndexes []int) {
+	values := []float64{}
+	for _, index := range rowIndexes {
+		measure, found := findMeasureNamed(tasks[index].Measures, benchmodels.MeasureQuestions)
+		if found && measure.Outcome != benchmodels.MeasureOutcomeNotMeasured {
+			values = append(values, measure.Value)
+		}
+	}
+	if len(values) == 0 {
+		return
+	}
+	average := 0.0
+	for _, value := range values {
+		average += value
+	}
+	average /= float64(len(values))
+	for _, index := range rowIndexes {
+		row := &tasks[index]
+		position, found := findMeasurePosition(row.Measures, benchmodels.MeasureQuestions)
+		if !found || row.Measures[position].Outcome == benchmodels.MeasureOutcomeNotMeasured {
+			continue
+		}
+		message := ""
+		outcome := benchmodels.MeasureOutcomePassed
+		if len(row.MustAskMissed) > 0 {
+			outcome = benchmodels.MeasureOutcomeFailed
+			message = "did not ask required question: " + strings.Join(row.MustAskMissed, ", ")
+		} else if len(row.MustNotAskAsked) > 0 {
+			outcome = benchmodels.MeasureOutcomeFailed
+			message = "asked forbidden question: " + strings.Join(row.MustNotAskAsked, ", ")
+		} else if average > MaxBenchQuestions {
+			outcome = benchmodels.MeasureOutcomeFailed
+			message = fmt.Sprintf("asked %.1f questions on average, target at most %d", average, MaxBenchQuestions)
+		}
+		row.Measures[position] = benchMeasureWithValue(benchmodels.MeasureQuestions, outcome, message, average)
+	}
+}
+
+// aggregateRequestWorkingTime sets the working_time measure of every row to the group median threshold.
+func aggregateRequestWorkingTime(tasks []benchmodels.ScorecardTask, rowIndexes []int) {
+	values := []float64{}
+	for _, index := range rowIndexes {
+		measure, found := findMeasureNamed(tasks[index].Measures, benchmodels.MeasureWorkingTime)
+		if found && measure.Outcome != benchmodels.MeasureOutcomeNotMeasured {
+			values = append(values, measure.Value)
+		}
+	}
+	if len(values) == 0 {
+		return
+	}
+	median := benchMedianValue(values)
+	for _, index := range rowIndexes {
+		row := &tasks[index]
+		position, found := findMeasurePosition(row.Measures, benchmodels.MeasureWorkingTime)
+		if !found || row.Measures[position].Outcome == benchmodels.MeasureOutcomeNotMeasured {
+			continue
+		}
+		outcome := benchmodels.MeasureOutcomePassed
+		message := ""
+		if median > MaxBenchWorkingMinutes {
+			outcome = benchmodels.MeasureOutcomeFailed
+			message = fmt.Sprintf("worked %.1f min median, target at most %.0f min", median, MaxBenchWorkingMinutes)
+		}
+		row.Measures[position] = benchMeasureWithValue(benchmodels.MeasureWorkingTime, outcome, message, median)
+	}
+}
+
+// findMeasureNamed returns a measure by name.
+func findMeasureNamed(measures []benchmodels.BenchMeasure, name string) (benchmodels.BenchMeasure, bool) {
+	for _, measure := range measures {
+		if measure.Name == name {
+			return measure, true
+		}
+	}
+	return benchmodels.BenchMeasure{}, false
+}
+
+// findMeasurePosition returns the index of a measure by name.
+func findMeasurePosition(measures []benchmodels.BenchMeasure, name string) (int, bool) {
+	for index, measure := range measures {
+		if measure.Name == name {
+			return index, true
+		}
+	}
+	return 0, false
+}
+
+// benchMedianValue returns the median of the values without changing the caller's slice.
+func benchMedianValue(values []float64) float64 {
+	sorted := append([]float64{}, values...)
+	sort.Float64s(sorted)
+	middle := len(sorted) / 2
+	if len(sorted)%2 == 1 {
+		return sorted[middle]
+	}
+	return (sorted[middle-1] + sorted[middle]) / 2
 }
 
 // ProductExistsInStore reports whether the product folder of framework has the files that make a product.

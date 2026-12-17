@@ -8,7 +8,10 @@ import (
 	"path"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+
+	"gopkg.in/yaml.v3"
 
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models/benchmodels"
@@ -95,7 +98,7 @@ func (repository *benchTaskRepository) FindTask(taskID string) (*benchmodels.Ben
 	taskPath := path.Join(folderPath, benchmodels.BenchTaskFileName)
 	// 2. Read task.yaml; a missing one comes back raw.
 	task := &benchmodels.BenchTask{}
-	if err := repository.readBenchFile(taskPath, task); err != nil {
+	if err := repository.readBenchTaskFile(taskPath, task); err != nil {
 		return nil, err
 	}
 	// 3. Check its format version, its v2 shape rules and that its id matches its folder.
@@ -108,7 +111,15 @@ func (repository *benchTaskRepository) FindTask(taskID string) (*benchmodels.Ben
 	if task.ID != taskID {
 		return nil, bencherrors.NewErrBenchTaskFileInvalid(taskPath, fmt.Sprintf(benchReasonIDNotFolder, task.ID, taskID), nil)
 	}
-	// 4. Load the persona the task names.
+	// 4. Load the input fixture the task names, if any, so the runner can copy it into the workspace.
+	if task.InputFixture != "" {
+		fixtureContent, err := repository.readInputFixture(taskPath, folderPath, task.InputFixture)
+		if err != nil {
+			return nil, err
+		}
+		task.InputFixtureContent = fixtureContent
+	}
+	// 5. Load the persona the task names.
 	personaFileName, err := chooseBenchFileName(taskPath, benchPersonaFileKey, task.PersonaFile, benchmodels.DefaultPersonaFileName)
 	if err != nil {
 		return nil, err
@@ -118,7 +129,7 @@ func (repository *benchTaskRepository) FindTask(taskID string) (*benchmodels.Ben
 		return nil, referencedBenchFileError(taskPath, personaFileName, err)
 	}
 	task.Persona = persona
-	// 5. Load the reference spec the task names.
+	// 6. Load the reference spec the task names.
 	referenceFileName, err := chooseBenchFileName(taskPath, benchReferenceSpecFileKey, task.ReferenceSpecFile, benchmodels.DefaultReferenceSpecFileName)
 	if err != nil {
 		return nil, err
@@ -180,6 +191,104 @@ func (repository *benchTaskRepository) readBenchFile(filePath string, target any
 		return bencherrors.NewErrBenchTaskFileInvalid(filePath, fmt.Sprintf(benchReasonNotValidYAML, err.Error()), err)
 	}
 	return nil
+}
+
+// readBenchTaskFile reads task.yaml and names the task key when a type error points at a line.
+func (repository *benchTaskRepository) readBenchTaskFile(taskPath string, target *benchmodels.BenchTask) error {
+	fileBytes, err := repository.readLimitedFile(taskPath)
+	if err != nil {
+		return err
+	}
+	if len(fileBytes) > maxBenchFileBytes {
+		return bencherrors.NewErrBenchTaskFileInvalid(taskPath, benchReasonTooLarge, nil)
+	}
+	if err := sharedrepositories.DecodeYAMLStrict(fileBytes, target); err != nil {
+		reason := err.Error()
+		if key := benchTaskKeyForYAMLError(fileBytes, reason); key != "" {
+			reason = key + ": " + reason
+		}
+		return bencherrors.NewErrBenchTaskFileInvalid(taskPath, fmt.Sprintf(benchReasonNotValidYAML, reason), err)
+	}
+	return nil
+}
+
+// benchTaskKeyForYAMLError finds the top-level task.yaml key whose line a decode error names.
+func benchTaskKeyForYAMLError(fileBytes []byte, reason string) string {
+	lineNumber := benchYAMLFirstErrorLine(reason)
+	if lineNumber == 0 {
+		return ""
+	}
+	var document yaml.Node
+	if yaml.Unmarshal(fileBytes, &document) != nil || len(document.Content) == 0 {
+		return ""
+	}
+	return benchYAMLMappingKeyAtLine(document.Content[0], lineNumber)
+}
+
+// benchYAMLFirstErrorLine reads the first "line N:" in a yaml.v3 error text.
+func benchYAMLFirstErrorLine(reason string) int {
+	linePattern := regexp.MustCompile(`line ([0-9]+):`)
+	match := linePattern.FindStringSubmatch(reason)
+	if len(match) != 2 {
+		return 0
+	}
+	lineNumber, err := strconv.Atoi(match[1])
+	if err != nil {
+		return 0
+	}
+	return lineNumber
+}
+
+// benchYAMLMappingKeyAtLine returns the key of the top-level mapping entry containing the line, or "".
+func benchYAMLMappingKeyAtLine(node *yaml.Node, lineNumber int) string {
+	if node == nil {
+		return ""
+	}
+	if node.Kind == yaml.DocumentNode && len(node.Content) > 0 {
+		return benchYAMLMappingKeyAtLine(node.Content[0], lineNumber)
+	}
+	if node.Kind != yaml.MappingNode {
+		return ""
+	}
+	for index := 0; index+1 < len(node.Content); index += 2 {
+		keyNode := node.Content[index]
+		valueNode := node.Content[index+1]
+		if keyNode.Line == lineNumber || valueNode.Line == lineNumber || benchYAMLNodeSpansLine(valueNode, lineNumber) {
+			return keyNode.Value
+		}
+	}
+	return ""
+}
+
+// benchYAMLNodeSpansLine reports whether a node or any child starts or ends at lineNumber.
+func benchYAMLNodeSpansLine(node *yaml.Node, lineNumber int) bool {
+	if node == nil {
+		return false
+	}
+	if node.Line == lineNumber {
+		return true
+	}
+	for _, child := range node.Content {
+		if benchYAMLNodeSpansLine(child, lineNumber) {
+			return true
+		}
+	}
+	return false
+}
+
+// readInputFixture reads the named input fixture inside the task folder.
+func (repository *benchTaskRepository) readInputFixture(taskPath string, folderPath string, fixturePath string) ([]byte, error) {
+	fileBytes, err := repository.readLimitedFile(path.Join(folderPath, fixturePath))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, benchTaskFieldError(taskPath, "input_fixture", fmt.Sprintf("references %s, which does not exist", fixturePath))
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(fileBytes) > maxBenchFileBytes {
+		return nil, benchTaskFieldError(taskPath, "input_fixture", benchReasonTooLarge)
+	}
+	return fileBytes, nil
 }
 
 // readLimitedFile opens a file and reads at most one byte more than the limit, so a huge file is never read whole.

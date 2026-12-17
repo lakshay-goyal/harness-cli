@@ -3,8 +3,10 @@ package benchrepositories
 import (
 	"encoding/json"
 	"path"
+	"strings"
 
 	"harness_cli/internal/apperrors/bencherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
@@ -61,7 +63,12 @@ func (repository *benchRunRepository) SaveBenchRun(outputDirectory string, run b
 
 // FindBenchRun reads run.json and refuses a schema version this binary does not know.
 func (repository *benchRunRepository) FindBenchRun(outputDirectory string, runID string) (*benchmodels.BenchRun, error) {
-	runFilePath := benchRunFilePath(outputDirectory, runID)
+	return repository.FindBenchRunInDirectory(BenchRunFolder(outputDirectory, runID))
+}
+
+// FindBenchRunInDirectory reads <runDirectory>/run.json and refuses a schema version this binary does not know.
+func (repository *benchRunRepository) FindBenchRunInDirectory(runDirectory string) (*benchmodels.BenchRun, error) {
+	runFilePath := path.Join(runDirectory, BenchRunFileName)
 	data, err := repository.projectFileStore.ReadFile(runFilePath)
 	if err != nil {
 		return nil, err
@@ -84,6 +91,9 @@ func (repository *benchRunRepository) SaveBenchTaskRun(outputDirectory string, t
 
 // SaveBenchTaskRunInFolder writes task.json in the given task folder.
 func (repository *benchRunRepository) SaveBenchTaskRunInFolder(outputDirectory string, taskFolder string, taskRun benchmodels.BenchTaskRun) error {
+	if err := validateBenchTaskFolder(outputDirectory, taskFolder); err != nil {
+		return err
+	}
 	data, err := sharedrepositories.EncodePrettyJSON(taskRun)
 	if err != nil {
 		return err
@@ -99,6 +109,9 @@ func (repository *benchRunRepository) SaveBenchPersona(outputDirectory string, r
 
 // SaveBenchPersonaInFolder writes persona.yaml in the given task folder.
 func (repository *benchRunRepository) SaveBenchPersonaInFolder(outputDirectory string, taskFolder string, persona *sharedmodels.Persona) error {
+	if err := validateBenchTaskFolder(outputDirectory, taskFolder); err != nil {
+		return err
+	}
 	data, err := sharedrepositories.EncodeYAML(persona)
 	if err != nil {
 		return err
@@ -114,6 +127,9 @@ func (repository *benchRunRepository) SaveBenchTaskOutput(outputDirectory string
 
 // SaveBenchTaskOutputInFolder writes stdout.jsonl and stderr.log in the given task folder.
 func (repository *benchRunRepository) SaveBenchTaskOutputInFolder(outputDirectory string, taskFolder string, stdout []byte, stderr []byte) error {
+	if err := validateBenchTaskFolder(outputDirectory, taskFolder); err != nil {
+		return err
+	}
 	if err := repository.projectFileStore.WriteFile(path.Join(taskFolder, BenchStdoutFileName), stdout); err != nil {
 		return err
 	}
@@ -128,6 +144,9 @@ func (repository *benchRunRepository) SaveBenchTaskMarkers(outputDirectory strin
 
 // SaveBenchTaskMarkersInFolder writes the workspace marker and tmp/.keep in the given task folder.
 func (repository *benchRunRepository) SaveBenchTaskMarkersInFolder(outputDirectory string, taskFolder string, taskID string) error {
+	if err := validateBenchTaskFolder(outputDirectory, taskFolder); err != nil {
+		return err
+	}
 	markerPath := path.Join(taskFolder, BenchWorkspaceFolderName, BenchWorkspaceMarkerFileName)
 	if err := repository.projectFileStore.WriteFile(markerPath, []byte(taskID+"\n")); err != nil {
 		return err
@@ -147,12 +166,53 @@ func (repository *benchRunRepository) SaveModelTable(runDirectory string, table 
 
 // SaveBenchTaskConfigInFolder writes workspace/.forge/config.json in the given task folder.
 func (repository *benchRunRepository) SaveBenchTaskConfigInFolder(outputDirectory string, taskFolder string, config sharedmodels.ProjectConfig) error {
+	if err := validateBenchTaskFolder(outputDirectory, taskFolder); err != nil {
+		return err
+	}
 	data, err := sharedrepositories.EncodePrettyJSON(config)
 	if err != nil {
 		return err
 	}
 	configPath := path.Join(taskFolder, BenchWorkspaceFolderName, BenchForgeFolderName, sharedrepositories.ConfigFileName)
 	return repository.projectFileStore.WriteFile(configPath, data)
+}
+
+// SaveBenchInputFixtureInFolder writes an input fixture inside workspace/ in the given task folder.
+func (repository *benchRunRepository) SaveBenchInputFixtureInFolder(outputDirectory string, taskFolder string, fixturePath string, content []byte) error {
+	if err := validateBenchTaskFolder(outputDirectory, taskFolder); err != nil {
+		return err
+	}
+	if err := validateBenchInputFixturePath(fixturePath); err != nil {
+		return err
+	}
+	fixtureTarget := path.Join(taskFolder, BenchWorkspaceFolderName, fixturePath)
+	return repository.projectFileStore.WriteFile(fixtureTarget, content)
+}
+
+// validateBenchTaskFolder checks that taskFolder is a clean, relative slash path below <outputDirectory>/runs.
+func validateBenchTaskFolder(outputDirectory string, taskFolder string) error {
+	if outputDirectory == "" || path.IsAbs(outputDirectory) || path.Clean(outputDirectory) != outputDirectory ||
+		outputDirectory == "." || outputDirectory == ".." || strings.HasPrefix(outputDirectory, "../") {
+		return sharederrors.NewErrInvalidInput("out", "must be a clean relative output folder")
+	}
+	runsRoot := path.Join(outputDirectory, BenchRunsFolderName)
+	if taskFolder == "" || path.IsAbs(taskFolder) || path.Clean(taskFolder) != taskFolder || taskFolder == "." {
+		return sharederrors.NewErrInvalidInput("task_folder", "must be a clean relative path under "+runsRoot)
+	}
+	runsPrefix := runsRoot + "/"
+	if !strings.HasPrefix(taskFolder, runsPrefix) || len(taskFolder) == len(runsPrefix) {
+		return sharederrors.NewErrInvalidInput("task_folder", "must be inside "+runsRoot)
+	}
+	return nil
+}
+
+// validateBenchInputFixturePath checks that fixturePath is a clean relative slash path inside the workspace.
+func validateBenchInputFixturePath(fixturePath string) error {
+	if fixturePath == "" || path.IsAbs(fixturePath) || path.Clean(fixturePath) != fixturePath || fixturePath == "." ||
+		fixturePath == ".." || strings.HasPrefix(fixturePath, "../") || strings.Contains(fixturePath, "\x00") {
+		return sharederrors.NewErrInvalidInput("input_fixture", "must be a clean relative path inside the workspace")
+	}
+	return nil
 }
 
 // benchRunFilePath returns "<out>/runs/<run-id>/run.json".

@@ -86,10 +86,10 @@ func (service *benchRunnerService) guardBenchRunOptions(options benchmodels.Benc
 	if err := guardBenchModels(options.Models); err != nil {
 		return err
 	}
-	if err := guardBenchMaxCost(options.MaxCostUSD, options.Models); err != nil {
+	if err := service.guardOutputDirectory(options.OutputDirectory); err != nil {
 		return err
 	}
-	return service.guardOutputDirectory(options.OutputDirectory)
+	return guardBenchMaxCost(options.MaxCostUSD, options.Models, service.hasSavedOpenRouterKey())
 }
 
 // guardBenchRepetitions accepts the zero default and 1 to 5 repetitions.
@@ -119,11 +119,12 @@ func guardBenchModels(modelsText string) error {
 	return nil
 }
 
-// guardBenchMaxCost requires a positive limit when a paid model is named, and refuses a non-positive or non-number limit.
-func guardBenchMaxCost(maxCostUSD *float64, modelsText string) error {
+// guardBenchMaxCost requires a positive limit whenever a paid model may be used: a model is named, or a saved
+// login key lets each task call paid models. A non-positive or non-number limit is always refused.
+func guardBenchMaxCost(maxCostUSD *float64, modelsText string, liveKey bool) error {
 	if maxCostUSD == nil {
-		if len(benchModelList(modelsText)) > 0 {
-			return sharederrors.NewErrInvalidInput(benchFieldMaxCost, "is required when a paid model is used")
+		if len(benchModelList(modelsText)) > 0 || liveKey {
+			return sharederrors.NewErrInvalidInput(benchFieldMaxCost, "is required when a paid model may be used")
 		}
 		return nil
 	}
@@ -131,6 +132,15 @@ func guardBenchMaxCost(maxCostUSD *float64, modelsText string) error {
 		return sharederrors.NewErrInvalidInput(benchFieldMaxCost, "must be a positive amount in US dollars")
 	}
 	return nil
+}
+
+// hasSavedOpenRouterKey reports whether a saved login key may let a task call a paid model.
+func (service *benchRunnerService) hasSavedOpenRouterKey() bool {
+	if service.loginService == nil {
+		return false
+	}
+	apiKey, err := service.loginService.SavedOpenRouterAPIKey()
+	return err == nil && strings.TrimSpace(apiKey) != ""
 }
 
 // guardBenchFilter allows at most 100 bytes of valid, printable UTF-8.

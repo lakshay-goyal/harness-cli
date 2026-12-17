@@ -58,7 +58,9 @@ func buildBenchScoreRow(key string, tasks []benchmodels.ScorecardTask) benchmode
 		row.NotRun += requestOutcome.notRun
 		row.RunsPassed += requestOutcome.runsPassed
 		row.RunsTotal += requestOutcome.runsTotal
-		if requestOutcome.scored {
+		if requestOutcome.notRun > 0 {
+			row.RequestsNotRun++
+		} else if requestOutcome.scored {
 			row.RequestsTotal++
 			if requestOutcome.passed {
 				row.RequestsPassed++
@@ -150,7 +152,10 @@ func BuildBenchModelTable(runDirectory string, tasks []benchmodels.ScorecardTask
 	models := []string{}
 	seenModel := map[string]bool{}
 	for _, task := range tasks {
-		if task.Model != "" && !seenModel[task.Model] {
+		if task.Model == "" || task.Status != benchmodels.ScorecardTaskScored || task.NotRun {
+			continue
+		}
+		if !seenModel[task.Model] {
 			seenModel[task.Model] = true
 			models = append(models, task.Model)
 		}
@@ -188,7 +193,11 @@ func benchModelTableRowsForModel(model string, tasks []benchmodels.ScorecardTask
 	sort.Strings(order)
 	rows := []benchmodels.BenchModelTableRow{}
 	for _, key := range order {
-		rows = append(rows, benchModelTableRowOfGroup(model, groups[key]))
+		row := benchModelTableRowOfGroup(model, groups[key])
+		if row.Repetitions == 0 {
+			continue
+		}
+		rows = append(rows, row)
 	}
 	return rows
 }
@@ -208,6 +217,7 @@ func benchModelTableRowOfGroup(model string, group []benchmodels.ScorecardTask) 
 	repetitionTotal := map[int]int{}
 	for _, task := range group {
 		if task.Status != benchmodels.ScorecardTaskScored || task.NotRun {
+			row.NotRun++
 			continue
 		}
 		scored++

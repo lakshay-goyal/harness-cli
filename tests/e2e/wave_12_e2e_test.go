@@ -285,7 +285,7 @@ func TestBenchABWithAblationIsNeverShipped(t *testing.T) {
 	workingDirectory := t.TempDir()
 	baselinePath := buildForgeBinary(t, t.TempDir())
 	candidatePath := buildForgeBinary(t, t.TempDir())
-	environment := scriptedWaveEightEnvironment(t, workingDirectory, waveNinePipelineScript())
+	environment := scriptedWaveEightEnvironment(t, workingDirectory, waveNineBenchABScript(t))
 
 	_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "bench", "ab",
 		"--baseline", baselinePath, "--candidate", candidatePath, "--filter", "job-search-agent", "--ablation", "l1-only", "--out", "out")
@@ -1014,8 +1014,8 @@ func TestBenchRunFilterRunsTheSupportTriageTasks(t *testing.T) {
 	if exitCode != 0 {
 		t.Errorf("expected exit 0, got %d", exitCode)
 	}
-	if strings.Join(waveTwelveSorted(taskNames), ",") != "support-auto-reply,support-sla-alerts,support-ticket-triage" {
-		t.Errorf("expected the three support tasks, got %v", taskNames)
+	if strings.Join(waveTwelveSorted(taskNames), ",") != "support-auto-reply--agent-sdk,support-sla-alerts,support-ticket-triage--langgraph" {
+		t.Errorf("expected the three support task combinations, got %v", taskNames)
 	}
 }
 
@@ -1032,7 +1032,8 @@ func waveTwelveSorted(names []string) []string {
 	return sortedNames
 }
 
-// S83 T15 (R01, R06; node, scripted core): lead_enrichment runs three tasks, outreach_email two, an unknown filter exits 3.
+// S83 T15 (R01, R06; node, scripted core): lead_enrichment runs five tasks (including no-ai-crew and
+// webhook-lead-intake), outreach_email two, an unknown filter exits 3.
 func TestBenchRunFilterRunsEveryNewCategory(t *testing.T) {
 	requireNodeForWaveTwelve(t)
 
@@ -1040,8 +1041,12 @@ func TestBenchRunFilterRunsEveryNewCategory(t *testing.T) {
 	outreachTasks, _ := waveTwelveBenchRunFilter(t, t.TempDir(), "outreach_email")
 	_, noMatchExit := waveTwelveBenchRunFilter(t, t.TempDir(), "no_such_category")
 
-	if len(leadTasks) != 3 || len(outreachTasks) != 2 {
-		t.Errorf("expected 3 lead_enrichment and 2 outreach_email tasks, got %v and %v", leadTasks, outreachTasks)
+	expectedLead := "lead-enrichment-sheet,lead-inbound-routing,lead-linkedin-scrape,no-ai-crew--crewai,webhook-lead-intake--n8n"
+	if got := strings.Join(waveTwelveSorted(leadTasks), ","); got != expectedLead {
+		t.Errorf("expected 5 lead_enrichment tasks %s, got %v", expectedLead, leadTasks)
+	}
+	if got := strings.Join(waveTwelveSorted(outreachTasks), ","); got != "cold-outreach-prospects,outreach-follow-up" {
+		t.Errorf("expected 2 outreach_email tasks, got %v", outreachTasks)
 	}
 	if noMatchExit != 3 {
 		t.Errorf("expected exit 3 for a filter with no match, got %d", noMatchExit)

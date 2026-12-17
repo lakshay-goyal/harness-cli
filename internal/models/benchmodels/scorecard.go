@@ -50,6 +50,7 @@ type BenchScoreRow struct {
 	Key            string  `json:"key,omitempty"`
 	RequestsPassed int     `json:"requests_passed"`
 	RequestsTotal  int     `json:"requests_total"`
+	RequestsNotRun int     `json:"requests_not_run,omitempty"` // requests left out of the denominator; at least one run was not run
 	RunsPassed     int     `json:"runs_passed"`
 	RunsTotal      int     `json:"runs_total"`
 	NotRun         int     `json:"not_run,omitempty"`
@@ -171,6 +172,7 @@ type BenchModelTableRow struct {
 	Lowest      float64 `json:"lowest"`
 	Highest     float64 `json:"highest"`
 	Repetitions int     `json:"repetitions"`
+	NotRun      int     `json:"not_run,omitempty"`
 }
 
 // BenchModelTable is the saved table of which model passed which job.

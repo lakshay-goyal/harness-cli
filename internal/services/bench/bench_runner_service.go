@@ -467,6 +467,11 @@ func (service *benchRunnerService) prepareBenchWorkspace(outputDirectory string,
 	if err := service.benchRunRepository.SaveBenchTaskMarkersInFolder(outputDirectory, taskFolder, task.ID); err != nil {
 		return err
 	}
+	if task.InputFixture != "" {
+		if err := service.benchRunRepository.SaveBenchInputFixtureInFolder(outputDirectory, taskFolder, task.InputFixture, task.InputFixtureContent); err != nil {
+			return err
+		}
+	}
 	if err := service.saveBenchTaskConfig(outputDirectory, taskFolder, task, job); err != nil {
 		return err
 	}
