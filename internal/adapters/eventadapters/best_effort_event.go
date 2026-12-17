@@ -23,6 +23,18 @@ func EmitPayload(sink types.EventSink, runID string, eventType string, payload a
 	return sink.Emit(event)
 }
 
+// EmitPayloadAt is EmitPayload with the event time fixed by the caller, so a duration measured at the same
+// moment and the event's stored time can never drift apart under load. A failure is best effort, as with
+// EmitBestEffort.
+func EmitPayloadAt(sink types.EventSink, runID string, eventType string, payload any, at time.Time) {
+	event, err := NewEvent(runID, eventType, payload)
+	if err != nil {
+		return
+	}
+	event.At = at
+	_ = sink.Emit(event)
+}
+
 // maxRepairCauseRunes is how much of a problem the cause of a repair event keeps.
 const maxRepairCauseRunes = 200
 
