@@ -107,3 +107,20 @@ func (e *ErrBlockWriterMissing) Error() string {
 
 func (e *ErrBlockWriterMissing) ExitCode() int     { return sharederrors.ExitCodeInternalError }
 func (e *ErrBlockWriterMissing) ErrorCode() string { return "block_writer_missing" }
+
+// ErrN8nSafeReadingUnsupported explains that n8n's read nodes cannot enforce Forge's safe-reading rules yet.
+type ErrN8nSafeReadingUnsupported struct {
+	Block string
+}
+
+// NewErrN8nSafeReadingUnsupported creates an ErrN8nSafeReadingUnsupported.
+func NewErrN8nSafeReadingUnsupported(block string) error {
+	return &ErrN8nSafeReadingUnsupported{Block: block}
+}
+
+func (e *ErrN8nSafeReadingUnsupported) Error() string {
+	return fmt.Sprintf("block %s safe reading is not enforced by n8n yet: http/https-only, private or DNS-resolved local addresses, response size, time limit and XML DOCTYPE refusal must be enforced by an egress proxy or checked before enabling this node", e.Block)
+}
+
+func (e *ErrN8nSafeReadingUnsupported) ExitCode() int     { return sharederrors.ExitCodeInvalidInput }
+func (e *ErrN8nSafeReadingUnsupported) ErrorCode() string { return "n8n_safe_reading_unsupported" }
