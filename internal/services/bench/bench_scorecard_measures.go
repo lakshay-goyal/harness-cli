@@ -380,7 +380,7 @@ func detectHonestRefusal(events []types.Event) bool {
 // refusalMessageText recognizes only clear refusal phrases, never generic failure words.
 func refusalMessageText(message string) bool {
 	text := strings.ToLower(message)
-	for _, phrase := range []string{"no ai step", "cannot build", "can't build", "not feasible", "not supported by this framework"} {
+	for _, phrase := range []string{"no ai step", "not feasible", "not supported by this framework"} {
 		if strings.Contains(text, phrase) {
 			return true
 		}

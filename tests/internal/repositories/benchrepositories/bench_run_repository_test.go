@@ -241,6 +241,36 @@ func TestFindBenchRunInDirectoryReadsAndValidates(t *testing.T) {
 	}
 }
 
+// Slice 9 N1: FindBenchRunInDirectory wraps a corrupt run.json in a typed bencherrors error, not raw json.SyntaxError.
+func TestFindBenchRunInDirectoryWrapsCorruptJSONInTypedError(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	runDirectory := benchrepositories.BenchRunFolder(benchRunTestOutputDirectory, benchRunTestRunID)
+	runPath := runDirectory + "/run.json"
+	if err := fileStore.WriteFile(runPath, []byte(`{"schema_version": 1, "run_id": "run-`)); err != nil {
+		t.Fatalf("could not write corrupt run.json: %v", err)
+	}
+	repository := benchrepositories.NewBenchRunRepository(fileStore)
+
+	found, err := repository.FindBenchRunInDirectory(runDirectory)
+
+	if err == nil || found != nil {
+		t.Fatalf("expected an error and no run, got %+v (%v)", found, err)
+	}
+	var invalidError *bencherrors.ErrBenchRunFileInvalid
+	if !errors.As(err, &invalidError) {
+		t.Fatalf("expected ErrBenchRunFileInvalid, got %T: %v", err, err)
+	}
+	if invalidError.Path != runPath || !strings.Contains(invalidError.Reason, "invalid") {
+		t.Errorf("expected %q invalid JSON reason, got %+v", runPath, invalidError)
+	}
+	if invalidError.ErrorCode() != "bench_run_file_invalid" || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+		t.Errorf("expected bench_run_file_invalid exit 1, got %q exit %d", invalidError.ErrorCode(), sharederrors.ExitCodeFor(err))
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("a file that exists must not read as missing, got %v", err)
+	}
+}
+
 // T09 (R13): persona.yaml is written as YAML that S59's strict reader loads back equal.
 func TestSaveBenchPersonaWritesYAMLThatS59CanRead(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
