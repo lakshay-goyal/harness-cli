@@ -374,7 +374,7 @@ func TestN8nReportCarriesNotCarriedGuaranteesAndSecrets(t *testing.T) {
 
 	expectedGuaranteeNotes := []string{
 		"idempotency key not enforced: n8n does not de-duplicate, so a retried execution can repeat this write",
-		"retry policy not carried over: set Retry On Fail in the node settings",
+		"retry policy carried over: retryOnFail and maxTries are set on the node",
 		"rate limit research://claims/C7 not enforced by n8n",
 		"data egress list not enforced by n8n: api.x.com, a&b.example",
 	}
