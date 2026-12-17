@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,6 +15,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -259,5 +262,66 @@ func TestAHandEditedTargetWithABlankConfigIsNeverSignedWithTheRealBinary(t *test
 	}
 	if strings.Contains(string(readForgeFile(t, workingDirectory, "config.json")), "crewai") {
 		t.Errorf("config.json names crewai: %s", readForgeFile(t, workingDirectory, "config.json"))
+	}
+}
+
+// M2, D89: a deployed project, a blank config and a contract edited after signing. Login (with a local key server, never
+// the real OpenRouter) asks no framework and saves none; the next run works and writes the signed framework back.
+func TestLoginWithAnEditedContractAndABlankConfigKeepsTheWorkflowRunningWithTheRealBinary(t *testing.T) {
+	workingDirectory := t.TempDir()
+	environment := waveTwelveDeployedProject(t, workingDirectory)
+	environment = waveTwelveWithFakeNode(environment, waveTwelveNodeScript(t, workingDirectory, waveTwelveOtherFailureCode))
+	keyServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.WriteHeader(http.StatusOK)
+	}))
+	defer keyServer.Close()
+	environment = append(environment, "FORGE_AGENT_API_BASE_URL="+keyServer.URL+"/api")
+	intentRepository := intakerepositories.NewIntentRepository(storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge")))
+	intent, err := intentRepository.FindIntent()
+	if err != nil {
+		t.Fatal(err)
+	}
+	intent.FailurePolicy.On = []string{"budget_80pct"} // an edit after signing: the signature no longer fits
+	if err := intentRepository.SaveIntent(intent); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(workingDirectory, ".forge", "config.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	output, errorOutput, exitCode := runForgeWithInputAndEnvironment(t, workingDirectory, testutil.TestOpenRouterAPIKey+"\n\n", environment, "login")
+
+	if exitCode != 0 || strings.Contains(output, "Framework Forge builds") || !strings.Contains(output, "The framework is settled when you sign the contract.") {
+		t.Fatalf("login: exit %d, stdout %q, stderr %q; want no framework question and the settled-at-signing line", exitCode, output, errorOutput)
+	}
+	if strings.Contains(string(readForgeFile(t, workingDirectory, "config.json")), `"framework"`) && !strings.Contains(string(readForgeFile(t, workingDirectory, "config.json")), `"framework": ""`) {
+		var saved sharedmodels.ProjectConfig
+		if json.Unmarshal(readForgeFile(t, workingDirectory, "config.json"), &saved) == nil && saved.Framework != "" {
+			t.Errorf("login saved the framework %q", saved.Framework)
+		}
+	}
+	_, runErrors, runExit := runForgeWithEnvironment(t, workingDirectory, environment, "runs", "start")
+	var after sharedmodels.ProjectConfig
+	if err := json.Unmarshal(readForgeFile(t, workingDirectory, "config.json"), &after); err != nil || runExit == 6 || after.Framework != "typescript" {
+		t.Errorf("run: exit = %d, stderr = %q, config = %s; want the run to go on and typescript written back", runExit, runErrors, readForgeFile(t, workingDirectory, "config.json"))
+	}
+}
+
+// M1, D89 with the real binary: the contract is for typescript, config.json now says crewai. `intent sign` in a
+// terminal asks once; with no input it stops with exit 6 and names both; with a typed yes it signs crewai.
+func TestSigningAfterTheConfigChangedAsksInTheTerminalWithTheRealBinary(t *testing.T) {
+	workingDirectory, environment := waveFourIntakeDraft(t)
+	frameworkWriteConfig(t, workingDirectory, "crewai")
+	_, silentErrors, silentExit := runForgeWithInputAndEnvironment(t, workingDirectory, "", environment, "intent", "sign")
+	output, answeredErrors, answeredExit := runForgeWithInputAndEnvironment(t, workingDirectory, "yes\n", environment, "intent", "sign")
+
+	if silentExit != 6 || !strings.Contains(silentErrors, "the contract says") || !strings.Contains(silentErrors, "crewai") {
+		t.Errorf("without input: exit = %d, stderr = %q; want 6 naming both frameworks", silentExit, silentErrors)
+	}
+	if answeredExit != 0 || !strings.Contains(output, "Sign for crewai?") {
+		t.Errorf("with yes: exit = %d, stdout = %q, stderr = %q; want the question and a signed contract", answeredExit, output, answeredErrors)
+	}
+	if text := string(readForgeFile(t, workingDirectory, "intent.yaml")); !strings.Contains(text, "framework: crewai") {
+		t.Errorf("intent.yaml after the yes does not name crewai:\n%s", text)
 	}
 }

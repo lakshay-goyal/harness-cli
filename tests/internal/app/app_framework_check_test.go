@@ -127,3 +127,27 @@ func TestTheLiveLoginFindsTheSignedFrameworkBeforeAnOldCredentialsCopy(t *testin
 		t.Error("asking for the framework wrote config.json")
 	}
 }
+
+// M4: the real App's finder also reads the credentials.json copy. No contract, no config.json, an old credentials copy
+// python: the login answers python from an old copy, and asking changed no file.
+func TestTheLiveLoginFindsAnOldCredentialsCopyWithoutAContract(t *testing.T) {
+	forgeStore := storage.NewMemoryFileStore()
+	oldCredentials := testutil.LoggedInCredentials()
+	oldCredentials.Framework = "python"
+	if err := sharedrepositories.NewCredentialsRepository(storage.AsSecretFileStore(forgeStore)).SaveCredentials(oldCredentials); err != nil {
+		t.Fatal(err)
+	}
+	application, err := app.NewApplication(types.Config{ForgeDirectory: filepath.Join(t.TempDir(), ".forge")}, forgeStore, storage.NewMemoryFileStore(), testutil.DiscardLogger(), nil, testutil.FixedClock())
+	if err != nil {
+		t.Fatalf("could not build the application: %v", err)
+	}
+
+	framework, isFixed := application.LoginService.FixedFramework()
+
+	if !isFixed || framework != "python" {
+		t.Errorf("framework = %q fixed = %v, want python from the old credentials copy", framework, isFixed)
+	}
+	if exists, _ := forgeStore.FileExists("config.json"); exists {
+		t.Error("asking for the framework wrote config.json")
+	}
+}

@@ -66,6 +66,10 @@ type LoginService interface {
 	SavedFramework() string
 	// FixedFramework returns the framework the first login fixed, and false when none is saved yet.
 	FixedFramework() (string, bool)
+	// FrameworkSettledAtSigning is true when a contract file exists but names no framework the project can use yet
+	// (unsigned, edited or unreadable) and config.json has none: login then asks no framework question and saves only
+	// the key and the model. The framework is settled when the contract is signed (D89).
+	FrameworkSettledAtSigning() bool
 }
 
 // Where a found framework came from (FrameworkFinding.Source).
