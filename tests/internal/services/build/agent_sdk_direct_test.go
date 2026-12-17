@@ -2,6 +2,7 @@ package build_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -56,6 +57,11 @@ func TestAgentSDKBlockProjectCopiesTheSharedNodeEngineAndOverlay(t *testing.T) {
 	blocks, _ := store.ReadFile("src/forge/blocks.ts")
 	if !strings.Contains(string(blocks), "runAgentStep(") {
 		t.Error("blocks.ts must call the Agent SDK step runner")
+	}
+	for _, filePath := range result.Files {
+		if strings.HasPrefix(filePath, "src/forge/") && strings.HasSuffix(filePath, ".test.ts") {
+			t.Errorf("expected no engine helper test file in the product, got %s", filePath)
+		}
 	}
 	if result.Target != "agent-sdk" {
 		t.Errorf("target = %q, want agent-sdk", result.Target)
@@ -208,5 +214,122 @@ func TestAgentSDKProofModeWithoutThePackageIsNotDone(t *testing.T) {
 		if !strings.Contains(line, wanted) {
 			t.Errorf("proof output misses %s: %s", wanted, line)
 		}
+	}
+}
+
+// M2: the simple single-agent project answers --proof with the real SDK step and reports its guard facts.
+func TestAgentSDKSimpleProofModeRunsTheAgentAndReportsGuardFacts(t *testing.T) {
+	nodeCommand := typeScriptNodeCommandOrSkip(t)
+	project := t.TempDir()
+	target := newAgentSDKRealTargetForTest(t)
+	spec := newAgentSDKMinimalSpec()
+	store := storage.NewLocalFileStore(project)
+	if _, err := target.Compile(spec, agentSDKJobSearchIntent(), store); err != nil {
+		t.Fatal(err)
+	}
+	pkgDir := filepath.Join(project, "node_modules", "@anthropic-ai", "claude-agent-sdk")
+	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkgDir, "package.json"), []byte(`{"name":"@anthropic-ai/claude-agent-sdk","version":"0.3.332","type":"module","main":"index.mjs"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	script := `export async function* query({ options }) {
+  const probe = Array.isArray(options.allowedTools) && options.allowedTools.length === 1 &&
+    options.allowedTools[0] === "Read" && Array.isArray(options.tools) && options.tools.includes("Read");
+  yield { type: "system", subtype: "init", session_id: "simple-session" };
+  if (probe) {
+    const hook = options.hooks?.PreToolUse?.[0]?.hooks?.[0];
+    if (typeof hook === "function") {
+      await hook({ tool_name: "Read", tool_input: { file_path: "package.json" }, tool_use_id: "probe-1" });
+      await hook({ tool_name: "Read", tool_input: { file_path: "package.json" }, tool_use_id: "probe-2" });
+    }
+    if (options.abortController?.signal.aborted) throw new Error("aborted by guard");
+    yield { type: "result", subtype: "error_max_turns", is_error: true, errors: ["max turns"], session_id: "simple-session" };
+    return;
+  }
+  yield { type: "result", subtype: "success", is_error: false, session_id: "simple-session", result: "SDK summary",
+    usage: { input_tokens: 10, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    modelUsage: { "proof-model": { inputTokens: 10, outputTokens: 5, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0 } } };
+}`
+	if err := os.WriteFile(filepath.Join(pkgDir, "index.mjs"), []byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	casePath := filepath.Join(project, "case.json")
+	caseDoc := `{"schema_version":1,"id":"simple-run","nodes_total":1,"run_id":"run-20270104T090000-000001","now":"2027-01-04T09:00:00Z","expect":{"status":"succeeded"},"answers":{"models":{"*":[{"returns":{"text":"Summary of Proof News: AI agents ship"}}]}}}`
+	if err := os.WriteFile(casePath, []byte(caseDoc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output, stderr, exitCode := typeScriptNodeRun(t, nodeCommand, project, "src/main.ts", "--proof", casePath)
+	if exitCode != 0 {
+		t.Fatalf("simple proof exited %d:\nstdout:\n%s\nstderr:\n%s", exitCode, output, stderr)
+	}
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	var line map[string]any
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &line); err != nil {
+		t.Fatalf("simple proof output is not JSON: %v\n%s", err, output)
+	}
+	if line["status"] != "succeeded" || line["framework"] != "agent-sdk" || line["framework_steps"] != float64(1) {
+		t.Errorf("expected a succeeded agent-sdk simple proof with framework_steps 1, got %v", line)
+	}
+	if line["agent_proof_checked"] != true || line["agent_tools_only_allowed"] != true ||
+		line["agent_stopped_at_limit"] != true || line["agent_tool_calls"] != float64(1) {
+		t.Errorf("expected the simple proof guard facts, got %v", line)
+	}
+	runs, _ := line["runs"].([]any)
+	if len(runs) != 1 {
+		t.Fatalf("expected one proof run, got %v", line["runs"])
+	}
+	run, _ := runs[0].(map[string]any)
+	outputs, _ := run["outputs"].(map[string]any)
+	nodeOutput, _ := outputs["read_notes"].(map[string]any)
+	if nodeOutput["text"] != "Summary of Proof News: AI agents ship" {
+		t.Errorf("expected the recorded answer in the simple proof output, got %v", run["outputs"])
+	}
+}
+
+// B1: the Agent SDK preflight proof case carries a recorded model answer for an agent.task block.
+func TestAgentSDKPreflightCaseCarriesAModelAnswerForAnAgentTaskBlock(t *testing.T) {
+	spec := newAgentSDKJobSearchSpec()
+	spec.Nodes = []designmodels.SpecNode{
+		{ID: "daily", Kind: designmodels.NodeKindTrigger},
+		{ID: "task", Kind: designmodels.NodeKindAgent, Block: "agent.task",
+			Settings: map[string]any{"prompt": "Find news.", "tools": []any{"web_search"}}},
+	}
+	spec.Edges = [][2]string{{"daily", "task"}}
+	fixture := newBuildServiceFixture(t, spec)
+	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "agent-sdk", Hosting: sharedmodels.HostingThisComputer}
+	fixture.environmentService = &testutil.FakeProductEnvironmentService{Checked: types.ProductEnvironment{Status: types.ProductEnvironmentReady}}
+	foundAnswer := false
+	sawNodesTotal := false
+	fixture.nodeRunner.onRun = func(request types.NodeRunRequest) {
+		if len(request.Arguments) == 0 {
+			return
+		}
+		content, err := os.ReadFile(request.Arguments[len(request.Arguments)-1])
+		if err != nil {
+			return
+		}
+		var document struct {
+			NodesTotal int            `json:"nodes_total"`
+			Answers    map[string]any `json:"answers"`
+		}
+		if json.Unmarshal(content, &document) != nil {
+			return
+		}
+		if document.NodesTotal == len(spec.Nodes) {
+			sawNodesTotal = true
+		}
+		models, _ := document.Answers["models"].(map[string]any)
+		answers, _ := models["*"].([]any)
+		if len(answers) > 0 {
+			foundAnswer = true
+		}
+	}
+	if _, err := directBuildRun(fixture, directBuildDependencies(fixture, nil, nil)); err != nil {
+		t.Fatalf("agent-sdk direct build: %v", err)
+	}
+	if !foundAnswer || !sawNodesTotal {
+		t.Errorf("expected a preflight sample case with nodes_total %d and a model answer for agent.task; got answer=%v nodes=%v", len(spec.Nodes), foundAnswer, sawNodesTotal)
 	}
 }

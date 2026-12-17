@@ -1,11 +1,21 @@
 // agent_sdk_proof.ts — the optional proof hook of the Agent SDK Node engine: it turns proof mode on and off for
-// Agent SDK steps and reports framework steps and guard facts to main.ts.
-import { agentProofFacts, beginAgentProofRun, configureAgentProof } from "./agent_proof.ts";
+// Agent SDK steps, runs the real guard probe and reports framework steps and guard facts to main.ts.
+import { agentProofFacts, beginAgentProofRun, configureAgentProof, markAgentSdkMissing, recordAgentStep } from "./agent_proof.ts";
+import type { AgentProofFacts } from "./agent_proof.ts";
+import { loadAgentSdk } from "./sdk_loader.ts";
+import { runProofGuardProbe } from "./run_agent.ts";
+
+export interface ProofProbeContext {
+  projectDirectory: string;
+  stateDirectory: string;
+  now: () => Date;
+}
 
 export interface AgentProofHook {
   beginRun(): void;
-  finishRun(): { frameworkSteps: number; sdkMissing: boolean; toolCalls: number; deniedToolCalls: number; stoppedAtLimit: boolean; allowedOnly: boolean };
-  facts(): { frameworkSteps: number; sdkMissing: boolean; toolCalls: number; deniedToolCalls: number; stoppedAtLimit: boolean; allowedOnly: boolean };
+  finishRun(): AgentProofFacts;
+  facts(): AgentProofFacts;
+  probe(context: ProofProbeContext): Promise<void>;
 }
 
 export function createProofAgentHook(proofCase: Record<string, unknown>): AgentProofHook {
@@ -15,5 +25,29 @@ export function createProofAgentHook(proofCase: Record<string, unknown>): AgentP
     beginRun: () => beginAgentProofRun(),
     finishRun: () => agentProofFacts(),
     facts: () => agentProofFacts(),
+    probe: async (context) => {
+      const before = agentProofFacts();
+      if (before.sdkMissing || before.frameworkSteps <= 0) {
+        return;
+      }
+      beginAgentProofRun();
+      try {
+        const result = await runProofGuardProbe({
+          projectDirectory: context.projectDirectory,
+          stateDirectory: context.stateDirectory,
+          now: context.now,
+          loadSdk: loadAgentSdk,
+          runId: "proof-guard-probe",
+        });
+        recordAgentStep({ summary: result.summary }, ["read"], 1, {
+          succeeded: true,
+          outsideAllowlistDenials: result.outsideAllowlistDenials,
+        });
+      } catch (error) {
+        if (error instanceof Error && error.message.includes("is not installed")) {
+          markAgentSdkMissing();
+        }
+      }
+    },
   };
 }

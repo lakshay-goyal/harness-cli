@@ -236,6 +236,12 @@ async function runProof(commandArguments: string[]): Promise<number> {
       }
       runs.push(runLine);
     }
+    if (!sdkMissing && agentProofHook !== undefined && typeof agentProofHook.probe === "function") {
+      await agentProofHook.probe({ projectDirectory, stateDirectory, now: () => new Date() });
+      if (agentProofHook.facts?.().sdkMissing === true) {
+        sdkMissing = true;
+      }
+    }
     if (sdkMissing) {
       const missingLine = {
         schema_version: 1,
@@ -270,8 +276,8 @@ async function runProof(commandArguments: string[]): Promise<number> {
       outputs: lastRun.outputs ?? {},
     };
     if (agentProofHook !== undefined) {
-      line.agent_proof_checked = (facts.frameworkSteps ?? 0) > 0;
-      line.agent_tools_only_allowed = facts.allowedOnly !== false;
+      line.agent_proof_checked = facts.checked === true;
+      line.agent_tools_only_allowed = facts.allowedOnly === true;
       line.agent_stopped_at_limit = facts.stoppedAtLimit === true;
       line.agent_tool_calls = facts.toolCalls ?? 0;
     }

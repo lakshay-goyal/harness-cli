@@ -115,23 +115,41 @@ func agentTaskToolNames(raw any) []string {
 	return names
 }
 
+// agentForbiddenToolWords names what an agent step may never do itself: file writes, shell commands and sending
+// messages bypass the engine's checks, approvals and send-once rule.
+var agentForbiddenToolWords = map[string]bool{
+	"write": true, "edit": true, "notebookedit": true, "bash": true, "shell": true, "agent": true,
+	"send": true, "post": true, "create": true, "update": true, "delete": true, "publish": true,
+	"submit": true, "execute": true, "exec": true, "upload": true, "append": true, "remove": true,
+	"save": true, "insert": true, "modify": true, "replace": true, "comment": true, "tweet": true, "notify": true,
+}
+
+// agentToolWords splits a tool name on camel case and punctuation into lower-case words.
+func agentToolWords(toolName string) []string {
+	var words strings.Builder
+	var previous rune
+	for _, character := range strings.TrimSpace(toolName) {
+		if character >= 'A' && character <= 'Z' && ((previous >= 'a' && previous <= 'z') || (previous >= '0' && previous <= '9')) {
+			words.WriteByte(' ')
+		}
+		if (character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') {
+			if character >= 'A' && character <= 'Z' {
+				character = character - 'A' + 'a'
+			}
+			words.WriteRune(character)
+		} else {
+			words.WriteByte(' ')
+		}
+		previous = character
+	}
+	return strings.Fields(words.String())
+}
+
 // agentToolIsForbidden reports whether a tool name is a file write, send or shell tool an agent step may not use.
 func agentToolIsForbidden(toolName string) bool {
-	lowered := strings.ToLower(strings.TrimSpace(toolName))
-	compacted := strings.NewReplacer("-", "", "_", "", " ", "").Replace(lowered)
-	switch compacted {
-	case "write", "edit", "notebookedit", "bash", "agent":
-		return true
-	}
-	if strings.HasPrefix(lowered, "mcp:") {
-		operation := strings.ToLower(lowered)
-		if slash := strings.LastIndex(operation, "/"); slash >= 0 {
-			operation = operation[slash+1:]
-		}
-		for _, word := range []string{"send", "write", "post", "create", "update", "delete", "publish", "submit"} {
-			if strings.Contains(operation, word) {
-				return true
-			}
+	for _, word := range agentToolWords(toolName) {
+		if agentForbiddenToolWords[word] {
+			return true
 		}
 	}
 	return false

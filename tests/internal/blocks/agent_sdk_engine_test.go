@@ -2,6 +2,7 @@ package blocks_test
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -213,4 +214,68 @@ func stringOf(value any, key string) string {
 	object, _ := value.(map[string]any)
 	text, _ := object[key].(string)
 	return text
+}
+
+// M3: an agent.task node with an output schema passes that JSON Schema to the SDK as outputFormat.
+func TestAgentTaskStepPassesItsOutputSchemaToTheAgentSdk(t *testing.T) {
+	const sdk = `import { writeFileSync } from "node:fs";
+export async function* query({ options }) {
+  writeFileSync("sdk-options.json", JSON.stringify({ outputFormat: options.outputFormat, allowedTools: options.allowedTools }));
+  yield { type: "system", subtype: "init", session_id: "s1" };
+  yield { type: "result", subtype: "success", is_error: false, session_id: "s1", result: "done",
+    structured_output: { text: "Found news" },
+    usage: { input_tokens: 20, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    modelUsage: { "qwen/qwen4-35b-a3b": { inputTokens: 20, outputTokens: 5, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0 } } };
+}`
+	spec := agentEngineSpec(1)
+	spec.Schemas = map[string]designmodels.JSONSchemaSubset{
+		"Summary": {Type: "object", Required: []string{"text"}, Properties: map[string]designmodels.JSONSchemaSubset{
+			"text": {Type: "string"},
+		}},
+	}
+	spec.Nodes[1].Out = designmodels.NodeOutput{Schema: "Summary"}
+	project := agentEngineCompile(t, spec, sdk)
+	result := runAgentEngineScript(t, project)
+	summary, _ := result["summary"].(map[string]any)
+	if summary["status"] != "succeeded" {
+		t.Fatalf("expected succeeded with structured output, got %v", result)
+	}
+	rawOptions, err := os.ReadFile(filepath.Join(project, "sdk-options.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var options map[string]any
+	if err := json.Unmarshal(rawOptions, &options); err != nil {
+		t.Fatal(err)
+	}
+	outputFormat, _ := options["outputFormat"].(map[string]any)
+	if outputFormat["type"] != "json_schema" {
+		t.Fatalf("expected outputFormat json_schema, got %v", options)
+	}
+	schema, _ := outputFormat["schema"].(map[string]any)
+	properties, _ := schema["properties"].(map[string]any)
+	if schema["type"] != "object" || properties["text"] == nil {
+		t.Errorf("expected the Summary schema in outputFormat, got %v", outputFormat)
+	}
+}
+
+// M3: the new Node unit tests of agent_proof.ts and engine blocks.ts pass against a compiled engine project.
+func TestAgentSDKEngineNodeUnitTestsPass(t *testing.T) {
+	node := typeScriptNodeCommandForBlocks(t)
+	project := agentEngineCompile(t, agentEngineSpec(1), "export async function* query() {}\n")
+	for _, testName := range []string{"agent_proof.test.ts", "blocks.test.ts"} {
+		content, err := fs.ReadFile(assets.AgentSDKEngineTemplateFiles, "agentsdk/engine/project/src/forge/"+testName)
+		if err != nil {
+			t.Fatalf("could not read %s: %v", testName, err)
+		}
+		if err := os.WriteFile(filepath.Join(project, "src", "forge", testName), content, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.CommandContext(t.Context(), node, "--test", "src/forge/agent_proof.test.ts", "src/forge/blocks.test.ts")
+	cmd.Dir = project
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("engine node unit tests failed: %v\n%s", err, out)
+	}
 }

@@ -1,5 +1,5 @@
-// agent_proof.ts — proof-mode hooks for Agent SDK steps: recorded model answers are used after the real SDK
-// runs, and the guard facts are collected for the proof sheet row.
+// agent_proof.ts — proof-mode hooks for Agent SDK steps: the case's recorded model answers feed the local proof
+// model server, the recorded answer replaces the SDK output, and the real guard facts are collected for the sheet row.
 
 export interface AgentProofAnswer { returns?: { text?: unknown; json?: unknown }; fails?: { code?: unknown; message?: unknown } }
 
@@ -9,10 +9,11 @@ let nextAnswerIndex = 0;
 let runSteps = 0;
 let maxSteps = 0;
 let sdkMissing = false;
+let checkedSteps = 0;
 let toolCalls = 0;
 let deniedToolCalls = 0;
+let outsideAllowlistDenials = 0;
 let stoppedAtLimit = false;
-let allowedOnly = true;
 
 function answersFrom(models: unknown): AgentProofAnswer[] {
   const flattened: AgentProofAnswer[] = [];
@@ -36,10 +37,11 @@ export function configureAgentProof(answers: Record<string, unknown> | undefined
   runSteps = 0;
   maxSteps = 0;
   sdkMissing = false;
+  checkedSteps = 0;
   toolCalls = 0;
   deniedToolCalls = 0;
+  outsideAllowlistDenials = 0;
   stoppedAtLimit = false;
-  allowedOnly = true;
 }
 
 export function isAgentProofActive(): boolean {
@@ -82,16 +84,29 @@ export function replaceAgentProofOutput(output: Record<string, unknown>, answer:
   return output;
 }
 
-export function recordAgentStep(result: { summary: AgentStepResultSummary }, _tools: string[], stepCap?: number): void {
+export interface AgentStepRecordOptions {
+  // succeeded is false when the SDK step failed; a failed step is not proof that the guard held.
+  succeeded?: boolean;
+  // outsideAllowlistDenials counts tool decisions denied for any reason other than the step cap.
+  outsideAllowlistDenials?: number;
+}
+
+// recordAgentStep adds the facts of one SDK step. A failed step still counts as a step that ran, but it is never
+// counted as a passed guard check.
+export function recordAgentStep(result: { summary: AgentStepResultSummary }, _tools: string[], _stepCap?: number, options?: AgentStepRecordOptions): void {
   runSteps += 1;
-  toolCalls += result.summary.tool_calls;
-  deniedToolCalls += result.summary.denied_tool_calls;
-  if (result.summary.abort_reason === "step_cap" || result.summary.stop_reason === "max_turns" || (stepCap ?? 0) > 0) {
-    stoppedAtLimit = true;
-  }
-  allowedOnly = allowedOnly && result.summary.tool_calls >= 0;
   if (maxSteps < runSteps) {
     maxSteps = runSteps;
+  }
+  if (options?.succeeded === false) {
+    return;
+  }
+  checkedSteps += 1;
+  toolCalls += result.summary.tool_calls;
+  deniedToolCalls += result.summary.denied_tool_calls;
+  outsideAllowlistDenials += options?.outsideAllowlistDenials ?? 0;
+  if (result.summary.abort_reason === "step_cap" || result.summary.stop_reason === "max_turns") {
+    stoppedAtLimit = true;
   }
 }
 
@@ -106,6 +121,24 @@ export function markAgentSdkMissing(): void {
   sdkMissing = true;
 }
 
-export function agentProofFacts(): { frameworkSteps: number; sdkMissing: boolean; toolCalls: number; deniedToolCalls: number; stoppedAtLimit: boolean; allowedOnly: boolean } {
-  return { frameworkSteps: maxSteps, sdkMissing, toolCalls, deniedToolCalls, stoppedAtLimit, allowedOnly };
+export interface AgentProofFacts {
+  frameworkSteps: number;
+  sdkMissing: boolean;
+  toolCalls: number;
+  deniedToolCalls: number;
+  stoppedAtLimit: boolean;
+  allowedOnly: boolean;
+  checked: boolean;
+}
+
+export function agentProofFacts(): AgentProofFacts {
+  return {
+    frameworkSteps: maxSteps,
+    sdkMissing,
+    toolCalls,
+    deniedToolCalls,
+    stoppedAtLimit,
+    allowedOnly: toolCalls > 0 && outsideAllowlistDenials === 0,
+    checked: checkedSteps > 0,
+  };
 }
