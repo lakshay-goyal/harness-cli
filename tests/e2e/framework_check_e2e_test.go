@@ -163,3 +163,114 @@ func TestARunSeesAChangedProductAndWarnsAboutAnOldOneWithTheRealBinary(t *testin
 		t.Errorf("a product of another framework: exit = %d, stderr = %q; want exit 6 and the file named", changedExit, changedErrors)
 	}
 }
+
+// S01-061, S01-138: a partial verify with the real binary saves both its start and its end check.
+func TestAPartialVerifySavesStartAndEndChecksWithTheRealBinary(t *testing.T) {
+	workingDirectory := t.TempDir()
+	environment := waveSevenFullLadderEnvironment(t, workingDirectory)
+
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "verify", "--layer", "L1")
+
+	checks := savedFrameworkChecks(t, workingDirectory)
+	for _, moment := range []string{"start", "end"} {
+		count := 0
+		for _, check := range checks {
+			if check.Stage == "verify" && check.Moment == moment && check.Result == "ok" {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Errorf("saved %d verify %s checks, want exactly one: %+v", count, moment, checks)
+		}
+	}
+}
+
+// S01-070, S01-138: `forge report` with another framework in config.json stops at the report start, saves the
+// mismatch and writes no page.
+func TestReportStopsAtAnotherFrameworkWithTheRealBinary(t *testing.T) {
+	workingDirectory, environment := frameworkSignedProject(t)
+	frameworkWriteConfig(t, workingDirectory, "crewai")
+
+	_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "report")
+
+	if exitCode != 6 || !strings.Contains(errorOutput, "crewai") {
+		t.Errorf("exit = %d, stderr = %q; want 6 and the framework named", exitCode, errorOutput)
+	}
+	if !hasSavedCheck(savedFrameworkChecks(t, workingDirectory), "report", "start", "mismatch") {
+		t.Errorf("no saved mismatch for the start of report: %+v", savedFrameworkChecks(t, workingDirectory))
+	}
+	pages, _ := filepath.Glob(filepath.Join(workingDirectory, ".forge", "reports", "*.html"))
+	if len(pages) != 0 {
+		t.Errorf("wrote report pages %v after the refusal", pages)
+	}
+}
+
+// S01-019: the real stage commands show the framework line of the signed contract.
+func TestStageCommandsWriteTheFrameworkLineWithTheRealBinary(t *testing.T) {
+	workingDirectory := t.TempDir()
+	waveSixDesignedProject(t, workingDirectory)
+
+	notices := 0
+	for _, text := range forgeFolderSnapshot(t, workingDirectory) {
+		for _, line := range strings.Split(text, "\n") {
+			if strings.Contains(line, "Framework: typescript (from your login)") ||
+				strings.Contains(line, "This contract was made before the framework was saved in the contract; it counts as typescript.") {
+				notices++
+			}
+		}
+	}
+	if notices < 3 {
+		t.Errorf("found %d framework notices after gaps, gaps decide and design, want at least three", notices)
+	}
+}
+
+// S01-061, D120: simulate and acceptance each save one start and one end check; continuing simulate in acceptance
+// saves no second simulate start.
+func TestSimulateAndAcceptSaveOneStartCheckEachWithTheRealBinary(t *testing.T) {
+	workingDirectory := t.TempDir()
+	waveSixAcceptedProject(t, workingDirectory)
+
+	checks := savedFrameworkChecks(t, workingDirectory)
+	for _, want := range []struct{ stage, moment string }{
+		{"simulate", "start"}, {"simulate", "end"}, {"acceptance", "start"}, {"acceptance", "end"},
+	} {
+		count := 0
+		for _, check := range checks {
+			if check.Stage == want.stage && check.Moment == want.moment && check.Result == "ok" {
+				count++
+			}
+		}
+		if count != 1 {
+			t.Errorf("saved %d %s %s checks, want exactly one: %+v", count, want.stage, want.moment, checks)
+		}
+	}
+}
+
+// D120, slice 5 nit: signing again for another framework saves the sign end check too.
+func TestSigningAgainSavesTheSignEndCheckWithTheRealBinary(t *testing.T) {
+	workingDirectory, environment := frameworkSignedProject(t)
+	frameworkWriteConfig(t, workingDirectory, "crewai")
+
+	_, _, _ = runForgeWithInputAndEnvironment(t, workingDirectory, "yes\n", environment, "research")
+
+	if !hasSavedCheck(savedFrameworkChecks(t, workingDirectory), "sign", "end", "ok") {
+		t.Errorf("no saved sign end check after signing again: %+v", savedFrameworkChecks(t, workingDirectory))
+	}
+}
+
+// S01-138: a failed live run is still checked at its end and saves the run end check.
+func TestAFailedRunSavesItsRunEndCheckWithTheRealBinary(t *testing.T) {
+	workingDirectory := t.TempDir()
+	environment := waveTwelveDeployedProject(t, workingDirectory)
+	environment = waveTwelveWithFakeNode(environment, waveTwelveNodeScript(t, workingDirectory, waveTwelveAuthFailureCode))
+
+	_, _, _ = runForgeWithEnvironment(t, workingDirectory, environment, "runs", "start")
+
+	checks := savedFrameworkChecks(t, workingDirectory)
+	for _, check := range checks {
+		if check.Stage == "run" && check.Moment == "end" && check.Result == "ok" {
+			return
+		}
+	}
+	t.Errorf("no saved run end check after the failed run: %+v", checks)
+}

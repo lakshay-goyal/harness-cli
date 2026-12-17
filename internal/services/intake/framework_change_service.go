@@ -520,3 +520,16 @@ func (uncheckedFrameworkService) FrameworkNotice() string { return "" }
 func (uncheckedFrameworkService) GuardFrameworkMatches(context.Context, types.Prompter, string, string) error {
 	return nil
 }
+
+// ContinueFrameworkStage never stops anything and saves nothing.
+func (uncheckedFrameworkService) ContinueFrameworkStage(context.Context, types.Prompter, string) error {
+	return nil
+}
+
+// SetFrameworkCheckPhaseService lets the app give the change service the wrapped PhaseService after wiring it, so a
+// signing again also checks and saves its sign end.
+func SetFrameworkCheckPhaseService(changeService types.FrameworkChangeService, phaseService types.PhaseService) {
+	if service, isChangeService := changeService.(*frameworkChangeService); isChangeService {
+		service.intake.dependencies.PhaseService = phaseService
+	}
+}

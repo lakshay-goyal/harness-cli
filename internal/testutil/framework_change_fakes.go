@@ -70,3 +70,8 @@ func (service *FakeFrameworkChangeService) GuardFrameworkMatches(ctx context.Con
 	}
 	return service.CheckSpecTarget()
 }
+
+// ContinueFrameworkStage records the check like GuardFrameworkMatches and lets the same errors stop the phase.
+func (service *FakeFrameworkChangeService) ContinueFrameworkStage(ctx context.Context, prompter types.Prompter, stage string) error {
+	return service.GuardFrameworkMatches(ctx, prompter, stage, "start")
+}

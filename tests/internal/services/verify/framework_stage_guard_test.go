@@ -117,3 +117,38 @@ func TestAnApprovedAcceptanceIsCheckedAtItsStartAndItsEnd(t *testing.T) {
 		t.Errorf("guard calls = %v, want %v", changeService.GuardCalls, want)
 	}
 }
+
+// S01-061, S01-138: a partial verify is a stage too: it saves both its start and its end check.
+func TestAPartialVerifySavesAStartAndAnEndCheck(t *testing.T) {
+	fixture := newVerifyLadderServiceFixture(t)
+	changeService := &testutil.FakeFrameworkChangeService{}
+	fixture.frameworkChangeService = changeService
+
+	if _, err := fixture.run(t, requests.VerifyRequest{NodeID: "fetch"}); err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if want := []string{"verify start", "verify end"}; !reflect.DeepEqual(changeService.GuardCalls, want) {
+		t.Errorf("guard calls = %v, want %v", changeService.GuardCalls, want)
+	}
+}
+
+// S01-061, S01-138: a full verify whose verdict fails still saves its end check before blocking the phase.
+func TestAFullVerifyThatFailsStillSavesItsEndCheck(t *testing.T) {
+	fixture := newVerifyLadderServiceFixture(t)
+	fixture.lintService.report = verifyLadderLintReport(3, 0)
+	changeService := &testutil.FakeFrameworkChangeService{}
+	fixture.frameworkChangeService = changeService
+
+	_, _ = fixture.run(t, requests.VerifyRequest{})
+
+	foundEnd := false
+	for _, call := range changeService.GuardCalls {
+		if call == "verify end" {
+			foundEnd = true
+		}
+	}
+	if !foundEnd {
+		t.Errorf("guard calls = %v, want a verify end check", changeService.GuardCalls)
+	}
+}

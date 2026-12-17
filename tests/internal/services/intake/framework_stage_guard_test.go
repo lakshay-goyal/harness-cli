@@ -504,3 +504,90 @@ func TestEveryStageAnnouncesTheFrameworkFromTheLoginOnce(t *testing.T) {
 		})
 	}
 }
+
+// S01-019: a direct stage check at its start says which framework it works for, once.
+func TestAStageCheckAtItsStartAnnouncesTheFramework(t *testing.T) {
+	harness, _ := signedN8nProject(t)
+	changeService, _ := newGuardedChangeService(harness, &forcedEvidenceSource{}, harness.sink)
+
+	requireNoError(t, changeService.GuardFrameworkMatches(context.Background(), nil, "research", intake.FrameworkCheckStart), "GuardFrameworkMatches")
+
+	lines := frameworkNotices(t, harness.sink.Events)
+	if len(lines) != 1 || lines[0] != "Framework: n8n (from your login)" {
+		t.Errorf("announced %v, want the one framework line", lines)
+	}
+}
+
+// S01-138: continuing a phase checks it again but saves no second start event.
+func TestContinuingAPhaseSavesNoSecondStartCheck(t *testing.T) {
+	harness, _ := signedN8nProject(t)
+	changeService, _ := newGuardedChangeService(harness, &forcedEvidenceSource{}, harness.sink)
+	phaseService := intake.NewFrameworkCheckedPhaseService(harness.phaseService, changeService)
+	requireNoError(t, phaseService.StartPhase(sharedmodels.PhaseVerify), "starting verify")
+
+	requireNoError(t, phaseService.ContinuePhase(sharedmodels.PhaseVerify), "continuing verify")
+
+	checks := frameworkChecks(t, harness.sink.Events)
+	startCount := 0
+	for _, check := range checks {
+		if check.Stage == "verify" && check.Moment == intake.FrameworkCheckStart {
+			startCount++
+		}
+	}
+	if startCount != 1 {
+		t.Errorf("saved %d verify start checks, want one: %+v", startCount, checks)
+	}
+}
+
+// S01-138: a mismatch whose event cannot be saved fails with the save error, never a silent pass.
+func TestAMismatchWhoseEventCannotBeSavedFailsWithTheSaveError(t *testing.T) {
+	harness, _ := signedN8nProject(t)
+	source := &forcedEvidenceSource{forcedStage: "verify", forcedMoment: intake.FrameworkCheckStart, forcedFramework: "python"}
+	sink := failOnFrameworkCheckSink{inner: harness.sink}
+	changeService, _ := newGuardedChangeService(harness, source, sink)
+
+	err := changeService.GuardFrameworkMatches(context.Background(), nil, "verify", intake.FrameworkCheckStart)
+
+	if errorCodeOf(err) != "framework_check_not_saved" {
+		t.Errorf("err = %v, want framework_check_not_saved", err)
+	}
+}
+
+// D63, D75, D104: a live run with an unreadable contract still reads the product and deployment evidence and saves a
+// warning check; it stops when that evidence names another framework.
+func TestARunWithoutAReadableContractStillChecksTheProductAndSavesAWarning(t *testing.T) {
+	harness, _ := signedN8nProject(t)
+	requireNoError(t, harness.memoryStore.DeleteFile("intent.yaml"), "deleting intent.yaml")
+	changeService, _ := newGuardedChangeService(harness, &forcedEvidenceSource{}, harness.sink)
+
+	err := changeService.GuardFrameworkMatches(context.Background(), nil, "run", intake.FrameworkCheckStart)
+
+	requireNoError(t, err, "the run without a contract")
+	checks := frameworkChecks(t, harness.sink.Events)
+	if len(checks) != 1 || checks[0].Result != "warning" || checks[0].Expected != "n8n" || !strings.Contains(checks[0].Source, forcedSourceName) {
+		t.Errorf("events = %+v, want one warning that names the deployment evidence", checks)
+	}
+}
+
+// disagreeingEvidenceSource returns evidence that names two frameworks, as a changed product under a deployment does.
+type disagreeingEvidenceSource struct{}
+
+func (disagreeingEvidenceSource) CollectFrameworkEvidence(stage string, _ string) (intake.FrameworkEvidenceBatch, error) {
+	return intake.FrameworkEvidenceBatch{Evidence: []intake.FrameworkEvidence{
+		{Stage: stage, Source: "deployment.json", Framework: "typescript"},
+		{Stage: stage, Source: "package.json", Framework: "python"},
+	}}, nil
+}
+
+// D104: even without a readable contract, evidence that names another framework stops the live run.
+func TestARunWithoutAReadableContractStopsWhenTheProductDisagreesWithTheDeployment(t *testing.T) {
+	harness, _ := signedN8nProject(t)
+	requireNoError(t, harness.memoryStore.DeleteFile("intent.yaml"), "deleting intent.yaml")
+	changeService, _ := newGuardedChangeService(harness, disagreeingEvidenceSource{}, harness.sink)
+
+	err := changeService.GuardFrameworkMatches(context.Background(), nil, "run", intake.FrameworkCheckStart)
+
+	if errorCodeOf(err) != "framework_mismatch" {
+		t.Errorf("err = %v, want framework_mismatch", err)
+	}
+}

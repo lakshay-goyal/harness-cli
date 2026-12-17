@@ -106,3 +106,17 @@ func TestARunFailsWhenTheFrameworkGuardFailsAtItsEnd(t *testing.T) {
 		t.Errorf("err = %v, want the guard's mismatch", err)
 	}
 }
+
+// S01-138: a failed run is a stage too and is checked at its end, saving the event; the failure result stays.
+func TestAFailedRunIsCheckedAtItsEndToo(t *testing.T) {
+	fixture := deployDueFixture(t)
+	changeService := &testutil.FakeFrameworkChangeService{}
+	fixture.frameworkChangeService = changeService
+	fixture.nodeRunner.steps = []deployNodeStep{{exitCode: 1, stdout: deploySummaryLine(deploymodels.RunStatusFailed, "", "")}}
+
+	_, _ = fixture.build().StartRun(context.Background(), true)
+
+	if want := []string{"run start", "run end"}; !reflect.DeepEqual(changeService.GuardCalls, want) {
+		t.Errorf("guard calls = %v, want %v", changeService.GuardCalls, want)
+	}
+}
