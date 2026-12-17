@@ -105,7 +105,7 @@ export function recordAgentStep(result: { summary: AgentStepResultSummary }, _to
     failed = true;
     return;
   }
-  const isStepCapProbe = result.summary.abort_reason === "step_cap";
+  const isStepCapProbe = result.summary.abort_reason === "step_cap" && result.summary.tool_calls > 0;
   if (result.summary.tool_calls <= 0 && !isStepCapProbe) {
     return;
   }

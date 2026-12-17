@@ -10,7 +10,7 @@ function proofSummary(overrides: Record<string, unknown> = {}) {
 test("a completed step with no tool calls is never counted as a passed guard check", () => {
   configureAgentProof({ models: { "*": [{ returns: { text: "hello" } }] } }, true);
 
-  recordAgentStep({ summary: proofSummary() }, [], 8, { succeeded: true });
+  recordAgentStep({ summary: proofSummary({ abort_reason: "step_cap" }) }, [], 8, { succeeded: true });
 
   const facts = agentProofFacts();
   assert.equal(facts.checked, false, "zero tool calls must not count as checking the guard");
