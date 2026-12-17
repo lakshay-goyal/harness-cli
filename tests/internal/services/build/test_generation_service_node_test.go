@@ -365,10 +365,10 @@ func TestGeneratedCheckTestsRequireEveryMutantCaughtWithRealNode(t *testing.T) {
 			project.expectFailure(t, "tests/nodes/review.test.ts", []string{"mutant: empty_items is caught"}, emptyItemsPath)
 		})
 	}
-	t.Run("no mutants declared", func(t *testing.T) {
+	t.Run("no mutants declared gets a Go bad example", func(t *testing.T) {
 		project := testGenerationFilledRealProject(t, testGenerationAllKindsWithoutReviewMutants())
 
-		project.expectFailure(t, "tests/nodes/review.test.ts", nil, testGenerationNoMutantsText)
+		project.expectPass(t, "tests/nodes/review.test.ts", "mutant: empty_list is caught")
 	})
 	t.Run("guard passes everything", func(t *testing.T) {
 		project := testGenerationFilledRealProject(t, testGenerationAllKindsSpec())
