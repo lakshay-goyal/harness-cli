@@ -110,6 +110,68 @@ func TestApprovalPayloadRuleRefusesBlankApprovalAndUnshownWrite(t *testing.T) {
 	}
 }
 
+// F3 (L0-12): every human.shows entry must name a real field of an upstream node's output schema.
+func TestApprovalPayloadRuleRefusesShowsEntriesThatAreNotUpstreamSchemaFields(t *testing.T) {
+	rule := lintrules.NewApprovalPayloadRule()
+	build := func(shows []string, inputBinding string) *designmodels.WorkflowSpec {
+		return targetSpec(&designmodels.WorkflowSpec{
+			Version: 1, ID: "x", Intent: ".forge/intent.yaml", Trigger: designmodels.SpecTrigger{Type: "manual"},
+			Schemas: map[string]designmodels.JSONSchemaSubset{"Draft": {Type: "object", Required: []string{"text"}, Properties: map[string]designmodels.JSONSchemaSubset{
+				"text": {Type: "string"},
+				"link": {Type: "string"},
+			}}},
+			Nodes: []designmodels.SpecNode{
+				{ID: "draft", Kind: designmodels.NodeKindLLM, Out: designmodels.NodeOutput{Schema: "Draft"}},
+				{ID: "approve", Kind: designmodels.NodeKindHuman, Human: &designmodels.HumanGate{Channel: "email", Policy: "every_run", Shows: shows}},
+				{ID: "send", Kind: designmodels.NodeKindAction, Effects: designmodels.NodeEffectExternalWrite, In: map[string]string{"text": inputBinding}},
+			},
+			Edges: [][2]string{{"draft", "approve"}, {"approve", "send"}},
+		})
+	}
+	failing := []struct {
+		name  string
+		shows string
+	}{
+		{"not a node reference", "nonsense"},
+		{"unknown node", "ghost.out.text"},
+		{"missing field", "draft.out.missing"},
+		{"field of a node after the approval", "send.out.text"},
+	}
+	for _, testCase := range failing {
+		t.Run(testCase.name, func(t *testing.T) {
+			findings := policyCheckWithoutPanic(t, rule, newRuleInput(build([]string{testCase.shows}, "draft.out.text")))
+			found := false
+			for _, finding := range findings {
+				if finding.Severity == designmodels.LintSeverityError && strings.Contains(finding.Path, ".human.shows") {
+					found = true
+					if !strings.Contains(finding.Message, "human.shows") || !strings.Contains(finding.Message, "upstream") || !strings.Contains(finding.Message, "draft.out") {
+						t.Errorf("expected a shows validation fix naming human.shows, upstream and an example, got %q", finding.Message)
+					}
+				}
+			}
+			if !found {
+				t.Errorf("expected an L0-12 error on human.shows for %q, got %+v", testCase.shows, findings)
+			}
+		})
+	}
+	passing := []struct {
+		name  string
+		shows string
+		input string
+	}{
+		{"required field", "draft.out.text", "draft.out.text"},
+		{"optional field", "draft.out.link", "draft.out.link"},
+		{"whole output", "draft.out", "draft.out.text"},
+	}
+	for _, testCase := range passing {
+		t.Run(testCase.name, func(t *testing.T) {
+			if findings := policyCheckWithoutPanic(t, rule, newRuleInput(build([]string{testCase.shows}, testCase.input))); len(findings) != 0 {
+				t.Errorf("expected shows %q to pass, got %+v", testCase.shows, findings)
+			}
+		})
+	}
+}
+
 // T2: L0-13 failure_route refuses impossible routes, failure steps on success path and free text on_fail.
 func TestFailureRouteRule(t *testing.T) {
 	rule := lintrules.NewFailureRouteRule()

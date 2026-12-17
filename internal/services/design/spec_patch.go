@@ -4,24 +4,86 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"strings"
 
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models/designmodels"
 )
 
+// rawSpecPatch is the JSON shape of a patch before its changes are turned into plain models.
+type rawSpecPatch struct {
+	Changes []json.RawMessage `json:"changes"`
+}
+
 // ParseSpecPatch decodes a patch JSON object with a non-empty changes list.
 func ParseSpecPatch(data []byte) (designmodels.SpecPatch, error) {
-	var patch designmodels.SpecPatch
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&patch); err != nil {
+	var raw rawSpecPatch
+	if err := decoder.Decode(&raw); err != nil {
 		return designmodels.SpecPatch{}, designerrors.NewErrSpecPatchInvalid("the patch is not valid JSON: " + err.Error())
 	}
-	if len(patch.Changes) == 0 {
+	if _, err := decoder.Token(); err != io.EOF {
+		if err == nil {
+			return designmodels.SpecPatch{}, designerrors.NewErrSpecPatchInvalid("the patch is not valid JSON: text after the patch object")
+		}
+		return designmodels.SpecPatch{}, designerrors.NewErrSpecPatchInvalid("the patch is not valid JSON: " + err.Error())
+	}
+	if len(raw.Changes) == 0 {
 		return designmodels.SpecPatch{}, designerrors.NewErrSpecPatchInvalid("changes must have at least one operation")
 	}
+	patch := designmodels.SpecPatch{Changes: make([]designmodels.PatchChange, 0, len(raw.Changes))}
+	for _, rawChange := range raw.Changes {
+		change, err := decodePatchChange(rawChange)
+		if err != nil {
+			return designmodels.SpecPatch{}, designerrors.NewErrSpecPatchInvalid("the patch is not valid JSON: " + err.Error())
+		}
+		patch.Changes = append(patch.Changes, change)
+	}
 	return patch, nil
+}
+
+// decodePatchChange decodes one change strictly, accepting node as an id string or as a node object for add_node.
+func decodePatchChange(data []byte) (designmodels.PatchChange, error) {
+	var raw struct {
+		Op    string          `json:"op"`
+		Node  json.RawMessage `json:"node"`
+		Field string          `json:"field"`
+		Value any             `json:"value"`
+		From  string          `json:"from"`
+		To    string          `json:"to"`
+	}
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&raw); err != nil {
+		return designmodels.PatchChange{}, err
+	}
+	if _, err := decoder.Token(); err != io.EOF {
+		if err == nil {
+			return designmodels.PatchChange{}, designerrors.NewErrSpecPatchInvalid("text after the change object")
+		}
+		return designmodels.PatchChange{}, err
+	}
+	change := designmodels.PatchChange{Op: raw.Op, Field: raw.Field, Value: raw.Value, From: raw.From, To: raw.To}
+	if len(raw.Node) == 0 {
+		return change, nil
+	}
+	var text string
+	if json.Unmarshal(raw.Node, &text) == nil {
+		change.Node = text
+		return change, nil
+	}
+	var object map[string]any
+	if json.Unmarshal(raw.Node, &object) == nil {
+		if id, hasID := object["id"].(string); hasID {
+			change.Node = id
+		}
+		if change.Value == nil {
+			change.Value = object
+		}
+	}
+	return change, nil
 }
 
 // ApplySpecPatch applies every operation to a deep copy of spec, all or none. On an error the original spec is

@@ -2,6 +2,7 @@ package lintrules
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -15,6 +16,9 @@ const ApprovalPayloadRuleID = "L0-12"
 
 // approvalPayloadRuleTitle is the short name of L0-12.
 const approvalPayloadRuleTitle = "approval-payload"
+
+// showsReferencePattern is the shape of one human.shows entry: "<node>.out" or "<node>.out.<field>…".
+var showsReferencePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*\.out(?:\.[A-Za-z_][A-Za-z0-9_]*)*$`)
 
 // approvalPayloadRule is L0-12: every approval shows something, and every write after it sends only what is shown.
 type approvalPayloadRule struct{}
@@ -48,6 +52,7 @@ func (rule approvalPayloadRule) Check(input types.LintInput) []designmodels.Lint
 			findings = append(findings, newS05Finding(ApprovalPayloadRuleID, spec, node.ID, nodePath(index)+".human.shows", message))
 			continue
 		}
+		findings = append(findings, checkShowsEntries(spec, graph, index, node.ID, node.Human.Shows)...)
 		for _, writeIndex := range nextWritesAfter(spec, graph, node.ID) {
 			writeNode := spec.Nodes[writeIndex]
 			for _, sent := range sentReferences(writeNode, writeIndex) {
@@ -71,6 +76,57 @@ func nonBlankShows(shows []string) []string {
 		}
 	}
 	return kept
+}
+
+// checkShowsEntries validates that every human.shows entry names a real field of an upstream node's output schema.
+func checkShowsEntries(spec *designmodels.WorkflowSpec, graph specGraph, humanIndex int, humanID string, rawShows []string) []designmodels.LintFinding {
+	findings := []designmodels.LintFinding{}
+	for showIndex, rawShow := range rawShows {
+		if isBlank(rawShow) {
+			continue
+		}
+		show := strings.TrimSpace(rawShow)
+		problem := showEntryProblem(spec, graph, humanID, show)
+		if problem == "" {
+			continue
+		}
+		path := fmt.Sprintf("%s.human.shows[%d]", nodePath(humanIndex), showIndex)
+		message := fmt.Sprintf("approval %s human.shows entry %s %s; replace it in human.shows with a field of an upstream node's output, for example draft.out.text", DisplayName(humanID), DisplayName(show), problem)
+		findings = append(findings, newS05Finding(ApprovalPayloadRuleID, spec, humanID, path, message))
+	}
+	return findings
+}
+
+// showEntryProblem returns why a human.shows entry is not a real upstream schema field, or "" when it is.
+func showEntryProblem(spec *designmodels.WorkflowSpec, graph specGraph, humanID string, show string) string {
+	if !showsReferencePattern.MatchString(show) {
+		return "is not a <node>.out or <node>.out.<field> reference"
+	}
+	parts := strings.Split(show, ".")
+	producerID := parts[0]
+	if !graph.isKnownNode(producerID) {
+		return "names unknown node " + DisplayName(producerID)
+	}
+	if producerID == humanID || !graph.reachableFrom(producerID)[humanID] {
+		return "names " + DisplayName(producerID) + ", which is not upstream of the approval"
+	}
+	producer := spec.Nodes[graph.nodeIndex[producerID]]
+	schemaName := producer.Out.Schema
+	if isBlank(schemaName) {
+		return "names " + DisplayName(producerID) + ", which declares no output schema"
+	}
+	schema, found := spec.Schemas[schemaName]
+	if !found {
+		return "names " + DisplayName(producerID) + ", whose schema " + DisplayName(schemaName) + " is not in schemas"
+	}
+	fieldNames := parts[2:]
+	if len(fieldNames) == 0 {
+		return ""
+	}
+	if fieldProblem, _ := walkSchemaFields(schemaName, schema, fieldNames, DisplayName(show)); fieldProblem != "" {
+		return "is invalid: " + fieldProblem
+	}
+	return ""
 }
 
 // nextWritesAfter returns the indexes of external writes reachable after a human step without passing another
