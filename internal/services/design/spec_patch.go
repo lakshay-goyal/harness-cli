@@ -3,6 +3,7 @@ package design
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
@@ -99,8 +100,7 @@ func ApplySpecPatch(spec *designmodels.WorkflowSpec, patch designmodels.SpecPatc
 	for index, change := range patch.Changes {
 		if err := applyPatchChange(copied, change); err != nil {
 			var typed *designerrors.ErrSpecPatchInvalid
-			if asErr, ok := err.(*designerrors.ErrSpecPatchInvalid); ok {
-				typed = asErr
+			if errors.As(err, &typed) {
 				return nil, designerrors.NewErrSpecPatchInvalid(fmt.Sprintf("changes[%d]: %s", index, typed.Reason))
 			}
 			return nil, designerrors.NewErrSpecPatchInvalid(fmt.Sprintf("changes[%d]: %v", index, err))
@@ -237,15 +237,12 @@ func removeNodeField(spec *designmodels.WorkflowSpec, nodeIndex int, fieldPath [
 
 // applyAddNode adds one node object from value or node.
 func applyAddNode(spec *designmodels.WorkflowSpec, change designmodels.PatchChange) error {
-	var nodeData json.RawMessage
-	if change.Value != nil {
-		data, err := json.Marshal(change.Value)
-		if err != nil {
-			return designerrors.NewErrSpecPatchInvalid("node value cannot be encoded: " + err.Error())
-		}
-		nodeData = data
-	} else {
+	if change.Value == nil {
 		return designerrors.NewErrSpecPatchInvalid("add_node needs a node object in value or node")
+	}
+	nodeData, err := json.Marshal(change.Value)
+	if err != nil {
+		return designerrors.NewErrSpecPatchInvalid("node value cannot be encoded: " + err.Error())
 	}
 	decoder := json.NewDecoder(bytes.NewReader(nodeData))
 	decoder.DisallowUnknownFields()
@@ -282,7 +279,7 @@ func applyRemoveNode(spec *designmodels.WorkflowSpec, change designmodels.PatchC
 	return nil
 }
 
-// applyAddEdge adds an edge from from to to.
+// applyAddEdge adds an edge from one node to another.
 func applyAddEdge(spec *designmodels.WorkflowSpec, change designmodels.PatchChange) error {
 	if strings.TrimSpace(change.From) == "" || strings.TrimSpace(change.To) == "" {
 		return designerrors.NewErrSpecPatchInvalid("add_edge needs from and to")
@@ -365,40 +362,55 @@ func cloneNode(node designmodels.SpecNode) designmodels.SpecNode {
 	if node.Settings != nil {
 		copied.Settings = cloneAnyMap(node.Settings)
 	}
-	if node.In != nil {
-		copied.In = make(map[string]string, len(node.In))
-		for key, value := range node.In {
-			copied.In[key] = value
-		}
-	}
-	if node.Rules != nil {
-		copied.Rules = append([]string{}, node.Rules...)
-	}
-	if node.Human != nil {
-		human := *node.Human
-		if node.Human.Shows != nil {
-			human.Shows = append([]string{}, node.Human.Shows...)
-		}
-		copied.Human = &human
-	}
-	if node.Retry != nil {
-		retry := *node.Retry
-		if node.Retry.On != nil {
-			retry.On = append([]string{}, node.Retry.On...)
-		}
-		copied.Retry = &retry
-	}
-	if node.Tools != nil {
-		copied.Tools = append([]string{}, node.Tools...)
-	}
-	if node.DataEgress != nil {
-		copied.DataEgress = append([]string{}, node.DataEgress...)
-	}
-	if node.Covers != nil {
-		copied.Covers = append([]string{}, node.Covers...)
-	}
+	copied.In = cloneStringMap(node.In)
+	copied.Rules = cloneStringSlice(node.Rules)
+	copied.Human = cloneHumanGate(node.Human)
+	copied.Retry = cloneRetryPolicy(node.Retry)
+	copied.Tools = cloneStringSlice(node.Tools)
+	copied.DataEgress = cloneStringSlice(node.DataEgress)
+	copied.Covers = cloneStringSlice(node.Covers)
 	copied.Verify = cloneVerify(node.Verify)
 	return copied
+}
+
+// cloneStringMap copies a string map, keeping nil as nil.
+func cloneStringMap(values map[string]string) map[string]string {
+	if values == nil {
+		return nil
+	}
+	copied := make(map[string]string, len(values))
+	for key, value := range values {
+		copied[key] = value
+	}
+	return copied
+}
+
+// cloneStringSlice copies a string slice, keeping nil as nil.
+func cloneStringSlice(values []string) []string {
+	if values == nil {
+		return nil
+	}
+	return append([]string{}, values...)
+}
+
+// cloneHumanGate copies a human gate and its shows list.
+func cloneHumanGate(human *designmodels.HumanGate) *designmodels.HumanGate {
+	if human == nil {
+		return nil
+	}
+	copied := *human
+	copied.Shows = cloneStringSlice(human.Shows)
+	return &copied
+}
+
+// cloneRetryPolicy copies a retry policy and its on list.
+func cloneRetryPolicy(retry *designmodels.RetryPolicy) *designmodels.RetryPolicy {
+	if retry == nil {
+		return nil
+	}
+	copied := *retry
+	copied.On = cloneStringSlice(retry.On)
+	return &copied
 }
 
 // cloneVerify deep copies one verify block.

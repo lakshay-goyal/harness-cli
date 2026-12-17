@@ -20,7 +20,7 @@ func NewXPostingIntent() *intakemodels.IntentContract {
 		},
 		SuccessCriteria: []intakemodels.SuccessCriterion{
 			{ID: fixtureCriterionOneID, Text: "every queued row that is due is posted", Check: intakemodels.CriterionCheckDeterministic},
-			{ID: "SC2", Text: "no row is posted twice", Check: intakemodels.CriterionCheckDeterministic},
+			{ID: secondCriterionID, Text: "no row is posted twice", Check: intakemodels.CriterionCheckDeterministic},
 			{ID: fixtureCriterionThreeID, Text: "drafts match the brand voice", Check: intakemodels.CriterionCheckJudge, Rubric: "rubrics/voice.md"},
 		},
 		Budget:        intakemodels.IntentBudget{LLMUSDPerMonth: 15},

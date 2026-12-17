@@ -75,22 +75,36 @@ func hasConcreteSource(settings map[string]any) bool {
 		return false
 	}
 	for key, value := range settings {
-		lowerKey := strings.ToLower(strings.TrimSpace(key))
-		for _, wanted := range concreteSourceKeys {
-			if lowerKey == wanted && !isBlankLintValue(value) {
-				return true
-			}
+		if isConcreteSourceKey(key) && !isBlankLintValue(value) {
+			return true
 		}
-		switch typed := value.(type) {
-		case map[string]any:
-			if hasConcreteSource(typed) {
+		if hasNestedConcreteSource(value) {
+			return true
+		}
+	}
+	return false
+}
+
+// isConcreteSourceKey reports whether key names a source address, query or resource.
+func isConcreteSourceKey(key string) bool {
+	lowerKey := strings.ToLower(strings.TrimSpace(key))
+	for _, wanted := range concreteSourceKeys {
+		if lowerKey == wanted {
+			return true
+		}
+	}
+	return false
+}
+
+// hasNestedConcreteSource checks maps and lists inside one setting for a concrete source.
+func hasNestedConcreteSource(value any) bool {
+	switch typed := value.(type) {
+	case map[string]any:
+		return hasConcreteSource(typed)
+	case []any:
+		for _, item := range typed {
+			if child, ok := item.(map[string]any); ok && hasConcreteSource(child) {
 				return true
-			}
-		case []any:
-			for _, item := range typed {
-				if child, ok := item.(map[string]any); ok && hasConcreteSource(child) {
-					return true
-				}
 			}
 		}
 	}

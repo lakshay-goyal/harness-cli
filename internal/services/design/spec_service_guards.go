@@ -513,27 +513,45 @@ func checkNodeEffects(nodePath string, node designmodels.SpecNode) []designmodel
 
 // checkNodeRequiredFields reports one problem per field the node's kind needs and lacks (W17–W19).
 func checkNodeRequiredFields(nodePath string, node designmodels.SpecNode) []designmodels.SpecValidationProblem {
-	problems := []designmodels.SpecValidationProblem{}
 	switch node.Kind {
 	case designmodels.NodeKindAction:
-		if isBlankSpecText(node.Uses) {
-			problems = append(problems, specProblem(nodePath+".uses", ruleMessageActionNeedsUses))
-		}
+		return checkActionRequiredFields(nodePath, node)
 	case designmodels.NodeKindLLM:
-		problems = append(problems, checkLLMRequiredFields(nodePath, node)...)
+		return checkLLMRequiredFields(nodePath, node)
 	case designmodels.NodeKindAgent:
-		problems = append(problems, checkAgentRequiredFields(nodePath, node)...)
+		return checkAgentRequiredFields(nodePath, node)
 	case designmodels.NodeKindCheck:
-		if len(node.Rules) == 0 {
-			problems = append(problems, specProblem(nodePath+".rules", ruleMessageCheckNeedsRules))
-		}
+		return checkCheckRequiredFields(nodePath, node)
 	case designmodels.NodeKindHuman:
-		if node.Human == nil || isBlankSpecText(node.Human.Channel) {
-			problems = append(problems, specProblem(nodePath+".human.channel", ruleMessageHumanNeedsChannel))
-		}
-		if node.Human != nil {
-			problems = append(problems, checkHumanGatePolicyAndShows(nodePath, node.Human)...)
-		}
+		return checkHumanRequiredFields(nodePath, node)
+	}
+	return []designmodels.SpecValidationProblem{}
+}
+
+// checkActionRequiredFields reports an action node without a uses block.
+func checkActionRequiredFields(nodePath string, node designmodels.SpecNode) []designmodels.SpecValidationProblem {
+	if isBlankSpecText(node.Uses) {
+		return []designmodels.SpecValidationProblem{specProblem(nodePath+".uses", ruleMessageActionNeedsUses)}
+	}
+	return nil
+}
+
+// checkCheckRequiredFields reports a check node without rules.
+func checkCheckRequiredFields(nodePath string, node designmodels.SpecNode) []designmodels.SpecValidationProblem {
+	if len(node.Rules) == 0 {
+		return []designmodels.SpecValidationProblem{specProblem(nodePath+".rules", ruleMessageCheckNeedsRules)}
+	}
+	return nil
+}
+
+// checkHumanRequiredFields reports a missing channel and invalid gate policy or shows.
+func checkHumanRequiredFields(nodePath string, node designmodels.SpecNode) []designmodels.SpecValidationProblem {
+	problems := []designmodels.SpecValidationProblem{}
+	if node.Human == nil || isBlankSpecText(node.Human.Channel) {
+		problems = append(problems, specProblem(nodePath+".human.channel", ruleMessageHumanNeedsChannel))
+	}
+	if node.Human != nil {
+		problems = append(problems, checkHumanGatePolicyAndShows(nodePath, node.Human)...)
 	}
 	return problems
 }

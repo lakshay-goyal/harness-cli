@@ -41,42 +41,45 @@ func (rule failureRouteRule) Check(input types.LintInput) []designmodels.LintFin
 		if !graph.isFirstNodeWithID(index, node.ID) || isBlank(node.OnFail) {
 			continue
 		}
-		path := nodePath(index) + ".on_fail"
-		if !definitions.HasKnownOnFailForm(node.OnFail) {
-			message := fmt.Sprintf("on_fail %s of %s is not stop or route(<node>); use stop or route(<node>)", DisplayName(node.OnFail), DisplayName(node.ID))
-			findings = append(findings, newS05Finding(FailureRouteRuleID, spec, node.ID, path, message))
-			continue
-		}
-		target, isRoute := definitions.OnFailRouteText(node.OnFail)
-		if !isRoute || isBlank(target) {
-			continue
-		}
-		if !graph.isKnownNode(target) {
-			message := fmt.Sprintf("on_fail of %s routes to unknown node %s; route to a node of this design or use stop", DisplayName(node.ID), DisplayName(target))
-			findings = append(findings, newS05Finding(FailureRouteRuleID, spec, node.ID, path, message))
-			continue
-		}
-		if target == node.ID {
-			message := fmt.Sprintf("failure route of %s points to itself and can never run; route to another node or use stop", DisplayName(node.ID))
-			findings = append(findings, newS05Finding(FailureRouteRuleID, spec, node.ID, path, message))
-			continue
-		}
-		if !hasEdge(spec, node.ID, target) {
-			message := fmt.Sprintf("failure route from %s to %s can never run because there is no edge [%s, %s]; add the edge or remove route(%s)", DisplayName(node.ID), DisplayName(target), node.ID, target, target)
-			findings = append(findings, newS05Finding(FailureRouteRuleID, spec, node.ID, path, message))
-			continue
-		}
-		if graph.reachableFrom(target)[node.ID] {
-			message := fmt.Sprintf("failure route from %s to %s can never run because %s runs before %s; route to a later failure step", DisplayName(node.ID), DisplayName(target), DisplayName(target), DisplayName(node.ID))
-			findings = append(findings, newS05Finding(FailureRouteRuleID, spec, node.ID, path, message))
-			continue
-		}
-		if successReachable[target] {
-			message := fmt.Sprintf("failure step %s of %s is also on the success path; remove the success edge into %s, route to a later failure step, or use stop", DisplayName(target), DisplayName(node.ID), DisplayName(target))
-			findings = append(findings, newS05Finding(FailureRouteRuleID, spec, node.ID, path, message))
+		if finding, hasFinding := failureRouteFinding(spec, graph, successReachable, index, node); hasFinding {
+			findings = append(findings, finding)
 		}
 	}
 	return findings
+}
+
+// failureRouteFinding returns the finding for one node's failure route, when it has one.
+func failureRouteFinding(spec *designmodels.WorkflowSpec, graph specGraph, successReachable map[string]bool, index int, node designmodels.SpecNode) (designmodels.LintFinding, bool) {
+	path := nodePath(index) + ".on_fail"
+	if !definitions.HasKnownOnFailForm(node.OnFail) {
+		message := fmt.Sprintf("on_fail %s of %s is not stop or route(<node>); use stop or route(<node>)", DisplayName(node.OnFail), DisplayName(node.ID))
+		return newS05Finding(FailureRouteRuleID, spec, node.ID, path, message), true
+	}
+	target, isRoute := definitions.OnFailRouteText(node.OnFail)
+	if !isRoute || isBlank(target) {
+		return designmodels.LintFinding{}, false
+	}
+	if !graph.isKnownNode(target) {
+		message := fmt.Sprintf("on_fail of %s routes to unknown node %s; route to a node of this design or use stop", DisplayName(node.ID), DisplayName(target))
+		return newS05Finding(FailureRouteRuleID, spec, node.ID, path, message), true
+	}
+	if target == node.ID {
+		message := fmt.Sprintf("failure route of %s points to itself and can never run; route to another node or use stop", DisplayName(node.ID))
+		return newS05Finding(FailureRouteRuleID, spec, node.ID, path, message), true
+	}
+	if !hasEdge(spec, node.ID, target) {
+		message := fmt.Sprintf("failure route from %s to %s can never run because there is no edge [%s, %s]; add the edge or remove route(%s)", DisplayName(node.ID), DisplayName(target), node.ID, target, target)
+		return newS05Finding(FailureRouteRuleID, spec, node.ID, path, message), true
+	}
+	if graph.reachableFrom(target)[node.ID] {
+		message := fmt.Sprintf("failure route from %s to %s can never run because %s runs before %s; route to a later failure step", DisplayName(node.ID), DisplayName(target), DisplayName(target), DisplayName(node.ID))
+		return newS05Finding(FailureRouteRuleID, spec, node.ID, path, message), true
+	}
+	if successReachable[target] {
+		message := fmt.Sprintf("failure step %s of %s is also on the success path; remove the success edge into %s, route to a later failure step, or use stop", DisplayName(target), DisplayName(node.ID), DisplayName(target))
+		return newS05Finding(FailureRouteRuleID, spec, node.ID, path, message), true
+	}
+	return designmodels.LintFinding{}, false
 }
 
 // hasEdge reports whether the spec edges include from → to.
@@ -92,6 +95,20 @@ func hasEdge(spec *designmodels.WorkflowSpec, from string, to string) bool {
 // reachableOnSuccess returns the nodes reachable from an entry node on success edges, where a failure-route
 // edge is not opened when the step has another successor.
 func reachableOnSuccess(spec *designmodels.WorkflowSpec, graph specGraph) map[string]bool {
+	successors := successSuccessors(spec, graph)
+	reached := map[string]bool{}
+	queue := []string{}
+	for index, node := range spec.Nodes {
+		if graph.isFirstNodeWithID(index, node.ID) && graph.incomingCount[node.ID] == 0 {
+			reached[node.ID] = true
+			queue = append(queue, node.ID)
+		}
+	}
+	return reachFromQueue(reached, queue, successors)
+}
+
+// successSuccessors builds the success-only edge map, trimming failure-route edges when another successor exists.
+func successSuccessors(spec *designmodels.WorkflowSpec, graph specGraph) map[string][]string {
 	successors := map[string][]string{}
 	owners := map[string]bool{}
 	for _, edge := range spec.Edges {
@@ -103,34 +120,30 @@ func reachableOnSuccess(spec *designmodels.WorkflowSpec, graph specGraph) map[st
 		successors[from] = append(successors[from], to)
 	}
 	for nodeID := range owners {
-		routeTarget, hasRoute := nodeRouteTarget(spec, graph, nodeID)
-		if !hasRoute {
-			continue
-		}
-		others := []string{}
-		for _, successor := range successors[nodeID] {
-			if successor != routeTarget {
-				others = append(others, successor)
-			}
-		}
-		if len(others) > 0 {
-			kept := []string{}
-			for _, successor := range successors[nodeID] {
-				if successor != routeTarget {
-					kept = append(kept, successor)
-				}
-			}
-			successors[nodeID] = kept
+		trimFailureRouteEdge(spec, graph, nodeID, successors)
+	}
+	return successors
+}
+
+// trimFailureRouteEdge drops a node's failure-route edge when another successor keeps the success path open.
+func trimFailureRouteEdge(spec *designmodels.WorkflowSpec, graph specGraph, nodeID string, successors map[string][]string) {
+	routeTarget, hasRoute := nodeRouteTarget(spec, graph, nodeID)
+	if !hasRoute {
+		return
+	}
+	kept := []string{}
+	for _, successor := range successors[nodeID] {
+		if successor != routeTarget {
+			kept = append(kept, successor)
 		}
 	}
-	reached := map[string]bool{}
-	queue := []string{}
-	for index, node := range spec.Nodes {
-		if graph.isFirstNodeWithID(index, node.ID) && graph.incomingCount[node.ID] == 0 {
-			reached[node.ID] = true
-			queue = append(queue, node.ID)
-		}
+	if len(kept) > 0 {
+		successors[nodeID] = kept
 	}
+}
+
+// reachFromQueue returns every node reachable from the queue by breadth-first search.
+func reachFromQueue(reached map[string]bool, queue []string, successors map[string][]string) map[string]bool {
 	for len(queue) > 0 {
 		current := queue[0]
 		queue = queue[1:]

@@ -46,22 +46,34 @@ func (rule approvalPayloadRule) Check(input types.LintInput) []designmodels.Lint
 		if !graph.isFirstNodeWithID(index, node.ID) || node.Human == nil {
 			continue
 		}
-		shows := nonBlankShows(node.Human.Shows)
-		if len(shows) == 0 {
-			message := fmt.Sprintf("approval %s shows nothing the person can read; add human.shows naming what the person sees, for example compose.out.email", DisplayName(node.ID))
-			findings = append(findings, newS05Finding(ApprovalPayloadRuleID, spec, node.ID, nodePath(index)+".human.shows", message))
-			continue
-		}
-		findings = append(findings, checkShowsEntries(spec, graph, index, node.ID, node.Human.Shows)...)
-		for _, writeIndex := range nextWritesAfter(spec, graph, node.ID) {
-			writeNode := spec.Nodes[writeIndex]
-			for _, sent := range sentReferences(writeNode, writeIndex) {
-				if referenceShown(sent.reference, shows) {
-					continue
-				}
-				message := fmt.Sprintf("write %s sends %s, which approval %s does not show; add %s to human.shows", DisplayName(writeNode.ID), DisplayName(sent.reference), DisplayName(node.ID), sent.reference)
-				findings = append(findings, newS05Finding(ApprovalPayloadRuleID, spec, writeNode.ID, sent.path, message))
+		findings = append(findings, checkApprovalNode(spec, graph, index, node)...)
+	}
+	return findings
+}
+
+// checkApprovalNode checks one approval node's shows and the writes that follow it.
+func checkApprovalNode(spec *designmodels.WorkflowSpec, graph specGraph, index int, node designmodels.SpecNode) []designmodels.LintFinding {
+	shows := nonBlankShows(node.Human.Shows)
+	if len(shows) == 0 {
+		message := fmt.Sprintf("approval %s shows nothing the person can read; add human.shows naming what the person sees, for example compose.out.email", DisplayName(node.ID))
+		return []designmodels.LintFinding{newS05Finding(ApprovalPayloadRuleID, spec, node.ID, nodePath(index)+".human.shows", message)}
+	}
+	findings := checkShowsEntries(spec, graph, index, node.ID, node.Human.Shows)
+	findings = append(findings, checkShownWrites(spec, graph, node, shows)...)
+	return findings
+}
+
+// checkShownWrites reports every value sent by a following write that the approval does not show.
+func checkShownWrites(spec *designmodels.WorkflowSpec, graph specGraph, node designmodels.SpecNode, shows []string) []designmodels.LintFinding {
+	findings := []designmodels.LintFinding{}
+	for _, writeIndex := range nextWritesAfter(spec, graph, node.ID) {
+		writeNode := spec.Nodes[writeIndex]
+		for _, sent := range sentReferences(writeNode, writeIndex) {
+			if referenceShown(sent.reference, shows) {
+				continue
 			}
+			message := fmt.Sprintf("write %s sends %s, which approval %s does not show; add %s to human.shows", DisplayName(writeNode.ID), DisplayName(sent.reference), DisplayName(node.ID), sent.reference)
+			findings = append(findings, newS05Finding(ApprovalPayloadRuleID, spec, writeNode.ID, sent.path, message))
 		}
 	}
 	return findings
