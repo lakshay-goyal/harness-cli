@@ -68,6 +68,9 @@ func simulationPhaseOutcome(run *verifymodels.SimulationRun) (string, error) {
 		if failedRunsMessage := findFailedRunsMessage(run.Assertions); failedRunsMessage != "" {
 			return blockReason + ". " + failedRunsMessage, simulateerrors.NewErrSimulationRunsFailed(run.RunID, failedCount, failedRunsMessage)
 		}
+		if proofMessage := findProofSheetFailure(run.Assertions); proofMessage != "" {
+			return blockReason + ". proof sheet: " + proofMessage, simulateerrors.NewErrSimulationRunsFailed(run.RunID, failedCount, "proof sheet: "+proofMessage)
+		}
 		return blockReason, simulateerrors.NewErrSimulationFailed(run.RunID, failedCount)
 	case sharedmodels.CheckStatusErrorInfra:
 		return "", simulateerrors.NewErrSimulationInfrastructure(run.RunID, reason)
@@ -88,6 +91,16 @@ func firstSimulationExplainingNote(notes []string) string {
 func findFailedRunsMessage(assertions []verifymodels.LedgerAssertionResult) string {
 	for _, assertion := range assertions {
 		if assertion.ID == verifymodels.AssertionRunsSucceed && assertion.Status == sharedmodels.CheckStatusFail {
+			return assertion.Message
+		}
+	}
+	return ""
+}
+
+// findProofSheetFailure is the message of a failed proof_sheet assertion, or "" when none failed.
+func findProofSheetFailure(assertions []verifymodels.LedgerAssertionResult) string {
+	for _, assertion := range assertions {
+		if assertion.ID == "proof_sheet" && assertion.Status == sharedmodels.CheckStatusFail {
 			return assertion.Message
 		}
 	}

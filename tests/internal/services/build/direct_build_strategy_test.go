@@ -602,11 +602,9 @@ func TestTypeScriptStrategyFollowsTheWholeWorkflowBuildOrder(t *testing.T) {
 	if compileFirst < 0 || preflight <= compileFirst || firstBuilder <= preflight {
 		t.Errorf("expected compile, preflight sample run, then builder, got %v", order)
 	}
-	lastNodeTest := -1
-	for index, call := range order {
-		if strings.HasPrefix(call, "RunNodeTests ") {
-			lastNodeTest = index
-		}
+	generateTests := indexOf("GenerateNodeTests")
+	if generateTests < 0 || firstBuilder < 0 || generateTests >= firstBuilder {
+		t.Errorf("expected test generation before the first builder run, got %v", order)
 	}
 	secondCompile := -1
 	for index := compileFirst + 1; index < len(order); index++ {
@@ -615,13 +613,25 @@ func TestTypeScriptStrategyFollowsTheWholeWorkflowBuildOrder(t *testing.T) {
 			break
 		}
 	}
-	// After every finished node the whole workflow runs again with that step in place, in spec order.
-	_ = lastNodeTest
+	// After every finished node the whole workflow runs again with that step in place, in spec order. A node's L1
+	// tests run before the sample run that puts the real step in place.
 	previous := preflight
 	for _, nodeID := range []string{"next_post", "draft", "guard", "approve", "publish", "record"} {
 		afterNode := indexOf("SampleRun sample-after-" + nodeID)
 		if afterNode <= previous || (nodeID == "draft" && afterNode <= firstBuilder) {
 			t.Errorf("expected the sample run after %s after the previous step, got %v", nodeID, order)
+		}
+		if nodeID != "draft" {
+			testIndex := -1
+			for index, call := range order {
+				if call == "RunNodeTests "+nodeID {
+					testIndex = index
+					break
+				}
+			}
+			if testIndex < 0 || testIndex >= afterNode {
+				t.Errorf("expected RunNodeTests %s before SampleRun sample-after-%s, got %v", nodeID, nodeID, order)
+			}
 		}
 		previous = afterNode
 	}
@@ -683,6 +693,45 @@ func TestNodeProductProofModeRunsTheSharedCase(t *testing.T) {
 	}
 	if _, statError := os.Stat(filepath.Join(project, ".forge-proof")); !os.IsNotExist(statError) {
 		t.Errorf("expected --proof to leave no .forge-proof folder, got %v", statError)
+	}
+}
+
+// F02: two runs where the first failed and the second succeeded report failed, not the last run's status.
+func TestNodeProductProofReportsFailedWhenAnEarlierRunFailed(t *testing.T) {
+	nodeCommand := typeScriptNodeCommandOrSkip(t)
+	targets := oneCheckAllTargets(t)
+	spec := &designmodels.WorkflowSpec{
+		Version: 1, ID: "node-proof-runs", Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual},
+		Nodes: []designmodels.SpecNode{
+			{ID: "start", Kind: designmodels.NodeKindTrigger},
+			{ID: "shape", Kind: designmodels.NodeKindTransform},
+		},
+		Edges: [][2]string{{"start", "shape"}},
+	}
+	project := t.TempDir()
+	if _, err := targets[intakemodels.FrameworkTypeScript].Compile(spec, testutil.NewXPostingIntent(), storage.NewLocalFileStore(project)); err != nil {
+		t.Fatalf("could not compile the TypeScript product: %v", err)
+	}
+	writeFileForTest(t, project, "src/nodes/shape/body.ts", `export async function body(_inputs: Record<string, unknown>, context: { runId: string }): Promise<unknown> {
+  if (context.runId.endsWith("000001")) {
+    throw new Error("first run fails");
+  }
+  return { ok: true };
+}
+`)
+	casePath := filepath.Join(project, "proof-runs.json")
+	writeFileForTest(t, project, "proof-runs.json", `{"schema_version":1,"id":"two-runs","runs":[{"run_id":"run-20270104T090000-000001","now":"2027-01-04T09:00:00Z"},{"run_id":"run-20270104T090001-000002","now":"2027-01-04T09:00:01Z"}]}`)
+	run := exec.CommandContext(context.Background(), nodeCommand, "src/main.ts", "--proof", casePath)
+	run.Dir = project
+	output, err := run.CombinedOutput()
+	if err != nil {
+		t.Fatalf("expected node --proof to exit 0 without expect, got %v\n%s", err, output)
+	}
+	if !strings.Contains(string(output), `"status":"failed"`) {
+		t.Errorf("expected top-level status failed when run 1 failed and run 2 succeeded, got %s", output)
+	}
+	if !strings.Contains(string(output), `"status":"succeeded"`) {
+		t.Errorf("expected the second run to be recorded as succeeded, got %s", output)
 	}
 }
 

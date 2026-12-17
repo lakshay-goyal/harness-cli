@@ -2,14 +2,24 @@ package simulate_test
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
 
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	simulate "harness_cli/internal/services/simulate"
+	"harness_cli/internal/testutil"
 )
+
+func proofTestIntent(framework string) *intakemodels.IntentContract {
+	intent := testutil.NewXPostingIntent()
+	intent.Target = &sharedmodels.ProductTarget{Framework: framework, Hosting: sharedmodels.HostingThisComputer}
+	return intent
+}
 
 type proofFakeRunner struct {
 	run func(scenario simulate.ProofScenario) (simulate.ProofOutcome, error)
@@ -29,9 +39,9 @@ func proofTestSpec() *designmodels.WorkflowSpec {
 	}
 }
 
-func proofPassingOutcome(scenario simulate.ProofScenario) simulate.ProofOutcome {
+func proofPassingOutcome(scenario simulate.ProofScenario, framework string) simulate.ProofOutcome {
 	run := simulate.ProofRunOutcome{Status: "succeeded", NodesRun: 2, NodesSkipped: 0, Outputs: map[string]any{"fetch_news": map[string]any{"title": simulate.ProofSampleNewsTitle}}}
-	outcome := simulate.ProofOutcome{Status: "succeeded", FrameworkSteps: 1}
+	outcome := simulate.ProofOutcome{Status: "succeeded", Framework: framework, FrameworkSteps: 1}
 	switch scenario.ID {
 	case "full_run":
 		outcome.Runs = []simulate.ProofRunOutcome{run}
@@ -78,11 +88,11 @@ func TestProofScenariosShareOneTableAndJudgeEveryScenario(t *testing.T) {
 	if !reflect.DeepEqual(ids, expected) {
 		t.Fatalf("expected the shared scenario list %v, got %v", expected, ids)
 	}
-	runner := proofFakeRunner{run: func(scenario simulate.ProofScenario) (simulate.ProofOutcome, error) {
-		return proofPassingOutcome(scenario), nil
-	}}
 	for _, framework := range []string{"typescript", "python", "crewai", "langgraph", "agent-sdk", "n8n"} {
-		sheet, err := simulate.RunProofScenarios(context.Background(), proofTestSpec(), framework, runner, scenarios)
+		runner := proofFakeRunner{run: func(scenario simulate.ProofScenario) (simulate.ProofOutcome, error) {
+			return proofPassingOutcome(scenario, framework), nil
+		}}
+		sheet, err := simulate.RunProofScenarios(context.Background(), proofTestSpec(), proofTestIntent(framework), framework, runner, scenarios)
 		if err != nil {
 			t.Fatalf("%s: %v", framework, err)
 		}
@@ -141,10 +151,10 @@ func TestProofScenarioRowsFailWhenTheirRuleIsBroken(t *testing.T) {
 				scenarios = append(scenarios, scenario)
 			}
 		}
-		outcome := proofPassingOutcome(scenarios[0])
+		outcome := proofPassingOutcome(scenarios[0], "typescript")
 		testCase.breakIt(&outcome)
 		runner := proofFakeRunner{run: func(simulate.ProofScenario) (simulate.ProofOutcome, error) { return outcome, nil }}
-		sheet, err := simulate.RunProofScenarios(context.Background(), proofTestSpec(), "typescript", runner, scenarios)
+		sheet, err := simulate.RunProofScenarios(context.Background(), proofTestSpec(), proofTestIntent("typescript"), "typescript", runner, scenarios)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -168,7 +178,7 @@ func TestMissingFrameworkMakesProofRowsNotDone(t *testing.T) {
 	runner := proofFakeRunner{run: func(simulate.ProofScenario) (simulate.ProofOutcome, error) {
 		return simulate.ProofOutcome{Status: "not_done", NotInstalled: true, Reason: verifymodels.NotInstalledDetail("crewai")}, nil
 	}}
-	sheet, err := simulate.RunProofScenarios(context.Background(), proofTestSpec(), "crewai", runner, simulate.ProofScenarios())
+	sheet, err := simulate.RunProofScenarios(context.Background(), proofTestSpec(), proofTestIntent("crewai"), "crewai", runner, simulate.ProofScenarios())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,5 +195,109 @@ func TestMissingFrameworkMakesProofRowsNotDone(t *testing.T) {
 	}
 	if sheet.Status() == "pass" || sheet.Status() == "" || !sheet.HasUnrun() {
 		t.Errorf("a missing framework sheet must never pass, got status %q", sheet.Status())
+	}
+}
+
+// F01: a product that prints another framework or no framework fails, and a framework that must run its steps
+// (CrewAI, LangGraph, Agent SDK) fails with framework_steps 0.
+func TestProofRejectsAWrongFrameworkOrZeroFrameworkSteps(t *testing.T) {
+	testCases := []struct {
+		name      string
+		framework string
+		printed   string
+		steps     int
+	}{
+		{"wrong printed framework", "typescript", "python", 1},
+		{"empty printed framework", "typescript", "", 1},
+		{"crewai uses no crewai step", "crewai", "crewai", 0},
+		{"langgraph uses no langgraph step", "langgraph", "langgraph", 0},
+		{"agent-sdk uses no sdk step", "agent-sdk", "agent-sdk", 0},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			runner := proofFakeRunner{run: func(scenario simulate.ProofScenario) (simulate.ProofOutcome, error) {
+				outcome := proofPassingOutcome(scenario, testCase.printed)
+				outcome.FrameworkSteps = testCase.steps
+				return outcome, nil
+			}}
+			sheet, err := simulate.RunProofScenarios(context.Background(), proofTestSpec(), proofTestIntent(testCase.framework), testCase.framework, runner, simulate.ProofScenarios())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !sheet.Failed() {
+				t.Fatalf("expected the proof sheet to fail, got %+v", sheet)
+			}
+			for _, row := range sheet.Rows {
+				if row.ID != verifymodels.ProofRowRealEmail && row.Status != verifymodels.ProofStatusFailed {
+					t.Errorf("row %s should fail, got %+v", row.ID, row)
+				}
+			}
+		})
+	}
+}
+
+// F05: when the product runner cannot start (missing node/python or spawn error), every scenario row is not done
+// with the reason, never failed as a product failure and never passed.
+func TestProofRunnerInfrastructureErrorIsNotDone(t *testing.T) {
+	runner := proofFakeRunner{run: func(simulate.ProofScenario) (simulate.ProofOutcome, error) {
+		return simulate.ProofOutcome{}, errors.New("node not found")
+	}}
+	sheet, err := simulate.RunProofScenarios(context.Background(), proofTestSpec(), proofTestIntent("typescript"), "typescript", runner, simulate.ProofScenarios())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range sheet.Rows {
+		if row.Status != verifymodels.ProofStatusNotDone {
+			t.Errorf("row %s must be not done, got %+v", row.ID, row)
+		}
+		if row.ID != verifymodels.ProofRowRealEmail && (!strings.Contains(row.Detail, "not done") || !strings.Contains(row.Detail, "node not found")) {
+			t.Errorf("row %s must carry the reason once, got %+v", row.ID, row)
+		}
+	}
+	if sheet.Failed() || !sheet.HasUnrun() || sheet.Status() == "pass" {
+		t.Errorf("an infra runner error must stay not done, got failed=%v unrun=%v status=%q", sheet.Failed(), sheet.HasUnrun(), sheet.Status())
+	}
+}
+
+// F11: the timeout scenario has its own label, different from the rejected approval scenario.
+func TestProofScenarioLabelsAreDistinct(t *testing.T) {
+	labels := map[string]string{}
+	for _, scenario := range simulate.ProofScenarios() {
+		labels[scenario.ID] = scenario.Label
+	}
+	if labels["approval_rejected"] == labels["approval_timed_out"] {
+		t.Errorf("approval_rejected and approval_timed_out share the label %q", labels["approval_rejected"])
+	}
+	if !strings.Contains(strings.ToLower(labels["approval_timed_out"]), "time") {
+		t.Errorf("expected the timed-out scenario label to name time, got %q", labels["approval_timed_out"])
+	}
+}
+
+// F11/headless: the real-email row is always a refusal (not done) and no proof scenario runs it; the n8n 24-hour
+// note wording is ready for slice 19.
+func TestProofSheetRefusesTheRealEmailTestAndKeepsTheN8n24HourNote(t *testing.T) {
+	for _, scenario := range simulate.ProofScenarios() {
+		if scenario.RowID == verifymodels.ProofRowRealEmail || scenario.ID == "real_email" {
+			t.Errorf("the shared scenarios must never run a real email test: %+v", scenario)
+		}
+	}
+	runner := proofFakeRunner{run: func(scenario simulate.ProofScenario) (simulate.ProofOutcome, error) {
+		return proofPassingOutcome(scenario, "typescript"), nil
+	}}
+	sheet, err := simulate.RunProofScenarios(context.Background(), proofTestSpec(), proofTestIntent("typescript"), "typescript", runner, simulate.ProofScenarios())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range sheet.Rows {
+		if row.ID == verifymodels.ProofRowRealEmail {
+			if row.Status != verifymodels.ProofStatusNotDone || !strings.Contains(row.Detail, "explicit yes") ||
+				!strings.Contains(row.Detail, "only to you") || !strings.Contains(row.Detail, "never headless") {
+				t.Errorf("real email must be refused as not done with its conditions, got %+v", row)
+			}
+		}
+	}
+	note := verifymodels.Proof24HourNote("n8n")
+	if !strings.Contains(note, "internal/cron") || !strings.Contains(note, "twice") || verifymodels.Proof24HourNote("typescript") != "" {
+		t.Errorf("unexpected 24-hour n8n note %q", note)
 	}
 }

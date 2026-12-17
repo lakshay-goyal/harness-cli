@@ -170,3 +170,61 @@ def test_proof_cleans_its_state_folder_from_the_product(tmp_path):
 
     assert result.returncode == 0, result.stderr
     assert not (project / ".forge-proof").exists()
+
+
+def test_proof_reports_failed_when_an_earlier_run_failed_and_the_last_succeeded(tmp_path):
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    body = (
+        "def body(inputs, context):\n"
+        "    if context.run_id.endswith('000001'):\n"
+        "        raise RuntimeError('first run fails')\n"
+        "    return {'ok': True}\n"
+    )
+    nodes = [node("start", "trigger"), node("shape", "transform", inputs={})]
+    write_project(project, "python", nodes, [["start", "shape"]], bodies={"shape": body})
+    case_path = tmp_path / "case.json"
+    case_path.write_text(json.dumps({
+        "schema_version": 1, "id": "two-runs",
+        "runs": [
+            {"run_id": "run-20270104T090000-000001", "now": "2027-01-04T09:00:00Z"},
+            {"run_id": "run-20270104T090001-000002", "now": "2027-01-04T09:00:01Z"},
+        ],
+    }), encoding="utf-8")
+
+    result = run_main(project, "--proof", str(case_path))
+
+    assert result.returncode == 0, result.stderr
+    line = json.loads(result.stdout.strip().splitlines()[-1])
+    assert line["status"] == "failed"
+    assert [run["status"] for run in line["runs"]] == ["failed", "succeeded"]
+
+
+def test_proof_routes_through_the_shared_run_once_seam(tmp_path, monkeypatch):
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    nodes = [node("start", "trigger"), node("shape", "transform", inputs={})]
+    write_project(project, "python", nodes, [["start", "shape"]], bodies={"shape": TRANSFORM_BODY})
+    case_path = tmp_path / "case.json"
+    case_path.write_text(json.dumps({
+        "schema_version": 1, "id": "seam",
+        "runs": [{"run_id": "run-20270104T090000-000001", "now": "2027-01-04T09:00:00Z"}],
+    }), encoding="utf-8")
+    import forge_runtime.entrypoint as entrypoint
+    calls = []
+
+    def fake_run_once(project_directory, orchestrator, **kwargs):
+        calls.append(kwargs)
+        return {"status": "succeeded", "nodes_run": 2, "nodes_skipped": 0}
+
+    monkeypatch.setattr(entrypoint, "run_once", fake_run_once)
+    from conftest import load_orchestrator
+    from forge_runtime.proof import run_proof
+
+    line, code = run_proof(str(project), load_orchestrator("python"), str(case_path))
+
+    assert code == 0 and line["status"] == "succeeded"
+    assert len(calls) == 1
+    kwargs = calls[0]
+    for key in ("clock", "llm_client", "connectors_registry", "effect_gate_factory", "fetch_text", "decide_approval"):
+        assert kwargs.get(key) is not None, key

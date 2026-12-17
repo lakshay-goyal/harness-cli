@@ -16,6 +16,8 @@ import { newRunId } from "./runtime/ledger.ts";
 import { createAnthropicLlmClient } from "./runtime/llm_client.ts";
 import type { LlmClient, LlmRequest, LlmResponse } from "./runtime/llm_client.ts";
 import { WorkflowError } from "./forge/workflow_errors.ts";
+import type { WorkflowErrorCode } from "./forge/workflow_errors.ts";
+import type { ApprovalDecision } from "./runtime/sim/simulation_types.ts";
 import { runTracePath } from "./runtime/tracing.ts";
 import { checkWorkflow } from "./forge/check_project.ts";
 import { LiveEffectGate, loadLiveConnectors } from "./forge/connectors.ts";
@@ -167,7 +169,7 @@ async function runProof(commandArguments: string[]): Promise<number> {
       const now = (): Date => clock.now();
       const runId = String(runSpec.run_id ?? proofCase.run_id ?? newRunId(now));
       const runSends: Record<string, unknown>[] = [];
-      const proofWorkflow = workflowForProof(workflow, answers, sampleStubs, stubNodes);
+      const proofWorkflow = workflowForProof(workflow, answers, sampleStubs, stubNodes, proofCase.stub_outputs);
       const summary = await runWorkflowOnce(proofWorkflow, {
         runId,
         mode: "simulate",
@@ -214,7 +216,7 @@ async function runProof(commandArguments: string[]): Promise<number> {
       failureLogs = readFileSync(failureLogPath, "utf8").split("\n").filter((line) => line.trim() !== "").length;
     }
     const lastRun = (runs[runs.length - 1] ?? { status: "failed", nodes_run: 0, nodes_skipped: 0 }) as Record<string, any>;
-    const status = runs.length > 0 && runs.every((run) => run.status === "succeeded") ? "succeeded" : lastRun.status;
+    const status = runs.length > 0 && runs.every((run) => run.status === "succeeded") ? "succeeded" : "failed";
     const line: Record<string, unknown> = {
       schema_version: 1,
       case_id: String(proofCase.id ?? ""),
@@ -244,12 +246,12 @@ async function runProof(commandArguments: string[]): Promise<number> {
 }
 
 // proofRefusal returns the refusal answer for sends, or undefined when sends succeed.
-function proofRefusal(answers: Record<string, any>): { code: string; message: string } | undefined {
+function proofRefusal(answers: Record<string, any>): { code: WorkflowErrorCode; message: string } | undefined {
   if (answers.email !== undefined && typeof answers.email === "object" && answers.email !== null) {
     const email = answers.email as Record<string, any>;
     const fails = typeof email.fails === "object" && email.fails !== null ? (email.fails as Record<string, any>) : email;
     if (answers.refuse_sends === true || typeof fails.code === "string" || typeof fails.message === "string" || email.refuse === true) {
-      return { code: String(fails.code ?? "send_failed"), message: String(fails.message ?? "the email was refused") };
+      return { code: (String(fails.code ?? "send_failed") === "fetch_failed" ? "fetch_failed" : "send_failed"), message: String(fails.message ?? "the email was refused") };
     }
   }
   if (answers.refuse_sends === true) {
@@ -258,17 +260,25 @@ function proofRefusal(answers: Record<string, any>): { code: string; message: st
   return undefined;
 }
 
+// proofApprovalDecision keeps only the three decisions a simulation may answer.
+function proofApprovalDecision(value: unknown): ApprovalDecision {
+  if (value === "approved" || value === "rejected" || value === "timed_out") {
+    return value;
+  }
+  return "approved";
+}
+
 // proofApproval answers human steps from the case approval answer.
-function proofApproval(answers: Record<string, any>): (question: { nodeId: string; summary: string }) => Promise<string> {
+function proofApproval(answers: Record<string, any>): (question: { nodeId: string; summary: string }) => Promise<ApprovalDecision> {
   const approval = answers.approval;
-  return async (question: { nodeId: string; summary: string }): Promise<string> => {
+  return async (question: { nodeId: string; summary: string }): Promise<ApprovalDecision> => {
     if (typeof approval === "string") {
-      return approval;
+      return proofApprovalDecision(approval);
     }
     if (typeof approval === "object" && approval !== null) {
       const chosen = (approval as Record<string, unknown>)[question.nodeId];
       if (typeof chosen === "string") {
-        return chosen;
+        return proofApprovalDecision(chosen);
       }
     }
     return "approved";
@@ -312,10 +322,10 @@ function readProofOutputs(stateDirectory: string, runId: string): Record<string,
 // ProofEffectGate captures writes, counts send attempts and refuses sends when asked.
 class ProofEffectGate extends EffectGate {
   private readonly sends: Record<string, unknown>[];
-  private readonly refusal: { code: string; message: string } | undefined;
+  private readonly refusal: { code: WorkflowErrorCode; message: string } | undefined;
   constructor(options: {
     stateDirectory: string; now: () => Date; workflow: typeof workflow; sends: Record<string, unknown>[];
-    refusal: { code: string; message: string } | undefined; simulateResult: (request: { node_id: string }) => unknown;
+    refusal: { code: WorkflowErrorCode; message: string } | undefined; simulateResult: (request: { node_id: string }) => unknown;
   }) {
     super({ mode: "simulate", now: options.now, ledgerPath: join(options.stateDirectory, "ledger.jsonl"), simulateResult: options.simulateResult });
     this.sends = options.sends;
@@ -344,8 +354,9 @@ function workflowForProof(
   answers: Record<string, any>,
   sampleStubs: boolean,
   stubNodes: Set<string> | undefined,
+  topLevelStubOutputs: unknown,
 ): typeof workflow {
-  const stubOutputs = (answers.stub_outputs ?? {}) as Record<string, unknown>;
+  const stubOutputs = (topLevelStubOutputs ?? answers.stub_outputs ?? {}) as Record<string, unknown>;
   const nodes: typeof baseWorkflow.nodes = {};
   for (const [nodeId, node] of Object.entries(baseWorkflow.nodes)) {
     const kind = node.definition.kind;
@@ -379,9 +390,6 @@ function workflowForProof(
         }
         if (kind === "map") {
           return { items: [] };
-        }
-        if (kind === "human") {
-          return inputs;
         }
         return sampleOutputOfNode(baseWorkflow, nodeId, new Date());
       },
