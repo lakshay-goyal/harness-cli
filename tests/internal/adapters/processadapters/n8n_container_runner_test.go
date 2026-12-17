@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -77,6 +78,62 @@ func TestN8nContainerRunnerUsesPinnedImageNoNetworkAndTemporaryFolder(t *testing
 	}
 	if _, err := os.Stat(tempDirectory); !os.IsNotExist(err) {
 		t.Errorf("temporary folder %s must be removed after the check (err %v)", tempDirectory, err)
+	}
+}
+
+// Re-validation: the runner writes the exact workflow JSON into the mounted temporary folder for a --network none
+// execution and removes the folder afterwards (real pinned image unavailable).
+func TestN8nContainerRunnerWritesWorkflowForNoNetworkExecution(t *testing.T) {
+	process := testutil.NewFakeProcessRunner()
+	process.Paths["docker"] = "/usr/local/bin/docker"
+	workflowJSON := []byte(`{"name":"forge shared block case: http.read","nodes":[{"name":"Read page","type":"n8n-nodes-base.code","parameters":{"jsCode":"return [{json: {forge_offline_http: true}}];"}}],"connections":{}}`)
+	written := ""
+	directory := ""
+	process.Handler = func(request types.ProcessRequest) *testutil.FakeAnswer {
+		joined := strings.Join(request.Command, " ")
+		if strings.Contains(joined, "image inspect") {
+			return &testutil.FakeAnswer{Result: types.ProcessResult{ExitCode: 0}}
+		}
+		if strings.Contains(joined, " execute ") {
+			directory = request.WorkingDirectory
+			content, err := os.ReadFile(filepath.Join(directory, "workflow.json"))
+			if err != nil {
+				return &testutil.FakeAnswer{Err: err}
+			}
+			written = string(content)
+			return &testutil.FakeAnswer{Result: types.ProcessResult{ExitCode: 0, Stdout: []byte("{\"ok\":true}\n")}}
+		}
+		return &testutil.FakeAnswer{Result: types.ProcessResult{ExitCode: 0}}
+	}
+	runner := processadapters.NewN8nContainerRunner(process, "n8nio/n8n:2.50.14")
+	result, err := runner.ExecuteWorkflow(context.Background(), workflowJSON, 1)
+	if err != nil || !result.Available || len(result.RunExitCodes) != 1 || result.RunExitCodes[0] != 0 {
+		t.Fatalf("execute = %+v %v", result, err)
+	}
+	if written != string(workflowJSON) {
+		t.Errorf("mounted workflow.json = %q, want %q", written, workflowJSON)
+	}
+	if directory == "" {
+		t.Fatal("expected the execute request to use the mounted temporary folder")
+	}
+	if _, err := os.Stat(directory); !os.IsNotExist(err) {
+		t.Errorf("temporary folder %s must be removed after the execution (err %v)", directory, err)
+	}
+	executeLines := 0
+	for _, line := range process.CommandLines() {
+		if !strings.Contains(line, " execute ") {
+			continue
+		}
+		executeLines++
+		if !strings.Contains(line, "--network none") || !strings.Contains(line, "n8nio/n8n:2.50.14") {
+			t.Errorf("execute run must use --network none and the pinned image, got %q", line)
+		}
+		if strings.Contains(line, " pull ") {
+			t.Errorf("execute run must never pull the image, got %q", line)
+		}
+	}
+	if executeLines != 1 {
+		t.Errorf("expected one execute run, got %d in %v", executeLines, process.CommandLines())
 	}
 }
 

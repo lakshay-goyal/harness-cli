@@ -477,7 +477,7 @@ func buildN8nSharedCaseWorkflow(testCase n8nSharedCase, catalogue definitions.Bl
 		Nodes:       nodes,
 		Connections: connections,
 	}
-	return buildN8nTestCopy(workflow, n8ntarget.N8nTestCopyOptions{})
+	return buildN8nTestCopy(workflow, n8ntarget.N8nTestCopyOptions{OfflineHTTP: true})
 }
 
 // checkN8nSharedBlockCases runs every shared block case through the n8n container runner and reports passed,
@@ -512,9 +512,15 @@ func checkN8nSharedBlockCases(ctx context.Context, container types.N8nContainerR
 		}
 		run, err := container.ExecuteWorkflow(ctx, encoded, 1)
 		if err != nil {
+			if len(failures) > 0 {
+				return N8nCheckFailed + ": " + strings.Join(failures, "; ")
+			}
 			return N8nCheckNotCheckedStart + "the n8n container did not start: " + err.Error()
 		}
 		if !run.Available {
+			if len(failures) > 0 {
+				return N8nCheckFailed + ": " + strings.Join(failures, "; ")
+			}
 			reason := strings.TrimSpace(run.UnavailableReason)
 			if reason == "" {
 				reason = "the pinned n8n container is not available"

@@ -285,7 +285,8 @@ func (service *simulationService) judgeN8nCheckRun(run *verifymodels.SimulationR
 	run.Layer = layer
 }
 
-// firstNotCheckedN8nDetail returns the reason of the first n8n check level that was not passed.
+// firstNotCheckedN8nDetail returns the reason of the first n8n check level that was not passed, or the shared
+// block cases reason when every level passed but they were not checked.
 func firstNotCheckedN8nDetail(report N8nCheckReport) string {
 	for _, level := range report.Levels {
 		if level.Status != N8nCheckPassed {
@@ -294,6 +295,9 @@ func firstNotCheckedN8nDetail(report N8nCheckReport) string {
 			}
 			return "level " + fmt.Sprint(level.Level) + " " + level.Status
 		}
+	}
+	if report.SharedBlockCases != "" && !strings.HasPrefix(report.SharedBlockCases, N8nCheckPassed+":") {
+		return report.SharedBlockCases
 	}
 	return "n8n product check did not pass"
 }
