@@ -94,8 +94,27 @@ func suggestedValueFor(field string, reason string) string {
 		return "30s"
 	case "tz":
 		return "an IANA time zone such as Europe/London"
+	case "kind":
+		if strings.Contains(reason, "needs exactly one agent") {
+			return "agent"
+		}
+		return "trigger"
+	case "edges":
+		if strings.Contains(reason, "allows no edges") {
+			return "no edges"
+		}
+		if strings.HasPrefix(reason, "the only edge allowed is ") {
+			return strings.TrimPrefix(reason, "the only edge allowed is ")
+		}
+		return "edges with no cycles and only known node ids"
+	case "tools":
+		return "Edit, Glob, Grep, NotebookEdit, Read, WebFetch, WebSearch, Write or mcp:<connector>/<operation>"
+	case "effects":
+		return "write or external_write"
+	case "human", "replay", "rules":
+		return "remove " + field
 	}
-	return "a value that follows the rule in this message"
+	return "remove or change " + field + " to a value the target accepts"
 }
 
 // capitaliseSchemaName turns digest into Digest and news_item into NewsItem for the suggestion only.
