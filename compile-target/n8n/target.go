@@ -417,7 +417,7 @@ func findN8nGuaranteeNotes(node designmodels.SpecNode) []string {
 		notes = append(notes, "idempotency key not enforced: n8n does not de-duplicate, so a retried execution can repeat this write")
 	}
 	if node.Retry != nil {
-		notes = append(notes, "retry policy not carried over: set Retry On Fail in the node settings")
+		notes = append(notes, "retry policy carried over: retryOnFail and maxTries are set on the node")
 	}
 	if strings.TrimSpace(node.RateLimit) != "" {
 		notes = append(notes, "rate limit "+node.RateLimit+" not enforced by n8n")

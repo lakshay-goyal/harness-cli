@@ -115,7 +115,7 @@
           "name": "forge x"
         }
       },
-      "notes": "choose the create_post operation of x in n8n\nidempotency key not enforced: n8n does not de-duplicate, so a retried execution can repeat this write\nretry policy not carried over: set Retry On Fail in the node settings\nrate limit research://claims/C7 not enforced by n8n\ndata egress list not enforced by n8n: api.x.com",
+      "notes": "choose the create_post operation of x in n8n\nidempotency key not enforced: n8n does not de-duplicate, so a retried execution can repeat this write\nretry policy carried over: retryOnFail and maxTries are set on the node\nrate limit research://claims/C7 not enforced by n8n\ndata egress list not enforced by n8n: api.x.com",
       "retryOnFail": true,
       "maxTries": 3
     },
@@ -132,7 +132,7 @@
         "method": "POST",
         "url": ""
       },
-      "notes": "set the URL and authentication for google-sheets/update_row in n8n\nidempotency key not enforced: n8n does not de-duplicate, so a retried execution can repeat this write\nretry policy not carried over: set Retry On Fail in the node settings\ndata egress list not enforced by n8n: sheets.googleapis.com",
+      "notes": "set the URL and authentication for google-sheets/update_row in n8n\nidempotency key not enforced: n8n does not de-duplicate, so a retried execution can repeat this write\nretry policy carried over: retryOnFail and maxTries are set on the node\ndata egress list not enforced by n8n: sheets.googleapis.com",
       "retryOnFail": true,
       "maxTries": 3
     }

@@ -14,6 +14,7 @@ import (
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	simulate "harness_cli/internal/services/simulate"
 	"harness_cli/internal/storage"
@@ -95,6 +96,7 @@ func (container *fakeN8nContainer) ExecuteWorkflow(_ context.Context, workflowJS
 }
 
 // demoN8nProofContainer simulates the test copy's local stand-ins so the demo proof sheet can pass without docker.
+// It reads the executed test copy's Code settings (never URL fragments) so each scenario runs distinct JSON.
 func demoN8nProofContainer() *fakeN8nContainer {
 	return &fakeN8nContainer{available: true, handler: func(workflowJSON []byte, runs int) (types.N8nContainerRun, error) {
 		var workflow buildmodels.N8nWorkflow
@@ -104,28 +106,35 @@ func demoN8nProofContainer() *fakeN8nContainer {
 		sourceFails, emptyInput, refused, rejected, timedOut := false, false, false, false, false
 		aiAnswer := "Summary of " + simulate.ProofSampleNewsTitle
 		for _, node := range workflow.Nodes {
-			if url, _ := node.Parameters["url"].(string); url != "" {
-				sourceFails = sourceFails || strings.Contains(url, "#source_fails")
-				emptyInput = emptyInput || strings.Contains(url, "#empty_input")
+			code, _ := node.Parameters["jsCode"].(string)
+			if code == "" {
+				continue
 			}
-			if code, _ := node.Parameters["jsCode"].(string); code != "" {
-				refused = refused || strings.Contains(code, "forge_send_refused: true")
-				rejected = rejected || strings.Contains(code, `forge_approval: "rejected"`)
-				timedOut = timedOut || strings.Contains(code, `forge_approval: "timed_out"`)
-				if match := regexp.MustCompile(`text: "([^"]*)"`).FindStringSubmatch(code); match != nil {
-					aiAnswer = match[1]
-				}
+			if strings.Contains(code, "forge_source_failed: true") {
+				sourceFails = true
+				continue
+			}
+			if strings.Contains(code, "items: []") {
+				emptyInput = true
+				continue
+			}
+			refused = refused || strings.Contains(code, "forge_send_refused: true")
+			rejected = rejected || strings.Contains(code, `forge_approval: "rejected"`)
+			timedOut = timedOut || strings.Contains(code, `forge_approval: "timed_out"`)
+			if match := regexp.MustCompile(`text: "([^"]*)"`).FindStringSubmatch(code); match != nil {
+				aiAnswer = match[1]
 			}
 		}
 		runsOutput := []map[string]any{}
 		exitCodes := []int{}
 		for index := 0; index < runs; index++ {
 			outputs := map[string]any{"write_summary": map[string]any{"text": aiAnswer}}
-			exitCode := 0
 			switch {
 			case sourceFails:
-				exitCode = 1
-				outputs = map[string]any{"nothing_new": map[string]any{"logged": true, "forge_failure_log": true}}
+				outputs = map[string]any{
+					"fetch_news":  map[string]any{"items": []any{}, "forge_source_failed": true},
+					"nothing_new": map[string]any{"logged": true, "forge_failure_log": true},
+				}
 			case emptyInput:
 				outputs = map[string]any{"fetch_news": map[string]any{"items": []any{}}}
 			case rejected || timedOut:
@@ -135,17 +144,16 @@ func demoN8nProofContainer() *fakeN8nContainer {
 				}
 				outputs = map[string]any{"ask": map[string]any{"approved": false, "forge_approval": state}}
 			case refused:
-				outputs = map[string]any{
-					"send_email":  map[string]any{"sent": false, "forge_send": true, "forge_send_refused": true},
-					"nothing_new": map[string]any{"logged": true, "forge_failure_log": true},
-				}
+				outputs = map[string]any{"send_email": map[string]any{
+					"sent": false, "forge_send": true, "forge_send_refused": true, "forge_failure_log": true,
+				}}
 			default:
 				if index == 0 {
 					outputs["send_email"] = map[string]any{"sent": true, "forge_send": true, "forge_send_refused": false}
 				}
 			}
 			runsOutput = append(runsOutput, outputs)
-			exitCodes = append(exitCodes, exitCode)
+			exitCodes = append(exitCodes, 0)
 		}
 		return types.N8nContainerRun{Available: true, RunExitCodes: exitCodes, Runs: runsOutput, ExitCode: exitCodes[len(exitCodes)-1]}, nil
 	}}
@@ -182,6 +190,33 @@ func TestN8nDemoProofSheetPassesEveryRowExceptRealEmail(t *testing.T) {
 	}
 	if len(container.executed) == 0 || !strings.Contains(string(container.executed[0]), "forge_send") {
 		t.Errorf("expected scenarios to execute a test copy from workflow.mock.json, got %d executions", len(container.executed))
+	}
+	// The scenarios' test copies must differ in their real node code, never only by a URL fragment.
+	scenarioExecutions := map[string]string{}
+	scenarios := simulate.ProofScenarios()
+	if len(container.executed) != len(scenarios) {
+		t.Fatalf("expected %d executed test copies, got %d", len(scenarios), len(container.executed))
+	}
+	for index, scenario := range scenarios {
+		scenarioExecutions[scenario.ID] = string(container.executed[index])
+		if strings.Contains(scenarioExecutions[scenario.ID], "#empty_input") || strings.Contains(scenarioExecutions[scenario.ID], "#source_fails") {
+			t.Errorf("scenario %s must not rely on a URL fragment: %s", scenario.ID, scenarioExecutions[scenario.ID])
+		}
+	}
+	if !strings.Contains(scenarioExecutions["empty_input"], "items: []") {
+		t.Errorf("empty_input must execute a feed stand-in returning no items, got %s", scenarioExecutions["empty_input"])
+	}
+	if !strings.Contains(scenarioExecutions["source_fails"], "forge_source_failed: true") {
+		t.Errorf("source_fails must execute a source-failure stand-in, got %s", scenarioExecutions["source_fails"])
+	}
+	if scenarioExecutions["source_fails"] == scenarioExecutions["empty_input"] {
+		t.Errorf("source_fails and empty_input must run different test-copy workflows")
+	}
+	if !strings.Contains(scenarioExecutions["output_refused"], "forge_send_refused: true") || !strings.Contains(scenarioExecutions["output_refused"], "forge_failure_log: true") {
+		t.Errorf("output_refused must execute a refused send with the failure log marker, got %s", scenarioExecutions["output_refused"])
+	}
+	if !strings.Contains(scenarioExecutions["full_run"], "forge_failure_log: true") || !strings.Contains(scenarioExecutions["full_run"], "n8n-nodes-base.code") {
+		t.Errorf("full_run test copy must replace the dataTable failure log with a Code stand-in, got %s", scenarioExecutions["full_run"])
 	}
 	notes := strings.Join(sheet.Notes, " | ")
 	if !strings.Contains(notes, "internal/cron") || !strings.Contains(notes, "twice") || !strings.Contains(notes, "not 24 times") {
@@ -298,6 +333,9 @@ func TestN8nProductCheckThreeLevelsAndNotChecked(t *testing.T) {
 	if !strings.HasPrefix(report.RemoveDuplicatesMemory, "not checked: ") {
 		t.Errorf("removeDuplicates memory should be not checked, got %q", report.RemoveDuplicatesMemory)
 	}
+	if !strings.HasPrefix(report.SharedBlockCases, "not checked: ") {
+		t.Errorf("shared block cases must say not checked with a reason, got %q", report.SharedBlockCases)
+	}
 
 	good := &fakeN8nContainer{available: true, executeExitCodes: []int{0, 0}}
 	report, err = simulate.CheckN8nProduct(context.Background(), store, "exports/n8n", good)
@@ -343,7 +381,7 @@ func TestN8nRulesLevelRefusesNeedsSetupAndTestCopyReplacesOnlyTheFourControls(t 
 	if err := json.Unmarshal(cleanMockText, &cleanMock); err != nil {
 		t.Fatal(err)
 	}
-	testCopy, err := n8ntarget.BuildTestCopy(cleanMock, n8ntarget.N8nTestCopyOptions{FeedURL: "https://example.com/feed.xml#empty_input", AIAnswer: "Summary of test", Approval: n8ntarget.N8nTestCopyRejected, SendRefused: true})
+	testCopy, err := n8ntarget.BuildTestCopy(cleanMock, n8ntarget.N8nTestCopyOptions{FeedEmpty: true, AIAnswer: "Summary of test", Approval: n8ntarget.N8nTestCopyRejected, SendRefused: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -398,6 +436,54 @@ func jsonEqual(first any, second any) bool {
 	return string(firstJSON) == string(secondJSON)
 }
 
+// T3/S02-037: the scenario test copies are genuinely different workflows, not one workflow with URL fragments.
+func TestN8nTestCopyScenariosChangeRealNodeSettings(t *testing.T) {
+	store := compileN8nSlice19Product(t)
+	mockText, _ := store.ReadFile("exports/n8n/workflow.mock.json")
+	var mock buildmodels.N8nWorkflow
+	if err := json.Unmarshal(mockText, &mock); err != nil {
+		t.Fatal(err)
+	}
+	cases := map[string]n8ntarget.N8nTestCopyOptions{
+		"full_run":        {SampleTitle: simulate.ProofSampleNewsTitle, SampleLink: simulate.ProofSampleNewsLink, AIAnswer: "Summary of " + simulate.ProofSampleNewsTitle},
+		"empty_input":     {FeedEmpty: true},
+		"source_fails":    {SourceFails: true},
+		"output_refused":  {SendRefused: true},
+		"approval_reject": {Approval: n8ntarget.N8nTestCopyRejected},
+	}
+	encoded := map[string]string{}
+	for name, options := range cases {
+		copied, err := n8ntarget.BuildTestCopy(mock, options)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		n8ntarget.ReplaceFailureLogCodeForTestCopy(&copied)
+		if problems := n8ntarget.FindEmptySettings(copied); len(problems) != 0 {
+			t.Errorf("%s test copy has empty settings: %v", name, problems)
+		}
+		var feedCode string
+		for _, node := range copied.Nodes {
+			if node.Name == "fetch_news" {
+				feedCode, _ = node.Parameters["jsCode"].(string)
+			}
+		}
+		if !strings.Contains(feedCode, "return [{json:") && !strings.Contains(feedCode, "const item") {
+			t.Errorf("%s feed stand-in has no executable code: %q", name, feedCode)
+		}
+		raw, _ := json.Marshal(copied)
+		encoded[name] = string(raw)
+	}
+	if encoded["full_run"] == encoded["empty_input"] || encoded["empty_input"] == encoded["source_fails"] || encoded["source_fails"] == encoded["output_refused"] {
+		t.Errorf("scenario test copies must differ in their workflow JSON")
+	}
+	if strings.Contains(encoded["empty_input"], "#empty_input") || strings.Contains(encoded["source_fails"], "#source_fails") {
+		t.Errorf("test copies must carry real stand-in code, not URL fragments")
+	}
+	if !strings.Contains(encoded["source_fails"], "forge_source_failed") || !strings.Contains(encoded["empty_input"], "items: []") {
+		t.Errorf("test copies must carry distinct failure/empty stand-ins")
+	}
+}
+
 // T3: a real pinned n8n container test. When docker or the pinned image is unavailable it reports
 // "not checked: <reason>" and skips; it never passes.
 func TestN8nPinnedContainerImportCheck(t *testing.T) {
@@ -408,9 +494,143 @@ func TestN8nPinnedContainerImportCheck(t *testing.T) {
 		t.Fatalf("real n8n check failed unexpectedly: %v", err)
 	}
 	if report.Levels[1].Status == simulate.N8nCheckNotChecked {
+		if !strings.Contains(report.Levels[1].Detail, "not checked: ") {
+			t.Errorf("a skipped real container check must say not checked with its reason, got %+v", report.Levels[1])
+		}
 		t.Skip(report.Levels[1].Detail)
 	}
 	if report.Levels[1].Status != simulate.N8nCheckPassed {
 		t.Fatalf("expected the pinned container import to pass when available, got %+v", report)
+	}
+	if report.Levels[2].Status == simulate.N8nCheckPassed {
+		t.Logf("real container run check: %+v", report.Levels[2])
+	} else if report.Levels[2].Status == simulate.N8nCheckNotChecked {
+		t.Skip(report.Levels[2].Detail)
+	} else {
+		t.Fatalf("expected the pinned container run check result, got %+v", report.Levels[2])
+	}
+}
+
+// S06-074: the real proof runner uses the pinned container test copy; when docker or the image is unavailable it
+// skips with "not checked: <reason>" and never reports a passing sheet.
+func TestN8nPinnedContainerProofSheetIsNotCheckedWhenUnavailable(t *testing.T) {
+	store := compileN8nSlice19Product(t)
+	runner := processadapters.NewN8nContainerRunner(processadapters.NewProcessRunner(), processadapters.DescribeN8nImage("2.50.14"))
+	service := simulate.NewProofService(types.ProofDependencies{
+		SpecService: &proofSpecFake{spec: proofDemoSpec()}, IntentService: &proofIntentFake{intent: proofDemoIntent("n8n")},
+		ProjectFileStore: store, N8nContainer: runner,
+	}, types.ProofSettings{ProjectDirectory: "/project"}, testutil.DiscardLogger(), testutil.FixedClock())
+	sheet, err := service.RunProof(context.Background())
+	if err != nil {
+		t.Fatalf("real n8n proof: %v", err)
+	}
+	for _, row := range sheet.Rows {
+		if row.ID == verifymodels.ProofRowRealEmail {
+			continue
+		}
+		if row.Status == verifymodels.ProofStatusNotDone {
+			if !strings.Contains(row.Detail, "not checked: ") {
+				t.Errorf("not-done row must say not checked with its reason, got %+v", row)
+			}
+			t.Skip(row.Detail)
+		}
+		if row.Status != verifymodels.ProofStatusPassed {
+			t.Errorf("row %s failed in the real pinned container: %+v", row.ID, row)
+		}
+	}
+}
+
+// BLOCKER: n8n simulate uses the S02 container import/test-copy check and never runs node on workflow.json.
+func TestN8nSimulateUsesTheContainerCheckNotNode(t *testing.T) {
+	fixture := newSimulationServiceFixture(t)
+	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "n8n", Hosting: sharedmodels.HostingN8nSelfHosted}
+	source := compileN8nSlice19Product(t)
+	for _, name := range []string{"workflow.json", "workflow.mock.json", "compile-report.json", "forge_workflow.json"} {
+		content, err := source.ReadFile("exports/n8n/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := fixture.projectStore.WriteFile("exports/n8n/"+name, content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	container := demoN8nProofContainer()
+	fixture.n8nContainer = container
+
+	layer, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+	if err != nil {
+		t.Fatalf("n8n simulate: %v", err)
+	}
+	if len(fixture.nodeRunner.runRequests) != 0 || fixture.nodeRunner.versionCalls != 0 {
+		t.Errorf("n8n simulate must not run node or check node version, got %d runs and %d version checks", len(fixture.nodeRunner.runRequests), fixture.nodeRunner.versionCalls)
+	}
+	if len(container.imported) == 0 || !strings.Contains(string(container.imported[0]), `"nodes"`) {
+		t.Errorf("expected the S02 import check with workflow.json, got %d imports", len(container.imported))
+	}
+	if len(container.executed) == 0 || !strings.Contains(string(container.executed[0]), "forge_send") {
+		t.Errorf("expected the S02 test copy run in the container, got %d executions", len(container.executed))
+	}
+	if layer.Status != sharedmodels.CheckStatusPass {
+		t.Errorf("expected a passing n8n container check layer, got %s notes %v", layer.Status, layer.Notes)
+	}
+	if !strings.Contains(strings.Join(layer.Notes, " | "), "n8n product check passed") {
+		t.Errorf("expected the n8n check note, got %v", layer.Notes)
+	}
+	run := fixture.savedRun(t, runID)
+	if run.TestedFolder != "exports/n8n" || run.TestStatus != "tested" || run.HarnessExitCode != 0 {
+		t.Errorf("unexpected saved n8n run %+v", run)
+	}
+}
+
+// BLOCKER: an unavailable n8n container is not checked (unknown), never passed, and still never runs node.
+func TestN8nSimulateUnavailableContainerIsUnknownNotPassed(t *testing.T) {
+	fixture := newSimulationServiceFixture(t)
+	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "n8n", Hosting: sharedmodels.HostingN8nSelfHosted}
+	source := compileN8nSlice19Product(t)
+	for _, name := range []string{"workflow.json", "workflow.mock.json", "compile-report.json", "forge_workflow.json"} {
+		content, _ := source.ReadFile("exports/n8n/" + name)
+		if err := fixture.projectStore.WriteFile("exports/n8n/"+name, content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fixture.n8nContainer = &fakeN8nContainer{available: false, unavailableReason: "docker is not installed"}
+
+	layer, _, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+	if err != nil {
+		t.Fatalf("unavailable container should be unknown, not an error: %v", err)
+	}
+	if layer.Status == sharedmodels.CheckStatusPass || layer.Status != sharedmodels.CheckStatusUnknown {
+		t.Errorf("expected unknown layer for unavailable container, got %s notes %v", layer.Status, layer.Notes)
+	}
+	if !strings.Contains(strings.Join(layer.Notes, " | "), "not checked: docker is not installed") {
+		t.Errorf("expected not checked reason in notes, got %v", layer.Notes)
+	}
+	if len(fixture.nodeRunner.runRequests) != 0 || fixture.nodeRunner.versionCalls != 0 {
+		t.Errorf("n8n simulate must not fall back to node, got %d runs", len(fixture.nodeRunner.runRequests))
+	}
+}
+
+// BLOCKER: a failed n8n import is a failed layer, never a node fallback.
+func TestN8nSimulateFailedImportFailsTheLayer(t *testing.T) {
+	fixture := newSimulationServiceFixture(t)
+	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "n8n", Hosting: sharedmodels.HostingN8nSelfHosted}
+	source := compileN8nSlice19Product(t)
+	for _, name := range []string{"workflow.json", "workflow.mock.json", "compile-report.json", "forge_workflow.json"} {
+		content, _ := source.ReadFile("exports/n8n/" + name)
+		if err := fixture.projectStore.WriteFile("exports/n8n/"+name, content); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fixture.n8nContainer = &fakeN8nContainer{available: true, importExitCode: 1, importStderr: "bad workflow"}
+
+	layer, _, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+	if err != nil {
+		t.Fatalf("failed check should be a failed layer, not an error: %v", err)
+	}
+	if layer.Status != sharedmodels.CheckStatusFail || len(layer.Failures) == 0 {
+		t.Errorf("expected failed layer with failure, got %s failures %v notes %v", layer.Status, layer.Failures, layer.Notes)
+	}
+	if len(fixture.nodeRunner.runRequests) != 0 {
+		t.Errorf("n8n simulate must not run node, got %d runs", len(fixture.nodeRunner.runRequests))
 	}
 }

@@ -1279,11 +1279,12 @@ func addSimulationService(application *App, builtRepositories RepositorySet, pro
 	if version, versionErr := shared.FrameworkVersionOf("n8n"); versionErr == nil && version.Version != "" {
 		n8nImage = processadapters.DescribeN8nImage(version.Version)
 	}
+	n8nContainer := processadapters.NewN8nContainerRunner(application.ProcessRunner, n8nImage)
 	proofService := simulate.NewProofService(types.ProofDependencies{
 		SpecService: application.SpecService, IntentService: application.IntentService,
 		NodeRunner: application.NodeRunner, ProductEnvironmentChecker: application.ProductEnvironmentService,
 		ProjectFileStore: application.ProjectFileStore,
-		N8nContainer:     processadapters.NewN8nContainerRunner(application.ProcessRunner, n8nImage),
+		N8nContainer:     n8nContainer,
 	}, types.ProofSettings{ProjectDirectory: projectDirectory}, application.Logger, application.CurrentTime)
 	application.SimulationService = simulate.NewSimulationService(types.SimulationDependencies{
 		PhaseService: application.PhaseService, SpecService: application.SpecService,
@@ -1293,6 +1294,8 @@ func addSimulationService(application *App, builtRepositories RepositorySet, pro
 		FrameworkChangeService:    application.FrameworkChangeService,
 		ProductEnvironmentChecker: application.ProductEnvironmentService,
 		ProofService:              proofService,
+		ProjectFileStore:          application.ProjectFileStore,
+		N8nContainer:              n8nContainer,
 	}, types.SimulationSettings{ProjectDirectory: projectDirectory, StateDirectory: forgeDirectory,
 		RandomSource: rand.Reader, NodeCommand: application.NodeConfig.Command}, application.Logger, application.CurrentTime)
 }

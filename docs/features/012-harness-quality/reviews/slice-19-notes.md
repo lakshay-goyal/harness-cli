@@ -34,7 +34,18 @@
 - Tests added/updated: `tests/internal/services/build/n8n_direct_slice19_test.go`,
   `tests/internal/blocks/n8n_slice19_test.go`, `tests/internal/services/simulate/n8n_proof_check_test.go`,
   `tests/internal/services/adopt/n8n_roundtrip_test.go`; existing expectations updated for direct n8n status and
-  routes; n8n goldens regenerated through the test `-update` flag (retryOnFail/maxTries fields).
+  routes; n8n goldens regenerated through the test `-update` flag (retryOnFail/maxTries fields and the corrected
+  retry note).
+- Review fixes: n8n simulate uses the S02 import/test-copy container check and never runs node on `workflow.json`;
+  n8n LLM node evals report not checked (unknown) instead of a fake node pass; simulate/verify tests assert no node
+  run. Test copies now change real node settings (`FeedEmpty`, `SourceFails`, refused send/failure-log markers)
+  instead of URL fragments, and the failure-log dataTable is replaced by its Code stand-in in the container.
+  `FindEmptySettings` reports empty lists; condition list values are encoded as JSON strings; non-email approval
+  channels are refused; the n8n build export line says the import check has not run (no contradictory `tested`).
+- S02-037: shared block cases are checked by the n8n writer test: the optional container check runs the product
+  test copy, not each shared `cases.json` case, and its report says `SharedBlockCases: not checked: ...` with that
+  reason. S02-107: real n8n import/run commands with the pinned image were not verified here because
+  `n8nio/n8n:2.50.14` is not available locally; the real container tests skip with `not checked: ...`.
 - Skipped/not checked: `TestN8nPinnedContainerImportCheck` uses the real pinned image `n8nio/n8n:2.50.14`; on this
   machine it skipped with `not checked: the pinned n8n image n8nio/n8n:2.50.14 is not available locally` (docker is
   installed, the image is not). No real email or network was used.

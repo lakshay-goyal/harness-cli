@@ -151,7 +151,7 @@
         300
       ],
       "parameters": {},
-      "notes": "choose the data table and the operation in n8n\nidempotency key not enforced: n8n does not de-duplicate, so a retried execution can repeat this write\nretry policy not carried over: set Retry On Fail in the node settings\nrate limit research://claims/C1 not enforced by n8n",
+      "notes": "choose the data table and the operation in n8n\nidempotency key not enforced: n8n does not de-duplicate, so a retried execution can repeat this write\nretry policy carried over: retryOnFail and maxTries are set on the node\nrate limit research://claims/C1 not enforced by n8n",
       "retryOnFail": true,
       "maxTries": 2
     }
