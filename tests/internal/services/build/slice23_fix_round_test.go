@@ -12,6 +12,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	compiletarget "harness_cli/compile-target"
 	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -265,8 +266,10 @@ func assertActualProductStepsMatchExpected(t *testing.T, framework string, store
 	}
 }
 
-// runTemplateRepeatProofOrSkip runs the real product proof repeat scenario for TS/Python, or says not checked when
-// the framework package/container is absent from this machine; a missing package never counts as passed.
+// runTemplateRepeatProofOrSkip runs the real product proof repeat scenario for TS/Python/CrewAI/LangGraph/Agent SDK
+// when the framework package is installed, or says not checked when it is absent; a missing package never counts as
+// passed. n8n has no product --proof runner: its import, test copy and shared block cases run through the pinned
+// container product check and proof sheet instead, so this helper skips it with that fixed reason.
 func runTemplateRepeatProofOrSkip(t *testing.T, framework string, projectDirectory string) {
 	t.Helper()
 	caseDocument := map[string]any{
@@ -300,18 +303,27 @@ func runTemplateRepeatProofOrSkip(t *testing.T, framework string, projectDirecto
 		pythonCommand := fixPythonCommandOrSkip(t)
 		command = exec.CommandContext(t.Context(), pythonCommand, "main.py", "--proof", casePath)
 		command.Dir = filepath.Join(projectDirectory, "exports", "python")
-	default:
-		if framework == "crewai" || framework == "langgraph" {
-			pythonCommand := fixPythonCommandOrSkip(t)
-			module := framework
-			if err := exec.CommandContext(t.Context(), pythonCommand, "-c", "import importlib.util; raise SystemExit(0 if importlib.util.find_spec('"+module+"') is not None else 1)").Run(); err != nil {
-				t.Skip("not checked: " + framework + " is not installed")
-			}
-			command = exec.CommandContext(t.Context(), pythonCommand, "main.py", "--proof", casePath)
-			command.Dir = filepath.Join(projectDirectory, "exports", framework)
-		} else {
-			t.Skip("not checked: " + framework + " repeat proof requires its real package or pinned container, which is not available here")
+	case "crewai", "langgraph":
+		pythonCommand := fixPythonCommandOrSkip(t)
+		module := framework
+		if err := exec.CommandContext(t.Context(), pythonCommand, "-c", "import importlib.util; raise SystemExit(0 if importlib.util.find_spec('"+module+"') is not None else 1)").Run(); err != nil {
+			t.Skip("not checked: " + framework + " is not installed")
 		}
+		command = exec.CommandContext(t.Context(), pythonCommand, "main.py", "--proof", casePath)
+		command.Dir = filepath.Join(projectDirectory, "exports", framework)
+	case "agent-sdk":
+		nodeCommand := typeScriptNodeCommandOrSkip(t)
+		realModules := templateAgentSDKNodeModulesOrSkip(t)
+		productDirectory := filepath.Join(projectDirectory, "exports", "agent-sdk")
+		if err := os.Symlink(realModules, filepath.Join(productDirectory, "node_modules")); err != nil {
+			t.Fatalf("could not link the real Agent SDK node_modules into the product: %v", err)
+		}
+		command = exec.CommandContext(t.Context(), nodeCommand, "src/main.ts", "--proof", casePath)
+		command.Dir = productDirectory
+	case "n8n":
+		t.Skip("not checked: n8n has no product --proof runner; its import, test copy and shared block cases run in the pinned container through the product check and proof sheet")
+	default:
+		t.Fatalf("unexpected framework %q", framework)
 	}
 	var stdout, stderr bytes.Buffer
 	command.Stdout = &stdout
@@ -336,6 +348,66 @@ func runTemplateRepeatProofOrSkip(t *testing.T, framework string, projectDirecto
 	if len(secondSends) != 0 {
 		t.Errorf("%s second run with the same news must send nothing, got %v", framework, secondSends)
 	}
+}
+
+// N04: EvaluateCompileCheck refuses a check line that names another framework for this target, while the old
+// line without a framework stays accepted for both targets.
+func TestFixN04EvaluateCompileCheckRefusesCrossFrameworkLine(t *testing.T) {
+	hash := typeScriptTargetTestHash
+	extended := func(framework string) string {
+		return `{"ok":true,"nodes":5,"spec_hash":"` + hash + `","framework":"` + framework + `","framework_available":true}`
+	}
+	oldLine := compileCheckLine(5, hash)
+	for _, testCase := range []struct {
+		name      string
+		line      string
+		framework string
+		wantError bool
+	}{
+		{"matching typescript", extended("typescript"), "typescript", false},
+		{"matching agent-sdk", extended("agent-sdk"), "agent-sdk", false},
+		{"agent-sdk line for typescript", extended("agent-sdk"), "typescript", true},
+		{"typescript line for agent-sdk", extended("typescript"), "agent-sdk", true},
+		{"old line for typescript", oldLine, "typescript", false},
+		{"old line for agent-sdk", oldLine, "agent-sdk", false},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			err := compiletarget.EvaluateCompileCheck(types.NodeRunResult{ExitCode: 0, Stdout: []byte(testCase.line + "\n")}, 5, hash, testCase.framework)
+			if testCase.wantError {
+				var checkFailed *builderrors.ErrCompileCheckFailed
+				if !errors.As(err, &checkFailed) {
+					t.Errorf("expected cross-framework check line %s for %s to fail, got %v", testCase.line, testCase.framework, err)
+				}
+				return
+			}
+			if err != nil {
+				t.Errorf("expected check line %s for %s to pass, got %v", testCase.line, testCase.framework, err)
+			}
+		})
+	}
+}
+
+// templateAgentSDKNodeModulesOrSkip returns the real pinned Agent SDK node_modules from the environment, or skips
+// with a clear reason when the package is not installed.
+func templateAgentSDKNodeModulesOrSkip(t *testing.T) string {
+	t.Helper()
+	modules := strings.TrimSpace(os.Getenv("FORGE_REAL_AGENT_SDK_NODE_MODULES"))
+	if modules == "" {
+		t.Skip("not checked: FORGE_REAL_AGENT_SDK_NODE_MODULES is not set; real @anthropic-ai/claude-agent-sdk package is not installed")
+	}
+	content, err := os.ReadFile(filepath.Join(modules, "@anthropic-ai", "claude-agent-sdk", "package.json"))
+	if err != nil {
+		t.Skipf("not checked: real @anthropic-ai/claude-agent-sdk package is missing in %s: %v", modules, err)
+	}
+	var manifest struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+		Main    string `json:"main"`
+	}
+	if err := json.Unmarshal(content, &manifest); err != nil || manifest.Name != "@anthropic-ai/claude-agent-sdk" || manifest.Main != "sdk.mjs" || manifest.Version != "0.3.332" {
+		t.Skipf("not checked: %s does not hold the pinned real @anthropic-ai/claude-agent-sdk 0.3.332 package", modules)
+	}
+	return modules
 }
 
 func fixPythonCommandOrSkip(t *testing.T) string {
