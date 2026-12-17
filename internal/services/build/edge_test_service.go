@@ -132,7 +132,7 @@ func (service *edgeTestService) RunEdgeTests(ctx context.Context) (verifymodels.
 	plans, notes := service.planEdges(spec)
 	// 4b. A directly built Python product runs its own edge tests, never the TypeScript harness.
 	program, programError := shared.ProductProgramFor(spec.Target)
-	if programError == nil && program.Runtime == shared.RuntimePython && service.pythonRunner != nil && service.environmentChecker != nil {
+	if programError == nil && isDirectPythonProduct(program) && service.pythonRunner != nil && service.environmentChecker != nil {
 		layer, err := service.runPythonEdgeTests(ctx, program, spec, plans, notes)
 		if err != nil {
 			return verifymodels.LayerResult{}, err

@@ -38,6 +38,9 @@ func newLinkedFixture(t *testing.T, linkPath string) (*environmentFixture, strin
 			t.Fatal(err)
 		}
 	}
+	if err := fixture.projectStore.WriteFile("exports/crewai/.venv/pyvenv.cfg", []byte("version = 3.12.4\n")); err != nil {
+		t.Fatal(err)
+	}
 	writeLocalInstalledPackages(t, fixture.projectStore, "exports/crewai/.venv/packages")
 	return fixture, filepath.Join(projectDirectory, "exports", "crewai", ".venv", linkTestUserFile)
 }

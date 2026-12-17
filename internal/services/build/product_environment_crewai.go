@@ -34,6 +34,13 @@ type installedCrewAIPackage struct {
 // checkCrewAIEnvironment answers the CrewAI readiness question from files only, without starting Python. It checks
 // the pinned package versions and module folders, each required distribution, and the packages an AI step loads late.
 func (service *productEnvironmentService) checkCrewAIEnvironment(run productEnvironmentRun) (pythonStart, error) {
+	version, versionProblem, err := service.checkCrewAIPythonVersion(run)
+	if err != nil {
+		return pythonStart{}, err
+	}
+	if versionProblem != "" {
+		return pythonStart{version: version, reason: versionProblem}, nil
+	}
 	siteRoot, packages, err := service.crewAIPackages(run)
 	if err != nil {
 		return pythonStart{}, err
@@ -76,7 +83,60 @@ func (service *productEnvironmentService) checkCrewAIEnvironment(run productEnvi
 			}
 		}
 	}
-	return pythonStart{warning: warning}, nil
+	return pythonStart{version: version, warning: warning}, nil
+}
+
+// checkCrewAIPythonVersion reads the environment's pyvenv.cfg and checks its version against the framework range.
+func (service *productEnvironmentService) checkCrewAIPythonVersion(run productEnvironmentRun) (pythonVersion, string, error) {
+	allowedRange, err := pythonRangeOf(run.framework)
+	if err != nil {
+		return pythonVersion{}, "", err
+	}
+	configPath := compiletarget.PythonEnvironmentDirectoryOf(run.framework) + "/pyvenv.cfg"
+	content, err := service.dependencies.ProjectStore.ReadFile(configPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return pythonVersion{}, configPath + " is missing, so the Python version is not known", nil
+	}
+	if err != nil {
+		return pythonVersion{}, "", err
+	}
+	version, ok := parsePyvenvPythonVersion(string(content))
+	if !ok {
+		return pythonVersion{}, configPath + " has no Python version", nil
+	}
+	if !allowedRange.contains(version) {
+		return version, run.programPath + " is Python " + version.text + "; " + run.framework + " needs Python " + allowedRange.describe(), nil
+	}
+	return version, "", nil
+}
+
+// parsePyvenvPythonVersion reads the version or version_info value of pyvenv.cfg.
+func parsePyvenvPythonVersion(content string) (pythonVersion, bool) {
+	values := map[string]string{}
+	for _, line := range strings.Split(content, "\n") {
+		key, value, found := strings.Cut(line, "=")
+		if !found {
+			continue
+		}
+		key = strings.ToLower(strings.TrimSpace(key))
+		if key == "version" || key == "version_info" {
+			values[key] = strings.TrimSpace(value)
+		}
+	}
+	for _, key := range []string{"version", "version_info"} {
+		text, found := values[key]
+		if !found {
+			continue
+		}
+		parts := strings.Split(text, ".")
+		if len(parts) > 3 {
+			parts = parts[:3]
+		}
+		if version, ok := parsePythonVersion("Python " + strings.Join(parts, ".")); ok {
+			return version, true
+		}
+	}
+	return pythonVersion{}, false
 }
 
 // crewAIPackages picks the package folder of the environment and maps every installed distribution name to its dir.
@@ -159,32 +219,58 @@ func (service *productEnvironmentService) checkCrewAIPackage(siteRoot string, pa
 			return packageName + " cannot be imported: ModuleNotFoundError: No module named '" + packageVersion.Module + "'", nil
 		}
 	}
-	return service.checkRequiredDistributions(siteRoot, packages, installed, map[string]bool{})
+	return service.checkCrewAIDistributionTree(siteRoot, packages, installed, map[string]bool{})
 }
 
-// checkRequiredDistributions walks the unconditional Requires-Dist entries of one distribution.
-func (service *productEnvironmentService) checkRequiredDistributions(siteRoot string, packages map[string]installedCrewAIPackage, installed installedCrewAIPackage, seen map[string]bool) (string, error) {
-	key := normalizeDistributionName(installed.distDirectory)
-	if seen[key] {
+// checkCrewAIDistributionTree walks the unconditional Requires-Dist entries of one distribution, checking that every
+// distribution in the chain has its RECORD files (or its module folder when there is no RECORD).
+func (service *productEnvironmentService) checkCrewAIDistributionTree(siteRoot string, packages map[string]installedCrewAIPackage, installed installedCrewAIPackage, seen map[string]bool) (string, error) {
+	name, _, ok := splitDistributionFolder(installed.distDirectory)
+	if !ok {
 		return "", nil
 	}
-	seen[key] = true
+	if seen[name] {
+		return "", nil
+	}
+	seen[name] = true
+	complete, err := service.distributionComplete(siteRoot, installed)
+	if err != nil {
+		return "", err
+	}
+	if !complete {
+		return name + " is not complete", nil
+	}
 	requires, err := service.readRequiresDist(siteRoot, installed.distDirectory)
 	if err != nil {
 		return "", err
 	}
 	for _, requirement := range requires {
-		name := normalizeDistributionName(requirement)
-		dependency, found := packages[name]
+		dependency, found := packages[normalizeDistributionName(requirement)]
 		if !found {
 			return requirement + " is not installed", nil
 		}
-		problem, dependencyErr := service.checkRequiredDistributions(siteRoot, packages, dependency, seen)
+		problem, dependencyErr := service.checkCrewAIDistributionTree(siteRoot, packages, dependency, seen)
 		if dependencyErr != nil || problem != "" {
 			return problem, dependencyErr
 		}
 	}
 	return "", nil
+}
+
+// distributionComplete checks the RECORD files of a required distribution, or its module folder when it has no RECORD.
+func (service *productEnvironmentService) distributionComplete(siteRoot string, installed installedCrewAIPackage) (bool, error) {
+	_, recordErr := service.dependencies.ProjectStore.ReadFile(siteRoot + "/" + installed.distDirectory + "/RECORD")
+	if !errors.Is(recordErr, fs.ErrNotExist) && recordErr != nil {
+		return false, recordErr
+	}
+	if errors.Is(recordErr, fs.ErrNotExist) {
+		name, _, ok := splitDistributionFolder(installed.distDirectory)
+		if !ok {
+			return true, nil
+		}
+		return service.moduleExists(siteRoot, strings.ReplaceAll(name, "-", "_"))
+	}
+	return service.distributionFilesExist(siteRoot, installed.distDirectory)
 }
 
 // checkCrewAILatePackage checks a package an AI step loads only at run time: present, complete, and with its deps.

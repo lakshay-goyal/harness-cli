@@ -44,10 +44,17 @@
   tested node and reads its JSON result; L2 writes an edge case into the product and runs `main.py --edge-test` with
   the same schema checks, seeded samples and producer-to-consumer flow as the TypeScript harness. Node is never asked.
 - `agent.task` tools now import `BaseTool` from `crewai.tools` (the 1.15.52 location) so real `crewai.Agent` accepts
-  them. Block AI tasks enforce their fixed JSON Schema through `expected_output` and the task description, and a JSON
-  block answer is unwrapped into the block's `text`; a mocked probe against real `crewai==1.15.52` passed.
+  them. Block AI tasks carry their fixed JSON Schema in `expected_output` and the task description, and the CrewAI
+  orchestrator parses the answer as a JSON object and validates it against that schema; a plain-text, invalid-JSON or
+  wrong-shape answer raises `MalformedResponseError` instead of passing raw text, and a valid block answer is unwrapped
+  into the block's `text`. A mocked probe against real `crewai==1.15.52` passed.
 - Proof checks every expected AI step occurrence, not unique role strings, so two steps sharing one role still need
   two agent runs. The design test now runs the demo news-email intent through the design service for CrewAI.
 - Update shadow runs for Python products use the live environment when present, or the candidate environment when
   the live one was moved outside; a forced Python is the fallback simulation program. The live-install hold fixture
   sits in `.crewai`, which update workspaces never copy, so candidate builds are not blocked by it.
+
+- CrewAI tasks keep `request.system` (in the agent backstory and task description) and later crew steps carry the
+  previous task's result as their input context; block nodes run through the same `run_node` dispatch and body loading
+  in `--edge-test` and `--test-node`, and the readiness check reads `pyvenv.cfg` (version and range), checks RECORD
+  completeness for every required distribution chain, and reports the environment Python version without starting Python.

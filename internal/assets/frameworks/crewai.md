@@ -15,8 +15,8 @@
 
 ## Step mapping
 - Each AI step becomes a named agent (role, goal, backstory from the step or the block default, such as "News editor") with one task, expected output and output schema.
-- `text.write`: an agent and task for one text answer.
-- `agent.task`: an agent with the listed tools and a capped step count.
+- `text.write`: an agent and task for one text answer; the answer must be the block's JSON object (`{"text": ...}`).
+- `agent.task`: an agent with the listed tools and a capped step count; the answer must match the block's JSON object.
 - `code.custom`: Python source in `nodes/<id>_body.py`.
 - `approval.ask`: the shared approval file stops the run and ends the crew.
 - Non-AI blocks use the shared Python runtime unchanged.

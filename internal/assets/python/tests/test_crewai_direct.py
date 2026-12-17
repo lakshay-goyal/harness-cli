@@ -120,7 +120,7 @@ def test_crewai_reads_used_tokens_from_the_result_not_zero():
 
 def test_two_neighbouring_ai_steps_form_one_crew_with_two_named_agents_and_tasks(tmp_path, monkeypatch):
     orchestrator = load_orchestrator("crewai")
-    fake = FakeCrewAi(outputs=["First summary", "Second summary"], tokens=(7, 3))
+    fake = FakeCrewAi(outputs=['{"text": "First summary"}', '{"text": "Second summary"}'], tokens=(7, 3))
     monkeypatch.setattr(orchestrator, "framework_available", lambda: True)
     monkeypatch.setattr(orchestrator, "_import_crewai", lambda: fake)
     first = ai_node("first", "Summarise the news.")
@@ -153,7 +153,7 @@ def test_two_neighbouring_ai_steps_form_one_crew_with_two_named_agents_and_tasks
 
 def test_an_approval_ends_the_crew_and_starts_another(tmp_path, monkeypatch):
     orchestrator = load_orchestrator("crewai")
-    fake = FakeCrewAi(outputs=["Draft one", "Draft two"])
+    fake = FakeCrewAi(outputs=['{"text": "Draft one"}', '{"text": "Draft two"}'])
     monkeypatch.setattr(orchestrator, "framework_available", lambda: True)
     monkeypatch.setattr(orchestrator, "_import_crewai", lambda: fake)
     nodes = [
@@ -197,7 +197,7 @@ def test_a_check_and_a_send_also_end_the_crew(tmp_path):
 
 def test_agent_task_block_builds_an_agent_with_the_listed_tools(tmp_path, monkeypatch):
     orchestrator = load_orchestrator("crewai")
-    fake = FakeCrewAi(outputs=["Found three stories."])
+    fake = FakeCrewAi(outputs=['{"text": "Found three stories."}'])
     monkeypatch.setattr(orchestrator, "framework_available", lambda: True)
     monkeypatch.setattr(orchestrator, "_import_crewai", lambda: fake)
     settings = {"prompt": "Find today's news.", "tools": ["web_search", "http_read"], "step_cap": 5}
@@ -340,7 +340,7 @@ def test_proof_model_wrapper_takes_the_injected_answer_and_reports_usage():
 
 def test_proof_reports_agents_steps_and_tokens_with_the_injected_model_answer(tmp_path, monkeypatch):
     orchestrator = load_orchestrator("crewai")
-    fake = FakeCrewAi(outputs=["Summary of Proof News: AI agents ship"], tokens=(4, 2))
+    fake = FakeCrewAi(outputs=['{"text": "Summary of Proof News: AI agents ship"}'], tokens=(4, 2))
     fake.BaseLLM = type("BaseLLM", (), {"__init__": lambda self, **kwargs: None})
     monkeypatch.setattr(orchestrator, "framework_available", lambda: True)
     monkeypatch.setattr(orchestrator, "_import_crewai", lambda: fake)
@@ -376,3 +376,65 @@ def test_the_code_custom_python_body_runs_in_crewai(tmp_path, monkeypatch):
     assert summary["status"] == "succeeded"
     span = {item["node_id"]: item for item in read_trace(state, RUN_ID)}["shape"]
     assert span["output"] == {"ok": True}
+
+
+def test_system_instruction_reaches_the_crew_agent_and_task(tmp_path, monkeypatch):
+    orchestrator = load_orchestrator("crewai")
+    fake = FakeCrewAi(outputs=['{"text": "First draft"}', '{"text": "Polished draft"}'])
+    monkeypatch.setattr(orchestrator, "framework_available", lambda: True)
+    monkeypatch.setattr(orchestrator, "_import_crewai", lambda: fake)
+    first_settings = {"prompt": "Write the first draft.", "system": "Always cite sources."}
+    second_settings = {"prompt": "Polish the draft.", "system": "Keep the tone neutral."}
+    first = node("first", "llm", block="text.write", settings=first_settings, inputs={})
+    second = node("second", "llm", block="text.write", settings=second_settings,
+                  inputs={"text": {"node": "first", "field": "text"}})
+    bodies = {"first": block_body("text.write", first_settings), "second": block_body("text.write", second_settings)}
+    project, state = project_for(tmp_path, [node("start", "trigger"), first, second],
+                                 [["start", "first"], ["first", "second"]], {"bodies": bodies})
+
+    summary = run_project(project, state, orchestrator)
+
+    assert summary["status"] == "succeeded"
+    assert "Always cite sources." in fake.agents[0].backstory
+    assert "Always cite sources." in fake.tasks[0].settings["description"]
+    assert "Keep the tone neutral." in fake.agents[1].backstory
+    assert "Keep the tone neutral." in fake.tasks[1].settings["description"]
+
+
+def test_later_crew_block_task_keeps_its_input_context(tmp_path, monkeypatch):
+    orchestrator = load_orchestrator("crewai")
+    fake = FakeCrewAi(outputs=['{"text": "First draft"}', '{"text": "Polished draft"}'])
+    monkeypatch.setattr(orchestrator, "framework_available", lambda: True)
+    monkeypatch.setattr(orchestrator, "_import_crewai", lambda: fake)
+    first_settings = {"prompt": "Write the first draft."}
+    second_settings = {"prompt": "Polish the draft."}
+    first = node("first", "llm", block="text.write", settings=first_settings, inputs={})
+    second = node("second", "llm", block="text.write", settings=second_settings,
+                  inputs={"text": {"node": "first", "field": "text"}})
+    bodies = {"first": block_body("text.write", first_settings), "second": block_body("text.write", second_settings)}
+    project, state = project_for(tmp_path, [node("start", "trigger"), first, second],
+                                 [["start", "first"], ["first", "second"]], {"bodies": bodies})
+
+    summary = run_project(project, state, orchestrator)
+
+    assert summary["status"] == "succeeded"
+    second_description = fake.tasks[1].settings["description"]
+    assert "Input data" in second_description
+    assert fake.tasks[1].settings["context"] == [fake.tasks[0]]
+
+
+@pytest.mark.parametrize("answer", ["plain text, not JSON", '{"wrong": "shape"}', '{"text": 7}'])
+def test_block_task_rejects_an_answer_that_is_not_the_blocks_json_schema(tmp_path, monkeypatch, answer):
+    orchestrator = load_orchestrator("crewai")
+    fake = FakeCrewAi(outputs=[answer])
+    monkeypatch.setattr(orchestrator, "framework_available", lambda: True)
+    monkeypatch.setattr(orchestrator, "_import_crewai", lambda: fake)
+    settings = {"prompt": "Summarise the news."}
+    project, state = project_for(tmp_path, [node("start", "trigger"), ai_node("write", "Summarise the news.", inputs={})],
+                                 [["start", "write"]], {"bodies": {"write": block_body("text.write", settings)}})
+
+    summary = run_project(project, state, orchestrator)
+
+    assert summary["status"] == "failed"
+    assert summary["failed_node"] == "write"
+    assert summary["error_code"] == "malformed_response"

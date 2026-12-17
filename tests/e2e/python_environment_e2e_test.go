@@ -207,7 +207,7 @@ esac`)
 	pythonFakeProgram(t, fakeBin, "python3.12", `if [ "$1" = "--version" ]; then echo "Python 3.12.4"; exit 0; fi
 if [ "$1" = "-m" ] && [ "$2" = "venv" ]; then
 for last in "$@"; do :; done
-/bin/rm -rf "$last"; /bin/mkdir -p "$last/bin" && /bin/cp "`+environmentPython+`" "$last/bin/python"; exit 0
+/bin/rm -rf "$last"; /bin/mkdir -p "$last/bin" && /bin/cp "`+environmentPython+`" "$last/bin/python" && printf 'home = /usr/bin\nversion = 3.12.4\n' > "$last/pyvenv.cfg"; exit 0
 fi
 exit 1`)
 	for name, target := range map[string]string{"python3": realPython, "node": nodeProgram} {

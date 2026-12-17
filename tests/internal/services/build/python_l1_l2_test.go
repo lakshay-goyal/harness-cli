@@ -123,3 +123,63 @@ func TestPythonProductL2RunsTheProductsEdgeTests(t *testing.T) {
 		t.Error("expected the edge case written inside the product")
 	}
 }
+
+// F4: a converted Python product (LangGraph) keeps the TypeScript path in L1 instead of running --test-node.
+func TestLangGraphConvertedProductL1TakesTheTypeScriptPath(t *testing.T) {
+	specStore := storage.NewMemoryFileStore()
+	if err := specStore.WriteFile("spec.yaml", []byte("version: 1\nid: langgraph-product\nintent: .forge/intent.yaml\ntarget: {framework: langgraph, hosting: this-computer}\ntrigger: {type: manual}\nnodes:\n  - {id: shape, kind: transform}\n")); err != nil {
+		t.Fatal(err)
+	}
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(specStore), testutil.DiscardLogger())
+	projectStore := storage.NewMemoryFileStore()
+	const testFile = "tests/nodes/shape.test.ts"
+	if err := projectStore.WriteFile(testFile, []byte("// test")); err != nil {
+		t.Fatal(err)
+	}
+	nodeRunner := &fakeL1NodeRunner{version: "v22.18.0", recordRuns: true,
+		resultsByPath: map[string]types.NodeRunResult{testFile: {ExitCode: 0, Stdout: []byte(`<testsuites><testcase name="works"/></testsuites>`)}}}
+	fileRunner := build.NewNodeTestFileRunner(nodeRunner, projectStore, types.NodeTestFileRunnerSettings{})
+	pythonRunner := &pythonProductTestRunner{stdout: `{"test":"ok","cases":0,"mutants":0}`}
+	checker := &testutil.FakeProductEnvironmentService{Checked: types.ProductEnvironment{Status: types.ProductEnvironmentReady, PythonPath: "/project/exports/langgraph/.venv/bin/python"}}
+	service := build.NewL1RunnerServiceWithPython(specService, fileRunner, pythonRunner, checker,
+		build.DefaultL1RunnerSettings(), testutil.DiscardLogger())
+
+	layer, err := service.RunNodeTests(context.Background(), []string{"shape"})
+
+	if err != nil || layer.Status != sharedmodels.CheckStatusPass || len(layer.Nodes) != 1 {
+		t.Fatalf("layer = %+v, err = %v; want the TypeScript L1 path to pass", layer, err)
+	}
+	if len(pythonRunner.requests) != 0 {
+		t.Errorf("python ran %v, want never for a converted LangGraph product", pythonRunner.requests)
+	}
+	if nodeRunner.versionCalls != 1 || len(nodeRunner.runRequests) != 1 {
+		t.Errorf("node version calls = %d, runs = %d; want 1 and 1", nodeRunner.versionCalls, len(nodeRunner.runRequests))
+	}
+}
+
+// F4: a converted Python product (LangGraph) keeps the TypeScript edge path in L2 instead of --edge-test.
+func TestLangGraphConvertedProductL2TakesTheTypeScriptPath(t *testing.T) {
+	specStore := storage.NewMemoryFileStore()
+	if err := specStore.WriteFile("spec.yaml", []byte("version: 1\nid: langgraph-product\nintent: .forge/intent.yaml\ntarget: {framework: langgraph, hosting: this-computer}\ntrigger: {type: manual}\nschemas:\n  Shape: {type: object, required: [value], properties: {value: {type: string}}}\n  Result: {type: object, required: [seen], properties: {seen: {type: string}}}\nnodes:\n  - {id: shape, kind: transform, out: {schema: Shape}}\n  - {id: consume, kind: transform, in: {value: shape.out.value}, out: {schema: Result}}\nedges:\n  - [shape, consume]\n")); err != nil {
+		t.Fatal(err)
+	}
+	specService := design.NewSpecService(designrepositories.NewSpecRepository(specStore), testutil.DiscardLogger())
+	projectStore := storage.NewMemoryFileStore()
+	edgeRunner := newEdgeFakeRunner()
+	pythonRunner := &pythonProductTestRunner{stdout: `{"schema_version":1,"edge":"ok","from":"shape","to":"consume","samples":3}`}
+	checker := &testutil.FakeProductEnvironmentService{Checked: types.ProductEnvironment{Status: types.ProductEnvironmentReady, PythonPath: "/project/exports/langgraph/.venv/bin/python"}}
+	service := build.NewEdgeTestServiceWithPython(specService, edgeRunner, pythonRunner, checker, projectStore,
+		build.DefaultEdgeTestSettings(), testutil.DiscardLogger())
+
+	layer, err := service.RunEdgeTests(context.Background())
+
+	if err != nil || layer.Status != sharedmodels.CheckStatusPass || len(layer.Edges) != 1 {
+		t.Fatalf("layer = %+v, err = %v; want the TypeScript L2 path to pass", layer, err)
+	}
+	if len(pythonRunner.requests) != 0 {
+		t.Errorf("python ran %v, want never for a converted LangGraph product", pythonRunner.requests)
+	}
+	if edgeRunner.CheckVersionCalls != 1 || len(edgeRunner.RunPaths) != 1 {
+		t.Errorf("edge runner version calls = %d, runs = %v; want 1 and one run", edgeRunner.CheckVersionCalls, edgeRunner.RunPaths)
+	}
+}

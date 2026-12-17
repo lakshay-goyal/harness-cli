@@ -268,9 +268,10 @@ func runOneProofScenario(ctx context.Context, sheet *verifymodels.ProofSheet, in
 	}
 	// The full run proves the framework ran a step. Other scenarios may rightly run no AI step (empty input,
 	// failed source), so their row still checks the printed framework but not a step count.
-	runProof := intake.FrameworkRunProof{PrintedFramework: outcome.Framework, FrameworkSteps: outcome.FrameworkSteps}
-	if scenario.ID != "full_run" && runProof.FrameworkSteps == 0 {
-		runProof.FrameworkSteps = 1
+	runProof := intake.FrameworkRunProof{
+		PrintedFramework: outcome.Framework,
+		FrameworkSteps:   outcome.FrameworkSteps,
+		AllowZeroSteps:   scenario.ID != "full_run",
 	}
 	if err := intake.CheckFrameworkRunProof(intent, runProof); err != nil {
 		addProofRowResult(byRow, scenario.RowID, proofRowResult{detail: err.Error()})
@@ -696,6 +697,9 @@ func proofModelAnswers(spec *designmodels.WorkflowSpec, scenarioID string) []any
 			continue
 		}
 		answer := map[string]any{"text": "Summary of " + ProofSampleNewsTitle}
+		if isModelBlock && node.Out.Schema == "" {
+			answer["json"] = map[string]any{"text": answer["text"]}
+		}
 		if node.Out.Schema != "" {
 			if schema, found := spec.Schemas[node.Out.Schema]; found && schema.Type == "object" {
 				answer["json"] = proofSampleValue(schema, node.ID, scenarioID == "empty_input")
