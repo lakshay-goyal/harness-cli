@@ -173,6 +173,12 @@ func (service *phaseService) BlockPhase(phase sharedmodels.ProjectPhase, reason 
 	return service.saveState(state, now)
 }
 
+// CancelPhase saves the same as BlockPhase: the phase can start again and the user sees the reason. Only the events
+// tell the two apart (NewEventEmittingPhaseService).
+func (service *phaseService) CancelPhase(phase sharedmodels.ProjectPhase, reason string) error {
+	return service.BlockPhase(phase, reason)
+}
+
 // AddBuildCost adds the cost of one model call (or other build work) to the project total. One estimate makes the total
 // an estimate.
 func (service *phaseService) AddBuildCost(costUSD float64, isEstimate bool) error {
@@ -213,6 +219,23 @@ func (service *phaseService) AddUnknownCostTokens(tokens int) error {
 	state.UnknownCostTokens += tokens
 	state.UnknownCostRuns++
 	state.HasUnknownCost = true
+	return service.saveState(state, service.currentTime())
+}
+
+// AddCodexUsage counts one Codex call and its tokens. The costs stay as they are, because Codex has no price.
+func (service *phaseService) AddCodexUsage(tokens int) error {
+	// 1. The count must be 0 or more.
+	if err := guardValidTokenCount(tokens); err != nil {
+		return err
+	}
+
+	// 2. Load the project and save the new totals.
+	state, err := service.loadExistingState()
+	if err != nil {
+		return err
+	}
+	state.CodexCalls++
+	state.CodexTokens += tokens
 	return service.saveState(state, service.currentTime())
 }
 

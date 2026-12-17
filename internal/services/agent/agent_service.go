@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters/openrouteradapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/agentmodels"
@@ -129,8 +130,13 @@ func addCallToSessionUsage(session *types.Session, callUsage types.ChatUsage) {
 	session.Usage.HasUnknownCost = session.Usage.HasUnknownCost || callUsage.CostIsUnknown
 }
 
-// configuredPrompter wraps the prompter so every stage question and answer is recorded in .forge/config.json.
+// configuredPrompter wraps the prompter so the time every question waits for the person is in the events, and every
+// stage question and answer is recorded in .forge/config.json.
 func (service *AgentServiceImpl) configuredPrompter(prompter types.Prompter) types.Prompter {
+	if service.dependencies.EventSink != nil {
+		prompter = prompteradapters.NewWaitingEventPrompter(prompter, service.dependencies.EventSink,
+			service.dependencies.EventRunID, service.dependencies.CurrentTime)
+	}
 	return shared.NewConfigPrompter(prompter, service.dependencies.ConfigService, service.dependencies.Logger)
 }
 

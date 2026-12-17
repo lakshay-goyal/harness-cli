@@ -177,6 +177,17 @@ func (phase *claimRecheckFakePhaseService) AddUnknownCostTokens(int) error {
 	return errors.New("claim re-check never adds unknown cost tokens")
 }
 
+// AddCodexUsage is the same for one Codex call.
+func (phase *claimRecheckFakePhaseService) AddCodexUsage(int) error {
+	phase.forbiddenCalls = append(phase.forbiddenCalls, "AddCodexUsage")
+	return errors.New("claim re-check never adds codex usage")
+}
+
+// CancelPhase is the same as BlockPhase: both stop the phase with a reason.
+func (phase *claimRecheckFakePhaseService) CancelPhase(phaseToCancel sharedmodels.ProjectPhase, reason string) error {
+	return phase.BlockPhase(phaseToCancel, reason)
+}
+
 // recordEvent adds one step to the shared ordering list when there is one.
 func (phase *claimRecheckFakePhaseService) recordEvent(event string) {
 	if phase.events != nil {

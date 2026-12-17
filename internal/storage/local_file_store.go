@@ -1,12 +1,14 @@
 package storage
 
 import (
+	"bytes"
 	"crypto/rand"
 	"errors"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -20,6 +22,9 @@ const (
 	// TemporaryFilePrefix starts the name of WriteFile's temporary file.
 	TemporaryFilePrefix = ".write-"
 )
+
+// lastLineBlockSize is how many bytes ReadLastLine reads at once. Most lines of the event log fit in one block.
+const lastLineBlockSize = int64(16 * 1024)
 
 // LocalFileStore keeps files on the real disk inside rootDirectory.
 type LocalFileStore struct {
@@ -168,6 +173,41 @@ func (store *LocalFileStore) AppendFile(relativePath string, data []byte) error 
 	}
 
 	return file.Close()
+}
+
+// ReadLastLine reads the file backwards, one block at a time, until it has the whole last line. So the log of a long
+// project costs no more than the log of a short one.
+func (store *LocalFileStore) ReadLastLine(relativePath string) ([]byte, error) {
+	file, err := os.Open(store.fullPath(relativePath))
+	if err != nil {
+		return nil, err
+	}
+	lastLine, readError := readLastLineOf(file)
+	return lastLine, errors.Join(readError, file.Close())
+}
+
+// readLastLineOf returns the last line of an open file.
+func readLastLineOf(file *os.File) ([]byte, error) {
+	fileInfo, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	endOfFile := []byte{} // what was read so far: the end of the file
+	blockStart := fileInfo.Size()
+	for blockStart > 0 {
+		blockSize := min(lastLineBlockSize, blockStart)
+		blockStart -= blockSize
+		block := make([]byte, blockSize)
+		if _, err := file.ReadAt(block, blockStart); err != nil {
+			return nil, err
+		}
+		endOfFile = slices.Concat(block, endOfFile)
+		// The line is complete once the line break in front of it was read too.
+		if bytes.ContainsRune(bytes.TrimSuffix(endOfFile, []byte{lineBreak}), lineBreak) {
+			break
+		}
+	}
+	return lastLineOf(endOfFile), nil
 }
 
 // ListFiles returns the files directly inside a folder as root-relative paths, sorted.

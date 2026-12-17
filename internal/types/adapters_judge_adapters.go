@@ -18,6 +18,8 @@ type JudgeRequest struct {
 	MaterialsJSON    json.RawMessage `json:"materials"`
 	OutputSchemaJSON json.RawMessage `json:"output_schema,omitempty"`
 	Model            string          `json:"model"`
+	// Role says what the call is for, such as "quote_verifier". It is only for the model_call event: no judge ever sees it.
+	Role string `json:"-"`
 }
 
 // JudgeResult is the verdict and which model family gave it.
@@ -27,3 +29,15 @@ type JudgeResult struct {
 	FellBack    bool            `json:"fell_back"`
 	Usage       Usage           `json:"usage"`
 }
+
+// What a judge or helper call is for: the role of its model_call event.
+const (
+	ModelRoleUsePolicy      = "use_policy"
+	ModelRoleQuoteVerifier  = "quote_verifier"
+	ModelRoleSpecReview     = "spec_review"
+	ModelRoleEvalSet        = "eval_set_generator"
+	ModelRoleLLMEval        = "llm_eval"
+	ModelRoleTrajectoryEval = "trajectory_eval"
+	ModelRoleHolisticJudge  = "holistic_judge"
+	ModelRoleMonitor        = "monitor"
+)

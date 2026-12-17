@@ -49,6 +49,8 @@ type SessionModel struct {
 	runningTool   *types.ToolCall
 	subEvents     []string
 	Usage         types.SessionUsage
+	codexCalls    int // Codex calls of the phases this conversation ran
+	codexTokens   int
 
 	Question   *questionPanel
 	LoginInput *textinput.Model
@@ -169,6 +171,9 @@ func (model *SessionModel) routeAgentMessage(message tea.Msg) tea.Cmd {
 		model.handleToolFinished(typed.Call, typed.Result)
 	case types.SubEventMessage:
 		model.addSubEvent(typed.Line)
+	case types.CodexCallMessage:
+		model.codexCalls++
+		model.codexTokens += typed.Tokens
 	case types.QuestionMessage:
 		model.commitStreams()
 		model.Question = newQuestionPanel(typed.Question, typed.Reply, model.width)

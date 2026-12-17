@@ -115,7 +115,7 @@ func TestPhaseServiceEmitsFinishedWithResultCancelledWhenTheReasonIsACancel(t *t
 	decorated, _, sink, _ := newPhaseEventsFixture()
 	_ = decorated.StartPhase(sharedmodels.PhaseResearch)
 
-	err := decorated.BlockPhase(sharedmodels.PhaseResearch, "research run cancelled by the user")
+	err := decorated.CancelPhase(sharedmodels.PhaseResearch, "research run cancelled by the user")
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)

@@ -269,6 +269,7 @@ func (service *trajectoryEvalService) judgeSegmentWithRetry(ctx context.Context,
 			RubricText:       string(assets.SubgoalAttributionRubricMarkdown),
 			MaterialsJSON:    materialsJSON,
 			OutputSchemaJSON: assets.TrajectoryVerdictSchemaJSON,
+			Role:             types.ModelRoleTrajectoryEval,
 		}
 		result, judgeError := service.judge.Judge(ctx, request)
 		if judgeError != nil {
