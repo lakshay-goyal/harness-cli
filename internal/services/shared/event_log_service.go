@@ -62,18 +62,6 @@ func NewEventLogService(
 	sessionRepository types.SessionRepository,
 	buildCostRecorder types.BuildCostRecorder,
 	redactor types.EventRedactor,
-	logger *slog.Logger,
-	currentTime func() time.Time,
-) types.EventLogService {
-	return NewEventLogServiceWithTexts(eventRepository, sessionRepository, buildCostRecorder, redactor, nil, logger, currentTime)
-}
-
-// NewEventLogServiceWithTexts is NewEventLogService plus the repository that saves the full text of a long event.
-func NewEventLogServiceWithTexts(
-	eventRepository types.EventRepository,
-	sessionRepository types.SessionRepository,
-	buildCostRecorder types.BuildCostRecorder,
-	redactor types.EventRedactor,
 	eventTextRepository types.EventTextRepository,
 	logger *slog.Logger,
 	currentTime func() time.Time,
@@ -296,10 +284,13 @@ func (service *eventLogService) recordFinishedRun(runID string, finishedRun type
 
 // logRunTimeSplit reads the run's events and logs its working and waiting milliseconds separately.
 func (service *eventLogService) logRunTimeSplit(runID string) {
-	events, _, err := service.eventRepository.ListReadableEvents()
+	events, skippedLines, err := service.eventRepository.ListReadableEvents()
 	if err != nil {
 		service.logger.Warn("could not read the event log for the run time", "run_id", runID, "error", err)
 		return
+	}
+	if skippedLines > 0 {
+		service.logger.Info("the event log has lines that cannot be read", "skipped_lines", skippedLines)
 	}
 	split := SplitRunTime(events, runID)
 	service.logger.Info("run time split", "run_id", runID, "working_ms", split.WorkingMS, "waiting_ms", split.WaitingMS)

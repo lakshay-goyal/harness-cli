@@ -17,7 +17,7 @@ import (
 // newEventLogServiceWithRecorder builds the real service with a recorder the test can read.
 func newEventLogServiceWithRecorder(fileStore types.FileStore, recorder types.BuildCostRecorder) types.EventLogService {
 	return shared.NewEventLogService(sharedrepositories.NewEventRepository(fileStore), sharedrepositories.NewSessionRepository(fileStore),
-		recorder, shared.NewPassThroughEventRedactor(), testutil.DiscardLogger(), testutil.FixedClock())
+		recorder, shared.NewPassThroughEventRedactor(), sharedrepositories.NewEventTextRepository(fileStore), testutil.DiscardLogger(), testutil.FixedClock())
 }
 
 // Feature 012 slice 2 (D91 point 3): the event log counts the tokens of every Codex call, and only of those.

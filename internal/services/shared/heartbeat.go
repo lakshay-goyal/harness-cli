@@ -85,6 +85,8 @@ func (heartbeat *heartbeat) NoteEvent(event types.Event) {
 		if json.Unmarshal(event.Data, &started) == nil && strings.TrimSpace(started.Phase) != "" {
 			heartbeat.label = started.Phase
 		}
+	case eventadapters.EventTypePhaseFinished:
+		heartbeat.label = defaultHeartbeatLabel
 	}
 	now := heartbeat.now()
 	heartbeat.lastActivity = now

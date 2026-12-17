@@ -236,9 +236,13 @@ func (model *SessionModel) noteAgentEvent(event types.Event) {
 	switch event.Type {
 	case eventadapters.EventTypePhaseStarted:
 		var started types.PhaseStartedData
-		if json.Unmarshal(event.Data, &started) == nil {
+		if json.Unmarshal(event.Data, &started) == nil && started.Phase != "" {
 			model.phase = started.Phase
+			model.label = started.Phase
 		}
+	case eventadapters.EventTypePhaseFinished:
+		model.phase = ""
+		model.label = ""
 	case eventadapters.EventTypeProgress:
 		var progress types.ProgressData
 		if json.Unmarshal(event.Data, &progress) == nil && progress.Label != "" {

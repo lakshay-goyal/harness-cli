@@ -94,7 +94,7 @@ func newGapsDecideCommand(gapService types.GapService) *cobra.Command {
 // path), else the terminal prompter.
 func chooseGapsPrompter(command *cobra.Command, answersPath string) (types.Prompter, error) {
 	if !command.Flags().Changed(gapsAnswersFlag) {
-		return sharedcommands.NewTerminalPrompterWithContext(command.Context(), command.InOrStdin(), command.OutOrStdout()), nil
+		return sharedcommands.NewTerminalPrompter(command.Context(), command.InOrStdin(), command.OutOrStdout()), nil
 	}
 	answerFilePrompter, err := prompteradapters.NewAnswerFilePrompter(answersPath)
 	if err != nil {
