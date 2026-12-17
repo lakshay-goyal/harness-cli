@@ -20,8 +20,11 @@
   imports CrewAI; the build product environment also sets it to `exports/crewai/.crewai`. The old test that kept a
   user-set folder outside the project was updated to the D87 rule.
 - D101: the `--check` readiness path stays free: it uses `importlib.util.find_spec` and `importlib.metadata.version`
-  without importing CrewAI, and proof checks availability before importing. The product environment check remains the
-  short isolated start with network refused. Missing CrewAI reports "not done: CrewAI is not installed" and never
+  without importing CrewAI, and proof checks availability before importing. The product environment check for a
+  CrewAI project's own `.venv` is free too: it reads `.dist-info` metadata, module files, unconditional `Requires-Dist`
+  entries and late-package `RECORD` files instead of starting Python on every run or deploy. Missing or broken packages
+  still give the same "not installed", "cannot be imported", wrong-version and late-package reasons; a notice-only
+  package stays a warning for a deployed product. Missing CrewAI reports "not done: CrewAI is not installed" and never
   passed; the Go proof demo test skips with that wording when the package is absent in this environment.
 - Proof: the Python `--proof` line reports `framework_steps`, `agents` and `tokens`. The Go proof runner checks the
   printed framework on every scenario, requires `framework_steps > 0` on the full run (empty input and a failed
@@ -35,9 +38,16 @@
 - Documentation: `docs/glossary.md` defines CrewAI agent step, CrewAI crew, CrewAI storage folder and used tokens;
   `internal/assets/frameworks/crewai.md` reflects direct build, named agents/tasks, crew boundaries and tokens.
 
-## Open problem outside this slice
+## Validation fix round
 
-- `forge verify` for a directly built Python-family product still runs the TypeScript L1/L2 test harness. The
-  CrewAI direct build makes existing e2e `TestUpdateCanaryRunsTheNewExportedCode` reach that gap: build and its
-  shared-case runs pass, but verify blocks at L1/L2 because no TypeScript product exists and Python edge tests are
-  not implemented yet. L1/L2 Python verification is a slice 17 follow-up, not part of slice 20's behaviour 1-5.
+- Direct Python/CrewAI verify now uses the real Python product tests: L1 runs `main.py --test-node <id>` for every
+  tested node and reads its JSON result; L2 writes an edge case into the product and runs `main.py --edge-test` with
+  the same schema checks, seeded samples and producer-to-consumer flow as the TypeScript harness. Node is never asked.
+- `agent.task` tools now import `BaseTool` from `crewai.tools` (the 1.15.52 location) so real `crewai.Agent` accepts
+  them. Block AI tasks enforce their fixed JSON Schema through `expected_output` and the task description, and a JSON
+  block answer is unwrapped into the block's `text`; a mocked probe against real `crewai==1.15.52` passed.
+- Proof checks every expected AI step occurrence, not unique role strings, so two steps sharing one role still need
+  two agent runs. The design test now runs the demo news-email intent through the design service for CrewAI.
+- Update shadow runs for Python products use the live environment when present, or the candidate environment when
+  the live one was moved outside; a forced Python is the fallback simulation program. The live-install hold fixture
+  sits in `.crewai`, which update workspaces never copy, so candidate builds are not blocked by it.

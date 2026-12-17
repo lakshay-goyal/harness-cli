@@ -216,6 +216,63 @@ def test_agent_task_block_builds_an_agent_with_the_listed_tools(tmp_path, monkey
     assert span["output"] == {"text": "Found three stories."}
 
 
+def test_agent_task_tools_use_crewai_tools_base_tool(tmp_path, monkeypatch):
+    orchestrator = load_orchestrator("crewai")
+
+    class BaseTool:
+        def __init__(self, name, description):
+            self.name = name
+            self.description = description
+
+    class Agent:
+        def __init__(self, **settings):
+            for tool in settings.get("tools", []):
+                assert isinstance(tool, BaseTool), "CrewAI Agent only accepts BaseTool instances"
+            self.__dict__.update(settings)
+
+    class FakeWithTools(FakeCrewAi):
+        tools = types.SimpleNamespace(BaseTool=BaseTool)
+
+        def Agent(self, **settings):
+            agent = Agent(**settings)
+            self.agents.append(agent)
+            return agent
+
+    fake = FakeWithTools(outputs=['{"text": "Found three stories."}'])
+    monkeypatch.setattr(orchestrator, "framework_available", lambda: True)
+    monkeypatch.setattr(orchestrator, "_import_crewai", lambda: fake)
+    settings = {"prompt": "Find today's news.", "tools": ["web_search", "http_read"], "step_cap": 5}
+    task = node("research", "agent", block="agent.task", settings=settings, inputs={})
+    project, state = project_for(tmp_path, [node("start", "trigger"), task], [["start", "research"]],
+                                 {"bodies": {"research": block_body("agent.task", settings)}})
+
+    summary = run_project(project, state, orchestrator)
+
+    assert summary["status"] == "succeeded"
+    assert [tool.name for tool in fake.agents[0].tools] == ["web_search", "http_read"]
+    assert all(isinstance(tool, BaseTool) for tool in fake.agents[0].tools)
+
+
+def test_block_tasks_enforce_their_output_schema(tmp_path, monkeypatch):
+    orchestrator = load_orchestrator("crewai")
+    fake = FakeCrewAi(outputs=['{"text": "A written summary"}'])
+    monkeypatch.setattr(orchestrator, "framework_available", lambda: True)
+    monkeypatch.setattr(orchestrator, "_import_crewai", lambda: fake)
+    settings = {"prompt": "Summarise the news."}
+    project, state = project_for(tmp_path, [node("start", "trigger"), ai_node("write", "Summarise the news.", inputs={})],
+                                 [["start", "write"]], {"bodies": {"write": block_body("text.write", settings)}})
+
+    summary = run_project(project, state, orchestrator)
+
+    assert summary["status"] == "succeeded"
+    task_settings = fake.tasks[0].settings
+    assert task_settings["expected_output"] == orchestrator._JSON_EXPECTED_OUTPUT
+    assert "Answer with one JSON object only" in task_settings["description"]
+    assert '"text"' in task_settings["description"]
+    span = {item["node_id"]: item for item in read_trace(state, RUN_ID)}["write"]
+    assert span["output"] == {"text": "A written summary"}
+
+
 def test_approval_ask_block_works_in_crewai(tmp_path, monkeypatch):
     orchestrator = load_orchestrator("crewai")
     monkeypatch.setattr(orchestrator, "framework_available", lambda: True)

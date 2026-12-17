@@ -40,10 +40,12 @@ func NodeTestFilePath(nodeID string) string {
 
 // L1RunnerServiceImpl is the default L1RunnerService implementation.
 type L1RunnerServiceImpl struct {
-	specService    types.SpecService
-	TestFileRunner *NodeTestFileRunner
-	Settings       types.L1RunnerSettings
-	logger         *slog.Logger
+	specService        types.SpecService
+	TestFileRunner     *NodeTestFileRunner
+	pythonRunner       types.NodeRunner
+	environmentChecker types.ProductEnvironmentChecker
+	Settings           types.L1RunnerSettings
+	logger             *slog.Logger
 }
 
 // NewL1RunnerService builds the L1 runner.
@@ -53,11 +55,25 @@ func NewL1RunnerService(
 	settings types.L1RunnerSettings,
 	logger *slog.Logger,
 ) types.L1RunnerService {
+	return NewL1RunnerServiceWithPython(specService, testFileRunner, nil, nil, settings, logger)
+}
+
+// NewL1RunnerServiceWithPython builds the L1 runner for TypeScript and directly built Python products.
+func NewL1RunnerServiceWithPython(
+	specService types.SpecService,
+	testFileRunner *NodeTestFileRunner,
+	pythonRunner types.NodeRunner,
+	environmentChecker types.ProductEnvironmentChecker,
+	settings types.L1RunnerSettings,
+	logger *slog.Logger,
+) types.L1RunnerService {
 	return &L1RunnerServiceImpl{
-		specService:    specService,
-		TestFileRunner: testFileRunner,
-		Settings:       settings,
-		logger:         logger,
+		specService:        specService,
+		TestFileRunner:     testFileRunner,
+		pythonRunner:       pythonRunner,
+		environmentChecker: environmentChecker,
+		Settings:           settings,
+		logger:             logger,
 	}
 }
 
@@ -81,6 +97,17 @@ func (service *L1RunnerServiceImpl) RunNodeTests(ctx context.Context, nodeIDs []
 	}
 	if len(selectedNodes) == 0 {
 		return service.buildLayerWithoutNodes(), nil
+	}
+
+	// 3b. A directly built Python product runs its own node tests, never the TypeScript test files.
+	program, programError := shared.ProductProgramFor(spec.Target)
+	if programError == nil && program.Runtime == shared.RuntimePython && service.pythonRunner != nil && service.environmentChecker != nil {
+		layer, err := service.runPythonNodeTests(ctx, program, selectedNodes)
+		if err != nil {
+			return verifymodels.LayerResult{}, err
+		}
+		service.logLayerFinished(layer)
+		return layer, nil
 	}
 
 	// 4. Ask node for its version once. When node is missing, every node is error_infra.

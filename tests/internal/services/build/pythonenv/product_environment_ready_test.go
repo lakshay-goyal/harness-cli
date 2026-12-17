@@ -85,6 +85,22 @@ func newReadyFixture(t *testing.T, product readyProduct, install readyInstall, r
 			t.Fatal(err)
 		}
 	}
+	packagesPrefix := exportDirectory + ".venv/packages"
+	writeInstalledPackageFiles(fixture.projectStore, packagesPrefix, packageLinesOf(product.packages))
+	switch install.name {
+	case "package missing":
+		removePackageFile(t, fixture.projectStore, packagesPrefix+"/pydantic-2.0.0.dist-info/METADATA")
+		removePackageFile(t, fixture.projectStore, packagesPrefix+"/pydantic/__init__.py")
+	case "package folder deleted":
+		removePackageFile(t, fixture.projectStore, packagesPrefix+"/mcp/__init__.py")
+		removePackageFile(t, fixture.projectStore, packagesPrefix+"/mcp/client/__init__.py")
+		removePackageFile(t, fixture.projectStore, packagesPrefix+"/mcp/client/stdio.py")
+	case "wrong version":
+		removePackageFile(t, fixture.projectStore, packagesPrefix+"/mcp-1.30.0.dist-info/METADATA")
+		if err := fixture.projectStore.WriteFile(packagesPrefix+"/mcp-1.0.0.dist-info/METADATA", []byte("Metadata-Version: 2.1\nName: mcp\nVersion: 1.0.0\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
 	configService := shared.NewProjectConfigService(sharedrepositories.NewProjectConfigRepository(fixture.forgeStore), testutil.DiscardLogger(), testutil.FixedClock())
 	if recordedAnswer != "" {
 		decision := sharedmodels.ConfigDecision{ID: "python_environment." + product.framework, Question: "Install?", Values: []string{recordedAnswer}}
@@ -126,6 +142,14 @@ func TestCheckProductEnvironmentGivesOneAnswerForEveryState(t *testing.T) {
 						environment, err := service.CheckProductEnvironment(context.Background(), types.ProductEnvironmentRequest{Framework: product.framework})
 
 						fixture.requireNothingChanged(t)
+						if product.framework == "crewai" {
+							for _, request := range fixture.runner.Requests {
+								command := strings.Join(request.Command, " ")
+								if !strings.HasSuffix(command, " --version") {
+									t.Errorf("ran %q, want no Python started for a CrewAI readiness check", command)
+								}
+							}
+						}
 						requireReadyAnswer(t, product, install, recordedAnswer, forced, environment, err)
 					})
 				}
@@ -184,27 +208,22 @@ func TestCheckProductEnvironmentChecksTheDeployedPython(t *testing.T) {
 	}
 }
 
-// The short start sends nothing and writes nothing into the home folder: no API key, no telemetry, and CrewAI's own
-// files go into the project (D85, D87).
-func TestCheckProductEnvironmentStartsThePythonQuietly(t *testing.T) {
-	fixture, _ := newReadyFixture(t, readyProducts[0], readyInstalls[0], "yes", readyForcedPythons[2])
-	service := build.NewProductEnvironmentService(types.ProductEnvironmentDependencies{
+// D101: the CrewAI readiness check reads the installed package files and never starts Python on a run or deploy.
+func TestCheckProductEnvironmentDoesNotStartTheCrewAIPython(t *testing.T) {
+	fixture, service := newReadyFixture(t, readyProducts[0], readyInstalls[0], "yes", readyForcedPythons[2])
+	service = build.NewProductEnvironmentService(types.ProductEnvironmentDependencies{
 		PythonFinder: fixture.finder, ProcessRunner: fixture.runner, ProjectStore: fixture.projectStore,
 		Config:      shared.NewProjectConfigService(sharedrepositories.NewProjectConfigRepository(fixture.forgeStore), testutil.DiscardLogger(), testutil.FixedClock()),
 		Environment: []string{"HOME=/home/me", "PYTHONPATH=/elsewhere"},
 	})
 
-	if _, err := service.CheckProductEnvironment(context.Background(), types.ProductEnvironmentRequest{Framework: "crewai"}); err != nil {
-		t.Fatal(err)
-	}
+	environment, err := service.CheckProductEnvironment(context.Background(), types.ProductEnvironmentRequest{Framework: "crewai"})
 
-	start := fixture.runner.Requests[len(fixture.runner.Requests)-1]
-	environment := strings.Join(start.Env, "\n")
-	if !strings.Contains(environment, "CREWAI_DISABLE_TELEMETRY=true") || !strings.Contains(environment, "exports/crewai/.crewai") || strings.Contains(environment, "PYTHONPATH") {
-		t.Errorf("environment = %q, want no telemetry, storage in the project and no PYTHONPATH", environment)
+	if err != nil || environment.Status != types.ProductEnvironmentReady {
+		t.Fatalf("environment = %+v, err = %v; want ready", environment, err)
 	}
-	if strings.Join(start.Command[4:], " ") != "crewai==1.15.52:crewai mcp==1.30.0:mcp.client.stdio --late=openai" {
-		t.Errorf("packages = %q, want each pinned version and its module, and what the AI step loads late", start.Command[4:])
+	if len(fixture.runner.Requests) != 0 {
+		t.Errorf("ran %q, want no Python started for a ready CrewAI environment", fixture.runner.CommandLines())
 	}
 }
 

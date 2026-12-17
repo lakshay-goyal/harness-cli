@@ -297,20 +297,18 @@ func judgeCrewAIProof(spec *designmodels.WorkflowSpec, scenario ProofScenario, o
 	if len(expectedRoles) == 0 {
 		return true, ""
 	}
-	ranRoles := map[string]bool{}
+	// Each AI step has one agent, so a role used by two steps needs two runs; counting keeps that check.
+	ranCounts := map[string]int{}
 	for _, role := range outcome.Agents {
-		ranRoles[role] = true
+		ranCounts[role]++
 	}
 	missing := []string{}
-	seen := map[string]bool{}
 	for _, role := range expectedRoles {
-		if seen[role] {
+		if ranCounts[role] > 0 {
+			ranCounts[role]--
 			continue
 		}
-		seen[role] = true
-		if !ranRoles[role] {
-			missing = append(missing, role)
-		}
+		missing = append(missing, role)
 	}
 	if len(missing) > 0 {
 		return false, "expected agents did not run: " + strings.Join(missing, ", ")

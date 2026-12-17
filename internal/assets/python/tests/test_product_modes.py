@@ -228,3 +228,55 @@ def test_proof_routes_through_the_shared_run_once_seam(tmp_path, monkeypatch):
     kwargs = calls[0]
     for key in ("clock", "llm_client", "connectors_registry", "effect_gate_factory", "fetch_text", "decide_approval"):
         assert kwargs.get(key) is not None, key
+
+
+def write_edge_case(path, from_id="shape", to_id="consume", samples=3):
+    path.write_text(json.dumps({
+        "schema_version": 1, "from": from_id, "to": to_id, "samples": samples,
+        "nodes": {
+            from_id: {"kind": "transform", "out_schema": "Shape", "inputs": []},
+            to_id: {"kind": "transform", "inputs": [{"input": "value", "producer": from_id, "path": ["value"]}]},
+        },
+        "schemas": {"Shape": {"type": "object", "required": ["value"], "properties": {"value": {"type": "string", "minLength": 1}}}},
+    }), encoding="utf-8")
+
+
+def test_edge_test_runs_producer_and_consumer_on_every_sample(tmp_path):
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    producer = "def body(inputs, context):\n    return {'value': 'made-' + str(len(inputs))}\n"
+    consumer = "def body(inputs, context):\n    if not inputs.get('value','').startswith('made-'):\n        raise ValueError('bad input')\n    return {'seen': inputs['value']}\n"
+    nodes = [node("shape", "transform", inputs={}), node("consume", "transform", inputs={"value": {"node": "shape", "field": "value"}})]
+    write_project(project, "python", nodes, [["shape", "consume"]], bodies={"shape": producer, "consume": consumer})
+    case_path = tmp_path / "edge.json"
+    write_edge_case(case_path)
+
+    result = run_main(project, "--edge-test", str(case_path))
+
+    assert result.returncode == 0, result.stderr
+    line = json.loads(result.stdout.strip().splitlines()[-1])
+    assert line["edge"] == "ok" and line["samples"] == 3
+
+
+def test_edge_test_reports_a_producer_that_violates_its_schema(tmp_path):
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    nodes = [node("shape", "transform", inputs={}), node("consume", "transform", inputs={"value": {"node": "shape", "field": "value"}})]
+    bodies = {"shape": "def body(inputs, context):\n    return {'value': 7}\n", "consume": "def body(inputs, context):\n    return {}\n"}
+    write_project(project, "python", nodes, [["shape", "consume"]], bodies=bodies)
+    case_path = tmp_path / "edge.json"
+    write_edge_case(case_path)
+
+    result = run_main(project, "--edge-test", str(case_path))
+
+    assert result.returncode == 1
+    line = json.loads(result.stdout.strip().splitlines()[-1])
+    assert line["edge"] == "failed" and "does not match Shape" in line["failure"]
+
+
+def test_edge_test_without_a_case_exits_two_with_usage(tmp_path):
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    write_project(project, "python", [node("shape", "transform")], [])
+    result = run_main(project, "--edge-test")
+    assert result.returncode == 2 and result.stderr.startswith("usage: python3 main.py")

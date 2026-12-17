@@ -71,11 +71,11 @@ func TestTheCheckAsksForWhatTheWorkflowNeeds(t *testing.T) {
 		want           string
 	}{
 		{name: "deployed outside, only the notice", spec: designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{codeNode}, OnError: notifiesSlack}, deployedPython: needsTestOutsidePython, want: "crewai:crewai --notice=mcp:mcp.client.stdio"},
-		{name: "deployed inside, only the notice", spec: designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{codeNode}, OnError: notifiesSlack}, deployedPython: ownPython, want: "crewai==1.15.52:crewai --notice=mcp==1.30.0:mcp.client.stdio"},
 		{name: "deployed, nothing uses it", spec: designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{codeNode}}, deployedPython: needsTestOutsidePython, want: "crewai:crewai"},
 		{name: "deployed, a step uses it", spec: designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{connectorNode}, OnError: notifiesSlack}, deployedPython: needsTestOutsidePython, want: "crewai:crewai mcp:mcp.client.stdio"},
-		{name: "new deploy, only the notice", spec: designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{codeNode}, OnError: notifiesSlack}, want: "crewai==1.15.52:crewai mcp==1.30.0:mcp.client.stdio"},
-		{name: "AI step", spec: designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{modelNode, connectorNode}}, want: "crewai==1.15.52:crewai mcp==1.30.0:mcp.client.stdio --late=openai"},
+		{name: "deployed inside, only the notice", spec: designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{codeNode}, OnError: notifiesSlack}, deployedPython: ownPython},
+		{name: "new deploy, only the notice", spec: designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{codeNode}, OnError: notifiesSlack}},
+		{name: "AI step", spec: designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{modelNode, connectorNode}}},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture, service := newNeedsFixture(t, &testCase.spec)
@@ -84,6 +84,12 @@ func TestTheCheckAsksForWhatTheWorkflowNeeds(t *testing.T) {
 
 			if err != nil || environment.Status != types.ProductEnvironmentReady {
 				t.Fatalf("environment = %+v, err = %v; want ready", environment, err)
+			}
+			if testCase.want == "" {
+				if len(fixture.runner.Requests) != 0 {
+					t.Errorf("ran %q, want no Python started for the project's own CrewAI environment", fixture.runner.CommandLines())
+				}
+				return
 			}
 			if asked := strings.Join(fixture.runner.Requests[len(fixture.runner.Requests)-1].Command[4:], " "); asked != testCase.want {
 				t.Errorf("asked for %q, want %q", asked, testCase.want)

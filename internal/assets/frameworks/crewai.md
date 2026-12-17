@@ -10,7 +10,8 @@
 - An approval, a check or a send ends the crew; the next AI step starts a new crew.
 - Delegation between agents is off by default (it adds cost and loops).
 - External writes stay in the workflow engine, never in an agent's tools.
-- The readiness check never calls a model; a missing package says "not done", never passed.
+- The readiness check never calls a model and does not start Python for a ready project environment; it reads the
+  installed package metadata and files. A missing package says "not done", never passed.
 
 ## Step mapping
 - Each AI step becomes a named agent (role, goal, backstory from the step or the block default, such as "News editor") with one task, expected output and output schema.

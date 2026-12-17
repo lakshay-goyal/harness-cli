@@ -328,7 +328,7 @@ func (service *productEnvironmentService) checkEnvironment(ctx context.Context, 
 	if reason != "" {
 		return service.notReady(run, reason)
 	}
-	start, err := service.startEnvironment(ctx, run)
+	start, err := service.checkCrewAIEnvironmentResult(ctx, run)
 	if err != nil {
 		return types.ProductEnvironment{}, err
 	}

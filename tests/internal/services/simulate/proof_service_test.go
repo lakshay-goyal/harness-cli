@@ -247,7 +247,9 @@ func TestProofRejectsAWrongFrameworkOrZeroFrameworkSteps(t *testing.T) {
 // T5 (S06-071): a CrewAI product proves its expected agents ran and used tokens are above 0.
 func TestCrewAIProofNeedsExpectedAgentsAndUsedTokens(t *testing.T) {
 	spec := proofTestSpec()
-	spec.Nodes = append(spec.Nodes, designmodels.SpecNode{ID: "write_summary", Kind: designmodels.NodeKindLLM, Block: "text.write"})
+	spec.Nodes = append(spec.Nodes,
+		designmodels.SpecNode{ID: "write_summary", Kind: designmodels.NodeKindLLM, Block: "text.write"},
+		designmodels.SpecNode{ID: "write_again", Kind: designmodels.NodeKindLLM, Block: "text.write"})
 	scenarios := []simulate.ProofScenario{}
 	for _, scenario := range simulate.ProofScenarios() {
 		if scenario.ID == "full_run" {
@@ -260,9 +262,10 @@ func TestCrewAIProofNeedsExpectedAgentsAndUsedTokens(t *testing.T) {
 		wantFail   bool
 		wantDetail string
 	}{
-		{"expected agent and tokens", simulate.ProofOutcome{Status: "succeeded", Framework: "crewai", FrameworkSteps: 1, Agents: []string{"News editor"}, Tokens: 42}, false, ""},
-		{"no expected agent", simulate.ProofOutcome{Status: "succeeded", Framework: "crewai", FrameworkSteps: 1, Agents: []string{"Other"}, Tokens: 42}, true, "expected agents did not run"},
-		{"no tokens", simulate.ProofOutcome{Status: "succeeded", Framework: "crewai", FrameworkSteps: 1, Agents: []string{"News editor"}, Tokens: 0}, true, "no used tokens"},
+		{"expected agents and tokens", simulate.ProofOutcome{Status: "succeeded", Framework: "crewai", FrameworkSteps: 1, Agents: []string{"News editor", "News editor"}, Tokens: 42}, false, ""},
+		{"no expected agent", simulate.ProofOutcome{Status: "succeeded", Framework: "crewai", FrameworkSteps: 1, Agents: []string{"Other", "Other"}, Tokens: 42}, true, "expected agents did not run"},
+		{"no tokens", simulate.ProofOutcome{Status: "succeeded", Framework: "crewai", FrameworkSteps: 1, Agents: []string{"News editor", "News editor"}, Tokens: 0}, true, "no used tokens"},
+		{"same role expected twice, one ran", simulate.ProofOutcome{Status: "succeeded", Framework: "crewai", FrameworkSteps: 1, Agents: []string{"News editor"}, Tokens: 42}, true, "expected agents did not run"},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -272,7 +275,7 @@ func TestCrewAIProofNeedsExpectedAgentsAndUsedTokens(t *testing.T) {
 				outcome.Agents = testCase.outcome.Agents
 				outcome.Tokens = testCase.outcome.Tokens
 				for index := range outcome.Runs {
-					outcome.Runs[index].NodesRun = 3
+					outcome.Runs[index].NodesRun = 4
 				}
 				return outcome, nil
 			}}

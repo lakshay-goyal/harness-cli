@@ -122,7 +122,8 @@ func pythonBuildScript(t *testing.T) string {
 }
 
 // pythonHoldInstallFile in exports/<framework> keeps a fake install busy, so a test can look at the product meanwhile.
-const pythonHoldInstallFile = "hold-install"
+// It sits inside .crewai, which update workspaces do not copy, so only the live install waits on it.
+const pythonHoldInstallFile = ".crewai/hold-install"
 
 // pythonFakeInstaller puts a python3.12 on a new PATH folder that makes a "virtual environment" without a network: its
 // `pip install` copies empty packages with the pinned versions into .venv/packages, where a test can break them. It waits
