@@ -100,10 +100,7 @@ func (toolbox *Toolbox) Run(ctx context.Context, call types.ToolCall, prompter t
 	if len(arguments) == 0 {
 		arguments = json.RawMessage("{}")
 	}
-	if err := toolbox.checkFrameworkBeforeStage(ctx, call.Name, prompter); err != nil {
-		return errorToolResult(err)
-	}
-	output, err := tool.handler(ctx, arguments, prompter)
+	output, err := toolbox.checkAndRunTool(ctx, tool, arguments, prompter)
 	if toolbox.dependencies.PhaseRuns != nil {
 		toolbox.dependencies.PhaseRuns.EndRun(ctx, err)
 	}
@@ -112,6 +109,15 @@ func (toolbox *Toolbox) Run(ctx context.Context, call types.ToolCall, prompter t
 		return errorToolResult(err)
 	}
 	return types.ToolResult{Text: encodeToolOutput(output)}
+}
+
+// checkAndRunTool checks the framework and runs the tool. A failed check ends the call like a failed tool does, because
+// signing again may have stopped in the middle with intake still open.
+func (toolbox *Toolbox) checkAndRunTool(ctx context.Context, tool agentTool, arguments json.RawMessage, prompter types.Prompter) (any, error) {
+	if err := toolbox.checkFrameworkBeforeStage(ctx, tool.definition.Function.Name, prompter); err != nil {
+		return nil, err
+	}
+	return tool.handler(ctx, arguments, prompter)
 }
 
 // checkFrameworkBeforeStage asks the person before a stage works for another framework than the one config.json names
