@@ -1,4 +1,4 @@
-"""Which settings keep Forge from listening to the SDK's telemetry (012 S08, D98)."""
+"""Which settings keep Forge from listening to the SDK's telemetry (012 S08, D98, D100)."""
 
 import json
 import os
@@ -12,6 +12,13 @@ from forge_sidecar.telemetry_settings import PolicyPlaces, policy_places_of_syst
 
 # A settings file that sends telemetry to the user's own address.
 WITH_TELEMETRY = json.dumps({"env": {"OTEL_EXPORTER_OTLP_ENDPOINT": "https://telemetry.example"}})
+# What Forge gives a host (openrouteradapters.SidecarEnvironment): its own address and the user's key.
+FORGE_PROVIDER = {
+    "ANTHROPIC_BASE_URL": "https://openrouter.ai/api", "ANTHROPIC_AUTH_TOKEN": "test-key", "ANTHROPIC_API_KEY": "",
+    "CLAUDE_CODE_USE_BEDROCK": "", "CLAUDE_CODE_USE_VERTEX": "",
+}
+# Claude Code's copy of the settings that a server sent.
+SERVER_COPY = "home/.claude/remote-settings.json"
 
 
 @pytest.mark.parametrize(("path", "text"), [
@@ -31,8 +38,9 @@ WITH_TELEMETRY = json.dumps({"env": {"OTEL_EXPORTER_OTLP_ENDPOINT": "https://tel
     pytest.param("managed/managed-settings.d/10-telemetry.json", "{", id="a broken drop-in file"),
     pytest.param("device/com.anthropic.claudecode.plist", "binary", id="a device policy"),
     pytest.param("device/someone/com.anthropic.claudecode.plist", "binary", id="a device policy for one user"),
-    pytest.param("home/.claude/remote-settings.json", "{}", id="settings from a server"),
+    pytest.param("home/.claude/remote-settings.json", "{}", id="settings from a server, without Forge's address and key"),
     pytest.param("home/.claude/state/hybrid-settings.json", "{}", id="settings from a server, the other file"),
+    pytest.param("home/.claude/state/hybrid-settings-custom-oauth.json", "{}", id="settings from a server with a custom login"),
     pytest.param("home/.claude.json", WITH_TELEMETRY, id="the global config"),
     pytest.param("home/.claude-custom-oauth.json", WITH_TELEMETRY, id="the global config of a custom login"),
     pytest.param("home/.claude/.config.json", WITH_TELEMETRY, id="the older global config"),
@@ -63,6 +71,58 @@ def test_settings_without_telemetry_let_forge_listen(tmp_path, path, text):
     assert telemetry_is_unused(settings.environment, settings.places)
 
 
+@pytest.mark.parametrize(("text", "expected"), [
+    pytest.param("{}", True, id="empty"),
+    pytest.param('{"model":"opus","env":{"LANG":"C"}}', True, id="about something else"),
+    pytest.param(WITH_TELEMETRY, False, id="an OTEL variable"),
+    pytest.param('{"env":{"HTTPS_PROXY":"http://proxy.example"}}', False, id="a proxy"),
+    pytest.param('{"otelHeadersHelper":"/bin/headers"}', False, id="a program for telemetry headers"),
+    pytest.param('{"policyHelper":{"path":"/bin/policy"}}', False, id="made by a program"),
+    pytest.param('{"env":{},}', False, id="broken"),
+    pytest.param("[]", False, id="not an object"),
+])
+def test_forge_reads_the_copy_of_a_servers_settings_like_a_managed_file(tmp_path, text, expected):
+    settings = FakeSettings(tmp_path)
+    settings.write(SERVER_COPY, text)
+
+    assert telemetry_is_unused({**settings.environment, **FORGE_PROVIDER}, settings.places) is expected
+
+
+def test_a_copy_of_a_servers_settings_that_is_a_link_to_nothing_cannot_be_read(tmp_path):
+    settings = FakeSettings(tmp_path)
+    (tmp_path / "home/.claude").mkdir(parents=True)
+    (tmp_path / SERVER_COPY).symlink_to(tmp_path / "nothing.json")
+
+    assert not telemetry_is_unused({**settings.environment, **FORGE_PROVIDER}, settings.places)
+
+
+@pytest.mark.parametrize("change", [
+    {"ANTHROPIC_BASE_URL": ""}, {"ANTHROPIC_BASE_URL": "https://api.anthropic.com"}, {"ANTHROPIC_AUTH_TOKEN": ""},
+    {"ANTHROPIC_API_KEY": "another-key"}, {"CLAUDE_CODE_USE_BEDROCK": "1"},
+])
+def test_next_to_a_servers_settings_the_child_process_must_have_forges_own_address_and_key(tmp_path, change):
+    settings = FakeSettings(tmp_path)
+    settings.write(SERVER_COPY, "{}")
+
+    assert not telemetry_is_unused({**settings.environment, **FORGE_PROVIDER, **change}, settings.places)
+
+
+@pytest.mark.parametrize(("path", "text"), [
+    ("home/.claude.json", '{"env":{"ANTHROPIC_BASE_URL":"https://api.anthropic.com"}}'),
+    ("home/.claude.json", '{"env":{"ANTHROPIC_API_KEY":"another-key"}}'),
+    ("managed/managed-settings.json", '{"env":{"CLAUDE_CODE_USE_VERTEX":"1"}}'),
+    ("managed/managed-settings.d/10-key.json", '{"apiKeyHelper":"/bin/key"}'),
+])
+def test_next_to_a_servers_settings_no_other_file_may_change_the_address_or_the_key(tmp_path, path, text):
+    settings = FakeSettings(tmp_path)
+    environment = {**settings.environment, **FORGE_PROVIDER}
+    settings.write(path, text)
+    assert telemetry_is_unused(environment, settings.places), "the file alone has no telemetry"
+
+    settings.write(SERVER_COPY, "{}")
+    assert not telemetry_is_unused(environment, settings.places)
+
+
 def test_claude_config_dir_moves_the_files_of_the_user(tmp_path):
     settings = FakeSettings(tmp_path)
     settings.write("other/.claude.json", WITH_TELEMETRY)
@@ -73,18 +133,20 @@ def test_claude_config_dir_moves_the_files_of_the_user(tmp_path):
 
 
 @pytest.mark.skipif(hasattr(os, "geteuid") and os.geteuid() == 0, reason="root can read everything")
-@pytest.mark.parametrize("path", ["managed/managed-settings.json", "managed/managed-settings.d", "managed", "device", "home/.claude.json"])
+@pytest.mark.parametrize("path", ["managed/managed-settings.json", "managed/managed-settings.d", "managed", "device", "home/.claude.json", SERVER_COPY])
 def test_a_file_or_folder_that_cannot_be_read_keeps_forge_from_listening(tmp_path, path):
     settings = FakeSettings(tmp_path)
+    environment = {**settings.environment, **FORGE_PROVIDER}
     settings.write("managed/managed-settings.json", "{}")
     settings.write("home/.claude.json", "{}")
+    settings.write(SERVER_COPY, "{}")
     (tmp_path / "managed/managed-settings.d").mkdir()
     (tmp_path / "device").mkdir()
-    assert telemetry_is_unused(settings.environment, settings.places), "everything can be read"
+    assert telemetry_is_unused(environment, settings.places), "everything can be read"
 
     (tmp_path / path).chmod(0o000)
     try:
-        assert not telemetry_is_unused(settings.environment, settings.places)
+        assert not telemetry_is_unused(environment, settings.places)
     finally:
         (tmp_path / path).chmod(0o700)
 
