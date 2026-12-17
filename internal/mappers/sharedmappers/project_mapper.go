@@ -48,14 +48,18 @@ func ToNewProjectState(request requests.InitProjectRequest, createdAt time.Time)
 // ToProjectStatusDTO turns a saved project state into what the user sees.
 func ToProjectStatusDTO(state *sharedmodels.ProjectState) shareddtos.ProjectStatusDTO {
 	return shareddtos.ProjectStatusDTO{
-		Name:         state.Name,
-		Goal:         state.Goal,
-		Phase:        string(state.Phase),
-		CreatedAt:    state.CreatedAt.Format(displayTimeFormat),
-		UpdatedAt:    state.UpdatedAt.Format(displayTimeFormat),
-		BuildCostUSD: state.BuildCostUSD,
-		Phases:       toPhaseStatusDTOs(state),
-		Gates:        toGateDecisionDTOs(state.Gates),
+		Name:               state.Name,
+		Goal:               state.Goal,
+		Phase:              string(state.Phase),
+		CreatedAt:          state.CreatedAt.Format(displayTimeFormat),
+		UpdatedAt:          state.UpdatedAt.Format(displayTimeFormat),
+		BuildCostUSD:       state.BuildCostUSD,
+		LegacyBuildCostUSD: state.LegacyBuildCostUSD,
+		UnknownCostTokens:  state.UnknownCostTokens,
+		HasUnknownCost:     state.HasUnknownCost,
+		CostIsEstimate:     state.CostIsEstimate,
+		Phases:             toPhaseStatusDTOs(state),
+		Gates:              toGateDecisionDTOs(state.Gates),
 	}
 }
 

@@ -60,12 +60,14 @@ func ToRunLogDTO(runLog *deploymodels.RunLog) deploydtos.RunLogDTO {
 	}
 	for _, span := range runLog.Spans {
 		logDTO.Spans = append(logDTO.Spans, deploydtos.SpanDTO{
-			NodeID:    span.NodeID,
-			Status:    span.Status,
-			ErrorCode: span.ErrorCode,
-			LatencyMS: span.LatencyMS,
-			CostUSD:   span.CostUSD,
-			Output:    span.Output,
+			NodeID:     span.NodeID,
+			Status:     span.Status,
+			ErrorCode:  span.ErrorCode,
+			LatencyMS:  span.LatencyMS,
+			CostUSD:    span.CostUSD,
+			CostSource: span.CostSource,
+			Tokens:     span.Tokens,
+			Output:     span.Output,
 		})
 	}
 	return logDTO

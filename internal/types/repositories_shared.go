@@ -1,6 +1,8 @@
 package types
 
 import (
+	"time"
+
 	"harness_cli/internal/models/sharedmodels"
 )
 
@@ -97,4 +99,18 @@ type ForgeIndexRepository interface {
 	SaveForgeIndex(index sharedmodels.ForgeIndex) error
 	// StorageLocation returns FORGE.md's path, for messages.
 	StorageLocation() string
+}
+
+// ModelPriceRepository saves and loads the downloaded price list, shared by every project of the user.
+type ModelPriceRepository interface {
+	// SaveModelPrices writes the whole list in one atomic write.
+	SaveModelPrices(prices ModelPriceList) error
+	// FindModelPrices reads the list; a missing file is an error matching fs.ErrNotExist.
+	FindModelPrices() (ModelPriceList, error)
+}
+
+// ModelPriceList is the downloaded price list and when it was downloaded.
+type ModelPriceList struct {
+	FetchedAt time.Time        `json:"fetched_at"`
+	Models    []ModelListPrice `json:"models"`
 }

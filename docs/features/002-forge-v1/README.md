@@ -27,7 +27,7 @@ Every flag below comes from `forge <command> --help`. Exit codes follow the shar
 
 | Command | Result | Flags |
 |---|---|---|
-| `forge init <name>` | Creates `.forge/state.json` (schema version 2) in the `intake` phase | `--goal` |
+| `forge init <name>` | Creates `.forge/state.json` (schema version 3) in the `intake` phase | `--goal` |
 | `forge status` | Prints name, goal, phase, build cost and a phase table (status, attempts, gate, latest decision) | `--json` |
 | `forge version` | Prints version, commit and build date | — |
 | `forge intent show` · `validate` · `sign` | Prints, checks or signs the Intent Contract (`intent.yaml`); `sign` re-runs the use policy and records `intent_signed` | `show --json` · `sign --signed-by` |
@@ -189,12 +189,12 @@ section 9 (bench folders). The main ones:
 | `.forge/versions/` | the immutable version store and `live.json` |
 | `.forge/events.jsonl`, `.forge/audit.jsonl` | agent events and phase decisions, one JSON object per line |
 
-`.forge/state.json` is schema version 2. A version 1 file is upgraded when it is loaded
+`.forge/state.json` is schema version 3 (feature 012 split off the legacy build cost). An older file is upgraded when it is loaded
 (`project_state_migrations.go`). A fresh `forge init demo --goal "post to X"` writes this (shortened; the real file lists all eight phases):
 
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "name": "demo",
   "goal": "post to X",
   "phase": "intake",
