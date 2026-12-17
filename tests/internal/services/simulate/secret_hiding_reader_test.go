@@ -159,3 +159,17 @@ func TestSecretHidingReaderHidesTheStartOfAValueInTheSummaryErrorAndTheFaultMess
 		t.Errorf("expected both starts hidden, got %+v (%v)", found.Summary, err)
 	}
 }
+
+// N02: a wrapped injected error has the fault's text first and the cut message last; the key start at the cut is hidden.
+func TestSecretHidingReaderHidesAKeyStartAtTheEndOfAWrappedFaultMessage(t *testing.T) {
+	outputs := &verifymodels.SimulationOutputs{Summary: verifymodels.SimulationSummary{Failures: []verifymodels.SimulationFailure{{
+		Message: honestFaultText + "; wrapped by: bad key " + honestSecretText[:10],
+	}}}}
+	secretService := &simulationFakeSecretService{environment: buildmodels.SecretEnvironment{SecretValues: []string{honestSecretText}}}
+
+	found, err := simulate.NewSecretHidingReader(&secretHidingFakeReader{outputs: outputs}, secretService).FindOutputs("run-1")
+
+	if err != nil || found.Summary.Failures[0].Message != honestFaultText+"; wrapped by: bad key [REDACTED]" {
+		t.Errorf("expected the key start hidden, got %+v (%v)", found.Summary.Failures, err)
+	}
+}
