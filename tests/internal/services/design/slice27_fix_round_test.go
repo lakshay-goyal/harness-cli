@@ -349,6 +349,13 @@ func TestSlice27FinalCheckCodePlanApprovalAndNilIntent(t *testing.T) {
 	if _, err := design.CheckCodePlan(plan, intent); err != nil {
 		t.Fatalf("expected good custom-code plan with approval intent accepted, got %v", err)
 	}
+	negated := plan
+	negated.Plan = []designmodels.DesignPlanStep{
+		{Step: "implement", Serves: []string{"R1", "R2", "R3"}, Because: "writes the one function without approval"},
+	}
+	if _, err := design.CheckCodePlan(negated, intent); err == nil || !strings.Contains(err.Error(), "without approval") {
+		t.Errorf("expected negated approval wording refused for custom-code plan, got %v", err)
+	}
 	_, nilErr := design.CheckCodePlan(plan, nil)
 	var missing *designerrors.ErrPlanMissingIntent
 	if !errors.As(nilErr, &missing) {
