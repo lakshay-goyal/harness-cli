@@ -114,8 +114,12 @@ func requireUnsupportedError(t *testing.T, err error, fileName string, lineNumbe
 	if !errors.As(err, &unsupportedError) {
 		t.Fatalf("expected ErrUnsupportedResearchVersion, got %T: %v", err, err)
 	}
+	expectedSupported := 1
+	if fileName == researchrepositories.ResearchClaimsFile {
+		expectedSupported = researchmodels.CurrentClaimSchemaVersion
+	}
 	if unsupportedError.FileName != fileName || unsupportedError.LineNumber != lineNumber ||
-		unsupportedError.FoundVersion != foundVersion || unsupportedError.SupportedVersion != 1 {
+		unsupportedError.FoundVersion != foundVersion || unsupportedError.SupportedVersion != expectedSupported {
 		t.Errorf("unexpected unsupported error: %+v", *unsupportedError)
 	}
 	if sharederrors.ExitCodeFor(err) != 1 {
@@ -125,8 +129,9 @@ func requireUnsupportedError(t *testing.T, err error, fileName string, lineNumbe
 
 // T03
 func TestPRDExampleClaimLineRoundTripsByteForByte(t *testing.T) {
+	factClaimLine := `{"id":"C14","facet":"platform","fact":"Bulk senders to Gmail must support one-click unsubscribe","meaning":"Tell senders to add the link","level":"must","sources":[{"url":"https://example.com/sender-guidelines?lang=en&section=unsubscribe","quote":"Bulk senders must support one-click unsubscribe","retrieved":"2026-11-27","published":"2023-10"}],"corroboration":2,"confidence":"high","applies_to":["draft","send"]}`
 	var claim researchmodels.Claim
-	if err := json.Unmarshal([]byte(testutil.PRDExampleClaimLine), &claim); err != nil {
+	if err := json.Unmarshal([]byte(factClaimLine), &claim); err != nil {
 		t.Fatalf("decode failed: %v", err)
 	}
 
@@ -135,7 +140,7 @@ func TestPRDExampleClaimLineRoundTripsByteForByte(t *testing.T) {
 	if err != nil {
 		t.Fatalf("encode failed: %v", err)
 	}
-	if string(encodedLine) != testutil.PRDExampleClaimLine+"\n" {
+	if string(encodedLine) != factClaimLine+"\n" {
 		t.Errorf("expected identical bytes, got %s", encodedLine)
 	}
 	if !strings.Contains(string(encodedLine), "lang=en&section=unsubscribe") {
@@ -168,8 +173,8 @@ func TestAppendClaimsThenFindClaimsReturnsThemInOrder(t *testing.T) {
 		if claims[index].ID != expectedID {
 			t.Errorf("claim %d: expected %s, got %s", index, expectedID, claims[index].ID)
 		}
-		if claims[index].SchemaVersion != 1 {
-			t.Errorf("claim %d: expected schema version 1, got %d", index, claims[index].SchemaVersion)
+		if claims[index].SchemaVersion != 2 {
+			t.Errorf("claim %d: expected schema version 2, got %d", index, claims[index].SchemaVersion)
 		}
 	}
 	storedText := readStoredText(t, store, researchrepositories.ResearchClaimsFile)
@@ -266,11 +271,11 @@ func TestFindClaimsReadsTheAcceptedLineShapes(t *testing.T) {
 		expectedIDs     []string
 		expectedVersion int
 	}{
-		{name: "no final newline", content: `{"id":"C1"}` + "\n" + `{"id":"C2"}`, expectedIDs: []string{"C1", "C2"}, expectedVersion: 1},
-		{name: "windows line ends", content: "{\"id\":\"C1\"}\r\n{\"id\":\"C2\"}\r\n", expectedIDs: []string{"C1", "C2"}, expectedVersion: 1},
-		{name: "PRD line without a version", content: testutil.PRDExampleClaimLine + "\n", expectedIDs: []string{"C14"}, expectedVersion: 1},
-		{name: "unknown field is ignored", content: `{"id":"C1","extra":1}` + "\n", expectedIDs: []string{"C1"}, expectedVersion: 1},
-		{name: "duplicate ids are kept", content: minimalClaimLine + "\n" + minimalClaimLine + "\n", expectedIDs: []string{"C1", "C1"}, expectedVersion: 1},
+		{name: "no final newline", content: `{"id":"C1"}` + "\n" + `{"id":"C2"}`, expectedIDs: []string{"C1", "C2"}, expectedVersion: 2},
+		{name: "windows line ends", content: "{\"id\":\"C1\"}\r\n{\"id\":\"C2\"}\r\n", expectedIDs: []string{"C1", "C2"}, expectedVersion: 2},
+		{name: "PRD line without a version", content: testutil.PRDExampleClaimLine + "\n", expectedIDs: []string{"C14"}, expectedVersion: 2},
+		{name: "unknown field is ignored", content: `{"id":"C1","extra":1}` + "\n", expectedIDs: []string{"C1"}, expectedVersion: 2},
+		{name: "duplicate ids are kept", content: minimalClaimLine + "\n" + minimalClaimLine + "\n", expectedIDs: []string{"C1", "C1"}, expectedVersion: 2},
 	}
 
 	for _, testCase := range testCases {
@@ -337,12 +342,12 @@ func TestFindClaimsRejectsACorruptLineWithItsLineNumber(t *testing.T) {
 // T11 (E11)
 func TestFindClaimsRejectsANewerClaimVersion(t *testing.T) {
 	store := storage.NewMemoryFileStore()
-	writeStoredText(t, store, researchrepositories.ResearchClaimsFile, minimalClaimLine+"\n"+`{"id":"C2","schema_version":2}`+"\n")
+	writeStoredText(t, store, researchrepositories.ResearchClaimsFile, minimalClaimLine+"\n"+`{"id":"C2","schema_version":3}`+"\n")
 	repository := researchrepositories.NewResearchRepository(store)
 
 	claims, err := repository.FindClaims()
 
-	requireUnsupportedError(t, err, researchrepositories.ResearchClaimsFile, 2, 2)
+	requireUnsupportedError(t, err, researchrepositories.ResearchClaimsFile, 2, 3)
 	if claims != nil {
 		t.Errorf("expected no claims, got %v", claims)
 	}
@@ -767,8 +772,8 @@ func TestFindClaimsReadsAnExplicitZeroOrNullVersionAsOne(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if len(claims) != 2 || claims[0].SchemaVersion != 1 || claims[1].SchemaVersion != 1 {
-		t.Errorf("expected two claims with version 1, got %+v", claims)
+	if len(claims) != 2 || claims[0].SchemaVersion != 2 || claims[1].SchemaVersion != 2 {
+		t.Errorf("expected two claims with version 2, got %+v", claims)
 	}
 }
 
@@ -787,8 +792,8 @@ func TestAppendClaimsSetsVersionOneOnACopyAndLeavesTheCallerClaimsAlone(t *testi
 	if claims[0].SchemaVersion != 5 {
 		t.Errorf("caller claim changed to version %d", claims[0].SchemaVersion)
 	}
-	if len(foundClaims) != 1 || foundClaims[0].SchemaVersion != 1 {
-		t.Errorf("expected stored version 1, got %+v", foundClaims)
+	if len(foundClaims) != 1 || foundClaims[0].SchemaVersion != 2 {
+		t.Errorf("expected stored version 2, got %+v", foundClaims)
 	}
 }
 
@@ -797,7 +802,7 @@ func TestClaimsWithNewlinesInTextStayOnOneLine(t *testing.T) {
 	store := storage.NewMemoryFileStore()
 	repository := researchrepositories.NewResearchRepository(store)
 	claim := testutil.NewTestClaim("C1", researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust)
-	claim.Claim = "first\nsecond\r\nthird"
+	claim.Fact = "first\nsecond\r\nthird"
 	claim.Sources[0].Quote = "quote\nwith\rbreaks"
 
 	if err := repository.AppendClaims([]researchmodels.Claim{claim}); err != nil {
@@ -808,7 +813,7 @@ func TestClaimsWithNewlinesInTextStayOnOneLine(t *testing.T) {
 	if strings.Count(readStoredText(t, store, researchrepositories.ResearchClaimsFile), "\n") != 1 {
 		t.Error("expected exactly one line in the file")
 	}
-	if len(foundClaims) != 1 || foundClaims[0].Claim != claim.Claim || foundClaims[0].Sources[0].Quote != claim.Sources[0].Quote {
+	if len(foundClaims) != 1 || foundClaims[0].Fact != claim.Fact || foundClaims[0].Sources[0].Quote != claim.Sources[0].Quote {
 		t.Error("expected the text with newlines to come back unchanged")
 	}
 }

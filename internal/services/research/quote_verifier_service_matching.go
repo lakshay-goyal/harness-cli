@@ -5,10 +5,10 @@ import (
 	"unicode"
 )
 
-// Quote matching limits (spec S31 §4.2, §4.6, D10–D12).
+// Quote matching limits (spec S31 §4.2, §4.6; feature 012 slice 13).
 const (
 	fuzzyMatchThreshold         = 0.90
-	minimumFuzzySegmentTokens   = 8
+	minimumFuzzySegmentTokens   = 4 // parts under 4 words must match exactly
 	maximumFuzzyCandidates      = 50
 	quoteEllipsis               = "..."
 	quoteBracketedEllipsis      = "[...]"
@@ -49,29 +49,28 @@ func foldQuoteTypography(character rune) string {
 	return string(character)
 }
 
-// FindQuote looks for a normalised quote in a normalised page (§4.6). The quote is split on "..." into segments
-// that must be found in order. A segment matches exactly (score 1), or, with 8 or more tokens, fuzzily (score =
-// token similarity of at least 0.90). The quote's score is its lowest segment score; start and end are the byte
-// offsets of the first segment's start and the last segment's end in normalizedPage.
+// FindQuote looks for a normalised quote in a normalised page (§4.6, slice 13). The quote is split on "..."
+// into parts that may appear in any order, but every part must be on this page. A part under 4 words must match
+// exactly; a longer part may also match fuzzily with a similarity of at least 0.90. The quote's score is its
+// lowest part score; start and end are the byte offsets from the earliest part's start to the latest part's end.
 func FindQuote(normalizedPage string, normalizedQuote string) (found bool, score float64, start int, end int) {
 	segments := quoteSegments(normalizedQuote)
 	if len(segments) == 0 {
 		return false, 0, 0, 0
 	}
 	lowestScore := 1.0
-	searchFrom := 0
-	for index, segment := range segments {
-		segmentFound, segmentScore, segmentStart, segmentEnd := findQuoteSegment(normalizedPage, searchFrom, segment)
+	matchStart := len(normalizedPage) + 1
+	matchEnd := 0
+	for _, segment := range segments {
+		segmentFound, segmentScore, segmentStart, segmentEnd := findQuoteSegment(normalizedPage, 0, segment)
 		if !segmentFound {
 			return false, 0, 0, 0
 		}
-		if index == 0 {
-			start = segmentStart
-		}
 		lowestScore = min(lowestScore, segmentScore)
-		searchFrom = segmentEnd
+		matchStart = min(matchStart, segmentStart)
+		matchEnd = max(matchEnd, segmentEnd)
 	}
-	return true, lowestScore, start, searchFrom
+	return true, lowestScore, matchStart, matchEnd
 }
 
 // quoteSegments splits a normalised quote on "..." (and "[...]") into trimmed, non-empty segments.

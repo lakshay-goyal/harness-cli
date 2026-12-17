@@ -383,7 +383,8 @@ type gapPromptUserRequest struct {
 type gapPromptClaim struct {
 	ID        string   `json:"id"`
 	Facet     string   `json:"facet"`
-	Claim     string   `json:"claim"`
+	Fact      string   `json:"fact"`
+	Meaning   string   `json:"meaning,omitempty"`
 	Level     string   `json:"level"`
 	AppliesTo []string `json:"applies_to"`
 }
@@ -400,7 +401,7 @@ func buildGapAnalysisPrompt(intent *intakemodels.IntentContract, verifiedClaims 
 	}
 	promptClaims := []gapPromptClaim{}
 	for _, claim := range verifiedClaims {
-		promptClaims = append(promptClaims, gapPromptClaim{ID: claim.ID, Facet: claim.Facet, Claim: claim.Claim, Level: claim.Level, AppliesTo: claim.AppliesTo})
+		promptClaims = append(promptClaims, gapPromptClaim{ID: claim.ID, Facet: claim.Facet, Fact: claim.Fact, Meaning: claim.Meaning, Level: claim.Level, AppliesTo: claim.AppliesTo})
 	}
 	claimsJSON, err := json.Marshal(promptClaims)
 	if err != nil {

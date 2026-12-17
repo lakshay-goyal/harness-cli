@@ -174,6 +174,12 @@ func encodeClaimLines(claims []researchmodels.Claim) ([]byte, error) {
 	return allLines.Bytes(), nil
 }
 
+// storedClaimLine reads both the current claim shape and the version-1 "claim" field.
+type storedClaimLine struct {
+	researchmodels.Claim
+	LegacyClaim string `json:"claim"`
+}
+
 // decodeClaimLine reads one line and says exactly what is wrong with it if it is bad.
 func decodeClaimLine(lineNumber int, line []byte) (researchmodels.Claim, error) {
 	trimmed := bytes.TrimSpace(line)
@@ -183,10 +189,11 @@ func decodeClaimLine(lineNumber int, line []byte) (researchmodels.Claim, error) 
 	if string(trimmed) == "null" {
 		return researchmodels.Claim{}, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "not a JSON object", nil)
 	}
-	var claim researchmodels.Claim
-	if err := json.Unmarshal(line, &claim); err != nil {
+	var storedClaim storedClaimLine
+	if err := json.Unmarshal(line, &storedClaim); err != nil {
 		return researchmodels.Claim{}, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "cannot decode: "+err.Error(), err)
 	}
+	claim := storedClaim.Claim
 	if strings.TrimSpace(claim.ID) == "" {
 		return researchmodels.Claim{}, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, lineNumber, "id is missing", nil)
 	}
@@ -197,9 +204,11 @@ func decodeClaimLine(lineNumber int, line []byte) (researchmodels.Claim, error) 
 		return researchmodels.Claim{}, researcherrors.NewErrUnsupportedResearchVersion(
 			ResearchClaimsFile, lineNumber, claim.SchemaVersion, researchmodels.CurrentClaimSchemaVersion)
 	}
-	if claim.SchemaVersion == 0 {
-		claim.SchemaVersion = researchmodels.CurrentClaimSchemaVersion // old lines have no version
+	// Version 1 stored the checked text as "claim". The migration copies it into fact; meaning stays empty.
+	if strings.TrimSpace(claim.Fact) == "" && storedClaim.LegacyClaim != "" {
+		claim.Fact = storedClaim.LegacyClaim
 	}
+	claim.SchemaVersion = researchmodels.CurrentClaimSchemaVersion
 	return claim, nil
 }
 
