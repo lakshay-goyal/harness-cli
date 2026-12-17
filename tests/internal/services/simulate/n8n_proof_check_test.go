@@ -1109,6 +1109,9 @@ func TestN8nSimulateUsesTheContainerCheckNotNode(t *testing.T) {
 	if run.TestedFolder != "exports/n8n" || run.TestStatus != "tested" || run.HarnessExitCode != 0 {
 		t.Errorf("unexpected saved n8n run %+v", run)
 	}
+	if !strings.Contains(strings.Join(run.Layer.Notes, " | "), "tested folder: exports/n8n (tested)") {
+		t.Errorf("expected the tested folder note for a passing check, got %v", run.Layer.Notes)
+	}
 }
 
 // BLOCKER: an unavailable n8n container is not checked (unknown), never passed, and still never runs node.
@@ -1124,7 +1127,7 @@ func TestN8nSimulateUnavailableContainerIsUnknownNotPassed(t *testing.T) {
 	}
 	fixture.n8nContainer = &fakeN8nContainer{available: false, unavailableReason: "docker is not installed"}
 
-	layer, _, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+	layer, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
 	if err != nil {
 		t.Fatalf("unavailable container should be unknown, not an error: %v", err)
 	}
@@ -1136,6 +1139,13 @@ func TestN8nSimulateUnavailableContainerIsUnknownNotPassed(t *testing.T) {
 	}
 	if len(fixture.nodeRunner.runRequests) != 0 || fixture.nodeRunner.versionCalls != 0 {
 		t.Errorf("n8n simulate must not fall back to node, got %d runs", len(fixture.nodeRunner.runRequests))
+	}
+	run := fixture.savedRun(t, runID)
+	if run.TestedFolder != "" || run.TestStatus != "" {
+		t.Errorf("an unavailable check must not claim a tested folder or status, got %q %q", run.TestedFolder, run.TestStatus)
+	}
+	if notes := strings.Join(run.Layer.Notes, " | "); strings.Contains(notes, "tested folder:") || strings.Contains(notes, "(tested)") {
+		t.Errorf("an unavailable check must not add a tested folder note, got %v", run.Layer.Notes)
 	}
 }
 
@@ -1152,7 +1162,7 @@ func TestN8nSimulateFailedImportFailsTheLayer(t *testing.T) {
 	}
 	fixture.n8nContainer = &fakeN8nContainer{available: true, importExitCode: 1, importStderr: "bad workflow"}
 
-	layer, _, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+	layer, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
 	if err != nil {
 		t.Fatalf("failed check should be a failed layer, not an error: %v", err)
 	}
@@ -1161,6 +1171,13 @@ func TestN8nSimulateFailedImportFailsTheLayer(t *testing.T) {
 	}
 	if len(fixture.nodeRunner.runRequests) != 0 {
 		t.Errorf("n8n simulate must not run node, got %d runs", len(fixture.nodeRunner.runRequests))
+	}
+	run := fixture.savedRun(t, runID)
+	if run.TestedFolder != "" || run.TestStatus != "" {
+		t.Errorf("a failed check must not claim a tested folder or status, got %q %q", run.TestedFolder, run.TestStatus)
+	}
+	if notes := strings.Join(run.Layer.Notes, " | "); strings.Contains(notes, "tested folder:") || strings.Contains(notes, "(tested)") {
+		t.Errorf("a failed check must not add a tested folder note, got %v", run.Layer.Notes)
 	}
 }
 
