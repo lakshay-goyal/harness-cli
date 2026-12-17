@@ -199,8 +199,13 @@ func (model *SessionModel) PrintError(message string) {
 // SessionState returns the conversation the screen is showing.
 func (model *SessionModel) SessionState() *types.Session { return model.Session }
 
-// SessionUsage returns what the session used so far.
-func (model *SessionModel) SessionUsage() types.SessionUsage { return model.Usage }
+// SessionUsage returns what the session used so far, with the Codex calls of its phases.
+func (model *SessionModel) SessionUsage() types.SessionUsage {
+	usage := model.Usage
+	usage.CodexCalls = model.codexCalls
+	usage.CodexTokens = model.codexTokens
+	return usage
+}
 
 // IsLoggedIn reports whether the project has an OpenRouter key.
 func (model *SessionModel) IsLoggedIn() bool { return model.LoggedIn }
@@ -245,6 +250,7 @@ func (model *SessionModel) BeginCompaction(request requests.CompactConversationR
 func (model *SessionModel) clearConversation() {
 	model.Session = model.Dependencies.AgentService.NewSession(model.Session.Model)
 	model.Usage = types.SessionUsage{}
+	model.codexCalls, model.codexTokens = 0, 0
 	model.Print(renderNotice(model.styles, "Started a new conversation. The project's files are unchanged."))
 }
 

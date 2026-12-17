@@ -15,7 +15,7 @@ import (
 	"harness_cli/internal/types"
 )
 
-// Needs judgeadapters.NewEventEmittingJudgeAdapter, NewCoreJudgeAdapterWithSink, JudgeRequest.Role and
+// Needs judgeadapters.NewEventEmittingJudgeAdapter, NewCoreJudgeAdapter, JudgeRequest.Role and
 // ModelCallData (feature 012, slice 2).
 
 // programmedJudge answers every call with one fixed result or error.
@@ -196,7 +196,7 @@ func (core *emittingCore) Fork(ctx context.Context, sessionID string) (string, e
 func TestCoreJudgeWithASinkPassesItToTheCore(t *testing.T) {
 	core := &emittingCore{}
 	sink := &testutil.RecordingEventSink{}
-	judge := judgeadapters.NewCoreJudgeAdapterWithSink(core, codexJudgeProfile(), sink)
+	judge := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile(), sink)
 
 	_, err := judge.Judge(context.Background(), codexJudgeValidRequest())
 
@@ -212,9 +212,9 @@ func TestCoreJudgeWithASinkPassesItToTheCore(t *testing.T) {
 func TestJudgesSeeNothingNewInTheirPrompt(t *testing.T) {
 	plainCore := &emittingCore{}
 	sinkedCore := &emittingCore{}
-	plainJudge := judgeadapters.NewCoreJudgeAdapter(plainCore, codexJudgeProfile())
+	plainJudge := judgeadapters.NewCoreJudgeAdapter(plainCore, codexJudgeProfile(), &testutil.RecordingEventSink{})
 	sinkedJudge := judgeadapters.NewEventEmittingJudgeAdapter(
-		judgeadapters.NewCoreJudgeAdapterWithSink(sinkedCore, codexJudgeProfile(), &testutil.RecordingEventSink{}), "core", &testutil.RecordingEventSink{}, testutil.FixedClock())
+		judgeadapters.NewCoreJudgeAdapter(sinkedCore, codexJudgeProfile(), &testutil.RecordingEventSink{}), "core", &testutil.RecordingEventSink{}, testutil.FixedClock())
 	plainRequest := codexJudgeValidRequest()
 	sinkedRequest := codexJudgeValidRequest()
 	sinkedRequest.Role = "holistic_judge"

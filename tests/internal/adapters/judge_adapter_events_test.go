@@ -1,6 +1,7 @@
 package adapters_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -13,7 +14,7 @@ import (
 	"harness_cli/internal/types"
 )
 
-// Needs adapters.NewJudgeAdapterWithEvents and ModelCallData (feature 012, slice 2).
+// Needs adapters.NewJudgeAdapterFromConfig and ModelCallData (feature 012, slice 2).
 
 // judgeEventsModelCalls decodes the model_call events of a sink.
 func judgeEventsModelCalls(t *testing.T, sink *testutil.RecordingEventSink) []types.ModelCallData {
@@ -48,7 +49,7 @@ func TestEveryJudgeKindSendsExactlyOneModelCallPerCall(t *testing.T) {
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			sink := &testutil.RecordingEventSink{}
-			judge, err := adapters.NewJudgeAdapterWithEvents(testCase.config, testCase.runner, coreOrNil(testCase.core), codexJudgeProfile(), sink, testutil.FixedClock())
+			judge, err := adapters.NewJudgeAdapterFromConfig(testCase.config, testCase.runner, coreOrNil(testCase.core), codexJudgeProfile(), sink, testutil.FixedClock())
 			if err != nil {
 				t.Fatalf("expected the judge, got %v", err)
 			}
@@ -79,7 +80,7 @@ func TestAFailingJudgeStillSendsOneModelCall(t *testing.T) {
 	t.Run("core", func(t *testing.T) {
 		core := &codexJudgeFakeCoreAdapter{RunError: errors.New("the core broke")}
 		sink := &testutil.RecordingEventSink{}
-		judge, _ := adapters.NewJudgeAdapterWithEvents(codexJudgeConfigFor("core", ""), codexJudgeOkRunner(), core, codexJudgeProfile(), sink, testutil.FixedClock())
+		judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("core", ""), codexJudgeOkRunner(), core, codexJudgeProfile(), sink, testutil.FixedClock())
 
 		_, err := judge.Judge(context.Background(), codexJudgeValidRequest())
 
@@ -92,7 +93,7 @@ func TestAFailingJudgeStillSendsOneModelCall(t *testing.T) {
 	t.Run("codex", func(t *testing.T) {
 		runner := &codexJudgeFakeProcessRunner{LookPathResult: "/usr/bin/codex", WriteVerdictFile: false}
 		sink := &testutil.RecordingEventSink{}
-		judge, _ := adapters.NewJudgeAdapterWithEvents(codexJudgeConfigFor("codex", ""), runner, nil, codexJudgeProfile(), sink, testutil.FixedClock())
+		judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), runner, nil, codexJudgeProfile(), sink, testutil.FixedClock())
 
 		_, err := judge.Judge(context.Background(), codexJudgeValidRequest())
 
@@ -108,7 +109,7 @@ func TestFallbackReportsBothTheCodexCallAndTheCoreCall(t *testing.T) {
 	runner := &codexJudgeFakeProcessRunner{LookPathResult: "/usr/bin/codex", RunError: codexJudgeNotFoundError()}
 	core := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{"score":2}`)}
 	sink := &testutil.RecordingEventSink{}
-	judge, _ := adapters.NewJudgeAdapterWithEvents(codexJudgeConfigFor("codex", ""), runner, core, codexJudgeProfile(), sink, testutil.FixedClock())
+	judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), runner, core, codexJudgeProfile(), sink, testutil.FixedClock())
 
 	result, err := judge.Judge(context.Background(), codexJudgeValidRequest())
 
@@ -132,7 +133,7 @@ func TestFallbackWithoutCodexReportsOnlyTheCoreCall(t *testing.T) {
 	runner := &codexJudgeFakeProcessRunner{LookPathError: codexJudgeNotFoundError()}
 	core := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{"score":2}`)}
 	sink := &testutil.RecordingEventSink{}
-	judge, _ := adapters.NewJudgeAdapterWithEvents(codexJudgeConfigFor("codex", ""), runner, core, codexJudgeProfile(), sink, testutil.FixedClock())
+	judge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), runner, core, codexJudgeProfile(), sink, testutil.FixedClock())
 
 	_, err := judge.Judge(context.Background(), codexJudgeValidRequest())
 
@@ -150,10 +151,10 @@ func TestJudgesBuiltWithEventsSendTheSamePrompts(t *testing.T) {
 	eventCore := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{"score":2}`)}
 	plainRunner := codexJudgeOkRunner()
 	eventRunner := codexJudgeOkRunner()
-	plainJudge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("core", ""), plainRunner, plainCore, codexJudgeProfile())
-	eventJudge, _ := adapters.NewJudgeAdapterWithEvents(codexJudgeConfigFor("core", ""), eventRunner, eventCore, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
-	plainCodex, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), plainRunner, nil, codexJudgeProfile())
-	eventCodex, _ := adapters.NewJudgeAdapterWithEvents(codexJudgeConfigFor("codex", ""), eventRunner, nil, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
+	plainJudge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("core", ""), plainRunner, plainCore, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
+	eventJudge, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("core", ""), eventRunner, eventCore, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
+	plainCodex, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), plainRunner, nil, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
+	eventCodex, _ := adapters.NewJudgeAdapterFromConfig(codexJudgeConfigFor("codex", ""), eventRunner, nil, codexJudgeProfile(), &testutil.RecordingEventSink{}, testutil.FixedClock())
 	plainRunner.LookPathResult, eventRunner.LookPathResult = "/usr/bin/codex", "/usr/bin/codex"
 
 	_, _ = plainJudge.Judge(context.Background(), codexJudgeValidRequest())
@@ -169,7 +170,7 @@ func TestJudgesBuiltWithEventsSendTheSamePrompts(t *testing.T) {
 	if !reflect.DeepEqual(plainRequest, eventRequest) {
 		t.Errorf("the core request changed:\n%+v\nvs\n%+v", plainRequest, eventRequest)
 	}
-	if len(plainRunner.Requests) != 1 || len(eventRunner.Requests) != 1 || string(plainRunner.Requests[0].Stdin) != string(eventRunner.Requests[0].Stdin) {
+	if len(plainRunner.Requests) != 1 || len(eventRunner.Requests) != 1 || !bytes.Equal(plainRunner.Requests[0].Stdin, eventRunner.Requests[0].Stdin) {
 		t.Errorf("the codex prompt on stdin changed or codex did not run once each")
 	}
 }

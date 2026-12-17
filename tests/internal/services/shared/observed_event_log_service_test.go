@@ -27,6 +27,8 @@ func (log *recordingEventLog) ListEvents(string) ([]types.Event, error) {
 	return log.written, nil
 }
 
+func (log *recordingEventLog) AppendEvent(types.Event) error { return nil }
+
 func (log *recordingEventLog) FindSession(string) (*types.SessionRecord, error) {
 	return nil, nil
 }

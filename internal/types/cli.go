@@ -74,6 +74,9 @@ type ToolFinishedMessage struct {
 // SubEventMessage carries one progress line from a phase service.
 type SubEventMessage struct{ Line string }
 
+// CodexCallMessage carries the tokens of one Codex call a phase service made.
+type CodexCallMessage struct{ Tokens int }
+
 // QuestionMessage carries a question for the screen and its reply channel.
 type QuestionMessage struct {
 	Question sharedmodels.Question

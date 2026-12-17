@@ -135,6 +135,20 @@ func (service *ablationRecordingPhaseService) AddUnknownCostTokens(tokens int) e
 	return nil
 }
 
+// AddCodexUsage is the same for one Codex call.
+func (service *ablationRecordingPhaseService) AddCodexUsage(tokens int) error {
+	service.log.record("AddCodexUsage")
+	if service.inner != nil {
+		return service.inner.AddCodexUsage(tokens)
+	}
+	return nil
+}
+
+// CancelPhase is the same as BlockPhase: both stop the phase with a reason.
+func (service *ablationRecordingPhaseService) CancelPhase(phase sharedmodels.ProjectPhase, reason string) error {
+	return service.BlockPhase(phase, reason)
+}
+
 // AppendAudit records the call and the entry, then fails or passes it on.
 func (service *ablationRecordingPhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	service.log.record("AppendAudit(" + entry.Kind + ")")

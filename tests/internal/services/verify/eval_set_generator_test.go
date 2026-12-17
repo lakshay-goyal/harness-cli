@@ -139,7 +139,7 @@ func evalGeneratorRun(t *testing.T, core *evalGeneratorFakeCore, request types.E
 	t.Helper()
 
 	logs := &bytes.Buffer{}
-	generator := verify.NewEvalSetGenerator(core, slog.New(slog.NewTextHandler(logs, nil)))
+	generator := verify.NewEvalSetGenerator(core, slog.New(slog.NewTextHandler(logs, nil)), &testutil.RecordingEventSink{}, testutil.FixedClock())
 	set, err := generator.GenerateEvalSet(context.Background(), request)
 	return set, logs.String(), err
 }
