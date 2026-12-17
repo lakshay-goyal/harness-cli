@@ -85,6 +85,23 @@ func (e *ErrVariantNotPickable) Error() string {
 func (e *ErrVariantNotPickable) ExitCode() int     { return sharederrors.ExitCodeCheckFailed }
 func (e *ErrVariantNotPickable) ErrorCode() string { return "variant_not_pickable" }
 
+// ErrDesignWithoutAIStep means no step of the design uses a model, while the signed framework only runs such steps.
+type ErrDesignWithoutAIStep struct {
+	Framework string
+}
+
+// NewErrDesignWithoutAIStep creates an ErrDesignWithoutAIStep.
+func NewErrDesignWithoutAIStep(framework string) error {
+	return &ErrDesignWithoutAIStep{Framework: framework}
+}
+
+func (e *ErrDesignWithoutAIStep) Error() string {
+	return fmt.Sprintf("this design has no AI step, so %s would do nothing in it; nothing was picked. Sign the project for python or typescript instead, or ask for a design with an AI step", e.Framework)
+}
+
+func (e *ErrDesignWithoutAIStep) ExitCode() int     { return sharederrors.ExitCodeCheckFailed }
+func (e *ErrDesignWithoutAIStep) ErrorCode() string { return "design_without_ai_step" }
+
 // ErrNoPickableVariant means no variant of the design run passed lint.
 type ErrNoPickableVariant struct {
 	Letters []string

@@ -28,6 +28,7 @@ import (
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/build"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
@@ -171,6 +172,9 @@ func (service *simulationService) runSimulation(ctx context.Context, request req
 	run.Target = intent.Target
 	assertionInputs := simulationAssertionInputs{spec: spec, intent: intent, window: window, notifyConnector: findNotifyConnector(spec, intent), secretValues: harness.secretValues, explicitWindow: request.ExplicitWindow, plannedFires: expectedPlannedFires(spec.Trigger, window)}
 	service.judgeHarnessRun(run, harnessResult, runError, assertionInputs)
+	// The simulated project is the TypeScript one: the result of an export says that the export was not tested. It is
+	// the last note, because the first one after the settings explains the status in the error line.
+	run.Layer.Notes = append(run.Layer.Notes, intake.FrameworkTestNotes(intent)...)
 	// 8. Save the run (result.json, then latest.json) and log how it went.
 	if err := service.saveSimulationRun(run); err != nil {
 		return nil, err

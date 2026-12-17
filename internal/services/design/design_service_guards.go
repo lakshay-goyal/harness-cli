@@ -1,12 +1,15 @@
 package design
 
 import (
+	"context"
+
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 )
 
@@ -66,6 +69,68 @@ func (service *DesignServiceImpl) guardVariantUnchanged(variant designmodels.Des
 		return designerrors.NewErrVariantChanged(variant.Record.Letter, service.variantRepository.VariantSpecPath(variant.Record.Letter))
 	}
 	return nil
+}
+
+// guardVariantCanBePicked refuses a variant that changed after its check, failed lint or does not fit the contract.
+func (service *DesignServiceImpl) guardVariantCanBePicked(variant designmodels.DesignVariant) error {
+	if err := service.guardVariantUnchanged(variant); err != nil {
+		return err
+	}
+	if err := guardVariantPickable(variant); err != nil {
+		return err
+	}
+	return service.guardVariantFitsContract(variant.Spec)
+}
+
+// pickedVariantSource names the variant in the error of a variant for another framework.
+const pickedVariantSource = "the picked variant"
+
+// guardVariantFitsContract refuses a variant for another framework than the signed one, before it becomes spec.yaml. A
+// variant that names no framework is refused by the check at the end of design.
+func (service *DesignServiceImpl) guardVariantFitsContract(spec *designmodels.WorkflowSpec) error {
+	intent, err := service.intentService.GetIntent()
+	if err != nil {
+		return err
+	}
+	if spec.Target != nil && !shared.IsMadeForTarget(spec.Target, intent.Target) {
+		return sharederrors.NewErrFrameworkEvidenceMismatch([]sharederrors.FrameworkProblem{{
+			Stage: intake.FrameworkStageDesign, Expected: intent.Target.Framework, Found: spec.Target.Framework, Source: pickedVariantSource,
+		}})
+	}
+	return guardDesignUsesFramework(spec, intent)
+}
+
+// guardDesignUsesFramework refuses a design without an AI step for a framework that only runs AI steps: the product would
+// name the framework and never use it.
+func guardDesignUsesFramework(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) error {
+	framework, err := intake.FrameworkOf(intent)
+	if err != nil {
+		return err
+	}
+	if framework != intakemodels.FrameworkCrewAI && framework != intakemodels.FrameworkAgentSDK {
+		return nil
+	}
+	for _, node := range spec.Nodes {
+		if node.Kind == designmodels.NodeKindLLM || node.Kind == designmodels.NodeKindAgent {
+			return nil
+		}
+	}
+	return designerrors.NewErrDesignWithoutAIStep(framework)
+}
+
+// guardPickMayStart checks the framework before a pick. The first check saves its result; the second one is the question
+// about config.json, which is settled by then.
+func (service *DesignServiceImpl) guardPickMayStart(ctx context.Context) error {
+	if err := service.guardDesignFramework(ctx, intake.FrameworkCheckStart); err != nil {
+		return err
+	}
+	return intake.CheckFramework(ctx, service.frameworkChangeService, nil)
+}
+
+// guardDesignFramework checks the framework at the start or the end of a pick and saves the result. Nobody can be asked
+// here: another framework in config.json stops the pick.
+func (service *DesignServiceImpl) guardDesignFramework(ctx context.Context, moment string) error {
+	return intake.GuardStage(ctx, service.frameworkChangeService, nil, intake.FrameworkStageDesign, moment)
 }
 
 // guardResearchIsForTarget refuses research that was done for another framework than the signed intent names. Without

@@ -779,7 +779,7 @@ func (service *gapService) logGapAnalysisSaved(runID string, reference *research
 // startResearchForGapAnalysis reads the state and starts research unless it is already running.
 func (service *gapService) startResearchForGapAnalysis(ctx context.Context) error {
 	// Nobody can be asked here: another framework in config.json stops the analysis.
-	if err := intake.CheckFramework(ctx, service.dependencies.FrameworkChangeService, nil); err != nil {
+	if err := service.guardResearchStart(ctx, nil); err != nil {
 		return err
 	}
 	state, err := service.dependencies.PhaseService.CurrentState()
@@ -787,6 +787,16 @@ func (service *gapService) startResearchForGapAnalysis(ctx context.Context) erro
 		return err
 	}
 	return startResearchUnlessRunning(service.dependencies.PhaseService, state)
+}
+
+// guardResearchStart checks the framework before a gap step. The first check saves its result; the second one is the
+// question about config.json, which is settled by then.
+func (service *gapService) guardResearchStart(ctx context.Context, prompter types.Prompter) error {
+	changeService := service.dependencies.FrameworkChangeService
+	if err := intake.GuardStage(ctx, changeService, prompter, intake.FrameworkStageResearch, intake.FrameworkCheckStart); err != nil {
+		return err
+	}
+	return intake.CheckFramework(ctx, changeService, prompter)
 }
 
 // startResearchUnlessRunning starts research, or leaves it alone when it is already running. One `forge new` or
@@ -820,7 +830,7 @@ func (service *gapService) logGapFailure(message string, err error) error {
 // DecideGaps asks the user about every open gap and records the gaps_acknowledged gate.
 func (service *gapService) DecideGaps(prompter types.Prompter) error {
 	// Another framework in config.json is asked about first: the gaps are for the signed one.
-	if err := intake.CheckFramework(context.Background(), service.dependencies.FrameworkChangeService, prompter); err != nil {
+	if err := service.guardResearchStart(context.Background(), prompter); err != nil {
 		return err
 	}
 	// 1. Load the saved gaps; without gaps.json there is nothing to decide.
