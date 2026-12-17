@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "id": "trigger-window-ignores-a-corrupt-earlier-run",
+  "about": "A run record that cannot be read is not a good earlier run: the first window still starts one interval back.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      }
+    ],
+    "edges": []
+  },
+  "runs": [
+    {
+      "name": "corrupt older run ignored",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "before": [
+        {
+          "op": "write_file",
+          "path": "runs/run-20261128T080000-0a0b0c/run.json",
+          "text": "{not json"
+        }
+      ],
+      "expect": {
+        "status": "succeeded",
+        "span_outputs_contain": {
+          "trigger": {
+            "window_start": "2026-11-28T08:00:00.000Z",
+            "window_end": "2026-11-28T09:00:00.000Z"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -165,9 +165,12 @@ export async function runWorkflowOnce(workflow: WorkflowModule, options: NodeCon
     const routeTarget = failureRouteOf(workflow.nodes[nodeId].definition, errorCode);
     if (routeTarget !== undefined) {
       const errorOutput = { error_code: errorCode ?? "workflow_failed", message: messageOf(error), failed_node: nodeId };
-      outputs.set(nodeId, errorOutput);
-      activeEdges.add(edgeKey(nodeId, routeTarget));
+      const savedError = saveStepOutput(options.stateDirectory, options.runId, nodeId, errorOutput);
+      outputHashes[nodeId] = savedError.hash;
       record.failures = [...(record.failures ?? []), { failed_node: nodeId, error_code: errorCode, message: messageOf(error) }];
+      writeRunRecord(recordPath, record);
+      outputs.set(nodeId, savedError.output);
+      activeEdges.add(edgeKey(nodeId, routeTarget));
       continue;
     }
     break;
