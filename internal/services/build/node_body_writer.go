@@ -15,6 +15,7 @@ import (
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/services/design"
 	"harness_cli/internal/types"
 )
 
@@ -83,10 +84,12 @@ func ParseNodeBodyOutput(raw json.RawMessage, node designmodels.SpecNode) (build
 
 // nodeBodyAnswerFields is the answer as decoded. Pointers tell a missing field (or null) from an empty string.
 type nodeBodyAnswerFields struct {
-	NodeID   *string `json:"node_id"`
-	BodyTS   *string `json:"body_ts"`
-	PromptMD *string `json:"prompt_md"`
-	Notes    *string `json:"notes"`
+	NodeID   *string         `json:"node_id"`
+	BodyTS   *string         `json:"body_ts"`
+	PromptMD *string         `json:"prompt_md"`
+	Notes    *string         `json:"notes"`
+	Unknown  *string         `json:"unknown,omitempty"`
+	Plan     json.RawMessage `json:"plan,omitempty"`
 }
 
 // decodeNodeBodyAnswer reads exactly one JSON object with exactly the four string fields.
@@ -100,10 +103,38 @@ func decodeNodeBodyAnswer(raw json.RawMessage) (buildmodels.NodeBodyOutput, erro
 	if _, err := decoder.Token(); err != io.EOF {
 		return buildmodels.NodeBodyOutput{}, errors.New("there is more data after the object")
 	}
-	if missingField := missingNodeBodyField(fields); missingField != "" {
-		return buildmodels.NodeBodyOutput{}, errors.New("missing field " + missingField)
+	unknown := ""
+	if fields.Unknown != nil {
+		if strings.TrimSpace(*fields.Unknown) == "" {
+			return buildmodels.NodeBodyOutput{}, errors.New("unknown needs a reason")
+		}
+		unknown = strings.TrimSpace(*fields.Unknown)
 	}
-	return buildmodels.NodeBodyOutput{NodeID: *fields.NodeID, BodyTS: *fields.BodyTS, PromptMD: *fields.PromptMD, Notes: *fields.Notes}, nil
+	if len(bytes.TrimSpace(fields.Plan)) > 0 {
+		if _, problems := design.DecodeDesignPlanJSON(fields.Plan); len(problems) > 0 {
+			return buildmodels.NodeBodyOutput{}, errors.New(problems[0])
+		}
+	}
+	if unknown == "" {
+		if missingField := missingNodeBodyField(fields); missingField != "" {
+			return buildmodels.NodeBodyOutput{}, errors.New("missing field " + missingField)
+		}
+		return buildmodels.NodeBodyOutput{NodeID: *fields.NodeID, BodyTS: *fields.BodyTS, PromptMD: *fields.PromptMD, Notes: *fields.Notes}, nil
+	}
+	output := buildmodels.NodeBodyOutput{Unknown: unknown}
+	if fields.NodeID != nil {
+		output.NodeID = *fields.NodeID
+	}
+	if fields.BodyTS != nil {
+		output.BodyTS = *fields.BodyTS
+	}
+	if fields.PromptMD != nil {
+		output.PromptMD = *fields.PromptMD
+	}
+	if fields.Notes != nil {
+		output.Notes = *fields.Notes
+	}
+	return output, nil
 }
 
 // missingNodeBodyField returns the first field that is missing or null, or "".
@@ -125,6 +156,12 @@ func missingNodeBodyField(fields nodeBodyAnswerFields) string {
 
 // nodeBodyAnswerProblem checks the §4.3 rules in table order and returns the first broken one, or "".
 func nodeBodyAnswerProblem(output buildmodels.NodeBodyOutput, node designmodels.SpecNode) string {
+	if strings.TrimSpace(output.Unknown) != "" {
+		if len(output.Unknown) > 300 {
+			return "unknown reason is longer than 300 bytes"
+		}
+		return ""
+	}
 	if output.NodeID != node.ID {
 		return fmt.Sprintf("node_id must be %q, got %q", node.ID, output.NodeID)
 	}

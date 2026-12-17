@@ -467,8 +467,7 @@ func untestableBecause(code string, term string, reason string) intakemodels.Unt
 
 // isKnownCriterionCheck says whether the check is one Forge knows.
 func isKnownCriterionCheck(check string) bool {
-	known := []string{intakemodels.CriterionCheckDeterministic, intakemodels.CriterionCheckJudge, intakemodels.CriterionCheckSimulatedClock}
-	return shared.IsOneOf(check, known)
+	return shared.ValidateClosedListName(check, []string{intakemodels.CriterionCheckDeterministic, intakemodels.CriterionCheckJudge, intakemodels.CriterionCheckSimulatedClock})
 }
 
 // findVagueTerm returns the first catalog term whose words appear next to each other in the text.

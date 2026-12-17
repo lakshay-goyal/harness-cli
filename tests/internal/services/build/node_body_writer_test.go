@@ -136,8 +136,14 @@ func TestNodeBodySchemaIsStrictAndUsesOnlySupportedKeywords(t *testing.T) {
 		t.Errorf("expected required %v, got %v", expectedFields, schema["required"])
 	}
 	properties, isObject := schema["properties"].(map[string]any)
-	if !isObject || len(properties) != len(expectedFields) {
-		t.Fatalf("expected exactly four properties, got %v", schema["properties"])
+	if !isObject || len(properties) != len(expectedFields)+2 {
+		t.Fatalf("expected four fields plus unknown and plan properties, got %v", schema["properties"])
+	}
+	if _, found := properties["unknown"]; !found {
+		t.Errorf("expected the unknown escape property")
+	}
+	if _, found := properties["plan"]; !found {
+		t.Errorf("expected the plan property")
 	}
 	for _, field := range expectedFields {
 		property, isProperty := properties[field.(string)].(map[string]any)

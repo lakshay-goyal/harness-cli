@@ -29,6 +29,17 @@ const SmallerTaskPromptLine = "SMALLER TASK: Return only the shortest complete a
 // PlanningDesignLabel is the progress label shown while the design plan is made.
 const PlanningDesignLabel = "Planning the design"
 
+// ThinkingAnswerRoomTokens is the answer budget kept above a thinking token limit.
+const ThinkingAnswerRoomTokens = 1024
+
+// ThinkingTokenBudgetWithAnswerRoom returns the output budget that leaves room for the answer above thinking.
+func ThinkingTokenBudgetWithAnswerRoom(thinkingTokenLimit int) int {
+	if thinkingTokenLimit <= 0 {
+		return 0
+	}
+	return thinkingTokenLimit + ThinkingAnswerRoomTokens
+}
+
 // clampThinkingNumber keeps a difficulty number between 1 and 5.
 func clampThinkingNumber(number int) int {
 	if number < 1 {
@@ -98,6 +109,83 @@ func effectiveThinkingTimeLimit(ctx context.Context, number int, level ThinkingL
 		return limit
 	}
 	return ThinkingTimeLimitForDuration(number, level)
+}
+
+// thinkingProgressConfig is the progress callback for a long model wait.
+type thinkingProgressConfig struct {
+	clock  func() time.Time
+	report func(elapsed time.Duration)
+}
+
+type thinkingProgressKey struct{}
+type thinkingProgressIntervalKey struct{}
+
+// WithThinkingProgress returns a context whose calls report elapsed waiting time through report.
+func WithThinkingProgress(ctx context.Context, clock func() time.Time, report func(elapsed time.Duration)) context.Context {
+	if clock == nil {
+		clock = time.Now
+	}
+	return context.WithValue(ctx, thinkingProgressKey{}, thinkingProgressConfig{clock: clock, report: report})
+}
+
+// WithThinkingProgressInterval returns a context whose thinking progress tick uses the given interval.
+func WithThinkingProgressInterval(ctx context.Context, interval time.Duration) context.Context {
+	return context.WithValue(ctx, thinkingProgressIntervalKey{}, interval)
+}
+
+// thinkingProgressInterval reads the progress tick interval, one second by default.
+func thinkingProgressInterval(ctx context.Context) time.Duration {
+	if interval, found := ctx.Value(thinkingProgressIntervalKey{}).(time.Duration); found && interval > 0 {
+		return interval
+	}
+	return time.Second
+}
+
+// thinkingProgressTimer reports elapsed waiting time until stopped.
+type thinkingProgressTimer struct {
+	mutex    sync.Mutex
+	stopped  bool
+	timer    *time.Timer
+	interval time.Duration
+	started  time.Time
+	config   thinkingProgressConfig
+}
+
+// startThinkingProgress starts a timer that reports elapsed time every interval.
+func startThinkingProgress(ctx context.Context) *thinkingProgressTimer {
+	config, found := ctx.Value(thinkingProgressKey{}).(thinkingProgressConfig)
+	if !found || config.report == nil {
+		return nil
+	}
+	progress := &thinkingProgressTimer{interval: thinkingProgressInterval(ctx), started: config.clock(), config: config}
+	progress.timer = time.AfterFunc(progress.interval, progress.tick)
+	return progress
+}
+
+// tick reports the elapsed time and schedules the next tick, unless stopped.
+func (progress *thinkingProgressTimer) tick() {
+	progress.mutex.Lock()
+	if progress.stopped {
+		progress.mutex.Unlock()
+		return
+	}
+	elapsed := progress.config.clock().Sub(progress.started)
+	progress.timer = time.AfterFunc(progress.interval, progress.tick)
+	progress.mutex.Unlock()
+	progress.config.report(elapsed)
+}
+
+// stop ends the progress timer.
+func (progress *thinkingProgressTimer) stop() {
+	if progress == nil {
+		return
+	}
+	progress.mutex.Lock()
+	defer progress.mutex.Unlock()
+	progress.stopped = true
+	if progress.timer != nil {
+		progress.timer.Stop()
+	}
 }
 
 // AskToRaiseThinkingOptionally asks a person once whether to raise the difficulty number one step.
@@ -209,18 +297,23 @@ func (sink thinkingWatchdogSink) Emit(event types.Event) error {
 	return sink.inner.Emit(event)
 }
 
-// runCoreAttemptWithLimit runs one core call with the answer-text watchdog. observeAnswer wraps the sink to reset
-// the timer on assistant text; level off has no thinking to reset, so it keeps the caller's sink unchanged.
+// runCoreAttemptWithLimit runs one core call with the answer-text watchdog. The sink is wrapped so streamed answer
+// text resets the watchdog timer for every thinking level, including off.
 func runCoreAttemptWithLimit(ctx context.Context, coreAdapter types.CoreAdapter, request types.AgentRunRequest,
-	sink types.EventSink, task string, limit time.Duration, observeAnswer bool) (types.AgentRunResult, error) {
+	sink types.EventSink, task string, limit time.Duration) (types.AgentRunResult, error) {
 	if limit <= 0 {
 		return coreAdapter.Run(ctx, request, sink)
 	}
 	callContext, cancelCall := context.WithCancel(ctx)
 	defer cancelCall()
 	watchdog := startThinkingWatchdog(cancelCall, limit)
-	_ = observeAnswer
-	result, runError := coreAdapter.Run(callContext, request, sink)
+	progress := startThinkingProgress(callContext)
+	defer progress.stop()
+	attemptSink := types.EventSink(sink)
+	if watchdog != nil {
+		attemptSink = thinkingWatchdogSink{inner: sink, watchdog: watchdog}
+	}
+	result, runError := coreAdapter.Run(callContext, request, attemptSink)
 	if watchdog != nil && watchdog.stop() {
 		seconds := int(limit / time.Second)
 		if seconds < 1 {
@@ -240,12 +333,16 @@ func runCoreCallWithLimitAndFallback(ctx context.Context, coreAdapter types.Core
 			callRequest.ThinkingLevel = savedLevel
 		}
 	}
-	observeAnswer := NormalizeThinkingLevel(callRequest.ThinkingLevel) != ThinkingLevelOff && callRequest.ThinkingLevel != ""
-	result, runError := runCoreAttemptWithLimit(ctx, coreAdapter, callRequest, sink, task, limit, observeAnswer)
+	number := thinkingNumberOrDefault(phaseService)
+	if savedLevel := NormalizeThinkingLevel(callRequest.ThinkingLevel); savedLevel != ThinkingLevelOff && savedLevel != "" {
+		callRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, savedLevel)
+	}
+	result, runError := runCoreAttemptWithLimit(ctx, coreAdapter, callRequest, sink, task, limit)
 	if runError != nil && callRequest.ThinkingLevel == string(ThinkingLevelOff) && isThinkingLevelRefusal(runError) {
 		retryLevel := string(ThinkingLevelLow)
 		callRequest.ThinkingLevel = retryLevel
-		result, runError = runCoreAttemptWithLimit(ctx, coreAdapter, callRequest, sink, task, limit, true)
+		callRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, ThinkingLevelLow)
+		result, runError = runCoreAttemptWithLimit(ctx, coreAdapter, callRequest, sink, task, limit)
 		if runError == nil && phaseService != nil {
 			saveThinkingFallback(phaseService, logger, request.Model, retryLevel)
 		}

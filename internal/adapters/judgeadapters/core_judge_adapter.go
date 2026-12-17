@@ -2,10 +2,12 @@ package judgeadapters
 
 import (
 	"context"
+	"strings"
 
 	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/adapters/openrouteradapters"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
@@ -56,7 +58,11 @@ func (adapter *coreJudgeAdapter) Judge(ctx context.Context, request types.JudgeR
 		return types.JudgeResult{}, err
 	}
 
-	// 4. Accept only a completed run that holds a JSON object.
+	// 4. An empty answer cut by the output limit is a thinking error, not a format error.
+	if runResult.StopReason == coreadapters.StopReasonLength && len(runResult.StructuredOutputJSON) == 0 && strings.TrimSpace(runResult.FinalText) == "" {
+		return types.JudgeResult{}, sharederrors.NewErrThoughtTooLong(request.Role)
+	}
+	// 5. Accept only a completed run that holds a JSON object.
 	if err := guardCoreVerdict(runResult); err != nil {
 		return types.JudgeResult{}, err
 	}
@@ -74,18 +80,19 @@ func (adapter *coreJudgeAdapter) buildRunRequest(request types.JudgeRequest, pro
 		model = adapter.judgeProfile.Model
 	}
 	runRequest := types.AgentRunRequest{
-		RunID:            request.RunID,
-		ProfileName:      adapter.judgeProfile.Name,
-		SystemPrompt:     coreJudgeSystemPrompt,
-		Prompt:           prompt,
-		Model:            model,
-		AllowedTools:     []string{},
-		WriteAllowlist:   []string{},
-		TokenBudget:      adapter.judgeProfile.TokenBudget,
-		OutputSchemaJSON: request.OutputSchemaJSON,
-		ResumeSessionID:  "",
-		WorkingDirectory: folder,
-		ThinkingLevel:    request.ThinkingLevel,
+		RunID:              request.RunID,
+		ProfileName:        adapter.judgeProfile.Name,
+		SystemPrompt:       coreJudgeSystemPrompt,
+		Prompt:             prompt,
+		Model:              model,
+		AllowedTools:       []string{},
+		WriteAllowlist:     []string{},
+		TokenBudget:        adapter.judgeProfile.TokenBudget,
+		OutputSchemaJSON:   request.OutputSchemaJSON,
+		ResumeSessionID:    "",
+		WorkingDirectory:   folder,
+		ThinkingLevel:      request.ThinkingLevel,
+		ThinkingTokenLimit: request.ThinkingTokenLimit,
 	}
 	shared.ApplyTaskPolicy(&runRequest, shared.TaskPolicyOptions{
 		Task: shared.TaskReviewerFactCheck, Role: sharedmodels.ProfileJudge, Profile: adapter.judgeProfile,

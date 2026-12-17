@@ -18,6 +18,7 @@
     "output_schema_json": {"type": "object", "description": "A JSON Schema as raw JSON, never base64."},
     "resume_session_id": {"type": "string"},
     "working_directory": {"type": "string"},
-    "thinking_level": {"type": "string", "enum": ["off", "low", "medium", "high"], "description": "The fixed thinking level for this task. Absent sends no thinking option."}
+    "thinking_level": {"type": "string", "enum": ["off", "low", "medium", "high"], "description": "The fixed thinking level for this task. Absent sends no thinking option."},
+    "thinking_token_limit": {"type": "integer", "minimum": 1, "description": "The thinking token limit of S09 step 7 when the model supports a limit. Absent or 0 leaves it unset."}
   }
 }

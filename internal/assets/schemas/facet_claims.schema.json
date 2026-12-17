@@ -18,6 +18,12 @@
         "benchmarks"
       ]
     },
+    "unknown": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "Legal way out when the page gives no answer: the reason."
+    },
     "claims": {
       "type": "array",
       "maxItems": 20,

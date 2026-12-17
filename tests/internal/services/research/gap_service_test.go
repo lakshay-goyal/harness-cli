@@ -201,8 +201,11 @@ func TestAnalyzeGapsSendsOnlyVerifiedClaimsAsDataWithNoTools(t *testing.T) {
 	if request.WorkingDirectory != gapTestWorkingDirectory || request.ResumeSessionID != "" {
 		t.Errorf("unexpected working directory %q or resume session %q", request.WorkingDirectory, request.ResumeSessionID)
 	}
-	if len(harness.core.sinks) != 1 || harness.core.sinks[0] != types.EventSink(harness.sink) {
-		t.Errorf("expected the injected event sink to reach the core")
+	if len(harness.core.sinks) != 1 || harness.core.sinks[0] == nil {
+		t.Fatalf("expected an event sink to reach the core")
+	}
+	if err := harness.core.sinks[0].Emit(types.Event{RunID: "run-marker", Type: "test_marker"}); err != nil {
+		t.Errorf("expected the wrapped sink to accept events: %v", err)
 	}
 	if !reflect.DeepEqual(harness.profiles.requestedNames, []string{sharedmodels.ProfileResearcher}) {
 		t.Errorf("expected the researcher profile requested once, got %v", harness.profiles.requestedNames)

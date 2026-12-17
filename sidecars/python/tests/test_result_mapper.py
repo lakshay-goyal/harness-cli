@@ -116,3 +116,13 @@ def test_to_agent_run_result_zeroes_bad_usage_values(case_name, usage, total_cos
     expected_cost = 0.0001 if total_cost_usd == 0.0001 else 0.0
     assert result["usage"]["cost_usd"] == expected_cost, case_name
     assert type(result["usage"]["cost_usd"]) is float, case_name
+
+
+def test_finish_reason_length_maps_to_length_stop_reason():
+    for message in (
+        result_message(subtype="error_max_tokens"),
+        result_message(subtype="length"),
+        {**result_message(), "finish_reason": "length"},
+        {**result_message(), "stop_reason": "max_tokens"},
+    ):
+        assert to_agent_run_result(message, RunState(model="claude-opus-5-5"))["stop_reason"] == "length"
