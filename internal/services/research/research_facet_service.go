@@ -622,13 +622,14 @@ func (run *FacetRun) run(workerContext context.Context) error {
 	return nil
 }
 
-// Emit sends the event to the event log and keeps the first error for RunFacets.
+// Emit sends the event to the event log and keeps the first error for RunFacets. The agent does not hear about it: its
+// claims cost money, so it finishes and they are staged before RunFacets stops with the error.
 func (sink facetEventSink) Emit(event types.Event) error {
 	err := sink.eventSink.Emit(event)
 	if err != nil && sink.result.eventError == nil {
 		sink.result.eventError = err
 	}
-	return err
+	return nil
 }
 
 // reportOneMore counts one more finished facet and sends the progress event. The event only shows how far research

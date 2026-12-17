@@ -191,3 +191,26 @@ func TestRunFacetsReturnsASinkFailureUnchangedAndSavesNoClaims(t *testing.T) {
 		t.Error("expected no claims after a sink failure")
 	}
 }
+
+// S08-014, D102: the claims that cost money are not lost with the event. facets.json says "staged" for every topic, so
+// the next `forge research` goes on from there without a new run.
+func TestRunFacetsKeepsEveryTopicStagedAfterASinkFailure(t *testing.T) {
+	fixture := newResearchFacetTestFixture()
+	fixture.sink.failOnCall = 2
+	fixture.sink.failError = sharederrors.NewErrSavingEvent(testutil.ErrDiskFull)
+	for _, facet := range researchFacetTestOrder() {
+		fixture.core.answers[facet] = facetFakeAnswer{structuredOutput: researchFacetValidOutput(facet, 1), eventCount: 2}
+	}
+
+	if _, err := fixture.runFacets(); err == nil {
+		t.Fatal("expected the failed event write to stop research")
+	}
+
+	progress, err := researchFacetReadProgress(fixture.memoryStore)
+	if err != nil {
+		t.Fatalf("expected facets.json after the failure, got %v", err)
+	}
+	for _, facet := range researchFacetTestOrder() {
+		researchFacetRequireStatus(t, progress, facet, researchmodels.FacetStatusStaged)
+	}
+}
