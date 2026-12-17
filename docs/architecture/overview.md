@@ -178,7 +178,8 @@ on. Every event goes through `EventLogService`, the only writer (feature 012, sl
 | `model_call` | `NewEventEmittingJudgeAdapter`, around every judge; `RunHelperModel`, for every helper call of the core; `callHelperModel`, for the chat's own helper calls | role, provider, model, tokens, time, result and cost; `cost_usd` is null when nobody knows the cost |
 | `repair` | the fix loop, design, update and adopt | what is wrong, at most 200 characters, and which repair this is |
 | `waiting_for_user` | `NewWaitingEventPrompter`, around the agent session's prompter | the question, when the wait starts and when it ends |
-| `framework_check`, `tool_limit` | nothing yet | reserved for later slices |
+| `framework_check` | nothing yet | reserved for slice 5 |
+| `tool_limit` | tool budget of every agent role (S10) | role, tool, count, reason |
 
 - **A lost event.** A failed write of a `progress`, `phase_…`, `repair`, `model_call` or `waiting_for_user` event stops
   nothing. A failed write of a run's own events, such as `run_finished` with its cost, still stops the phase.

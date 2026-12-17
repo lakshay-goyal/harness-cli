@@ -142,7 +142,7 @@ func TestRunIntakeProposalCallUsesInterviewerProfileAndDataBlock(t *testing.T) {
 	if request.AllowedTools == nil || len(request.AllowedTools) != 0 || request.WriteAllowlist == nil || len(request.WriteAllowlist) != 0 {
 		t.Errorf("expected non-nil empty tools and allowlist, got %#v %#v", request.AllowedTools, request.WriteAllowlist)
 	}
-	if request.MaxTurns != 20 || request.TokenBudget != 100000 || request.WorkingDirectory != intakeTestWorkingDirectory {
+	if request.MaxTurns != 4 || request.TokenBudget != 100000 || request.WorkingDirectory != intakeTestWorkingDirectory {
 		t.Errorf("unexpected turns, budget or directory: %d %d %q", request.MaxTurns, request.TokenBudget, request.WorkingDirectory)
 	}
 	if !bytes.Equal(request.OutputSchemaJSON, assets.IntakeQuestionsSchemaJSON) {

@@ -495,6 +495,7 @@ type researchFacetTestFixture struct {
 	memoryStore   *storage.MemoryFileStore
 	fileStore     types.FileStore // the store the service uses; tests may wrap memoryStore
 	core          *fakeFacetCore
+	coreOverride  types.CoreAdapter
 	phase         *fakeResearchPhaseService
 	intentService *fakeResearchIntentService
 	profiles      *fakeResearcherProfileService
@@ -529,11 +530,15 @@ func newResearchFacetTestFixture() *researchFacetTestFixture {
 
 // service builds the real ResearchFacetService with real repositories on the fixture's store.
 func (fixture *researchFacetTestFixture) service() types.ResearchFacetService {
+	coreAdapter := types.CoreAdapter(fixture.core)
+	if fixture.coreOverride != nil {
+		coreAdapter = fixture.coreOverride
+	}
 	dependencies := types.ResearchFacetDependencies{
 		PhaseService:            fixture.phase,
 		IntentService:           fixture.intentService,
 		ProfileService:          fixture.profiles,
-		CoreAdapter:             fixture.core,
+		CoreAdapter:             coreAdapter,
 		EventSink:               fixture.sink,
 		ResearchRepository:      researchrepositories.NewResearchRepository(fixture.fileStore),
 		FacetProgressRepository: researchrepositories.NewFacetProgressRepository(fixture.fileStore),
