@@ -36,7 +36,6 @@ func TestAStageAfterDesignRefusesASpecForAnotherTarget(t *testing.T) {
 	targets := map[string]*sharedmodels.ProductTarget{
 		"another framework": {Framework: "crewai", Hosting: sharedmodels.HostingThisComputer},
 		"another place":     {Framework: "n8n", Hosting: sharedmodels.HostingN8nCloud},
-		"another version":   {Framework: "n8n", Hosting: sharedmodels.HostingN8nSelfHosted, Version: "9.9.9"},
 		"no target":         nil,
 	}
 	stages := []sharedmodels.ProjectPhase{sharedmodels.PhaseBuild, sharedmodels.PhaseVerify, sharedmodels.PhaseSimulate, sharedmodels.PhaseDeploy}
@@ -80,6 +79,13 @@ func TestTheSpecTargetCheckPasses(t *testing.T) {
 			t.Helper()
 			harness, _ := signedN8nProject(t)
 			saveSpecForTarget(t, harness, signedTarget)
+			return harness
+		},
+		// D96: after a Forge update the pin may have moved between design and signing; only the framework and the place count.
+		"another version": func(t *testing.T) *intakeTestHarness {
+			t.Helper()
+			harness, _ := signedN8nProject(t)
+			saveSpecForTarget(t, harness, &sharedmodels.ProductTarget{Framework: "n8n", Hosting: sharedmodels.HostingN8nSelfHosted, Version: "9.9.9"})
 			return harness
 		},
 		"an old project": func(t *testing.T) *intakeTestHarness {

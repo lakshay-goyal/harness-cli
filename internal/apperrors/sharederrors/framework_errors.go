@@ -193,3 +193,26 @@ func productTargetText(target *sharedmodels.ProductTarget) string {
 	}
 	return text
 }
+
+// ErrFrameworkVersionMissing means the version list inside the forge binary has no entry for a framework, or cannot be
+// read. Only a broken build of Forge has that.
+type ErrFrameworkVersionMissing struct {
+	Framework string // "" when the whole list cannot be read
+	Cause     error  // nil when only the entry is missing
+}
+
+// NewErrFrameworkVersionMissing creates an ErrFrameworkVersionMissing.
+func NewErrFrameworkVersionMissing(framework string, cause error) error {
+	return &ErrFrameworkVersionMissing{Framework: framework, Cause: cause}
+}
+
+func (e *ErrFrameworkVersionMissing) Error() string {
+	if e.Cause != nil {
+		return fmt.Sprintf("the list of framework versions inside Forge cannot be read: %v", e.Cause)
+	}
+	return fmt.Sprintf("the list of framework versions inside Forge has no entry for %q", e.Framework)
+}
+
+func (e *ErrFrameworkVersionMissing) Unwrap() error     { return e.Cause }
+func (e *ErrFrameworkVersionMissing) ExitCode() int     { return ExitCodeInternalError }
+func (e *ErrFrameworkVersionMissing) ErrorCode() string { return "framework_version_missing" }

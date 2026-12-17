@@ -72,7 +72,7 @@ func TestReinstallStopsBeforeItStartsWhenTheFrameworkDoesNotMatch(t *testing.T) 
 	kit.seedRolledBackVersion(t, "")
 	kit.frameworkChange.CheckError = sharederrors.NewErrFrameworkMismatch("n8n", "crewai")
 
-	_, err := kit.service(t).ReinstallLiveVersion(kit.ctx)
+	_, err := kit.service(t).ReinstallLiveVersion(kit.ctx, kit.prompter)
 
 	updateTestRequireMismatch(t, kit, err)
 	kit.assertNothingWritten(t)
@@ -139,8 +139,8 @@ func TestTheRestoreDeploysTheFrameworkThatRanBefore(t *testing.T) {
 
 			_, err := kit.service(t).AbortUpdate(kit.ctx)
 
-			if err != nil || !reflect.DeepEqual(kit.deployService.restoredFrameworks, []string{wantFramework}) {
-				t.Errorf("restored %v, err = %v; want %s", kit.deployService.restoredFrameworks, err, wantFramework)
+			if err != nil || !reflect.DeepEqual(kit.deployService.restoredFrameworks(), []string{wantFramework}) {
+				t.Errorf("restored %v, err = %v; want %s", kit.deployService.restoredFrameworks(), err, wantFramework)
 			}
 		})
 	}
@@ -152,8 +152,8 @@ func TestTheRestoreDeploysTheFrameworkThatRanBefore(t *testing.T) {
 
 		_, err := kit.runUpdate(t, types.UpdateRequest{Change: "Post twice a day"})
 
-		if err == nil || !reflect.DeepEqual(kit.deployService.restoredFrameworks, []string{"langgraph"}) {
-			t.Errorf("restored %v, err = %v; want langgraph after the failed install", kit.deployService.restoredFrameworks, err)
+		if err == nil || !reflect.DeepEqual(kit.deployService.restoredFrameworks(), []string{"langgraph"}) {
+			t.Errorf("restored %v, err = %v; want langgraph after the failed install", kit.deployService.restoredFrameworks(), err)
 		}
 	})
 }

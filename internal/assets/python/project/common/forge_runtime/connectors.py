@@ -28,7 +28,7 @@ CONNECTORS_FILE_NAME = "connectors.json"
 PROJECT_DIRECTORY_ENVIRONMENT_NAME = "FORGE_PROJECT_DIR"
 _REGISTRY_ERROR_NODE = "connectors"
 _MCP_PACKAGE = "mcp"
-_MCP_MISSING_MESSAGE = "live mode needs the Python package mcp; run pip install -r requirements.txt"
+_MCP_MISSING_MESSAGE = "live mode needs the Python package mcp; run .venv/bin/python -m pip install -r requirements.txt"
 _MALFORMED_REASON = "connector returned a malformed result"
 
 
