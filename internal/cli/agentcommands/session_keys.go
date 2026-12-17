@@ -9,6 +9,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/commands"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -61,9 +62,23 @@ func (model *SessionModel) handleQuestionKey(key tea.KeyMsg) tea.Cmd {
 		return nextCommand
 	}
 	model.Print(model.styles.dim.Render(resultIndent + model.Question.summary(reply.Answer)))
-	model.Question.reply <- *reply
+	question := model.Question.question
+	replyChannel := model.Question.reply
 	model.Question = nil
+	if question.ID == setupRepairQuestionID {
+		if isConfirmYes(reply.Answer) {
+			return model.startSetupRepair()
+		}
+		model.Print(renderNotice(model.styles, "No changes made."))
+		return nil
+	}
+	replyChannel <- *reply
 	return nil
+}
+
+// isConfirmYes reports whether the answer to a confirm question is yes.
+func isConfirmYes(answer sharedmodels.Answer) bool {
+	return len(answer.Values) == 1 && answer.Values[0] == sharedmodels.ConfirmAnswerYes
 }
 
 // handleControlC interrupts a running turn, clears typed text, or leaves when pressed twice.
@@ -153,6 +168,10 @@ func (model *SessionModel) submitPrompt() tea.Cmd {
 		return model.runSlashCommand(prompt)
 	}
 	model.Print(renderUserPrompt(model.styles, prompt, model.width))
+	if model.Dependencies.SetupCheckService != nil && !model.SetupReady {
+		model.Print(renderNotice(model.styles, sharedcommands.FormatSetupCheck(model.SetupItems)))
+		return nil
+	}
 	if !model.LoggedIn {
 		model.Print(renderErrorLine(model.styles, "Not logged in. Type /login to save your OpenRouter API key."))
 		return nil
@@ -387,6 +406,9 @@ func (model *SessionModel) saveLogin(apiKey string, modelID string, framework st
 	}
 }
 
+// loginKeyPurposeLine explains what the saved OpenRouter key is for.
+const loginKeyPurposeLine = "Forge uses this key for its own work and for the AI steps of your workflow."
+
 // handleLoginFinished reports the login, with the saved framework, and switches the session to the saved model.
 func (model *SessionModel) handleLoginFinished(message types.LoginFinishedMessage) tea.Cmd {
 	if message.Err != nil {
@@ -411,9 +433,13 @@ func (model *SessionModel) handleLoginFinished(message types.LoginFinishedMessag
 	}
 	model.Print(model.styles.bulletDone.Render(glyphBullet) + " Logged in to OpenRouter with key " + message.MaskedKey +
 		" · model " + SanitizeScreenText(loggedInModel) + frameworkText)
+	model.Print(renderNotice(model.styles, loginKeyPurposeLine))
 	if message.WasFrameworkFixed {
 		fixedFramework, _ := model.Dependencies.LoginService.FixedFramework()
 		model.Print(renderNotice(model.styles, sharederrors.FrameworkFixedMessage(fixedFramework, intakemodels.FrameworkOptions())))
+	}
+	if model.Dependencies.SetupCheckService != nil {
+		model.RunSetupCheck()
 	}
 	return nil
 }

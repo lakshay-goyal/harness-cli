@@ -38,6 +38,7 @@ import (
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/program"
 	"harness_cli/internal/repositories/agentrepositories"
 	"harness_cli/internal/repositories/benchrepositories"
 	"harness_cli/internal/repositories/buildrepositories"
@@ -84,6 +85,7 @@ type App struct {
 	ForgeIndexService types.ForgeIndexService
 	ConfigService     types.ProjectConfigService // .forge/config.json: inputs, answers and stage decisions
 	LoginService      types.LoginService         // ADR 0008: the user's own OpenRouter key
+	SetupCheckService types.SetupCheckService    // feature 012, S11: ready before the first request
 	ModelPriceCatalog types.ModelPriceCatalog    // feature 012: the one price list of every cost
 	// CredentialsDirectory is the absolute folder that holds credentials.json: the live forge folder, also for an
 	// update candidate (ADR 0008).
@@ -133,6 +135,7 @@ type App struct {
 	SpecBuildChecker     types.SpecBuildChecker     // the same compile service, for lint rule L0-17
 	NodeConfig           types.NodeConfig           // S34; shared with later waves
 	PythonConfig         types.PythonConfig         // framework exports (D1671): python, crewai, langgraph
+	PythonFinder         types.PythonFinder         // S01: the one finder of a fitting Python
 	// ProductEnvironmentService installs a Python product's packages into exports/<framework>/.venv after one yes.
 	ProductEnvironmentService types.ProductEnvironmentService
 	NodeRunner                types.NodeRunner // S34; the one Node runner of the App
@@ -265,6 +268,7 @@ func NewApplication(appConfig types.Config, forgeFileStore types.FileStore, proj
 	if err != nil {
 		return nil, err
 	}
+	addSetupCheckService(application)
 	addLintService(application, builtRepositories) // after the compile service, which answers rule L0-17
 	err = addWaveFiveServices(application, builtRepositories)
 	if err != nil {
@@ -941,6 +945,36 @@ func addWaveFourServices(application *App, builtRepositories RepositorySet) erro
 	return addCompileService(application)
 }
 
+// addSetupCheckService builds the setup check of S11. A bad core or sidecar setting does not stop the App: the
+// affected item shows the setting problem when someone runs the check.
+func addSetupCheckService(application *App) {
+	coreConfig, coreError := config.LoadCoreConfig()
+	if coreError != nil {
+		coreConfig = types.CoreConfig{Core: os.Getenv(config.CoreEnvName)}
+	}
+	sidecarConfig, sidecarError := config.LoadSidecarConfig()
+	if sidecarError != nil {
+		sidecarConfig = types.SidecarConfig{}
+	}
+	typeScriptSDKVersion := ""
+	if frameworkVersion, err := shared.FrameworkVersionOf("agent-sdk"); err == nil {
+		typeScriptSDKVersion = frameworkVersion.Version
+	}
+	pythonSDKVersion := ""
+	if frameworkVersion, err := shared.FrameworkVersionOf("agent-sdk-python"); err == nil {
+		pythonSDKVersion = frameworkVersion.Version
+	}
+	application.SetupCheckService = shared.NewSetupCheckService(types.SetupCheckDependencies{
+		LoginService:   application.LoginService,
+		PythonFinder:   application.PythonFinder,
+		NodeChecker:    compiletarget.NewNodeVersionChecker(application.NodeRunner),
+		Helper:         adapters.NewSetupHelperEnvironment(coreConfig, sidecarConfig, typeScriptSDKVersion, pythonSDKVersion, application.Logger),
+		ProcessRunner:  application.ProcessRunner,
+		ProgramCommand: program.Executable(),
+		Logger:         application.Logger,
+	})
+}
+
 // addIntakeInterviewer builds the intake interviewer (S29) on S28's slot engine and use-policy service.
 func addIntakeInterviewer(application *App, builtRepositories RepositorySet, projectDirectory string) {
 	application.SavedAnswerService = intake.NewSavedAnswerServiceWithConfig(builtRepositories.savedAnswersRepository,
@@ -975,6 +1009,7 @@ func addPythonServices(application *App, builtRepositories RepositorySet) error 
 		ProcessRunner: application.ProcessRunner, ProjectStore: projectStore,
 		ForcedCommand: pythonConfig.ForcedCommand, Environment: pythonConfig.InstallEnvironment,
 	})
+	application.PythonFinder = pythonFinder
 	application.ProductEnvironmentService = build.NewProductEnvironmentService(types.ProductEnvironmentDependencies{
 		PythonFinder: pythonFinder, ProcessRunner: application.ProcessRunner, ProjectStore: projectStore,
 		Config: application.ConfigService, Environment: pythonConfig.InstallEnvironment,

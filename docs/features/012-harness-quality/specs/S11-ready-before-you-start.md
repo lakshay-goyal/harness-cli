@@ -206,7 +206,10 @@ The printed command must contain the real folder, because a separately downloade
 Build steps 2, 3 and 5 first. Then 1, 4 and 6. Until step 1 is done, empty `capabilities` already means "run `npm ci`".
 
 - **Risk:** the check makes every start slower. Run its items at the same time only if an ADR allows it. Otherwise measure
-  first: hello takes about 0.3 seconds here without the SDK. With the SDK it was not measured.
+  first: hello takes about 0.3 seconds here without the SDK. With the SDK installed (claude-agent-sdk 0.3.332), the whole
+  check ran sequentially in 0.52 to 0.59 seconds over three runs on 17 Dec 2026.
 - **Not verified:** whether the Python helper works without any Node. Its own SDK may need more than Python.
+  Checked on 17 Dec 2026: with `PATH=/usr/bin:/bin` (no Node) the Python helper started and answered hello with
+  `sdk_version` 0.2.189 and `agent.run`, `agent.fork`, `agent.abort` and `text.extract`.
 - **Open question for you:** should a Python-only or Go-only Forge be a goal? Suggested answer: not now. One clear setup
   step is much less work.

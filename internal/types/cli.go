@@ -21,29 +21,31 @@ type QuestionReply struct {
 
 // SessionServices are what the forge agent session needs (ADR 0009).
 type SessionServices struct {
-	AgentService     AgentService
-	LoginService     LoginService
-	EventObserver    ObservedEventLogService
-	Model            string
-	ProjectDirectory string
-	MemoryService    MemoryService    // /memory shows and changes it
-	ReflectOnExit    bool             // leaving and /clear run the end-of-session reflection first
-	CurrentTime      func() time.Time // heartbeat and status line clock; nil uses time.Now
-	HeartbeatTicks   <-chan time.Time // tests send ticks here; nil uses a one-second ticker
+	AgentService      AgentService
+	LoginService      LoginService
+	SetupCheckService SetupCheckService // nil skips the setup check (tests of older behaviour)
+	EventObserver     ObservedEventLogService
+	Model             string
+	ProjectDirectory  string
+	MemoryService     MemoryService    // /memory shows and changes it
+	ReflectOnExit     bool             // leaving and /clear run the end-of-session reflection first
+	CurrentTime       func() time.Time // heartbeat and status line clock; nil uses time.Now
+	HeartbeatTicks    <-chan time.Time // tests send ticks here; nil uses a one-second ticker
 }
 
 // SessionDependencies are what the session screen calls. newTurnContext gives each turn a context the user can
 // cancel with Esc, under the command's own context.
 type SessionDependencies struct {
-	AgentService   AgentService
-	LoginService   LoginService
-	Version        string
-	Folder         string
-	Model          string
-	NewTurnContext func() (context.Context, context.CancelFunc)
-	MemoryService  MemoryService // nil: /memory says memory is off
-	ReflectOnExit  bool
-	CurrentTime    func() time.Time // heartbeat and status line clock; nil uses time.Now
+	AgentService      AgentService
+	LoginService      LoginService
+	SetupCheckService SetupCheckService // nil skips the setup check
+	Version           string
+	Folder            string
+	Model             string
+	NewTurnContext    func() (context.Context, context.CancelFunc)
+	MemoryService     MemoryService // nil: /memory says memory is off
+	ReflectOnExit     bool
+	CurrentTime       func() time.Time // heartbeat and status line clock; nil uses time.Now
 }
 
 // ReflectionFinishedMessage is sent when the end-of-session reflection returns.

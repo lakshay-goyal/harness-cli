@@ -183,6 +183,11 @@ func (starter *OpenRouterSidecarStarter) Language() string {
 	return starter.Spec.Language
 }
 
+// Logger returns the logger of the sidecar process, for safe warnings such as a refused capability.
+func (starter *OpenRouterSidecarStarter) Logger() *slog.Logger {
+	return starter.Spec.Logger
+}
+
 // StartSidecar reads the key (ErrNotLoggedIn when none is saved), adds the OpenRouter variables and starts the host.
 func (starter *OpenRouterSidecarStarter) StartSidecar(ctx context.Context, handlers types.Handlers) (types.Client, error) {
 	apiKey, err := starter.OpenRouterAPIKey()
