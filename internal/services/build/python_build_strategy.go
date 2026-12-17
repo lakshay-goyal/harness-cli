@@ -67,14 +67,8 @@ func (strategy *pythonBuildStrategy) Build(ctx context.Context, publicRun *types
 	if err := service.runWholeWorkflowSample(ctx, run, framework, "preflight", allNodeIDs(run.spec)); err != nil {
 		return result, err
 	}
-	// 4. Generate every node's L1 tests, so verify has its test index, then let the builder write every remaining
-	//    part directly in Python. Each part is tested at once; after each finished step the whole workflow runs
-	//    again with that step real and the remaining steps stubbed.
-	testFiles, err := service.generateBuildNodeTests(run.spec, run.testFileStore)
-	if err != nil {
-		return result, err
-	}
-	result.TestFiles = testFiles
+	// 4. Let the builder write every remaining part directly in Python. Python products run their shared cases
+	//    through main.py; no TypeScript test files are generated in the project root.
 	finished := map[string]bool{}
 	if err := service.buildEveryPythonNode(ctx, run, &result, framework, writer, func(node designmodels.SpecNode) error {
 		finished[node.ID] = true
