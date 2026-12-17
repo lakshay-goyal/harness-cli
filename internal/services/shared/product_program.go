@@ -57,7 +57,7 @@ func ProductProgramFor(target *sharedmodels.ProductTarget) (ProductProgram, erro
 	case intakemodels.FrameworkCrewAI:
 		return ProductProgram{Framework: framework, Runtime: RuntimePython, Directory: "exports/crewai", Entry: "main.py", TestedFolder: "exports/crewai", Status: TestStatusTested, Scheduler: SchedulerLocal}, nil
 	case intakemodels.FrameworkLangGraph:
-		return ProductProgram{Framework: framework, Runtime: RuntimePython, Directory: "exports/langgraph", Entry: "main.py", TestedFolder: "exports/langgraph", Status: TestStatusConverted, Scheduler: SchedulerLocal}, nil
+		return ProductProgram{Framework: framework, Runtime: RuntimePython, Directory: "exports/langgraph", Entry: "main.py", TestedFolder: "exports/langgraph", Status: TestStatusTested, Scheduler: SchedulerLocal}, nil
 	case intakemodels.FrameworkN8n:
 		return ProductProgram{Framework: framework, Runtime: RuntimeN8n, Directory: "exports/n8n", Entry: "workflow.json", TestedFolder: "exports/n8n", Status: TestStatusTested, Scheduler: SchedulerN8n}, nil
 	}

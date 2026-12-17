@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -54,35 +55,42 @@ type ProofSend struct {
 
 // ProofRunOutcome is what one run of the product in a proof scenario did.
 type ProofRunOutcome struct {
-	RunID        string         `json:"run_id,omitempty"`
-	Status       string         `json:"status"`
-	NodesRun     int            `json:"nodes_run"`
-	NodesSkipped int            `json:"nodes_skipped"`
-	FailedNode   string         `json:"failed_node,omitempty"`
-	ErrorCode    string         `json:"error_code,omitempty"`
-	Outputs      map[string]any `json:"outputs,omitempty"`
-	Sends        []ProofSend    `json:"sends,omitempty"`
+	RunID             string              `json:"run_id,omitempty"`
+	Status            string              `json:"status"`
+	NodesRun          int                 `json:"nodes_run"`
+	NodesSkipped      int                 `json:"nodes_skipped"`
+	FailedNode        string              `json:"failed_node,omitempty"`
+	ErrorCode         string              `json:"error_code,omitempty"`
+	Outputs           map[string]any      `json:"outputs,omitempty"`
+	Sends             []ProofSend         `json:"sends,omitempty"`
+	ConditionalRoutes map[string][]string `json:"conditional_routes,omitempty"`
 }
 
 // ProofOutcome is what one proof product run reports: what it tried to do (sends, failure logs, outputs) and
 // whether the framework really ran.
 type ProofOutcome struct {
-	Status         string
-	Framework      string
-	FrameworkSteps int
-	Agents         []string // agent roles that ran inside the framework (CrewAI)
-	Tokens         int      // tokens the framework reported as used (CrewAI)
-	NodesRun       int
-	NodesSkipped   int
-	FailedNode     string
-	ErrorCode      string
-	Reason         string
-	NotInstalled   bool
-	Outputs        map[string]any
-	Sends          []ProofSend
-	FailureLogs    int
-	Runs           []ProofRunOutcome
-	ScheduleRuns   int
+	Status               string
+	Framework            string
+	FrameworkSteps       int
+	Agents               []string            // agent roles that ran inside the framework (CrewAI)
+	Tokens               int                 // tokens the framework reported as used (CrewAI)
+	Branches             map[string][]string // conditional branch routes the compiled graph took (LangGraph)
+	ConditionalRoutes    map[string][]string // every node's taken conditional route targets (LangGraph)
+	GraphNodes           []string            // nodes the compiled graph registered (LangGraph)
+	GraphEdges           [][]string          // conditional graph edges the compiled graph registered (LangGraph)
+	ResumedAfterApproval bool                // the graph paused for approval and continued later (LangGraph)
+	RerunSteps           []string            // finished steps that ran again after approval (LangGraph)
+	NodesRun             int
+	NodesSkipped         int
+	FailedNode           string
+	ErrorCode            string
+	Reason               string
+	NotInstalled         bool
+	Outputs              map[string]any
+	Sends                []ProofSend
+	FailureLogs          int
+	Runs                 []ProofRunOutcome
+	ScheduleRuns         int
 }
 
 // ProofScenario is one fixed scenario of the S06 proof list. The same list is shared by every framework.
@@ -308,6 +316,12 @@ func runOneProofScenario(ctx context.Context, sheet *verifymodels.ProofSheet, in
 			return "", nil
 		}
 	}
+	if framework == intakemodels.FrameworkLangGraph {
+		if passed, detail := judgeLangGraphProof(spec, scenario, outcome); !passed {
+			addProofRowResult(byRow, scenario.RowID, proofRowResult{detail: detail})
+			return "", nil
+		}
+	}
 	passed, detail := judgeProofScenario(framework, spec, scenario, outcome)
 	addProofRowResult(byRow, scenario.RowID, proofRowResult{passed: passed, detail: detail})
 	return "", nil
@@ -365,6 +379,237 @@ func expectedCrewAIRoles(spec *designmodels.WorkflowSpec, runs []ProofRunOutcome
 		roles = append(roles, definitions.CrewAIAgentRole(node))
 	}
 	return roles
+}
+
+// judgeLangGraphProof checks the extra LangGraph full-run proof: the compiled graph matches the design edges, a
+// branch was taken, and an approval paused the graph and continued later without running finished steps again.
+func judgeLangGraphProof(spec *designmodels.WorkflowSpec, scenario ProofScenario, outcome ProofOutcome) (bool, string) {
+	if scenario.ID != "full_run" {
+		return true, ""
+	}
+	if len(outcome.GraphNodes) == 0 || len(outcome.GraphEdges) == 0 {
+		return false, "the run reported no graph evidence"
+	}
+	if detail := langGraphGraphMismatch(spec, outcome); detail != "" {
+		return false, detail
+	}
+	if len(outcome.RerunSteps) > 0 {
+		return false, "steps ran again after approval: " + strings.Join(outcome.RerunSteps, ", ")
+	}
+	if detail := langGraphBranchMismatch(spec, outcome); detail != "" {
+		return false, detail
+	}
+	if detail := langGraphRouteMismatch(spec, outcome); detail != "" {
+		return false, detail
+	}
+	if langGraphApprovalVisited(spec, outcome) && !outcome.ResumedAfterApproval {
+		return false, "the run did not continue after approval"
+	}
+	return true, ""
+}
+
+// langGraphGraphMismatch compares the graph the product reported with the design's nodes and edges.
+func langGraphGraphMismatch(spec *designmodels.WorkflowSpec, outcome ProofOutcome) string {
+	if len(outcome.GraphNodes) != len(spec.Nodes) {
+		return fmt.Sprintf("the graph has %d nodes, the design has %d", len(outcome.GraphNodes), len(spec.Nodes))
+	}
+	reportedNodes := map[string]bool{}
+	for _, nodeID := range outcome.GraphNodes {
+		reportedNodes[nodeID] = true
+	}
+	for _, node := range spec.Nodes {
+		if !reportedNodes[node.ID] {
+			return "the graph is missing step " + node.ID
+		}
+	}
+	reportedEdges := map[string]bool{}
+	for _, edge := range outcome.GraphEdges {
+		if len(edge) == 2 {
+			reportedEdges[edge[0]+"->"+edge[1]] = true
+		}
+	}
+	designEdges := map[string]bool{}
+	for _, edge := range spec.Edges {
+		designEdges[edge[0]+"->"+edge[1]] = true
+		if !reportedEdges[edge[0]+"->"+edge[1]] {
+			return fmt.Sprintf("the graph is missing edge %s -> %s", edge[0], edge[1])
+		}
+	}
+	if len(reportedEdges) != len(designEdges) {
+		return "the graph has edges the design does not name"
+	}
+	return ""
+}
+
+// langGraphBranchMismatch checks that a design with a branch took one, and every taken step is a direct successor.
+func langGraphBranchMismatch(spec *designmodels.WorkflowSpec, outcome ProofOutcome) string {
+	hasBranch := false
+	branchNodes := map[string]bool{}
+	for _, node := range spec.Nodes {
+		if node.Kind == designmodels.NodeKindBranch || node.Block == "flow.condition" {
+			hasBranch = true
+			branchNodes[node.ID] = true
+		}
+	}
+	if hasBranch && len(outcome.Branches) == 0 {
+		return "the graph took no branch"
+	}
+	for branchID, taken := range outcome.Branches {
+		if !branchNodes[branchID] {
+			return "the graph reported a branch at " + branchID + ", which is not a branch step"
+		}
+		if len(taken) == 0 {
+			return "branch " + branchID + " took no step"
+		}
+		for _, target := range taken {
+			direct := false
+			for _, edge := range spec.Edges {
+				if edge[0] == branchID && edge[1] == target {
+					direct = true
+					break
+				}
+			}
+			if !direct {
+				return fmt.Sprintf("branch %s took %s, which is not a direct successor", branchID, target)
+			}
+		}
+	}
+	return ""
+}
+
+// langGraphRouteMismatch checks every taken conditional route target, branch route consistency and failed-check
+// failure-route targets against the design.
+func langGraphRouteMismatch(spec *designmodels.WorkflowSpec, outcome ProofOutcome) string {
+	if len(outcome.ConditionalRoutes) == 0 {
+		return "the run reported no conditional route evidence"
+	}
+	nodes := map[string]designmodels.SpecNode{}
+	successors := map[string]map[string]bool{}
+	for _, node := range spec.Nodes {
+		nodes[node.ID] = node
+	}
+	for _, edge := range spec.Edges {
+		if successors[edge[0]] == nil {
+			successors[edge[0]] = map[string]bool{}
+		}
+		successors[edge[0]][edge[1]] = true
+	}
+	for nodeID, targets := range outcome.ConditionalRoutes {
+		if _, found := nodes[nodeID]; !found {
+			return "conditional route names " + nodeID + ", which is not a design step"
+		}
+		for _, target := range targets {
+			if !successors[nodeID][target] {
+				return fmt.Sprintf("conditional route at %s took %s, which is not a direct successor", nodeID, target)
+			}
+		}
+	}
+	for branchID, taken := range outcome.Branches {
+		if routes, found := outcome.ConditionalRoutes[branchID]; !found || !slices.Equal(routes, taken) {
+			return "conditional route at branch " + branchID + " does not match the branch taken"
+		}
+	}
+	outputs := proofLastOutputs(outcome)
+	for nodeID, node := range nodes {
+		if node.Kind != designmodels.NodeKindCheck {
+			continue
+		}
+		failureTarget := routeTargetOf(node.OnFail)
+		if failureTarget == "" {
+			continue
+		}
+		output, found := outputs[nodeID].(map[string]any)
+		if !found {
+			continue
+		}
+		passed, hasPassed := output["passed"].(bool)
+		if !hasPassed || passed {
+			continue
+		}
+		if routes, found := outcome.ConditionalRoutes[nodeID]; !found || !slices.Equal(routes, []string{failureTarget}) {
+			return "failed check " + nodeID + " did not route to " + failureTarget
+		}
+	}
+	return ""
+}
+
+// proofLastOutputs returns the captured outputs of the last proof run.
+func proofLastOutputs(outcome ProofOutcome) map[string]any {
+	if len(outcome.Outputs) > 0 {
+		return outcome.Outputs
+	}
+	runs := proofRunsOf(outcome)
+	for index := len(runs) - 1; index >= 0; index-- {
+		if len(runs[index].Outputs) > 0 {
+			return runs[index].Outputs
+		}
+	}
+	return nil
+}
+
+// langGraphApprovalVisited reports whether the run reached an approval step along the branches it took.
+func langGraphApprovalVisited(spec *designmodels.WorkflowSpec, outcome ProofOutcome) bool {
+	approvals := map[string]bool{}
+	branches := map[string]bool{}
+	nodes := map[string]designmodels.SpecNode{}
+	for _, node := range spec.Nodes {
+		if node.Kind == designmodels.NodeKindHuman || node.Block == "approval.ask" {
+			approvals[node.ID] = true
+		}
+		if node.Kind == designmodels.NodeKindBranch || node.Block == "flow.condition" {
+			branches[node.ID] = true
+		}
+		nodes[node.ID] = node
+	}
+	if len(approvals) == 0 {
+		return false
+	}
+	successors := map[string][]string{}
+	incoming := map[string]bool{}
+	for _, edge := range spec.Edges {
+		successors[edge[0]] = append(successors[edge[0]], edge[1])
+		incoming[edge[1]] = true
+	}
+	waiting := []string{}
+	for _, node := range spec.Nodes {
+		if !incoming[node.ID] {
+			waiting = append(waiting, node.ID)
+		}
+	}
+	if len(waiting) == 0 && len(spec.Nodes) > 0 {
+		waiting = append(waiting, spec.Nodes[0].ID)
+	}
+	visited := map[string]bool{}
+	for len(waiting) > 0 {
+		nodeID := waiting[0]
+		waiting = waiting[1:]
+		if visited[nodeID] {
+			continue
+		}
+		visited[nodeID] = true
+		if approvals[nodeID] {
+			return true
+		}
+		if branches[nodeID] {
+			waiting = append(waiting, outcome.Branches[nodeID]...)
+			continue
+		}
+		failureTarget := routeTargetOf(nodes[nodeID].OnFail)
+		for _, target := range successors[nodeID] {
+			if target != failureTarget {
+				waiting = append(waiting, target)
+			}
+		}
+	}
+	return false
+}
+
+// routeTargetOf returns the node named by on_fail "route(<id>)", or "" when there is none.
+func routeTargetOf(onFail string) string {
+	if !strings.HasPrefix(onFail, "route(") || !strings.HasSuffix(onFail, ")") {
+		return ""
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(onFail, "route("), ")")
 }
 
 // proofNotDoneText makes sure a not-done detail starts with the fixed wording, once.
@@ -975,20 +1220,26 @@ func parseProofOutcome(stdout string) (ProofOutcome, bool) {
 			continue
 		}
 		var parsed struct {
-			Status         string            `json:"status"`
-			Framework      string            `json:"framework"`
-			FrameworkSteps int               `json:"framework_steps"`
-			Agents         []string          `json:"agents"`
-			Tokens         int               `json:"tokens"`
-			NodesRun       int               `json:"nodes_run"`
-			NodesSkipped   int               `json:"nodes_skipped"`
-			FailedNode     string            `json:"failed_node"`
-			ErrorCode      string            `json:"error_code"`
-			Reason         string            `json:"reason"`
-			Sends          []ProofSend       `json:"sends"`
-			FailureLogs    int               `json:"failure_logs"`
-			Outputs        map[string]any    `json:"outputs"`
-			Runs           []ProofRunOutcome `json:"runs"`
+			Status               string              `json:"status"`
+			Framework            string              `json:"framework"`
+			FrameworkSteps       int                 `json:"framework_steps"`
+			Agents               []string            `json:"agents"`
+			Tokens               int                 `json:"tokens"`
+			Branches             map[string][]string `json:"branches"`
+			ConditionalRoutes    map[string][]string `json:"conditional_routes"`
+			GraphNodes           []string            `json:"graph_nodes"`
+			GraphEdges           [][]string          `json:"graph_edges"`
+			ResumedAfterApproval bool                `json:"resumed_after_approval"`
+			RerunSteps           []string            `json:"rerun_steps"`
+			NodesRun             int                 `json:"nodes_run"`
+			NodesSkipped         int                 `json:"nodes_skipped"`
+			FailedNode           string              `json:"failed_node"`
+			ErrorCode            string              `json:"error_code"`
+			Reason               string              `json:"reason"`
+			Sends                []ProofSend         `json:"sends"`
+			FailureLogs          int                 `json:"failure_logs"`
+			Outputs              map[string]any      `json:"outputs"`
+			Runs                 []ProofRunOutcome   `json:"runs"`
 		}
 		if err := json.Unmarshal([]byte(line), &parsed); err != nil {
 			continue
@@ -996,6 +1247,8 @@ func parseProofOutcome(stdout string) (ProofOutcome, bool) {
 		return ProofOutcome{
 			Status: parsed.Status, Framework: parsed.Framework, FrameworkSteps: parsed.FrameworkSteps,
 			Agents: parsed.Agents, Tokens: parsed.Tokens,
+			Branches: parsed.Branches, ConditionalRoutes: parsed.ConditionalRoutes, GraphNodes: parsed.GraphNodes, GraphEdges: parsed.GraphEdges,
+			ResumedAfterApproval: parsed.ResumedAfterApproval, RerunSteps: parsed.RerunSteps,
 			NodesRun: parsed.NodesRun, NodesSkipped: parsed.NodesSkipped, FailedNode: parsed.FailedNode,
 			ErrorCode: parsed.ErrorCode, Reason: parsed.Reason, Sends: parsed.Sends, FailureLogs: parsed.FailureLogs,
 			Outputs: parsed.Outputs, Runs: parsed.Runs,

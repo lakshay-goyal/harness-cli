@@ -63,14 +63,21 @@ class FakeStateGraph:
         return self
 
     def invoke(self, state, config):
-        current = self.edges["__start__"]
-        for _ in range(config["recursion_limit"]):
+        waiting = [self.edges["__start__"]]
+        steps = 0
+        while waiting:
+            current = waiting.pop(0)
             if current == "__end__":
-                return state
+                continue
+            steps += 1
+            if steps > config["recursion_limit"]:
+                raise RuntimeError("recursion limit")
             state = dict(state, **self.nodes[current](state))
             path, path_map = self.conditional_edges[current]
-            current = path_map[path(state)]
-        raise RuntimeError("recursion limit")
+            route = path(state)
+            for target in (route if isinstance(route, list) else [route]):
+                waiting.append(path_map[target])
+        return state
 
 
 class FakeUsage:

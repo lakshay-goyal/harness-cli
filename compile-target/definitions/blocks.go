@@ -322,6 +322,9 @@ func (catalogue BlockCatalogue) ValidateSettings(blockName string, settings map[
 	}
 	problems := validateBlockValue(settings, definition.Settings, "")
 	problems = append(problems, validateSettingSafety(settings, "")...)
+	if blockName == "agent.task" {
+		problems = append(problems, agentTaskToolProblems(settings)...)
+	}
 	return problems
 }
 

@@ -9,9 +9,11 @@ import os
 import shutil
 import tempfile
 
+from .approvals import approval_file_path, decide_approval
 from .errors import WorkflowError
 from .files import new_run_id
 from .llm_client import LlmResponse
+from .tracing import run_trace_path
 
 _FRAMEWORK_NAMES = {"crewai": "CrewAI", "langgraph": "LangGraph", "agent-sdk": "Agent SDK", "python": "Python", "typescript": "TypeScript", "n8n": "n8n"}
 
@@ -185,6 +187,70 @@ def _run_specs(case):
     return [{"run_id": case.get("run_id"), "now": case.get("now")}]
 
 
+def _has_approval_step(workflow):
+    for definition in workflow.nodes.values():
+        if definition.get("kind") == "human" or definition.get("block") == "approval.ask":
+            return True
+    return False
+
+
+def _approval_answer_is_approved(answers):
+    approval = answers.get("approval")
+    if approval is None:
+        return True
+    if isinstance(approval, str):
+        return approval == "approved"
+    if isinstance(approval, dict):
+        return all(value == "approved" for value in approval.values())
+    return False
+
+
+def _should_resume_for_langgraph(framework, workflow, answers, run_specs):
+    return (
+        framework == "langgraph"
+        and len(run_specs) == 1
+        and _has_approval_step(workflow)
+        and _approval_answer_is_approved(answers)
+    )
+
+
+def _read_trace_lines(state_directory, run_id):
+    path = run_trace_path(state_directory, run_id)
+    if not os.path.isfile(path):
+        return []
+    with open(path, encoding="utf-8") as handle:
+        return [json.loads(line) for line in handle.read().splitlines() if line.strip()]
+
+
+def _approve_pending_entries(state_directory, run_id, clock):
+    path = approval_file_path(state_directory, run_id)
+    if not os.path.isfile(path):
+        return []
+    with open(path, encoding="utf-8") as handle:
+        stored = json.load(handle)
+    approved = []
+    for entry in stored.get("entries", []):
+        if entry.get("status") != "pending":
+            continue
+        decide_approval(path, run_id, entry["node_id"], "approved", "proof", clock)
+        approved.append(entry["node_id"])
+    return approved
+
+
+def _unique_span_nodes(spans):
+    ran, skipped = [], []
+    for span in spans:
+        node_id = span.get("node_id")
+        if not node_id:
+            continue
+        if span.get("status") == "skipped":
+            if node_id not in skipped:
+                skipped.append(node_id)
+        elif node_id not in ran:
+            ran.append(node_id)
+    return ran, skipped
+
+
 def run_proof(project_directory, orchestrator, case_path):
     """Runs the workflow once per case run with the case's fakes and returns (summary line, exit code)."""
     with open(case_path, encoding="utf-8") as handle:
@@ -226,44 +292,91 @@ def run_proof(project_directory, orchestrator, case_path):
         refusal = {"code": "send_failed", "message": "the email was refused"}
     failure_logs = 0
     framework_metrics = {"framework_steps": 0, "agents": [], "tokens": 0}
+    last_branches = {}
+    last_conditional_routes = {}
+    any_resumed = False
+    last_rerun_steps = []
     try:
         for spec in _run_specs(case):
+            for key in ("graph_nodes", "graph_edges", "branches", "conditional_routes"):
+                framework_metrics.pop(key, None)
             moment = _parse_now(spec.get("now") or case.get("now"))
             clock = _ProofClock(moment)
             run_id = spec.get("run_id") or case.get("run_id") or new_run_id(moment)
-            run_sends = []
             connectors = _ProofConnectors(answers.get("connectors") or {}, workflow, case.get("sample_stubs") is True)
             proof_environment = dict(environment)
             proof_environment["FORGE_DIR"] = state_directory
             stub_nodes = case.get("stub_nodes")
 
-            def proof_gate_factory(run_workflow, _connectors, clock, directory):
-                inner_gate = SimulatedEffectGate(run_workflow, os.path.join(directory, "ledger.jsonl"), clock)
-                return _ProofEffectGate(inner_gate, run_sends, refusal)
+            def run_attempt(run_sends, decide):
+                def proof_gate_factory(run_workflow, _connectors, clock, directory):
+                    inner_gate = SimulatedEffectGate(run_workflow, os.path.join(directory, "ledger.jsonl"), clock)
+                    return _ProofEffectGate(inner_gate, run_sends, refusal)
 
-            try:
-                summary = run_once(
-                    project_directory, orchestrator, run_id=run_id, environment=proof_environment, clock=clock,
-                    llm_client=_ProofLlm(model_answers), connectors_registry=connectors,
-                    effect_gate_factory=proof_gate_factory,
-                    decide_approval=_approval_decision(answers), fetch_text=_ProofFetcher(answers.get("feeds")),
-                    sample_stubs=case.get("sample_stubs") is True,
-                    stub_nodes=stub_nodes if isinstance(stub_nodes, list) else None,
-                    stub_outputs=case.get("stub_outputs") if isinstance(case.get("stub_outputs"), dict) else {},
-                    framework_metrics=framework_metrics,
-                )
-            except Exception as error:  # noqa: BLE001 - a failed product run is reported as an outcome
-                summary = {"status": "failed", "nodes_run": 0, "nodes_skipped": 0, "error_code": "uncaught_error", "message": str(error)}
+                try:
+                    return run_once(
+                        project_directory, orchestrator, run_id=run_id, environment=proof_environment, clock=clock,
+                        llm_client=_ProofLlm(model_answers), connectors_registry=connectors,
+                        effect_gate_factory=proof_gate_factory,
+                        decide_approval=decide, fetch_text=_ProofFetcher(answers.get("feeds")),
+                        sample_stubs=case.get("sample_stubs") is True,
+                        stub_nodes=stub_nodes if isinstance(stub_nodes, list) else None,
+                        stub_outputs=case.get("stub_outputs") if isinstance(case.get("stub_outputs"), dict) else {},
+                        framework_metrics=framework_metrics,
+                    )
+                except Exception as error:  # noqa: BLE001 - a failed product run is reported as an outcome
+                    return {"status": "failed", "nodes_run": 0, "nodes_skipped": 0, "error_code": "uncaught_error", "message": str(error)}
+
+            run_sends = []
+            resumed_after_approval = False
+            rerun_steps = []
+            if _should_resume_for_langgraph(framework, workflow, answers, _run_specs(case)):
+                summary = run_attempt(run_sends, None)
+                if summary.get("status") == "waiting_approval":
+                    _approve_pending_entries(state_directory, run_id, clock)
+                    trace_before = _read_trace_lines(state_directory, run_id)
+                    second_sends = []
+                    summary = run_attempt(second_sends, None)
+                    trace_after = _read_trace_lines(state_directory, run_id)
+                    new_spans = trace_after[len(trace_before):]
+                    finished_before = {span["node_id"] for span in trace_before if span.get("status") == "ok"}
+                    rerun_steps = []
+                    for span in new_spans:
+                        if span.get("status") != "skipped" and span.get("node_id") in finished_before and span["node_id"] not in rerun_steps:
+                            rerun_steps.append(span["node_id"])
+                    run_sends = run_sends + second_sends
+                    resumed_after_approval = True
+                    trace_all = trace_after
+                    ran_nodes, skipped_nodes = _unique_span_nodes(trace_all)
+                    summary = dict(summary, nodes_run=len(ran_nodes), nodes_skipped=len(skipped_nodes))
+            else:
+                summary = run_attempt(run_sends, _approval_decision(answers))
             sends.extend(run_sends)
+            outputs = _read_outputs(state_directory, run_id)
             run_line = {
                 "run_id": run_id, "status": summary.get("status"), "nodes_run": summary.get("nodes_run", 0),
-                "nodes_skipped": summary.get("nodes_skipped", 0), "outputs": _read_outputs(state_directory, run_id),
+                "nodes_skipped": summary.get("nodes_skipped", 0), "outputs": outputs,
                 "sends": run_sends,
             }
             if summary.get("failed_node") is not None:
                 run_line["failed_node"] = summary.get("failed_node")
             if summary.get("error_code") is not None:
                 run_line["error_code"] = summary.get("error_code")
+            if framework == "langgraph":
+                last_branches = {
+                    node_id: list(targets)
+                    for node_id, targets in (framework_metrics.get("branches") or {}).items()
+                }
+                last_conditional_routes = {
+                    node_id: list(targets)
+                    for node_id, targets in (framework_metrics.get("conditional_routes") or {}).items()
+                }
+                any_resumed = any_resumed or resumed_after_approval
+                last_rerun_steps = rerun_steps
+                run_line["branches"] = last_branches
+                run_line["conditional_routes"] = last_conditional_routes
+                run_line["resumed_after_approval"] = resumed_after_approval
+                run_line["rerun_steps"] = rerun_steps
             runs.append(run_line)
         failure_logs = _count_failure_logs(state_directory)
     finally:
@@ -278,6 +391,13 @@ def run_proof(project_directory, orchestrator, case_path):
         "sends": sends, "failure_logs": failure_logs, "runs": runs,
         "outputs": last.get("outputs", {}),
     }
+    if framework == "langgraph":
+        line["graph_nodes"] = [str(node_id) for node_id in framework_metrics.get("graph_nodes", [])]
+        line["graph_edges"] = [list(edge) for edge in framework_metrics.get("graph_edges", [])]
+        line["branches"] = last_branches
+        line["conditional_routes"] = last_conditional_routes
+        line["resumed_after_approval"] = any_resumed
+        line["rerun_steps"] = last_rerun_steps
     if last.get("failed_node") is not None:
         line["failed_node"] = last.get("failed_node")
     if last.get("error_code") is not None:
