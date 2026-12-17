@@ -43,6 +43,8 @@ type ModelListPrice struct {
 	// WebSearchUSD is the fee of one web search with the model's own search, or 0 when the list names none.
 	WebSearchUSD float64 `json:"web_search_usd,omitempty"`
 	Source       string  `json:"source"` // CostSourceOpenRouterListPrice or CostSourceClaudeListPrice
+	// PricesAsOf is the date (like 2026-11-03) of the list this price came from. A lookup fills it; it is not saved.
+	PricesAsOf string `json:"-"`
 }
 
 // ChatMessage is one message of the conversation, in the chat API's shape.
