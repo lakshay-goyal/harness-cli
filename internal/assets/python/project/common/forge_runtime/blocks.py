@@ -735,7 +735,7 @@ _TOOL_WORD_PATTERN = re.compile(r"[A-Za-z0-9]+")
 def _tool_words(text):
     words = []
     for part in _TOOL_WORD_PATTERN.findall(text or ""):
-        words.extend(piece.lower() for piece in re.findall(r"[A-Z]+(?=[A-Z][a-z]|$)|[A-Z]?[a-z]+|[0-9]+", part))
+        words.extend(piece.lower() for piece in re.findall(r"[A-Z]+(?=[A-Z][a-z]|[0-9]|$)|[A-Z]?[a-z]+|[0-9]+", part))
     return words
 
 

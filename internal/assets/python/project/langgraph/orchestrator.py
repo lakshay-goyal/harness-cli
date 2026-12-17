@@ -276,15 +276,16 @@ def _record_skipped_once(workflow_run, node_id):
 
 
 def _resume_entry_nodes(workflow, workflow_run):
-    """The earliest active step without a saved output: finished steps are skipped, a missing output runs again."""
+    """Every active step without a saved output: finished steps are skipped, each missing output runs again."""
     outputs = getattr(workflow_run, "outputs", {}) or {}
+    entry_nodes = []
     for node_id in workflow.order:
         if node_id in outputs:
             continue
         if workflow_run._is_skipped(node_id):
             continue
-        return [node_id]
-    return None
+        entry_nodes.append(node_id)
+    return entry_nodes or None
 
 
 def _load_checkpoint(options):

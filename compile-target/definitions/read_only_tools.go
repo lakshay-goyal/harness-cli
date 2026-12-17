@@ -110,11 +110,15 @@ func toolWords(text string) []string {
 			current = current[:0]
 		}
 		for index, character := range runes {
-			if unicode.IsUpper(character) && len(current) > 0 {
+			if len(current) > 0 {
 				last := current[len(current)-1]
-				nextIsLower := index+1 < len(runes) && unicode.IsLower(runes[index+1])
-				if unicode.IsLower(last) || unicode.IsDigit(last) || (unicode.IsUpper(last) && nextIsLower) {
+				if unicode.IsDigit(last) != unicode.IsDigit(character) {
 					flush()
+				} else if unicode.IsUpper(character) {
+					nextIsLower := index+1 < len(runes) && unicode.IsLower(runes[index+1])
+					if unicode.IsLower(last) || (unicode.IsUpper(last) && nextIsLower) {
+						flush()
+					}
 				}
 			}
 			current = append(current, character)

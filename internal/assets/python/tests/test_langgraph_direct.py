@@ -20,6 +20,7 @@ from conftest import (
     write_project,
 )
 from forge_runtime.approvals import approval_file_path, approval_payload_hash, decide_approval
+from forge_runtime.blocks import _agent_tool_config_problem, _read_only_operation_problem
 from forge_runtime.entrypoint import check_project, run_once
 from forge_runtime.llm_client import LlmResponse
 from forge_runtime.proof import run_proof
@@ -382,6 +383,82 @@ def test_approval_ask_block_output_binds_to_a_downstream_write_after_resume(tmp_
     assert gmail.calls[0]["input"] == {"approved": True, "decision": {"approved": True, "decided_by": "person"}}
 
 
+# M1: the approval.ask output preview equals the post-approval output for cli/proof deciders and every binding.
+@pytest.mark.parametrize("decider", ["cli", "proof"])
+def test_approval_ask_output_preview_matches_after_cli_or_proof_decision(tmp_path, monkeypatch, decider):
+    orchestrator = load_orchestrator("langgraph")
+    use_fake_graph(monkeypatch, orchestrator)
+    ask_settings = {"channel": "cli", "message": "Send?"}
+    news_body = 'def body(inputs, context):\n    return {"text": "hello"}\n'
+    nodes = [
+        node("start", "trigger"),
+        node("news", "transform"),
+        node("ask", "human", block="approval.ask", settings=ask_settings,
+             inputs={"text": {"node": "news", "field": "text"}},
+             human={"channel": "cli", "timeout_ms": 60000, "message": "Send?"}),
+        node("send", "action", effects="external_write", connector="gmail", operation="send_mail",
+             inputs={"approved": {"node": "ask", "field": "approved"},
+                     "decision": {"node": "ask"},
+                     "decider": {"node": "ask", "field": "decided_by"}},
+             idempotency_key=[{"run_id": True}]),
+    ]
+    edges = [["start", "news"], ["news", "ask"], ["ask", "send"]]
+    project = write_project(tmp_path / "project", "langgraph", nodes, edges,
+                            bodies={"news": news_body, "ask": block_body("approval.ask", ask_settings)},
+                            connectors=["gmail"])
+    state = tmp_path / "state"
+    gmail = FakeConnector("gmail", [{"message_id": "m-1"}])
+    fakes = {"gmail": gmail}
+
+    waiting = run_project(project, state, orchestrator, connector_factory=connector_factory(fakes))
+    assert waiting["status"] == "waiting_approval"
+    path = approval_file_path(str(state), RUN_ID)
+    preview = json.loads(Path(path).read_text(encoding="utf-8"))["entries"][0]["payload"]
+    decide_approval(path, RUN_ID, "ask", "approved", decider, FakeClock())
+    resumed = run_project(project, state, orchestrator, connector_factory=connector_factory(fakes))
+
+    assert resumed["status"] == "succeeded"
+    assert len(gmail.calls) == 1
+    assert gmail.calls[0]["input"] == {
+        "approved": preview["approved"], "decision": preview["decision"], "decider": preview["decider"],
+    }
+
+
+# m1: resuming after an approval starts every active step whose saved output is missing, including a sibling branch.
+def test_resume_after_approval_runs_sibling_branch_descendant_with_missing_output(tmp_path, monkeypatch):
+    orchestrator = load_orchestrator("langgraph")
+    use_fake_graph(monkeypatch, orchestrator)
+    choose_body = 'def body(inputs, context):\n    return {"take": ["ask", "sibling"]}\n'
+    sibling_body = 'def body(inputs, context):\n    return {"sibling": True}\n'
+    child_body = 'def body(inputs, context):\n    return {"child": True}\n'
+    nodes = [
+        node("start", "trigger"),
+        node("choose", "branch", inputs={}),
+        node("ask", "human", human={"channel": "cli", "timeout_ms": 60000, "message": "Send?"}),
+        node("sibling", "transform"),
+        node("child", "transform"),
+    ]
+    edges = [["start", "choose"], ["choose", "ask"], ["choose", "sibling"], ["sibling", "child"]]
+    bodies = {"choose": choose_body, "sibling": sibling_body, "child": child_body}
+    project = write_project(tmp_path / "project", "langgraph", nodes, edges, bodies=bodies)
+    state = tmp_path / "state"
+
+    waiting = run_project(project, state, orchestrator)
+    assert waiting["status"] == "waiting_approval"
+    assert (state / "runs" / RUN_ID / "outputs" / "sibling.json").exists()
+    (state / "runs" / RUN_ID / "outputs" / "child.json").unlink()
+    decide_approval(approval_file_path(str(state), RUN_ID), RUN_ID, "ask", "approved", "cli", FakeClock())
+
+    resumed = run_project(project, state, orchestrator)
+
+    assert resumed["status"] == "succeeded"
+    assert resumed["nodes_run"] == 2
+    assert (state / "runs" / RUN_ID / "outputs" / "child.json").exists()
+    assert (state / "runs" / RUN_ID / "outputs" / "ask.json").exists()
+    spans = [span for span in read_trace(state, RUN_ID) if span["node_id"] == "child" and span["status"] == "ok"]
+    assert spans[-1]["output"] == {"child": True}
+
+
 # T3: a changed payload after approval stops with approval_mismatch and sends nothing.
 def test_a_changed_payload_after_approval_stops_with_approval_mismatch(tmp_path, monkeypatch):
     orchestrator = load_orchestrator("langgraph")
@@ -650,3 +727,72 @@ def test_agent_task_refuses_write_tools_and_operations(tmp_path, monkeypatch):
 
     assert read_summary["status"] == "failed" and read_summary["error_code"] == "tool_not_allowed"
     assert read_gmail.calls == []
+
+
+# m2: the Python and Go read-only tool word splitters agree on digit-containing names and stay safe.
+@pytest.mark.parametrize(
+    "name, operation_result, tool_result",
+    [
+        ("list2items", "ok", "ok"),
+        ("list2Items", "ok", "ok"),
+        ("list_2_items", "ok", "ok"),
+        ("gmail.list2items", "ok", "ok"),
+        ("2list", "ok", "ok"),
+        ("HTTP2Server", "not_read", "ok"),
+        ("v2", "not_read", "ok"),
+        ("send2list", "changes", "write"),
+        ("SEND2list", "changes", "write"),
+        ("list2send", "changes", "write"),
+        ("list2SEND", "changes", "write"),
+        ("read2write", "changes", "write"),
+        ("delete2item", "changes", "write"),
+        ("gmail.send2list", "changes", "refused"),
+    ],
+)
+def test_read_only_tool_word_splitting_parity_table(name, operation_result, tool_result):
+    operation_problem = _read_only_operation_problem(name)
+    if operation_result == "ok":
+        assert operation_problem == ""
+    elif operation_result == "changes":
+        assert "changes data" in operation_problem
+    else:
+        assert "is not a read operation" in operation_problem
+
+    tool_problem = _agent_tool_config_problem(name)
+    if tool_result == "ok":
+        assert tool_problem == ""
+    elif tool_result == "write":
+        assert "not read-only" in tool_problem
+    else:
+        assert "is refused" in tool_problem and "changes data" in tool_problem
+
+
+# n1: proof emits conditional routes, including check failure route targets, and judges them.
+def test_proof_emits_conditional_routes_including_check_failure_route(tmp_path, monkeypatch):
+    orchestrator = load_orchestrator("langgraph")
+    use_fake_graph(monkeypatch, orchestrator)
+    check_body = 'def body(inputs, context):\n    return {"passed": False, "failures": ["bad"]}\n'
+    fix_body = 'def body(inputs, context):\n    return {"fixed": True}\n'
+    good_body = 'def body(inputs, context):\n    return {"good": True}\n'
+    nodes = [
+        node("start", "trigger"),
+        node("check", "check", on_fail="route(fix)"),
+        node("good", "transform"),
+        node("fix", "transform"),
+    ]
+    edges = [["start", "check"], ["check", "good"], ["check", "fix"]]
+    bodies = {"check": check_body, "fix": fix_body, "good": good_body}
+    project = write_project(tmp_path / "project", "langgraph", nodes, edges, bodies=bodies)
+    expected_routes = {"start": ["check"], "check": ["fix"], "fix": []}
+    case_path = tmp_path / "case.json"
+    case_path.write_text(json.dumps({
+        "schema_version": 1, "id": "routes", "run_id": RUN_ID,
+        "now": "2027-01-04T09:00:00Z", "answers": {},
+        "expect": {"conditional_routes": expected_routes},
+    }), encoding="utf-8")
+
+    line, exit_code = run_proof(str(project), orchestrator, str(case_path))
+
+    assert exit_code == 0 and line["status"] == "succeeded"
+    assert line["conditional_routes"] == expected_routes
+    assert line["runs"][0]["conditional_routes"] == expected_routes

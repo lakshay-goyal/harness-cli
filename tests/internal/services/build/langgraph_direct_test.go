@@ -354,6 +354,65 @@ func TestLangGraphAgentTaskRefusesWriteToolsInCheckSpec(t *testing.T) {
 	}
 }
 
+// m2: the Go and Python read-only tool word splitters agree on digit-containing names and stay safe.
+func TestReadOnlyToolWordSplittingParityTable(t *testing.T) {
+	testCases := []struct {
+		name            string
+		operationResult string
+		toolResult      string
+	}{
+		{name: "list2items", operationResult: "ok", toolResult: "ok"},
+		{name: "list2Items", operationResult: "ok", toolResult: "ok"},
+		{name: "list_2_items", operationResult: "ok", toolResult: "ok"},
+		{name: "gmail.list2items", operationResult: "ok", toolResult: "ok"},
+		{name: "2list", operationResult: "ok", toolResult: "ok"},
+		{name: "HTTP2Server", operationResult: "not_read", toolResult: "ok"},
+		{name: "v2", operationResult: "not_read", toolResult: "ok"},
+		{name: "send2list", operationResult: "changes", toolResult: "write"},
+		{name: "SEND2list", operationResult: "changes", toolResult: "write"},
+		{name: "list2send", operationResult: "changes", toolResult: "write"},
+		{name: "list2SEND", operationResult: "changes", toolResult: "write"},
+		{name: "read2write", operationResult: "changes", toolResult: "write"},
+		{name: "delete2item", operationResult: "changes", toolResult: "write"},
+		{name: "gmail.send2list", operationResult: "changes", toolResult: "refused"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			operationProblem := definitions.ReadOnlyOperationProblem(testCase.name)
+			switch testCase.operationResult {
+			case "ok":
+				if operationProblem != "" {
+					t.Errorf("operation %q should be allowed, got %q", testCase.name, operationProblem)
+				}
+			case "changes":
+				if !strings.Contains(operationProblem, "changes data") {
+					t.Errorf("operation %q should be refused as changing data, got %q", testCase.name, operationProblem)
+				}
+			default:
+				if !strings.Contains(operationProblem, "is not a read operation") {
+					t.Errorf("operation %q should be refused as not a read, got %q", testCase.name, operationProblem)
+				}
+			}
+
+			toolProblem := definitions.AgentTaskToolProblem(testCase.name)
+			switch testCase.toolResult {
+			case "ok":
+				if toolProblem != "" {
+					t.Errorf("tool %q should be allowed, got %q", testCase.name, toolProblem)
+				}
+			case "write":
+				if !strings.Contains(toolProblem, "not read-only") {
+					t.Errorf("tool %q should be refused as not read-only, got %q", testCase.name, toolProblem)
+				}
+			default:
+				if !strings.Contains(toolProblem, "is refused") || !strings.Contains(toolProblem, "changes data") {
+					t.Errorf("tool %q should be refused as changing data, got %q", testCase.name, toolProblem)
+				}
+			}
+		})
+	}
+}
+
 // M2: a LangGraph orchestrator that only mentions workflow.edges and add_conditional_edges in a docstring, string
 // or inline comment is not detected as a LangGraph product.
 func TestLangGraphDetectorIgnoresEdgeTokensInDocstringsAndComments(t *testing.T) {
