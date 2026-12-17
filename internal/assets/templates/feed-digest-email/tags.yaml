@@ -1,0 +1,11 @@
+schema_version: 1
+title: News digest by email
+description: Read an RSS or Atom news feed every morning, keep only new items, write a short digest, ask for approval and email it.
+written_by: forge
+keywords: [news, digest, email, rss, feed, summary, approval]
+trigger: [schedule]
+source: [feed, rss]
+output: [email]
+processing: [dedupe, summarise, approval]
+framework: all
+version: v1

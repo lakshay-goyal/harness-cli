@@ -1,0 +1,14 @@
+{
+  "webhook": {
+    "headers": {
+      "content-type": "application/json"
+    },
+    "body": {
+      "text": "hello from the webhook"
+    }
+  },
+  "email": {
+    "to": "owner@example.com",
+    "subject": "Webhook message"
+  }
+}

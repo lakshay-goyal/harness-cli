@@ -1,0 +1,11 @@
+schema_version: 1
+title: Webhook to message
+description: Start on an HTTP webhook call and send a short message by email. Available in n8n until webhook writers exist for Node and Python.
+written_by: forge
+keywords: [webhook, message, email, incoming, notification]
+trigger: [webhook]
+source: [webhook]
+output: [email]
+processing: [fields]
+framework: n8n
+version: v1

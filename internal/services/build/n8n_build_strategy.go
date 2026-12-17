@@ -14,8 +14,9 @@ import (
 	"harness_cli/internal/types"
 )
 
-// n8nProductFiles are the four files a direct n8n build writes into exports/n8n/ (D109, D120).
+// n8nProductFiles are the five product files a direct n8n build writes into exports/n8n/: the four n8n files and SETUP.md.
 var n8nProductFiles = []string{
+	"SETUP.md",
 	n8ntarget.N8nWorkflowPath,
 	n8ntarget.N8nMockWorkflowPath,
 	n8ntarget.N8nLabelPath,
@@ -32,7 +33,7 @@ func (strategy *n8nBuildStrategy) Framework() string {
 	return intakemodels.FrameworkN8n
 }
 
-// Build checks the framework and spec, compiles the n8n target once and places its four files directly in exports/n8n.
+// Build checks the framework and spec, compiles the n8n target once and places its five files directly in exports/n8n.
 func (strategy *n8nBuildStrategy) Build(ctx context.Context, publicRun *types.BuildRun) (buildmodels.BuildResult, error) {
 	service := strategy.service
 	run := service.buildRunOf(publicRun)
@@ -57,7 +58,7 @@ func (strategy *n8nBuildStrategy) Build(ctx context.Context, publicRun *types.Bu
 	for index := range result.Nodes {
 		result.Nodes[index].Action = buildmodels.NodeBuildTemplated
 	}
-	// 3. Move the four n8n files from the target's n8n/ folder into exports/n8n/ directly (S02 step 8).
+	// 3. Move the four n8n files from the target's n8n/ folder and SETUP.md into exports/n8n/ directly (S02 step 8).
 	exportDirectory := compiletarget.ExportDirectoryOf(framework)
 	if err := service.moveN8nProductFiles(exportDirectory); err != nil {
 		return result, err

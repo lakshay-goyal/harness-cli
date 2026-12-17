@@ -480,12 +480,12 @@ func TestN8nCompileWritesFourFilesAndReturnsResult(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected the compile to work, got %v", err)
 	}
-	expectedPaths := []string{"n8n/compile-report.json", "n8n/workflow.json", "n8n/workflow.mock.json", "n8n/forge_workflow.json"}
+	expectedPaths := []string{"n8n/compile-report.json", "n8n/workflow.json", "n8n/workflow.mock.json", "SETUP.md", "n8n/forge_workflow.json"}
 	if !reflect.DeepEqual(store.writtenPaths, expectedPaths) {
 		t.Errorf("expected writes %v, got %v", expectedPaths, store.writtenPaths)
 	}
-	expectedFiles := []string{"n8n/compile-report.json", "n8n/forge_workflow.json", "n8n/workflow.json", "n8n/workflow.mock.json"}
-	for _, path := range expectedPaths {
+	expectedFiles := []string{"SETUP.md", "n8n/compile-report.json", "n8n/forge_workflow.json", "n8n/workflow.json", "n8n/workflow.mock.json"}
+	for _, path := range []string{"n8n/compile-report.json", "n8n/workflow.json", "n8n/workflow.mock.json", "n8n/forge_workflow.json"} {
 		content := typeScriptTargetReadFile(t, store, path)
 		if !strings.HasSuffix(content, "}\n") || strings.HasSuffix(content, "\n\n") || !strings.HasPrefix(content, "{\n  \"") {
 			t.Errorf("%s is not two-space indented JSON with one final newline:\n%s", path, content)
@@ -494,7 +494,7 @@ func TestN8nCompileWritesFourFilesAndReturnsResult(t *testing.T) {
 	if result.Target != "n8n" || result.OutDirectory != store.RootDirectory() || !reflect.DeepEqual(result.Files, expectedFiles) {
 		t.Errorf("unexpected result %+v", result)
 	}
-	if result.TemplatedFiles != 4 || result.LLMFiles != 0 || result.SpecHash != n8nTestHash || result.Checked {
+	if result.TemplatedFiles != 5 || result.LLMFiles != 0 || result.SpecHash != n8nTestHash || result.Checked {
 		t.Errorf("unexpected result counts %+v", result)
 	}
 	if result.LLMOwnedFiles == nil || len(result.LLMOwnedFiles) != 0 || result.KeptFiles == nil || len(result.KeptFiles) != 0 {

@@ -1,0 +1,35 @@
+version: 1
+id: webhook-to-message
+intent: .forge/intent.yaml
+trigger:
+  type: webhook
+nodes:
+  - id: start
+    kind: trigger
+    block: trigger.webhook
+    effects: none
+    settings:
+      path: incoming-message
+      method: POST
+  - id: set_message
+    kind: transform
+    block: fields.set
+    effects: none
+    in:
+      item: start.out.body
+    settings:
+      fields:
+        message: New webhook message
+  - id: send_message
+    kind: action
+    block: email.send
+    effects: external_write
+    settings:
+      to: owner@example.com
+      subject: Webhook message
+      body: "{{ set_message.out.message }}"
+edges:
+  - [start, set_message]
+  - [set_message, send_message]
+on_error:
+  notify: "log:"
