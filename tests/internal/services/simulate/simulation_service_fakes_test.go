@@ -357,6 +357,7 @@ type simulationServiceFixture struct {
 	intentService          *simulationFakeIntentService
 	nodeRunner             *fakeSimulationNodeRunner
 	secretService          types.SecretEnvFileService // nil by default: the harness gets Forge's own environment
+	environmentCheck       types.ProductEnvironmentChecker
 	forgeStore             types.FileStore
 	projectStore           types.FileStore
 	eventSink              *testutil.RecordingEventSink
@@ -400,15 +401,16 @@ func (fixture *simulationServiceFixture) build() types.SimulationService {
 	simulationRepository := simulaterepositories.NewSimulationRepository(fixture.forgeStore, fixture.projectStore)
 	logger := slog.New(slog.NewJSONHandler(fixture.logOutput, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	dependencies := types.SimulationDependencies{
-		PhaseService:           fixture.phaseService,
-		SpecService:            fixture.specService,
-		IntentService:          fixture.intentService,
-		SimulationRepository:   simulationRepository,
-		NodeRunner:             fixture.nodeRunner,
-		SecretEnvFileService:   fixture.secretService,
-		FrameworkChangeService: fixture.frameworkChangeService,
-		EventSink:              fixture.eventSink,
-		EventRunID:             func() string { return "run-simulate-progress" },
+		PhaseService:              fixture.phaseService,
+		SpecService:               fixture.specService,
+		IntentService:             fixture.intentService,
+		SimulationRepository:      simulationRepository,
+		NodeRunner:                fixture.nodeRunner,
+		SecretEnvFileService:      fixture.secretService,
+		FrameworkChangeService:    fixture.frameworkChangeService,
+		EventSink:                 fixture.eventSink,
+		EventRunID:                func() string { return "run-simulate-progress" },
+		ProductEnvironmentChecker: fixture.environmentCheck,
 	}
 	return simulate.NewSimulationService(dependencies, fixture.settings, logger, fixture.clock)
 }

@@ -18,6 +18,7 @@ import (
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/shared"
@@ -238,9 +239,14 @@ func (runner *AgentSDKEvalRunner) promptTextOf(node designmodels.SpecNode) ([]by
 
 // runEvalProcess runs node once in the sandbox and reads the summary, the events and the workspace (R35).
 func (runner *AgentSDKEvalRunner) runEvalProcess(ctx context.Context, sandboxDirectory string, runID string, timeout time.Duration) (types.AgentEvalRunOutput, error) {
+	program, productError := shared.ProductProgramFor(&sharedmodels.ProductTarget{Framework: intakemodels.FrameworkAgentSDK})
+	if productError != nil {
+		return types.AgentEvalRunOutput{}, productError
+	}
 	request := types.NodeRunRequest{
 		Directory:   sandboxDirectory,
-		Arguments:   []string{"src/main.ts", "--eval-case", agentEvalCaseFileName, "--run-id", runID, "--fixtures", runner.dependencies.FixturesDirectory},
+		Arguments:   []string{program.Entry, "--eval-case", agentEvalCaseFileName, "--run-id", runID, "--fixtures", runner.dependencies.FixturesDirectory},
+		Program:     "",
 		Environment: append(os.Environ(), "FORGE_DIR="+filepath.Join(sandboxDirectory, agentEvalStateDirectoryName)),
 		Timeout:     timeout,
 	}

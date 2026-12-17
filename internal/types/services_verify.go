@@ -145,6 +145,10 @@ type LLMEvalSettings struct {
 	CredentialsDirectory string
 	SampleTimeout        time.Duration // 0 → DefaultSampleTimeout
 	GoldenCaseModel      string        // AgentRunRequest.Model for golden generation (Q04)
+	// PythonProgram overrides the Python product's program for a python-family test run; "" uses the product's
+	// environment when the checker says it is ready, else the product's environment path.
+	PythonProgram             string
+	ProductEnvironmentChecker ProductEnvironmentChecker
 }
 
 // VerifyHTMLWriter writes the HTML page of a saved report next to it and returns its path (S50).

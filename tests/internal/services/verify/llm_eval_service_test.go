@@ -24,6 +24,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/designrepositories"
+	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/testutil"
@@ -1631,5 +1632,34 @@ func TestEvaluateNodeThresholdEdgeValuesFailClosed(t *testing.T) {
 				t.Errorf("expected no downstream_fit metric without downstream fields, got %v", result.Metrics)
 			}
 		})
+	}
+}
+
+// Slice 17: verify runs a Python product through productProgram: its environment python, its export folder and
+// main.py --eval-node instead of the fixed node src/main.ts.
+func TestEvaluateNodePythonUsesTheProductProgramAndArguments(t *testing.T) {
+	rig := newLLMEvalTestRig(t)
+	intent := llmEvalIntent()
+	intent.Target = &sharedmodels.ProductTarget{Framework: "python", Hosting: sharedmodels.HostingThisComputer}
+	if err := intakerepositories.NewIntentRepository(rig.forgeStore).SaveIntent(intent); err != nil {
+		t.Fatalf("could not save the python intent: %v", err)
+	}
+	rig.settings.PythonProgram = "/work/x posting/exports/python/.venv/bin/python"
+	rig.useSingleCase(t, llmEvalGoldenCase("golden-01", false))
+
+	if _, err := rig.evaluate(1); err != nil {
+		t.Fatalf("expected the evaluate to pass, got %v", err)
+	}
+	if len(rig.runner.requests) != 1 {
+		t.Fatalf("expected one eval run, got %d", len(rig.runner.requests))
+	}
+	request := rig.runner.requests[0]
+	if request.Program != rig.settings.PythonProgram || request.Directory != llmEvalProjectDirectory+"/exports/python" {
+		t.Errorf("expected the python program and exports/python folder, got %q %q", request.Program, request.Directory)
+	}
+	expectedCasePath := llmEvalForgeDirectory + "/judge/draft/run/golden-01.json"
+	expectedArguments := []string{"main.py", "--eval-node", "draft", "--case", expectedCasePath}
+	if strings.Join(request.Arguments, "|") != strings.Join(expectedArguments, "|") {
+		t.Errorf("expected arguments %q, got %q", expectedArguments, request.Arguments)
 	}
 }

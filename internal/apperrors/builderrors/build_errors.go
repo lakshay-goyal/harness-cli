@@ -263,3 +263,21 @@ func (e *ErrBuildInfrastructure) Error() string {
 
 func (e *ErrBuildInfrastructure) ExitCode() int     { return sharederrors.ExitCodeDependencyUnavailable }
 func (e *ErrBuildInfrastructure) ErrorCode() string { return "build_infra_error" }
+
+// ErrBuildPreflightFailed means the whole-workflow sample run before or after the builder failed.
+type ErrBuildPreflightFailed struct {
+	Stage  string
+	Detail string
+}
+
+// NewErrBuildPreflightFailed creates an ErrBuildPreflightFailed.
+func NewErrBuildPreflightFailed(stage string, detail string) error {
+	return &ErrBuildPreflightFailed{Stage: stage, Detail: detail}
+}
+
+func (e *ErrBuildPreflightFailed) Error() string {
+	return "the whole-workflow sample run (" + e.Stage + ") failed: " + e.Detail + "; fix the design and build again"
+}
+
+func (e *ErrBuildPreflightFailed) ExitCode() int     { return sharederrors.ExitCodeCheckFailed }
+func (e *ErrBuildPreflightFailed) ErrorCode() string { return "build_preflight_failed" }

@@ -41,6 +41,9 @@ type VerifyReport struct {
 	Cost            ReportCost                  `json:"cost"`
 	CreatedAt       time.Time                   `json:"created_at"`
 	JudgeFellBack   bool                        `json:"judge_fell_back"`
+	// TestedFolder and TestStatus say which product was tested: "tested" or "converted, not tested".
+	TestedFolder string `json:"tested_folder,omitempty"`
+	TestStatus   string `json:"test_status,omitempty"`
 }
 
 // ReportCost is what the build cost and what one month of runs is expected to cost, in US dollars.

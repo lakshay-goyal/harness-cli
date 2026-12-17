@@ -8,6 +8,8 @@ allowed_tools: [Read, Glob, Grep, Write, Edit]
 write_allowlist:
   - src/nodes/*/body.ts
   - prompts/**
+  - exports/*/nodes/*_body.py
+  - exports/*/prompts/*.md
 read_denylist:
   - .forge/judge/**
   - .forge/acceptance/**

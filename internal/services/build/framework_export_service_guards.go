@@ -32,9 +32,10 @@ var (
 
 // pythonBodyAnswerFields is the answer as decoded. Pointers tell a missing field (or null) from an empty string.
 type pythonBodyAnswerFields struct {
-	NodeID *string `json:"node_id"`
-	BodyPy *string `json:"body_py"`
-	Notes  *string `json:"notes"`
+	NodeID   *string `json:"node_id"`
+	BodyPy   *string `json:"body_py"`
+	PromptMD *string `json:"prompt_md"`
+	Notes    *string `json:"notes"`
 }
 
 // ParsePythonBodyOutput decodes the builder's port answer and checks it. The error is the problem text the retry quotes.
@@ -52,13 +53,17 @@ func ParsePythonBodyOutput(raw json.RawMessage, node designmodels.SpecNode) (bui
 		return buildmodels.PythonBodyOutput{}, errors.New(pythonBodyDecodeProblemPrefix + "node_id, body_py and notes are all required")
 	}
 	output := buildmodels.PythonBodyOutput{NodeID: *fields.NodeID, BodyPy: *fields.BodyPy, Notes: *fields.Notes}
+	if fields.PromptMD != nil {
+		output.PromptMD = *fields.PromptMD
+	}
 	if problem := pythonBodyAnswerProblem(output, node); problem != "" {
 		return buildmodels.PythonBodyOutput{}, errors.New(problem)
 	}
 	return output, nil
 }
 
-// pythonBodyAnswerProblem returns the first rule the answer breaks, or "".
+// pythonBodyAnswerProblem returns the first rule the answer breaks, or "". The field text, prompt and notes rules
+// are the same table as the TypeScript answer checks.
 func pythonBodyAnswerProblem(output buildmodels.PythonBodyOutput, node designmodels.SpecNode) string {
 	if output.NodeID != node.ID {
 		return fmt.Sprintf("node_id must be %q, got %q", node.ID, output.NodeID)
@@ -69,11 +74,11 @@ func pythonBodyAnswerProblem(output buildmodels.PythonBodyOutput, node designmod
 	if len(output.BodyPy) > maxNodeBodyBytes {
 		return fmt.Sprintf("body_py is %d bytes; the limit is %d", len(output.BodyPy), maxNodeBodyBytes)
 	}
-	if len(output.Notes) > maxNodeNotesBytes {
-		return fmt.Sprintf("notes is %d bytes; the limit is %d", len(output.Notes), maxNodeNotesBytes)
+	if fieldName := firstPythonBodyFieldThatIsNotText(output); fieldName != "" {
+		return fieldName + " is not valid text"
 	}
-	if !utf8.ValidString(output.BodyPy) || strings.ContainsRune(output.BodyPy, 0) {
-		return "body_py is not valid text"
+	if problem := pythonPromptAndNotesProblem(output, node.Kind); problem != "" {
+		return problem
 	}
 	if pythonAsyncPattern.MatchString(output.BodyPy) {
 		return "body_py uses async or await; the Python runtime is synchronous (see python_context_api)"
@@ -84,6 +89,36 @@ func pythonBodyAnswerProblem(output buildmodels.PythonBodyOutput, node designmod
 	requiredLine := requiredPythonFunctionLine(node.Kind)
 	if !strings.Contains(output.BodyPy, requiredLine) {
 		return fmt.Sprintf("body_py must define %s...) for a %s node", requiredLine, node.Kind)
+	}
+	return ""
+}
+
+// firstPythonBodyFieldThatIsNotText returns the first field holding invalid UTF-8 or a NUL byte, or "".
+func firstPythonBodyFieldThatIsNotText(output buildmodels.PythonBodyOutput) string {
+	fieldNames := []string{"body_py", "prompt_md", "notes"}
+	fieldValues := []string{output.BodyPy, output.PromptMD, output.Notes}
+	for index, value := range fieldValues {
+		if !utf8.ValidString(value) || strings.ContainsRune(value, 0) {
+			return fieldNames[index]
+		}
+	}
+	return ""
+}
+
+// pythonPromptAndNotesProblem checks the prompt rules for the node kind and the notes limit.
+func pythonPromptAndNotesProblem(output buildmodels.PythonBodyOutput, kind string) string {
+	needsPrompt := NodeKindHasPrompt(kind)
+	if needsPrompt && strings.TrimSpace(output.PromptMD) == "" {
+		return "prompt_md is empty; llm nodes need a prompt"
+	}
+	if len(output.PromptMD) > maxNodePromptBytes {
+		return fmt.Sprintf("prompt_md is %d bytes; the limit is %d", len(output.PromptMD), maxNodePromptBytes)
+	}
+	if !needsPrompt && output.PromptMD != "" {
+		return fmt.Sprintf("prompt_md must be empty for a %s node", kind)
+	}
+	if len(output.Notes) > maxNodeNotesBytes {
+		return fmt.Sprintf("notes is %d bytes; the limit is %d", len(output.Notes), maxNodeNotesBytes)
 	}
 	return ""
 }
