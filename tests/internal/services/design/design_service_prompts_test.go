@@ -88,9 +88,16 @@ func TestDesignPromptsQuoteEveryInputAsDataAndListTheLintRules(t *testing.T) {
 
 	prompt := designContextPrompt(t, harness)
 
+	if !strings.HasPrefix(prompt, "TASK: plan_design:") || !strings.Contains(prompt, "FRAMEWORK: ") || !strings.Contains(prompt, "THE USER ASKED FOR:") {
+		t.Errorf("expected the task card first, got\n%s", prompt[:min(len(prompt), 400)])
+	}
+	_, promptAfterCard, foundCard := strings.Cut(prompt, "\n\n")
+	if !foundCard {
+		t.Fatalf("expected a blank line after the task card")
+	}
 	expectedStart := shared.ProductLine("typescript") + "\n" + assets.FrameworkPage("typescript") + "design context · run " + designTestRunID + "\n" + designPromptArchitectLine + "\n" + designPromptDataLine + "\n" + designPromptCitationLine + "\n" + ruleLines + designPromptSchemaLine + "\n"
-	if !strings.HasPrefix(prompt, expectedStart) {
-		t.Errorf("expected the context prompt to start with\n%s\ngot\n%s", expectedStart, prompt)
+	if !strings.HasPrefix(promptAfterCard, expectedStart) {
+		t.Errorf("expected the context prompt to start with\n%s\ngot\n%s", expectedStart, promptAfterCard)
 	}
 	expectedBlocks := []string{
 		designDataBlock(t, "spec_schema", json.RawMessage(assets.WorkflowSpecSchemaJSON)),
@@ -125,8 +132,12 @@ func TestDesignPromptsQuoteEveryInputAsDataAndListTheLintRules(t *testing.T) {
 		}
 		expectedPrompt := shared.ProductLine("typescript") + "\n" + assets.FrameworkPage("typescript") + "variant: " + letter + " · style: " + style + "\n" + designStyleLines[style] + "\n" + designApprovalLineL1 + "\n" +
 			strings.Replace(strings.Replace(designPromptReturnLineFormat, "%s", letter, 1), "%s", style, 1)
-		if strings.TrimRight(proposalRequests[0].Prompt, "\n") != expectedPrompt {
-			t.Errorf("expected the variant prompt\n%s\ngot\n%s", expectedPrompt, proposalRequests[0].Prompt)
+		_, variantAfterCard, hasCard := strings.Cut(proposalRequests[0].Prompt, "\n\n")
+		if !hasCard || !strings.HasPrefix(proposalRequests[0].Prompt, "TASK: plan_design:") {
+			t.Errorf("expected the task card before the variant prompt\n%s", proposalRequests[0].Prompt)
+		}
+		if strings.TrimRight(variantAfterCard, "\n") != expectedPrompt {
+			t.Errorf("expected the variant prompt\n%s\ngot\n%s", expectedPrompt, variantAfterCard)
 		}
 	}
 }

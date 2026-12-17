@@ -115,14 +115,17 @@ function resultMessageFromCore(result: Record<string, unknown>): Record<string, 
 function modelUsageFromSessionModels(sessionModels: Record<string, unknown>[]): Record<string, unknown> {
   const modelUsage: Record<string, unknown> = {};
   for (const sessionModel of sessionModels) {
-    modelUsage[String(sessionModel.model)] = {
+    const totals: Record<string, unknown> = {
       inputTokens: sessionModel.input_tokens,
       outputTokens: sessionModel.output_tokens,
-      thinkingTokens: sessionModel.thinking_tokens,
       webSearchRequests: sessionModel.web_search_requests,
       cacheReadInputTokens: sessionModel.cache_read_tokens,
       cacheCreationInputTokens: sessionModel.cache_write_tokens,
     };
+    if (sessionModel.thinking_tokens_known === true) {
+      totals.thinkingTokens = sessionModel.thinking_tokens;
+    }
+    modelUsage[String(sessionModel.model)] = totals;
   }
   return modelUsage;
 }

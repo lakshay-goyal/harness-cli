@@ -130,3 +130,22 @@ func (e *ErrPreparingJudge) Error() string {
 func (e *ErrPreparingJudge) Unwrap() error     { return e.Err }
 func (e *ErrPreparingJudge) ExitCode() int     { return sharederrors.ExitCodeInternalError }
 func (e *ErrPreparingJudge) ErrorCode() string { return "judge_prepare_failed" }
+
+// ErrThinkingLevelRefused means a judge refused its requested thinking level with an explicit HTTP 400 refusal.
+type ErrThinkingLevelRefused struct {
+	Judge string
+	Err   error
+}
+
+// NewErrThinkingLevelRefused creates an ErrThinkingLevelRefused.
+func NewErrThinkingLevelRefused(judge string, err error) error {
+	return &ErrThinkingLevelRefused{Judge: judge, Err: err}
+}
+
+func (e *ErrThinkingLevelRefused) Error() string {
+	return fmt.Sprintf("the %s judge refused the thinking level: %s", e.Judge, sharederrors.DescribeCause(e.Err))
+}
+
+func (e *ErrThinkingLevelRefused) Unwrap() error     { return e.Err }
+func (e *ErrThinkingLevelRefused) ExitCode() int     { return sharederrors.ExitCodeDependencyUnavailable }
+func (e *ErrThinkingLevelRefused) ErrorCode() string { return "thinking_level_refused" }

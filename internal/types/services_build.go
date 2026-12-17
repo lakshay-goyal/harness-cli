@@ -159,6 +159,7 @@ type FrameworkExportDependencies struct {
 	CoreAdapter      CoreAdapter
 	EventSink        EventSink
 	ProjectFileStore FileStore
+	PhaseService     PhaseService // optional: reads the saved difficulty number for thinking levels
 }
 
 // BuildSettings are the folder and random source of a build.

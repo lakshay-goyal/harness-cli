@@ -846,3 +846,19 @@ func pipelineAlmostEqual(left float64, right float64) bool {
 	}
 	return difference < 0.0001
 }
+
+func (service *pipelineRecordingPhaseService) SetDifficulty(score sharedmodels.ComplexityScore) error {
+	return service.fixture.realPhaseService.SetDifficulty(score)
+}
+func (service *pipelineRecordingPhaseService) SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error) {
+	return service.fixture.realPhaseService.SetUserDifficulty(number)
+}
+func (service *pipelineRecordingPhaseService) SetThinkingFallback(model string, level string) error {
+	return service.fixture.realPhaseService.SetThinkingFallback(model, level)
+}
+func (service *pipelineRecordingPhaseService) RecordThinkingFallback(model string, level string) (bool, error) {
+	return service.fixture.realPhaseService.RecordThinkingFallback(model, level)
+}
+
+// DifficultySummary is not needed by these pipeline tests.
+func (service *pipelineFakeIntakeService) DifficultySummary() (string, error) { return "", nil }

@@ -28,6 +28,7 @@ export type AgentRunParams = {
   output_schema_json?: Record<string, unknown> | null;
   resume_session_id?: string;
   working_directory?: string;
+  thinking_level?: "off" | "low" | "medium" | "high";
 };
 
 // ForkParams are the validated params of agent.fork.
@@ -42,6 +43,7 @@ export type SessionModelUsage = {
   input_tokens: number;
   output_tokens: number;
   thinking_tokens: number;
+  thinking_tokens_known: boolean;
   cache_read_tokens: number;
   cache_write_tokens: number;
   // Web searches have a fee of their own. Left out when the SDK counts none.

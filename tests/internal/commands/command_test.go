@@ -9,7 +9,7 @@ import (
 
 func TestRegistryListsEverySlashCommandInHelp(t *testing.T) {
 	allCommands := commands.All()
-	wantNames := []string{"/help", "/login", "/setup", "/model", "/effort", "/tools", "/cost", "/memory", "/compact", "/clear", "/exit"}
+	wantNames := []string{"/help", "/login", "/setup", "/model", "/effort", "/difficulty", "/tools", "/cost", "/memory", "/compact", "/clear", "/exit"}
 	if len(allCommands) != len(wantNames) {
 		t.Fatalf("All() has %d commands, want %d", len(allCommands), len(wantNames))
 	}

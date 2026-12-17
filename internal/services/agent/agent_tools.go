@@ -27,6 +27,7 @@ import (
 	"harness_cli/internal/services/research"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/simulate"
+	"harness_cli/internal/services/verify"
 	"harness_cli/internal/types"
 )
 
@@ -240,9 +241,26 @@ func (toolbox *Toolbox) signIntent(ctx context.Context, _ json.RawMessage, promp
 		Default:     sharedmodels.ConfirmAnswerNo,
 		Recommended: sharedmodels.ConfirmAnswerYes,
 	}
+	if toolbox.dependencies.PhaseService != nil {
+		if state, stateError := toolbox.dependencies.PhaseService.CurrentState(); stateError == nil && state != nil && state.Difficulty != nil {
+			question.Why += "\n" + intake.FormatComplexity(state.Difficulty)
+		}
+	}
 	answer, err := prompter.Ask(question)
 	if err != nil {
 		return nil, err
+	}
+	if prompteradapters.AsksPerson(prompter) {
+		if number, isChange := intake.ParseUseDifficulty(answer.Values); isChange {
+			if toolbox.dependencies.PhaseService != nil {
+				if err := intake.SetUserDifficulty(toolbox.dependencies.PhaseService, number); err != nil {
+					return nil, err
+				}
+			}
+			// The yes covers the framework the question named, and only that one (D89, F1).
+			signRequest.ConfirmedFramework = shownFramework
+			return toolbox.dependencies.IntakeService.SignIntent(ctx, signRequest)
+		}
 	}
 	if len(answer.Values) == 0 || answer.Values[0] != sharedmodels.ConfirmAnswerYes {
 		return "the user did not sign the intent; ask what they want to change", nil
@@ -506,9 +524,13 @@ type runVerifyOutput struct {
 	Blocked any `json:"blocked,omitempty"`
 }
 
-// runVerify runs the ladder and lets the fix loop repair it within its budget.
-func (toolbox *Toolbox) runVerify(ctx context.Context, _ json.RawMessage, _ types.Prompter) (any, error) {
-	report, blockedReport, err := toolbox.dependencies.FixLoopService.VerifyUntilGreen(ctx, requests.VerifyRequest{})
+// runVerify runs the ladder and lets the fix loop repair it within its budget. The chat's prompter lets
+// Forge ask after two failed repairs whether to raise thinking.
+func (toolbox *Toolbox) runVerify(ctx context.Context, _ json.RawMessage, prompter types.Prompter) (any, error) {
+	outcome, err := toolbox.dependencies.FixLoopService.RunFixLoop(ctx, types.FixLoopRequest{
+		Verify: requests.VerifyRequest{}, MaxTries: verify.UseConfiguredFixTries, Prompter: prompter,
+	})
+	report, blockedReport := outcome.Verify.Report, outcome.Blocked
 	if err != nil && blockedReport == nil {
 		return nil, err
 	}

@@ -304,3 +304,26 @@ func TestDefaultAnswerResolvesTheDefault(t *testing.T) {
 		})
 	}
 }
+
+// F4: a non-person answer path refuses "use N" on a confirm question; only yes/no is allowed there.
+func TestResolveAnswerTextsConfirmRejectsUseNumber(t *testing.T) {
+	confirm := prompterRulesQuestionOfKind(sharedmodels.QuestionKindConfirm)
+	if _, err := prompteradapters.ResolveAnswerTexts(confirm, []string{"Use 4"}); err == nil {
+		t.Fatalf("expected use 4 to be refused in a non-person answer path")
+	}
+	if _, err := prompteradapters.ResolveAnswerTexts(confirm, []string{"use 9"}); err == nil {
+		t.Errorf("expected use 9 to be refused")
+	}
+}
+
+// F4: a person confirm answer accepts "use N" through the separate person resolver.
+func TestResolvePersonAnswerTextsConfirmAcceptsUseNumber(t *testing.T) {
+	confirm := prompterRulesQuestionOfKind(sharedmodels.QuestionKindConfirm)
+	values, err := prompteradapters.ResolvePersonAnswerTexts(confirm, []string{"Use 4"})
+	if err != nil || len(values) != 1 || values[0] != "use 4" {
+		t.Fatalf("expected use 4, got %v %v", values, err)
+	}
+	if _, err := prompteradapters.ResolvePersonAnswerTexts(confirm, []string{"use 9"}); err == nil {
+		t.Errorf("expected use 9 to be refused")
+	}
+}

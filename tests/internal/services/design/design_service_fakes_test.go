@@ -153,6 +153,12 @@ func newDesignFakeCoreAdapter(t *testing.T) *designFakeCoreAdapter {
 
 // designCoreKeyOf names the scripted queue a prompt belongs to.
 func designCoreKeyOf(prompt string) string {
+	if strings.HasPrefix(prompt, "TASK:") {
+		_, afterCard, found := strings.Cut(prompt, "\n\n")
+		if found {
+			prompt = afterCard
+		}
+	}
 	if strings.Contains(prompt, designTestContextPrefix+" · run ") {
 		return "context"
 	}
@@ -280,6 +286,7 @@ func (core *designFakeCoreAdapter) requestsWithKey(key string) []types.AgentRunR
 // ErrPhaseNotRunning once CompletePhase passed the design phase, like the real S03 service.
 type designFakePhaseService struct {
 	callOrder        *[]string
+	difficulty       *sharedmodels.ComplexityScore
 	startedPhases    []sharedmodels.ProjectPhase
 	gates            []sharedmodels.GateRecord
 	completedPhases  []sharedmodels.ProjectPhase
@@ -300,12 +307,13 @@ func (phase *designFakePhaseService) record(call string) {
 
 // CurrentState returns the saved design phase status when a test sets it, else an empty state.
 func (phase *designFakePhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
+	state := &sharedmodels.ProjectState{Difficulty: phase.difficulty}
 	if phase.designRunning {
-		return &sharedmodels.ProjectState{Phases: map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{
+		state.Phases = map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{
 			sharedmodels.PhaseDesign: {Status: sharedmodels.PhaseStatusRunning},
-		}}, nil
+		}
 	}
-	return &sharedmodels.ProjectState{}, nil
+	return state, nil
 }
 
 // StartPhase records the phase and returns the scripted error.
@@ -919,4 +927,18 @@ func designLogRecords(t *testing.T, logBuffer *bytes.Buffer) []map[string]any {
 		records = append(records, record)
 	}
 	return records
+}
+
+func (phase *designFakePhaseService) SetDifficulty(sharedmodels.ComplexityScore) error { return nil }
+func (phase *designFakePhaseService) SetThinkingFallback(string, string) error         { return nil }
+
+// SetUserDifficulty records the user's difficulty number for this fake.
+func (service *designFakePhaseService) SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error) {
+	score := sharedmodels.ComplexityScore{Number: number, SetBy: sharedmodels.ComplexitySetByUser}
+	return score, service.SetDifficulty(score)
+}
+
+// RecordThinkingFallback reports a changed fallback for this fake.
+func (service *designFakePhaseService) RecordThinkingFallback(model string, level string) (bool, error) {
+	return false, nil
 }

@@ -181,3 +181,10 @@ def test_validate_hello_abort_and_fork_params(case_name, validate, params, expec
     assert expected_field in error.message, case_name
     if expected_message is not None:
         assert error.message == expected_message, case_name
+
+
+def test_validate_agent_run_params_accepts_thinking_levels_and_refuses_others():
+    for level in ("off", "low", "medium", "high"):
+        assert validate_agent_run_params(changed_run_params(thinking_level=level)) is None
+    error = validate_agent_run_params(changed_run_params(thinking_level="max"))
+    assert error is not None and error.code == -32602 and "thinking_level" in error.message
