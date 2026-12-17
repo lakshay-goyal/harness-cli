@@ -353,6 +353,20 @@ func (service *pipelineRecordingPhaseService) AddUnknownCostTokens(tokens int) e
 	return service.fixture.realPhaseService.AddUnknownCostTokens(tokens)
 }
 
+// AddCodexUsage is the same for one Codex call.
+func (service *pipelineRecordingPhaseService) AddCodexUsage(tokens int) error {
+	service.fixture.record("AddCodexUsage")
+	return service.fixture.realPhaseService.AddCodexUsage(tokens)
+}
+
+// ContinuePhase changes nothing, like the real one.
+func (*pipelineRecordingPhaseService) ContinuePhase(sharedmodels.ProjectPhase) error { return nil }
+
+// CancelPhase is the same as BlockPhase: both stop the phase with a reason.
+func (service *pipelineRecordingPhaseService) CancelPhase(phase sharedmodels.ProjectPhase, reason string) error {
+	return service.BlockPhase(phase, reason)
+}
+
 // AppendAudit passes through to the real service.
 func (service *pipelineRecordingPhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	return service.fixture.realPhaseService.AppendAudit(entry)

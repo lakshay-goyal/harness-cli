@@ -48,6 +48,11 @@ func (service *forgeIndexingPhaseService) StartPhase(phase sharedmodels.ProjectP
 	return service.inner.StartPhase(phase)
 }
 
+// ContinuePhase goes straight to the inner service.
+func (service *forgeIndexingPhaseService) ContinuePhase(phase sharedmodels.ProjectPhase) error {
+	return service.inner.ContinuePhase(phase)
+}
+
 // RecordGate goes straight to the inner service.
 func (service *forgeIndexingPhaseService) RecordGate(gate sharedmodels.GateRecord) error {
 	return service.inner.RecordGate(gate)
@@ -58,6 +63,11 @@ func (service *forgeIndexingPhaseService) BlockPhase(phase sharedmodels.ProjectP
 	return service.inner.BlockPhase(phase, reason)
 }
 
+// CancelPhase goes straight to the inner service.
+func (service *forgeIndexingPhaseService) CancelPhase(phase sharedmodels.ProjectPhase, reason string) error {
+	return service.inner.CancelPhase(phase, reason)
+}
+
 // AddBuildCost goes straight to the inner service.
 func (service *forgeIndexingPhaseService) AddBuildCost(costUSD float64, isEstimate bool) error {
 	return service.inner.AddBuildCost(costUSD, isEstimate)
@@ -66,6 +76,11 @@ func (service *forgeIndexingPhaseService) AddBuildCost(costUSD float64, isEstima
 // AddUnknownCostTokens goes straight to the inner service.
 func (service *forgeIndexingPhaseService) AddUnknownCostTokens(tokens int) error {
 	return service.inner.AddUnknownCostTokens(tokens)
+}
+
+// AddCodexUsage goes straight to the inner service.
+func (service *forgeIndexingPhaseService) AddCodexUsage(tokens int) error {
+	return service.inner.AddCodexUsage(tokens)
 }
 
 // AppendAudit goes straight to the inner service.

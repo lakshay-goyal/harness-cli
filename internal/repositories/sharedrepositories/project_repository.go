@@ -23,7 +23,7 @@ func NewProjectRepository(fileStore types.FileStore) types.ProjectRepository {
 
 // SaveProjectState writes the state as pretty JSON.
 func (repository *projectRepository) SaveProjectState(state *sharedmodels.ProjectState) error {
-	data, err := json.MarshalIndent(state, "", "  ")
+	data, err := EncodeProjectState(state)
 	if err != nil {
 		return err
 	}
@@ -39,7 +39,16 @@ func (repository *projectRepository) FindProjectState() (*sharedmodels.ProjectSt
 	if err != nil {
 		return nil, err
 	}
+	return DecodeProjectState(data)
+}
 
+// EncodeProjectState returns the state as the pretty JSON of a state file.
+func EncodeProjectState(state *sharedmodels.ProjectState) ([]byte, error) {
+	return json.MarshalIndent(state, "", "  ")
+}
+
+// DecodeProjectState turns the bytes of a state file into the state of the current version.
+func DecodeProjectState(data []byte) (*sharedmodels.ProjectState, error) {
 	currentVersionData, err := UpgradeProjectState(data)
 	if err != nil {
 		return nil, err

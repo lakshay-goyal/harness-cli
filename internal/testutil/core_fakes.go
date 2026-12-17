@@ -37,6 +37,13 @@ type RecordingBuildCostRecorder struct {
 	Err               error
 	UnknownCostTokens []int // every token count given to AddUnknownCostTokens
 	UnknownCostErr    error // returned by AddUnknownCostTokens when set
+	CodexTokens       []int // every token count given to AddCodexUsage
+}
+
+// AddCodexUsage keeps the token count of one Codex call.
+func (recorder *RecordingBuildCostRecorder) AddCodexUsage(tokens int) error {
+	recorder.CodexTokens = append(recorder.CodexTokens, tokens)
+	return nil
 }
 
 // AddUnknownCostTokens keeps the token count of a run whose cost is unknown, or returns UnknownCostErr without keeping it.

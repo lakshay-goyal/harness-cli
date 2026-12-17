@@ -91,6 +91,20 @@ func (service *phaseDecoratorTestPhaseService) AddUnknownCostTokens(tokens int) 
 	return service.addBuildCostError
 }
 
+// AddCodexUsage is the same for one Codex call.
+func (service *phaseDecoratorTestPhaseService) AddCodexUsage(tokens int) error {
+	*service.callLog = append(*service.callLog, fmt.Sprintf("AddCodexUsage(%v)", tokens))
+	return service.addBuildCostError
+}
+
+// ContinuePhase changes nothing, like the real one.
+func (*phaseDecoratorTestPhaseService) ContinuePhase(sharedmodels.ProjectPhase) error { return nil }
+
+// CancelPhase is the same as BlockPhase: both stop the phase with a reason.
+func (service *phaseDecoratorTestPhaseService) CancelPhase(phase sharedmodels.ProjectPhase, reason string) error {
+	return service.BlockPhase(phase, reason)
+}
+
 // AppendAudit records the call with the kind of the entry.
 func (service *phaseDecoratorTestPhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	*service.callLog = append(*service.callLog, fmt.Sprintf("AppendAudit(%s)", entry.Kind))

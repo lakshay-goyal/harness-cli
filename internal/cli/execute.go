@@ -69,13 +69,16 @@ func RunAndClose(ctx context.Context, application *app.App, arguments []string, 
 	return sharederrors.ExitCodeSuccess
 }
 
-// executeRootCommand builds the root command, wires the streams and runs it with the given context.
+// executeRootCommand builds the root command, wires the streams and runs it with the given context. A phase that the
+// command leaves open, for example after Ctrl-C, gets its end in the event log here, for every command.
 func executeRootCommand(ctx context.Context, application *app.App, arguments []string, standardOutput io.Writer, errorOutput io.Writer) error {
 	rootCommand := NewRootCommand(application)
 	rootCommand.SetArgs(arguments)
 	rootCommand.SetOut(standardOutput)
 	rootCommand.SetErr(errorOutput)
-	return rootCommand.ExecuteContext(ctx)
+	err := rootCommand.ExecuteContext(ctx)
+	application.PhaseRuns.EndRun(ctx, err)
+	return err
 }
 
 // newApplicationFor builds the App. The interactive agent screen sends logs to a file instead of stderr, because a

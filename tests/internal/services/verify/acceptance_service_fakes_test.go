@@ -57,6 +57,7 @@ func (store *acceptanceRecordingStore) AppendFile(relativePath string, data []by
 // acceptanceFakePhaseService records the calls in order and returns canned state and errors.
 type acceptanceFakePhaseService struct {
 	types.PhaseService
+	continued      []sharedmodels.ProjectPhase
 	simulateStatus sharedmodels.PhaseStatus
 	stateError     error
 	startError     error
@@ -76,6 +77,12 @@ func (service *acceptanceFakePhaseService) CurrentState() (*sharedmodels.Project
 	}
 	phases := map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{sharedmodels.PhaseSimulate: {Status: service.simulateStatus}}
 	return &sharedmodels.ProjectState{Name: "demo", Phases: phases}, nil
+}
+
+// ContinuePhase writes the phase down. It is no change of the state, so it is not one of the calls.
+func (service *acceptanceFakePhaseService) ContinuePhase(phase sharedmodels.ProjectPhase) error {
+	service.continued = append(service.continued, phase)
+	return nil
 }
 
 // StartPhase records the call and returns the canned error.

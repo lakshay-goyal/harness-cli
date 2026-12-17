@@ -35,7 +35,8 @@ class TelemetryReceiver(ThreadingTCPServer):
     """A running receiver. environment holds the variables for the SDK's child process only.
 
     has_unreadable_calls is true after a helper call, or an export that can hold one, that could not be read: its cost is
-    missing (D103).
+    missing (D103). open_export_count is how many exports of this run are being read right now; close() treats those as
+    unreadable, because it does not wait for them.
     """
 
     daemon_threads = True
@@ -44,6 +45,8 @@ class TelemetryReceiver(ThreadingTCPServer):
         super().__init__((LOCAL_ADDRESS, 0), LogsRequestHandler)
         self.helper_calls: list[dict] = []
         self.has_unreadable_calls = False
+        self.open_export_count = 0
+        self.open_export_lock = threading.Lock()  # handler threads change the count
         # A secret path, so an export of another run or another program is never counted here.
         self.logs_path = f"/{uuid.uuid4()}/v1/logs"
         # Only the log events are sent here. The options that log prompts or answers stay off.
@@ -73,7 +76,10 @@ class TelemetryReceiver(ThreadingTCPServer):
                 self.helper_calls.append(new_call)
 
     def close(self) -> None:
-        """Stops the server and frees its port."""
+        """Stops the server and frees its port. An export that is still being read is noted as unreadable (D98)."""
+        with self.open_export_lock:
+            if self.open_export_count > 0:
+                self.has_unreadable_calls = True
         self.shutdown()
         self.server_close()
 
@@ -105,19 +111,41 @@ class LogsRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         """Answers one export."""
-        body = self.read_body()
-        status = 200
         if self.path != self.server.logs_path:
-            status = 404
-        elif body is None:
-            status = 413
+            self.read_body()
+            self.answer(404)
+            return
+        self.change_open_export_count(1)
+        try:
+            status = self.keep_export()
+        finally:
+            self.change_open_export_count(-1)  # only now: close() must not miss a call that is read but not kept yet
+        self.answer(status)
+
+    def keep_export(self) -> int:
+        """Reads an export of this run, keeps its helper calls and returns the status of the answer."""
+        try:
+            body = self.read_body()
+        except OSError:  # a reset or a stall (TimeoutError is an OSError): the export may hold a helper call
             self.server.has_unreadable_calls = True
-        else:
-            self.server.keep_helper_calls(body)
+            raise
+        if body is None:
+            self.server.has_unreadable_calls = True
+            return 413
+        self.server.keep_helper_calls(body)
+        return 200
+
+    def answer(self, status: int) -> None:
+        """Sends an empty answer."""
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
         self.wfile.write(b"{}")
+
+    def change_open_export_count(self, change: int) -> None:
+        """Counts an export of this run that is being read."""
+        with self.server.open_export_lock:
+            self.server.open_export_count += change
 
     def read_body(self) -> bytes | None:
         """Reads the whole request, or returns None when it is too large."""

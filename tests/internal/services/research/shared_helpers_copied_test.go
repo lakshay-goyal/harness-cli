@@ -3,7 +3,6 @@ package research_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"testing"
@@ -53,17 +52,6 @@ func requireNoError(t *testing.T, err error, action string) {
 	if err != nil {
 		t.Fatalf("%s failed: %v", action, err)
 	}
-}
-
-// requireMarshalJSON encodes a test value as JSON and stops the test when that fails.
-func requireMarshalJSON(t *testing.T, value any) []byte {
-	t.Helper()
-
-	encoded, err := json.Marshal(value)
-	if err != nil {
-		t.Fatalf("json.Marshal failed: %v", err)
-	}
-	return encoded
 }
 
 // isJSONFalse reports whether a decoded JSON value is the boolean false.

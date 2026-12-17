@@ -40,3 +40,24 @@ type SecretFileStore interface {
 	// only, also when it already existed with a wider mode.
 	WriteSecretFile(relativePath string, data []byte) error
 }
+
+// LastLineFileStore is a FileStore that can read the last line of a file without reading the file completely.
+// Only the event repository needs it, so the plain FileStore stays small.
+type LastLineFileStore interface {
+	FileStore
+	// ReadLastLine returns the last line without its "\n". An empty file gives an empty line, and a missing file an
+	// error that matches fs.ErrNotExist.
+	ReadLastLine(relativePath string) ([]byte, error)
+	// EndsWithLineBreak reports whether the next line can start at the end of the file. A missing or empty file is true.
+	EndsWithLineBreak(relativePath string) (bool, error)
+}
+
+// LockingFileStore is a FileStore that lets one Forge process at a time change a file that it read before.
+// Only the phase service needs it, so the plain FileStore stays small.
+type LockingFileStore interface {
+	FileStore
+	// WithLock runs the action while no one else, in this or another process, runs one on the same root folder.
+	// The action must not call WithLock again. When someone else holds the lock too long, the action does not run and the
+	// error is storage.ErrLockTimeout.
+	WithLock(action func() error) error
+}

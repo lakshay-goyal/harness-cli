@@ -789,6 +789,7 @@ func (service *monitorService) callDriftJudge(ctx context.Context, materials mon
 		MaterialsJSON:    materialsJSON,
 		OutputSchemaJSON: json.RawMessage(assets.MonitorDriftVerdictSchemaJSON),
 		Model:            service.settings.JudgeModel,
+		Role:             types.ModelRoleMonitor,
 	}
 	return service.judgeAdapter.Judge(ctx, request)
 }

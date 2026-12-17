@@ -75,14 +75,14 @@ test("runAgent streams events then returns the completed result", { timeout: 500
 
   assert.equal(outcome.error, null);
   assert.deepEqual(JSON.parse(JSON.stringify(outcome.result)), {
-    session_id: "sess-1", final_text: "Done", stop_reason: "completed",
+    session_id: "sess-1", final_text: "Done", stop_reason: "completed", num_turns: 1,
     usage: { model: "claude-opus-5-5", input_tokens: 10, output_tokens: 5, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: 0.0001 },
   });
   assert.deepEqual(agentRunnerEventTypes(harness.events), ["assistant_text", "tool_call", "gate_decision", "tool_result"]);
   for (const event of harness.events) {
     assert.equal(event.at, fixedTimeText);
     assert.equal(event.run_id, agentRunnerRunId);
-    assert.equal(event.schema_version, 1);
+    assert.equal(event.schema_version, 2);
   }
   assert.equal(harness.asks.length, 1, "the gate was asked before the tool");
   assert.deepEqual(harness.sdk.toolOutcomes.map((outcome) => outcome.allowed), [true]);

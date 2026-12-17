@@ -70,7 +70,7 @@ export async function runAgentOnce(options: RunAgentOptions): Promise<AgentRunSu
   const secrets = secretValues([...definition.secrets, openRouterKeyVariable], options.environment);
   const recordProblems: string[] = [];
   const writeEvent = (type: string, data: Record<string, unknown>): void => {
-    const event: ForgeEvent = { at: options.now().toISOString(), run_id: options.runId, type, data, schema_version: 1 };
+    const event: ForgeEvent = { at: options.now().toISOString(), run_id: options.runId, type, data, schema_version: 2 };
     try {
       appendEvent(runDirectory, event, secrets);
     } catch (cause) {

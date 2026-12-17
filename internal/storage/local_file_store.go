@@ -1,12 +1,14 @@
 package storage
 
 import (
+	"bytes"
 	"crypto/rand"
 	"errors"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -20,6 +22,9 @@ const (
 	// TemporaryFilePrefix starts the name of WriteFile's temporary file.
 	TemporaryFilePrefix = ".write-"
 )
+
+// lastLineBlockSize is how many bytes ReadLastLine reads at once. Most lines of the event log fit in one block.
+const lastLineBlockSize = int64(16 * 1024)
 
 // LocalFileStore keeps files on the real disk inside rootDirectory.
 type LocalFileStore struct {
@@ -168,6 +173,89 @@ func (store *LocalFileStore) AppendFile(relativePath string, data []byte) error 
 	}
 
 	return file.Close()
+}
+
+// ReadLastLine reads the file backwards, one block at a time, until it has the whole last line. So the log of a long
+// project costs no more than the log of a short one.
+func (store *LocalFileStore) ReadLastLine(relativePath string) ([]byte, error) {
+	file, err := os.Open(store.fullPath(relativePath))
+	if err != nil {
+		return nil, err
+	}
+	lastLine, readError := readLastLineOf(file)
+	return lastLine, errors.Join(readError, file.Close())
+}
+
+// readLastLineOf returns the last line of an open file.
+func readLastLineOf(file *os.File) ([]byte, error) {
+	fileInfo, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	endOfFile := []byte{} // what was read so far: the end of the file
+	blockStart := fileInfo.Size()
+	for blockStart > 0 {
+		blockSize := min(lastLineBlockSize, blockStart)
+		blockStart -= blockSize
+		block := make([]byte, blockSize)
+		if _, err := file.ReadAt(block, blockStart); err != nil {
+			return nil, err
+		}
+		endOfFile = slices.Concat(block, endOfFile)
+		// The line is complete once the line break in front of it was read too.
+		if bytes.ContainsRune(bytes.TrimSuffix(endOfFile, []byte{lineBreak}), lineBreak) {
+			break
+		}
+	}
+	return lastLineOf(endOfFile), nil
+}
+
+// EndsWithLineBreak reads only the last byte of the file. A missing or empty file is true.
+func (store *LocalFileStore) EndsWithLineBreak(relativePath string) (bool, error) {
+	file, err := os.Open(store.fullPath(relativePath))
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	canStart, readError := endsWithLineBreak(file)
+	return canStart, errors.Join(readError, file.Close())
+}
+
+// endsWithLineBreak reports whether the next line can start at the end of an open file.
+func endsWithLineBreak(file *os.File) (bool, error) {
+	fileInfo, err := file.Stat()
+	if err != nil || fileInfo.Size() == 0 {
+		return true, err
+	}
+	lastByte := make([]byte, 1)
+	if _, err := file.ReadAt(lastByte, fileInfo.Size()-1); err != nil {
+		return false, err
+	}
+	return nextLineCanStart(lastByte), nil
+}
+
+// WithLock holds a lock of the operating system on the root folder while the action runs. The lock needs no file of its
+// own, and it is gone when the process ends, also when it is killed. A root folder that does not exist yet has nothing
+// to protect.
+func (store *LocalFileStore) WithLock(action func() error) error {
+	rootFolder, err := os.Open(store.rootDirectory)
+	if errors.Is(err, fs.ErrNotExist) {
+		return action()
+	}
+	if err != nil {
+		return err
+	}
+	if err := lockFile(rootFolder); err != nil {
+		return errors.Join(err, rootFolder.Close())
+	}
+	actionError := action()
+	// Closing the folder also gives the lock back.
+	if closeError := rootFolder.Close(); closeError != nil {
+		return errors.Join(actionError, closeError)
+	}
+	return actionError
 }
 
 // ListFiles returns the files directly inside a folder as root-relative paths, sorted.

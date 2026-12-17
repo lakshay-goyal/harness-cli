@@ -31,20 +31,20 @@ function resultMapperMap(message: Record<string, unknown>, runState: ResultMappe
 // T12 · R14 (E23, E24, E48, S07 §4.1 table)
 test("toAgentRunResult maps every result subtype", async (t) => {
   const testCases = [
-    { name: "success", message: resultMapperMessage("success"), runState: resultMapperRunState(), expected: { session_id: "sess-1", final_text: "Done", usage: resultMapperUsage, stop_reason: "completed" } },
-    { name: "error_max_turns", message: resultMapperMessage("error_max_turns"), runState: resultMapperRunState(), expected: { session_id: "sess-1", final_text: "", usage: resultMapperUsage, stop_reason: "max_turns" } },
-    { name: "error_max_budget_usd", message: resultMapperMessage("error_max_budget_usd"), runState: resultMapperRunState(), expected: { session_id: "sess-1", final_text: "", usage: resultMapperUsage, stop_reason: "budget" } },
-    { name: "error_during_execution", message: resultMapperMessage("error_during_execution"), runState: resultMapperRunState(), expected: { session_id: "sess-1", final_text: "", usage: resultMapperUsage, stop_reason: "error" } },
-    { name: "E24 error_max_structured_output_retries", message: resultMapperMessage("error_max_structured_output_retries"), runState: resultMapperRunState(), expected: { session_id: "sess-1", final_text: "", usage: resultMapperUsage, stop_reason: "error" } },
-    { name: "E23 success with is_error true", message: resultMapperMessage("success", { is_error: true }), runState: resultMapperRunState(), expected: { session_id: "sess-1", final_text: "", usage: resultMapperUsage, stop_reason: "error" } },
-    { name: "E48 total_cost_usd missing", message: resultMapperMessage("success", { total_cost_usd: undefined }), runState: resultMapperRunState(), expected: { session_id: "sess-1", final_text: "Done", usage: { ...resultMapperUsage, cost_usd: 0 }, stop_reason: "completed" } },
-    { name: "abort overrides success", message: resultMapperMessage("success"), runState: resultMapperRunState({ abortReason: "aborted" }), expected: { session_id: "sess-1", final_text: "Done", usage: resultMapperUsage, stop_reason: "aborted" } },
-    { name: "shutdown overrides success as aborted", message: resultMapperMessage("success"), runState: resultMapperRunState({ abortReason: "shutdown" }), expected: { session_id: "sess-1", final_text: "Done", usage: resultMapperUsage, stop_reason: "aborted" } },
-    { name: "host budget overrides error_during_execution", message: resultMapperMessage("error_during_execution"), runState: resultMapperRunState({ abortReason: "budget" }), expected: { session_id: "sess-1", final_text: "", usage: resultMapperUsage, stop_reason: "budget" } },
-    { name: "session id falls back to the init message", message: resultMapperMessage("success", { session_id: undefined }), runState: resultMapperRunState(), expected: { session_id: "sess-init", final_text: "Done", usage: resultMapperUsage, stop_reason: "completed" } },
-    { name: "session id falls back to resume_session_id", message: resultMapperMessage("success", { session_id: undefined }), runState: resultMapperRunState({ initSessionId: "", resumeSessionId: "sess-old" }), expected: { session_id: "sess-old", final_text: "Done", usage: resultMapperUsage, stop_reason: "completed" } },
-    { name: "session id falls back to empty", message: resultMapperMessage("success", { session_id: undefined }), runState: resultMapperRunState({ initSessionId: "" }), expected: { session_id: "", final_text: "Done", usage: resultMapperUsage, stop_reason: "completed" } },
-    { name: "model falls back to the request model", message: resultMapperMessage("success"), runState: resultMapperRunState({ initModel: "" }), expected: { session_id: "sess-1", final_text: "Done", usage: { ...resultMapperUsage, model: "claude-sonnet-5" }, stop_reason: "completed" } },
+    { name: "success", message: resultMapperMessage("success"), runState: resultMapperRunState(), expected: { session_id: "sess-1", final_text: "Done", usage: resultMapperUsage, stop_reason: "completed", num_turns: 3 } },
+    { name: "error_max_turns", message: resultMapperMessage("error_max_turns"), runState: resultMapperRunState(), expected: { session_id: "sess-1", final_text: "", usage: resultMapperUsage, stop_reason: "max_turns", num_turns: 3 } },
+    { name: "error_max_budget_usd", message: resultMapperMessage("error_max_budget_usd"), runState: resultMapperRunState(), expected: { session_id: "sess-1", final_text: "", usage: resultMapperUsage, stop_reason: "budget", num_turns: 3 } },
+    { name: "error_during_execution", message: resultMapperMessage("error_during_execution"), runState: resultMapperRunState(), expected: { session_id: "sess-1", final_text: "", usage: resultMapperUsage, stop_reason: "error", num_turns: 3 } },
+    { name: "E24 error_max_structured_output_retries", message: resultMapperMessage("error_max_structured_output_retries"), runState: resultMapperRunState(), expected: { session_id: "sess-1", final_text: "", usage: resultMapperUsage, stop_reason: "error", num_turns: 3 } },
+    { name: "E23 success with is_error true", message: resultMapperMessage("success", { is_error: true }), runState: resultMapperRunState(), expected: { session_id: "sess-1", final_text: "", usage: resultMapperUsage, stop_reason: "error", num_turns: 3 } },
+    { name: "E48 total_cost_usd missing", message: resultMapperMessage("success", { total_cost_usd: undefined }), runState: resultMapperRunState(), expected: { session_id: "sess-1", final_text: "Done", usage: { ...resultMapperUsage, cost_usd: 0 }, stop_reason: "completed", num_turns: 3 } },
+    { name: "abort overrides success", message: resultMapperMessage("success"), runState: resultMapperRunState({ abortReason: "aborted" }), expected: { session_id: "sess-1", final_text: "Done", usage: resultMapperUsage, stop_reason: "aborted", num_turns: 3 } },
+    { name: "shutdown overrides success as aborted", message: resultMapperMessage("success"), runState: resultMapperRunState({ abortReason: "shutdown" }), expected: { session_id: "sess-1", final_text: "Done", usage: resultMapperUsage, stop_reason: "aborted", num_turns: 3 } },
+    { name: "host budget overrides error_during_execution", message: resultMapperMessage("error_during_execution"), runState: resultMapperRunState({ abortReason: "budget" }), expected: { session_id: "sess-1", final_text: "", usage: resultMapperUsage, stop_reason: "budget", num_turns: 3 } },
+    { name: "session id falls back to the init message", message: resultMapperMessage("success", { session_id: undefined }), runState: resultMapperRunState(), expected: { session_id: "sess-init", final_text: "Done", usage: resultMapperUsage, stop_reason: "completed", num_turns: 3 } },
+    { name: "session id falls back to resume_session_id", message: resultMapperMessage("success", { session_id: undefined }), runState: resultMapperRunState({ initSessionId: "", resumeSessionId: "sess-old" }), expected: { session_id: "sess-old", final_text: "Done", usage: resultMapperUsage, stop_reason: "completed", num_turns: 3 } },
+    { name: "session id falls back to empty", message: resultMapperMessage("success", { session_id: undefined }), runState: resultMapperRunState({ initSessionId: "" }), expected: { session_id: "", final_text: "Done", usage: resultMapperUsage, stop_reason: "completed", num_turns: 3 } },
+    { name: "model falls back to the request model", message: resultMapperMessage("success"), runState: resultMapperRunState({ initModel: "" }), expected: { session_id: "sess-1", final_text: "Done", usage: { ...resultMapperUsage, model: "claude-sonnet-5" }, stop_reason: "completed", num_turns: 3 } },
   ];
 
   for (const testCase of testCases) {
@@ -62,10 +62,12 @@ test("toAgentRunResult maps every result subtype", async (t) => {
     assert.deepEqual(mapped.json.structured_output_json, { title: "Hello", tags: ["a"] });
   });
 
-  await t.test("no num_turns on the wire (Q01)", () => {
+  // Feature 012 slice 2 reverses the old "no num_turns on the wire (Q01)": the turns now go to Forge.
+  await t.test("num_turns is on the wire", () => {
     const mapped = resultMapperMap(resultMapperMessage("success"), resultMapperRunState());
 
-    assert.deepEqual(Object.keys(mapped.json).sort(), ["final_text", "session_id", "stop_reason", "usage"]);
+    assert.deepEqual(Object.keys(mapped.json).sort(), ["final_text", "num_turns", "session_id", "stop_reason", "usage"]);
+    assert.equal(mapped.json.num_turns, 3);
   });
 });
 

@@ -20,11 +20,15 @@ func newCostCommand() Command {
 	}
 }
 
-// UsageSummary describes what the session used.
+// UsageSummary describes what the session used. Codex calls have no price, so they get a line of their own.
 func UsageSummary(modelID string, usage types.SessionUsage) string {
-	return "Model " + modelID + " · ↑ " + CompactNumber(usage.PromptTokens) + " tokens in · ↓ " +
+	summary := "Model " + modelID + " · ↑ " + CompactNumber(usage.PromptTokens) + " tokens in · ↓ " +
 		CompactNumber(usage.CompletionTokens) + " tokens out · " + sharedmappers.CostText(sharedmappers.CostParts{
 		KnownUSD: usage.CostUSD, UnknownTokens: usage.UnknownCostTokens, HasUnknown: usage.HasUnknownCost})
+	if usage.CodexCalls == 0 {
+		return summary
+	}
+	return summary + "\n" + sharedmappers.CodexUsageText(usage.CodexCalls, usage.CodexTokens)
 }
 
 // CompactNumber writes 1234 as 1.2k.

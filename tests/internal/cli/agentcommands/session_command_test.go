@@ -25,6 +25,9 @@ func (discardEventLog) Emit(types.Event) error { return nil }
 
 func (discardEventLog) ListEvents(string) ([]types.Event, error) { return nil, nil }
 
+func (discardEventLog) FindOpenPhases() []types.OpenPhase { return nil }
+
+func (discardEventLog) AppendEvent(types.Event) error                    { return nil }
 func (discardEventLog) FindSession(string) (*types.SessionRecord, error) { return nil, nil }
 
 // printModeAgent streams reasoning and text, calls one tool whose own agent emits an event, and records the model
