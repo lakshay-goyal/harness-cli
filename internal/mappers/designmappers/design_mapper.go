@@ -160,13 +160,13 @@ func checksLine(lint designmodels.VariantLint, approvalRule string) string {
 		passed = 0
 	}
 	ending := ""
-	if lint.Passed {
-		if approvalRule != "" {
-			ending = fmt.Sprintf(checksRuleKeptFormat, approvalRule)
-		}
-	} else if lint.ErrorCount == 1 {
+	switch {
+	case lint.Passed && approvalRule != "":
+		ending = fmt.Sprintf(checksRuleKeptFormat, approvalRule)
+	case lint.Passed:
+	case lint.ErrorCount == 1:
 		ending = checksFailedOne
-	} else {
+	default:
 		ending = fmt.Sprintf(checksFailedFormat, lint.ErrorCount)
 	}
 	if ending == "" {

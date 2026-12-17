@@ -36,6 +36,18 @@ Answer only with the JSON object the output schema describes.`
 	checkExampleProposalsSchemaJSON = `{"type":"object","additionalProperties":false,"required":["bad_examples"],"properties":{"bad_examples":{"type":"array","maxItems":5,"items":{"type":"object","additionalProperties":false,"required":["name","inputs"],"properties":{"name":{"type":"string","pattern":"^[a-z0-9][a-z0-9_-]{0,63}$"},"inputs":{"type":"object"}}}}}}`
 )
 
+// Shared schema and example literals.
+const (
+	jsonTypeObject     = "object"
+	httpScheme         = "http"
+	formatEmail        = "email"
+	formatURI          = "uri"
+	formatDate         = "date"
+	formatDateTime     = "date-time"
+	statusPosted       = "posted"
+	mutationWrongValue = "wrong"
+)
+
 // checkExampleOptions carries the optional product runtime and small model call of check generation.
 type checkExampleOptions struct {
 	runner           types.CheckExampleRunner
@@ -74,25 +86,26 @@ const (
 )
 
 // buildCheckPlan builds one check node's plan and example files, using the Go sampler, optional runtime and model.
-func buildCheckPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec, options checkExampleOptions, ctx context.Context) (types.NodeTestPlan, []types.FixtureStub) {
+func buildCheckPlan(ctx context.Context, node designmodels.SpecNode, spec *designmodels.WorkflowSpec, options checkExampleOptions) (types.NodeTestPlan, []types.FixtureStub) {
 	plan := newNodeTestPlan(node)
 	plan.Asserts = buildPlanAsserts(node.Verify.Assert)
-	good := buildGoodCheckExample(node, spec, options, ctx)
+	good := buildGoodCheckExample(ctx, node, spec, options)
 
 	caseFixtures, caseStubs := resolveGeneratedCases(node, good.values)
-	mutantFixtures, mutantStubs := resolveGeneratedMutants(node, good, options)
+	mutantFixtures, mutantStubs := resolveGeneratedMutants(node, good)
 	plan.Fixtures = caseFixtures
 	plan.Mutants = mutantFixtures
-	stubs := append(caseStubs, mutantStubs...)
-	extraFixtures, extraStubs := proposeModelMutants(node, spec, good, plan, mutantStubs, options, ctx)
+	stubs := append([]types.FixtureStub{}, caseStubs...)
+	stubs = append(stubs, mutantStubs...)
+	extraFixtures, extraStubs := proposeModelMutants(ctx, node, good, plan, mutantStubs, options)
 	plan.Mutants = append(plan.Mutants, extraFixtures...)
 	return plan, append(stubs, extraStubs...)
 }
 
 // buildGoodCheckExample derives the good input from earlier examples through the product runtime, else samples it.
-func buildGoodCheckExample(node designmodels.SpecNode, spec *designmodels.WorkflowSpec, options checkExampleOptions, ctx context.Context) checkExampleInput {
+func buildGoodCheckExample(ctx context.Context, node designmodels.SpecNode, spec *designmodels.WorkflowSpec, options checkExampleOptions) checkExampleInput {
 	schemas := checkInputSchemas(node, spec)
-	outputs := deriveExampleOutputs(node, spec, options.runner, ctx)
+	outputs := deriveExampleOutputs(ctx, node, spec, options.runner)
 	values := map[string]any{}
 	for _, inputName := range sortedInputNames(node) {
 		schema, known := schemas[inputName]
@@ -166,7 +179,7 @@ func goodInputCandidate(binding string, outputs map[string]any, schema designmod
 }
 
 // deriveExampleOutputs runs each step before the check on its example inputs when the product runtime is available.
-func deriveExampleOutputs(checkNode designmodels.SpecNode, spec *designmodels.WorkflowSpec, runner types.CheckExampleRunner, ctx context.Context) map[string]any {
+func deriveExampleOutputs(ctx context.Context, checkNode designmodels.SpecNode, spec *designmodels.WorkflowSpec, runner types.CheckExampleRunner) map[string]any {
 	outputs := map[string]any{}
 	for _, current := range spec.Nodes {
 		if current.ID == checkNode.ID {
@@ -175,7 +188,7 @@ func deriveExampleOutputs(checkNode designmodels.SpecNode, spec *designmodels.Wo
 		example := sampleNodeOutput(current, spec)
 		if runner != nil {
 			if inputs, resolved := resolveExampleInputs(current, outputs); resolved {
-				if derived, ok := runExampleNode(runner, spec, current, inputs, ctx); ok {
+				if derived, ok := runExampleNode(ctx, runner, spec, current, inputs); ok {
 					example = derived
 				}
 			}
@@ -224,7 +237,7 @@ func resolveExampleInputs(node designmodels.SpecNode, outputs map[string]any) (m
 }
 
 // runExampleNode asks the product runtime for one step's output and validates it against the step's output schema.
-func runExampleNode(runner types.CheckExampleRunner, spec *designmodels.WorkflowSpec, node designmodels.SpecNode, inputs map[string]any, ctx context.Context) (any, bool) {
+func runExampleNode(ctx context.Context, runner types.CheckExampleRunner, spec *designmodels.WorkflowSpec, node designmodels.SpecNode, inputs map[string]any) (any, bool) {
 	encodedInputs, err := json.Marshal(inputs)
 	if err != nil {
 		return nil, false
@@ -285,7 +298,7 @@ func resolveGeneratedCases(node designmodels.SpecNode, good map[string]any) ([]t
 }
 
 // resolveGeneratedMutants builds mutants for every safe entry, or Go default mutants when none are declared.
-func resolveGeneratedMutants(node designmodels.SpecNode, good checkExampleInput, options checkExampleOptions) ([]types.PlanFixture, []types.FixtureStub) {
+func resolveGeneratedMutants(node designmodels.SpecNode, good checkExampleInput) ([]types.PlanFixture, []types.FixtureStub) {
 	if len(node.Verify.Mutants) == 0 {
 		return defaultGeneratedMutants(node, good)
 	}
@@ -446,6 +459,24 @@ func applyNamedMutation(label string, rule string, good checkExampleInput, usedI
 	return nil, "", false
 }
 
+// mutationLabelKeyword is one mutation kind and the words in a mutant name or rule that select it.
+type mutationLabelKeyword struct {
+	kind     mutationKind
+	keywords []string
+	words    []string
+}
+
+// mutationLabelKeywords maps words in a mutant name or check rule to mutation kinds, in standard order.
+var mutationLabelKeywords = []mutationLabelKeyword{
+	{kind: mutationMissingRequired, keywords: []string{"missing", "required", "remove"}},
+	{kind: mutationEmptyList, keywords: []string{"empty"}},
+	{kind: mutationWrongRecipient, keywords: []string{"recipient", formatEmail, "address"}, words: []string{"to"}},
+	{kind: mutationOldDate, keywords: []string{formatDate, "old", "stale", "scheduled"}},
+	{kind: mutationWrongStatus, keywords: []string{"duplicate", statusPosted, "status", "state"}},
+	{kind: mutationDeadLink, keywords: []string{"dead", "link", "url", formatURI, "resolve", httpScheme}},
+	{kind: mutationBannedTerm, keywords: []string{"banned", "term", "word"}},
+}
+
 // mutationKindsForLabel maps words in a mutant name or check rule to mutation kinds.
 func mutationKindsForLabel(text string) []mutationKind {
 	lower := strings.ToLower(text)
@@ -453,33 +484,39 @@ func mutationKindsForLabel(text string) []mutationKind {
 	if lower == "" {
 		return kinds
 	}
-	if strings.Contains(lower, "missing") || strings.Contains(lower, "required") || strings.Contains(lower, "remove") {
-		kinds = append(kinds, mutationMissingRequired)
-	}
-	if strings.Contains(lower, "empty") {
-		kinds = append(kinds, mutationEmptyList)
-	}
-	if strings.Contains(lower, "recipient") || strings.Contains(lower, "email") || strings.Contains(lower, "address") || containsWord(lower, "to") {
-		kinds = append(kinds, mutationWrongRecipient)
-	}
-	if strings.Contains(lower, "date") || strings.Contains(lower, "old") || strings.Contains(lower, "stale") || strings.Contains(lower, "scheduled") {
-		kinds = append(kinds, mutationOldDate)
-	}
-	if strings.Contains(lower, "duplicate") || strings.Contains(lower, "posted") || strings.Contains(lower, "status") || strings.Contains(lower, "state") {
-		kinds = append(kinds, mutationWrongStatus)
-	}
-	if strings.Contains(lower, "dead") || strings.Contains(lower, "link") || strings.Contains(lower, "url") || strings.Contains(lower, "uri") || strings.Contains(lower, "resolve") || strings.Contains(lower, "http") {
-		kinds = append(kinds, mutationDeadLink)
-	}
-	if strings.Contains(lower, "banned") || strings.Contains(lower, "term") || strings.Contains(lower, "word") {
-		kinds = append(kinds, mutationBannedTerm)
+	for _, rule := range mutationLabelKeywords {
+		if containsAnyKeyword(lower, rule.keywords) || containsAnyWord(lower, rule.words) {
+			kinds = append(kinds, rule.kind)
+		}
 	}
 	return kinds
 }
 
+// containsAnyKeyword reports whether text contains one of the keywords.
+func containsAnyKeyword(text string, keywords []string) bool {
+	for _, keyword := range keywords {
+		if strings.Contains(text, keyword) {
+			return true
+		}
+	}
+	return false
+}
+
+// containsAnyWord reports whether lower text has one of the words as a separate token.
+func containsAnyWord(text string, words []string) bool {
+	for _, word := range words {
+		if containsWord(text, word) {
+			return true
+		}
+	}
+	return false
+}
+
 // containsWord reports whether lower text has word as a separate token.
 func containsWord(text string, word string) bool {
-	for _, token := range strings.FieldsFunc(text, func(r rune) bool { return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9') }) {
+	for _, token := range strings.FieldsFunc(text, func(r rune) bool {
+		return (r < 'a' || r > 'z') && (r < '0' || r > '9')
+	}) {
 		if token == word {
 			return true
 		}
@@ -530,10 +567,7 @@ func applyCheckMutation(kind mutationKind, good checkExampleInput, rule string) 
 func mutateValue(kind mutationKind, value any, rootName string, schema designmodels.JSONSchemaSubset, known bool, rule string) (any, bool) {
 	switch kind {
 	case mutationMissingRequired:
-		if !known {
-			return nil, false
-		}
-		return removeRequiredField(value, schema)
+		return removeKnownRequiredField(value, schema, known)
 	case mutationEmptyList:
 		return emptyFirstList(value, schema, known)
 	case mutationWrongRecipient:
@@ -551,12 +585,25 @@ func mutateValue(kind mutationKind, value any, rootName string, schema designmod
 			return bannedTermReplacementForRule(current, fieldSchema, fieldKnown, rule)
 		})
 	case mutationChangedValue:
-		if changed, ok := changeFirstScalar(value, rootName, schema, known); ok {
-			return changed, true
-		}
-		return fallbackMutationValue(value, schema, known)
+		return changeFirstScalarOrFallback(value, schema, known)
 	}
 	return nil, false
+}
+
+// removeKnownRequiredField removes a required field only when the schema is known.
+func removeKnownRequiredField(value any, schema designmodels.JSONSchemaSubset, known bool) (any, bool) {
+	if !known {
+		return nil, false
+	}
+	return removeRequiredField(value, schema)
+}
+
+// changeFirstScalarOrFallback changes a scalar value, else falls back to a type change.
+func changeFirstScalarOrFallback(value any, schema designmodels.JSONSchemaSubset, known bool) (any, bool) {
+	if changed, ok := changeFirstScalar(value, schema, known); ok {
+		return changed, true
+	}
+	return fallbackMutationValue(value, schema, known)
 }
 
 // fallbackMutationValue changes the type of a value so a schema with no mutable fields still gets a mutant.
@@ -565,24 +612,24 @@ func fallbackMutationValue(value any, schema designmodels.JSONSchemaSubset, know
 	set := false
 	if known {
 		switch schema.Type {
-		case "object":
+		case jsonTypeObject:
 			candidate, set = []any{}, true
 		case "null":
-			candidate, set = "wrong", true
+			candidate, set = mutationWrongValue, true
 		case "array":
 			candidate, set = map[string]any{}, true
 		case "string", "number", "integer", "boolean":
-			candidate, set = "wrong", true
+			candidate, set = mutationWrongValue, true
 		}
 	}
 	if !set {
 		switch value.(type) {
 		case map[string]any, []any, nil:
-			candidate = "wrong"
+			candidate = mutationWrongValue
 		case string:
 			candidate = 1
 		default:
-			candidate = "wrong"
+			candidate = mutationWrongValue
 		}
 	}
 	if canonicalJSONText(candidate) == canonicalJSONText(value) {
@@ -597,7 +644,7 @@ func removeRequiredField(value any, schema designmodels.JSONSchemaSubset) (any, 
 		return removeRequiredFromList(items, schema)
 	}
 	object, isObject := value.(map[string]any)
-	if !isObject || schema.Type != "object" {
+	if !isObject || schema.Type != jsonTypeObject {
 		if object != nil {
 			return removeRequiredInChildren(object, schema)
 		}
@@ -728,10 +775,10 @@ func replaceFirstStatusField(value any, rootName string, schema designmodels.JSO
 // isRecipientField reports whether a key/schema names a recipient or email.
 func isRecipientField(key string, schema designmodels.JSONSchemaSubset, known bool, _ string) bool {
 	lower := strings.ToLower(key)
-	if strings.Contains(lower, "recipient") || strings.Contains(lower, "email") || strings.Contains(lower, "address") || lower == "to" || lower == "cc" || lower == "bcc" {
+	if strings.Contains(lower, "recipient") || strings.Contains(lower, formatEmail) || strings.Contains(lower, "address") || lower == "to" || lower == "cc" || lower == "bcc" {
 		return true
 	}
-	return known && schema.Format == "email"
+	return known && schema.Format == formatEmail
 }
 
 // recipientReplacement returns a different email-like value.
@@ -745,11 +792,11 @@ func recipientReplacement(current string, schema designmodels.JSONSchemaSubset, 
 
 // isDateField reports whether a key/schema names a date or date-time.
 func isDateField(key string, schema designmodels.JSONSchemaSubset, known bool, text string) bool {
-	if known && (schema.Format == "date" || schema.Format == "date-time") {
+	if known && (schema.Format == formatDate || schema.Format == formatDateTime) {
 		return true
 	}
 	lower := strings.ToLower(key)
-	if strings.Contains(lower, "date") || strings.Contains(lower, "scheduled") || strings.HasSuffix(lower, "_at") || lower == "time" || lower == "timestamp" {
+	if strings.Contains(lower, formatDate) || strings.Contains(lower, "scheduled") || strings.HasSuffix(lower, "_at") || lower == "time" || lower == "timestamp" {
 		return isDateText(text)
 	}
 	return false
@@ -767,7 +814,7 @@ func isDateText(text string) bool {
 // oldDateReplacement returns an old date in the same date or date-time shape.
 func oldDateReplacement(current string, schema designmodels.JSONSchemaSubset, known bool) string {
 	replacement := "2000-01-01"
-	if (known && schema.Format == "date-time") || strings.Contains(current, "T") {
+	if (known && schema.Format == formatDateTime) || strings.Contains(current, "T") {
 		replacement = "2000-01-01T00:00:00Z"
 	}
 	if current == replacement {
@@ -789,7 +836,7 @@ func isStatusField(key string, schema designmodels.JSONSchemaSubset, known bool,
 func statusReplacement(current string, schema designmodels.JSONSchemaSubset, known bool) string {
 	if known && len(schema.Enum) > 1 {
 		for _, candidate := range schema.Enum {
-			if candidate == "posted" && candidate != current {
+			if candidate == statusPosted && candidate != current {
 				return candidate
 			}
 		}
@@ -799,8 +846,8 @@ func statusReplacement(current string, schema designmodels.JSONSchemaSubset, kno
 			}
 		}
 	}
-	if current != "posted" {
-		return "posted"
+	if current != statusPosted {
+		return statusPosted
 	}
 	return "skipped"
 }
@@ -808,10 +855,10 @@ func statusReplacement(current string, schema designmodels.JSONSchemaSubset, kno
 // isLinkField reports whether a key/schema names a link or URI.
 func isLinkField(key string, schema designmodels.JSONSchemaSubset, known bool, _ string) bool {
 	lower := strings.ToLower(key)
-	if strings.Contains(lower, "link") || strings.Contains(lower, "url") || strings.Contains(lower, "uri") {
+	if strings.Contains(lower, "link") || strings.Contains(lower, "url") || strings.Contains(lower, formatURI) {
 		return true
 	}
-	return known && schema.Format == "uri"
+	return known && schema.Format == formatURI
 }
 
 // deadLinkReplacementForRule picks a link that breaks the rule: an https rule gets an http link.
@@ -852,13 +899,21 @@ func bannedTermReplacementForRule(current string, _ designmodels.JSONSchemaSubse
 		candidate = "another " + candidate
 	}
 	if current == candidate {
-		candidate = candidate + " again"
+		candidate += " again"
 	}
 	return candidate
 }
 
 // bannedTermFromRule extracts a concrete banned word from a rule text, or "" when it names none.
 func bannedTermFromRule(rule string) string {
+	if term := quotedBannedTerm(rule); term != "" {
+		return term
+	}
+	return firstUnquotedBannedTerm(rule)
+}
+
+// quotedBannedTerm returns the first non-blank quoted term, or "".
+func quotedBannedTerm(rule string) string {
 	for _, quote := range []rune{'"', '\''} {
 		start := strings.IndexRune(rule, quote)
 		if start < 0 {
@@ -867,17 +922,22 @@ func bannedTermFromRule(rule string) string {
 		rest := rule[start+1:]
 		end := strings.IndexRune(rest, quote)
 		if end > 0 {
-			if term := strings.TrimSpace(rest[:end]); term != "" {
+			term := strings.TrimSpace(rest[:end])
+			if term != "" {
 				return term
 			}
 		}
 	}
+	return ""
+}
+
+// firstUnquotedBannedTerm returns the first word that is not a stop word, or "".
+func firstUnquotedBannedTerm(rule string) string {
 	terms := strings.FieldsFunc(rule, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9')
+		return (r < 'a' || r > 'z') && (r < 'A' || r > 'Z') && (r < '0' || r > '9')
 	})
 	for _, term := range terms {
-		lower := strings.ToLower(term)
-		if bannedTermStopWords[lower] {
+		if bannedTermStopWords[strings.ToLower(term)] {
 			continue
 		}
 		return term
@@ -890,13 +950,13 @@ var bannedTermStopWords = map[string]bool{
 	"a": true, "all": true, "an": true, "and": true, "any": true, "are": true, "as": true, "at": true,
 	"avoid": true, "bad": true, "banned": true, "be": true, "body": true, "by": true, "can": true,
 	"check": true, "claim": true, "claims": true, "contain": true, "contains": true, "content": true,
-	"could": true, "date": true, "dates": true, "do": true, "does": true, "duplicate": true, "duplicates": true,
-	"email": true, "emails": true, "empty": true, "field": true, "fields": true, "for": true, "from": true,
-	"guard": true, "has": true, "have": true, "http": true, "https": true, "in": true, "include": true,
+	"could": true, formatDate: true, "dates": true, "do": true, "does": true, "duplicate": true, "duplicates": true,
+	formatEmail: true, "emails": true, "empty": true, "field": true, "fields": true, "for": true, "from": true,
+	"guard": true, "has": true, "have": true, httpScheme: true, "https": true, "in": true, "include": true,
 	"includes": true, "into": true, "it": true, "its": true, "just": true, "less": true, "link": true,
 	"links": true, "mention": true, "mentions": true, "message": true, "more": true, "most": true, "must": true,
 	"never": true, "no": true, "not": true, "of": true, "on": true, "only": true, "or": true, "our": true,
-	"posted": true, "promise": true, "promises": true, "recipient": true, "recipients": true, "remove": true,
+	statusPosted: true, "promise": true, "promises": true, "recipient": true, "recipients": true, "remove": true,
 	"removed": true, "required": true, "rule": true, "rules": true, "say": true, "says": true, "secure": true,
 	"should": true, "state": true, "status": true, "step": true, "term": true, "terms": true, "text": true,
 	"that": true, "the": true, "their": true, "they": true, "this": true, "time": true, "times": true, "to": true,
@@ -906,35 +966,45 @@ var bannedTermStopWords = map[string]bool{
 }
 
 // changeFirstScalar changes the first string, number or boolean field in sorted key order.
-func changeFirstScalar(value any, fieldName string, schema designmodels.JSONSchemaSubset, known bool) (any, bool) {
-	if changed, ok := changeScalar(value, fieldName, schema, known); ok {
+func changeFirstScalar(value any, schema designmodels.JSONSchemaSubset, known bool) (any, bool) {
+	if changed, ok := changeScalar(value, schema, known); ok {
 		return changed, true
 	}
 	if items, isList := value.([]any); isList {
-		if schema.Items == nil {
-			return nil, false
-		}
-		for index, item := range items {
-			changed, ok := changeFirstScalar(item, fieldName, *schema.Items, true)
-			if ok {
-				copied := append([]any{}, items...)
-				copied[index] = changed
-				return copied, true
-			}
-		}
-		return nil, false
+		return changeFirstScalarInList(items, schema)
 	}
 	object, isObject := value.(map[string]any)
 	if !isObject {
 		return nil, false
 	}
+	return changeFirstScalarInObject(object, schema, known)
+}
+
+// changeFirstScalarInList tries each list item with the items schema.
+func changeFirstScalarInList(items []any, schema designmodels.JSONSchemaSubset) (any, bool) {
+	if schema.Items == nil {
+		return nil, false
+	}
+	for index, item := range items {
+		changed, ok := changeFirstScalar(item, *schema.Items, true)
+		if ok {
+			copied := append([]any{}, items...)
+			copied[index] = changed
+			return copied, true
+		}
+	}
+	return nil, false
+}
+
+// changeFirstScalarInObject tries child properties of an object in sorted key order.
+func changeFirstScalarInObject(object map[string]any, schema designmodels.JSONSchemaSubset, known bool) (any, bool) {
 	copied := cloneObject(object)
 	for _, key := range sortedStringKeys(object) {
 		propertySchema, childKnown := schema.Properties[key]
 		if !known {
 			childKnown = false
 		}
-		changed, ok := changeFirstScalar(object[key], key, propertySchema, childKnown)
+		changed, ok := changeFirstScalar(object[key], propertySchema, childKnown)
 		if ok {
 			copied[key] = changed
 			return copied, true
@@ -944,17 +1014,10 @@ func changeFirstScalar(value any, fieldName string, schema designmodels.JSONSche
 }
 
 // changeScalar changes one scalar value to a different valid-looking value.
-func changeScalar(value any, key string, schema designmodels.JSONSchemaSubset, known bool) (any, bool) {
+func changeScalar(value any, schema designmodels.JSONSchemaSubset, known bool) (any, bool) {
 	switch typed := value.(type) {
 	case string:
-		if known && len(schema.Enum) > 1 {
-			return statusReplacement(typed, schema, known), statusReplacement(typed, schema, known) != typed
-		}
-		changed := typed + "-wrong"
-		if changed == typed {
-			return nil, false
-		}
-		return changed, true
+		return changeScalarString(typed, schema, known)
 	case bool:
 		return !typed, true
 	case int:
@@ -964,24 +1027,43 @@ func changeScalar(value any, key string, schema designmodels.JSONSchemaSubset, k
 	case float64:
 		return typed + 1, true
 	case json.Number:
-		if integer, err := typed.Int64(); err == nil {
-			return json.Number(fmt.Sprintf("%d", integer+1)), true
-		}
-		if number, err := typed.Float64(); err == nil {
-			return json.Number(fmt.Sprintf("%g", number+1)), true
-		}
+		return changeScalarNumber(typed)
 	case nil:
 		return nil, false
 	}
 	return nil, false
 }
 
+// changeScalarString changes a string to another enum value or appends a suffix.
+func changeScalarString(typed string, schema designmodels.JSONSchemaSubset, known bool) (any, bool) {
+	if known && len(schema.Enum) > 1 {
+		changed := statusReplacement(typed, schema, known)
+		return changed, changed != typed
+	}
+	changed := typed + "-wrong"
+	if changed == typed {
+		return nil, false
+	}
+	return changed, true
+}
+
+// changeScalarNumber changes a JSON number to the next integer or float.
+func changeScalarNumber(typed json.Number) (any, bool) {
+	if integer, err := typed.Int64(); err == nil {
+		return json.Number(fmt.Sprintf("%d", integer+1)), true
+	}
+	if number, err := typed.Float64(); err == nil {
+		return json.Number(fmt.Sprintf("%g", number+1)), true
+	}
+	return nil, false
+}
+
 // proposeModelMutants makes one small no-tools model call and keeps only valid extra bad examples.
-func proposeModelMutants(node designmodels.SpecNode, spec *designmodels.WorkflowSpec, good checkExampleInput, plan types.NodeTestPlan, goMutantStubs []types.FixtureStub, options checkExampleOptions, ctx context.Context) ([]types.PlanFixture, []types.FixtureStub) {
+func proposeModelMutants(ctx context.Context, node designmodels.SpecNode, good checkExampleInput, plan types.NodeTestPlan, goMutantStubs []types.FixtureStub, options checkExampleOptions) ([]types.PlanFixture, []types.FixtureStub) {
 	if options.core == nil {
 		return nil, nil
 	}
-	rawAnswer, ok := callModelForMutants(node, good, plan, options, ctx)
+	rawAnswer, ok := callModelForMutants(ctx, node, good, plan, options)
 	if !ok {
 		return nil, nil
 	}
@@ -1045,7 +1127,7 @@ func fixtureStubInputKeys(stubs []types.FixtureStub) map[string]bool {
 }
 
 // callModelForMutants runs the one small no-tools model call and returns its structured answer.
-func callModelForMutants(node designmodels.SpecNode, good checkExampleInput, plan types.NodeTestPlan, options checkExampleOptions, ctx context.Context) (json.RawMessage, bool) {
+func callModelForMutants(ctx context.Context, node designmodels.SpecNode, good checkExampleInput, plan types.NodeTestPlan, options checkExampleOptions) (json.RawMessage, bool) {
 	prompt, err := buildCheckExamplePrompt(node, good, plan)
 	if err != nil {
 		return nil, false
@@ -1270,7 +1352,7 @@ func sampleSchemaValue(schema designmodels.JSONSchemaSubset) any {
 			return []any{map[string]any{}}
 		}
 		return []any{sampleSchemaValue(*schema.Items)}
-	case "object":
+	case jsonTypeObject:
 		sample := map[string]any{}
 		for _, name := range sortedSchemaPropertyNames(schema.Properties) {
 			sample[name] = sampleSchemaValue(schema.Properties[name])
@@ -1300,13 +1382,13 @@ func sampleSchemaString(schema designmodels.JSONSchemaSubset) string {
 		return schema.Enum[0]
 	}
 	switch schema.Format {
-	case "date":
+	case formatDate:
 		return sampleDateText()
-	case "date-time":
+	case formatDateTime:
 		return sampleDateTimeText(schema)
-	case "uri":
+	case formatURI:
 		return sampleURIText(clampedLength(schema, 28))
-	case "email":
+	case formatEmail:
 		return sampleEmailText(clampedLength(schema, 16))
 	}
 	text := "sample"
@@ -1418,7 +1500,7 @@ func collectCheckSchemaProblems(value any, schema designmodels.JSONSchemaSubset,
 			}
 		}
 	case map[string]any:
-		if schema.Type == "object" {
+		if schema.Type == jsonTypeObject {
 			collectCheckObjectProblems(typed, schema, where, problems)
 		}
 	}
@@ -1427,26 +1509,47 @@ func collectCheckSchemaProblems(value any, schema designmodels.JSONSchemaSubset,
 // collectCheckStringProblems checks enum, lengths and date formats like node_test_kit.ts.
 func collectCheckStringProblems(text string, schema designmodels.JSONSchemaSubset, where string, problems *[]string) {
 	length := utf8.RuneCountInString(text)
+	collectCheckStringEnumProblems(text, schema, where, problems)
+	collectCheckStringBoundProblems(length, schema, where, problems)
+	collectCheckStringFormatProblems(text, schema, where, problems)
+}
+
+// collectCheckStringEnumProblems checks the enum rule.
+func collectCheckStringEnumProblems(text string, schema designmodels.JSONSchemaSubset, where string, problems *[]string) {
 	if len(schema.Enum) > 0 && !containsText(schema.Enum, text) {
 		*problems = append(*problems, where+" is not one of the enum values")
 	}
+}
+
+// collectCheckStringBoundProblems checks the minLength and maxLength rules.
+func collectCheckStringBoundProblems(length int, schema designmodels.JSONSchemaSubset, where string, problems *[]string) {
 	if schema.MinLength != nil && length < *schema.MinLength {
 		*problems = append(*problems, fmt.Sprintf("%s must have at least %d characters", where, *schema.MinLength))
 	}
 	if schema.MaxLength != nil && length > *schema.MaxLength {
 		*problems = append(*problems, fmt.Sprintf("%s must have at most %d characters", where, *schema.MaxLength))
 	}
-	if schema.Format == "date" && !isValidDateText(text) {
-		*problems = append(*problems, where+" must be a date")
-	}
-	if schema.Format == "date-time" && !isValidDateTimeText(text) {
-		*problems = append(*problems, where+" must be a date-time")
-	}
-	if schema.Format == "email" && !isValidEmailText(text) {
-		*problems = append(*problems, where+" must be an email")
-	}
-	if schema.Format == "uri" && !isValidURIText(text) {
-		*problems = append(*problems, where+" must be a uri")
+}
+
+// collectCheckStringFormatProblems checks the date, date-time, email and uri formats.
+func collectCheckStringFormatProblems(text string, schema designmodels.JSONSchemaSubset, where string, problems *[]string) {
+	switch schema.Format {
+	case formatDate:
+		if !isValidDateText(text) {
+			*problems = append(*problems, where+" must be a date")
+		}
+	case formatDateTime:
+		if !isValidDateTimeText(text) {
+			*problems = append(*problems, where+" must be a date-time")
+		}
+	case formatEmail:
+		if !isValidEmailText(text) {
+			*problems = append(*problems, where+" must be an email")
+		}
+	case formatURI:
+		if !isValidURIText(text) {
+			*problems = append(*problems, where+" must be a uri")
+		}
 	}
 }
 
@@ -1465,7 +1568,7 @@ func isValidURIText(text string) bool {
 	if err != nil || parsed.Scheme == "" {
 		return false
 	}
-	if (parsed.Scheme == "http" || parsed.Scheme == "https") && parsed.Host == "" {
+	if (parsed.Scheme == httpScheme || parsed.Scheme == "https") && parsed.Host == "" {
 		return false
 	}
 	return true
@@ -1503,7 +1606,7 @@ func checkTypeMatches(schemaType string, value any) bool {
 	case "array":
 		_, ok := value.([]any)
 		return ok
-	case "object":
+	case jsonTypeObject:
 		_, ok := value.(map[string]any)
 		return ok
 	case "number":

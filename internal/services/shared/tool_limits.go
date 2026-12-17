@@ -231,10 +231,7 @@ func ApplyTaskPolicy(request *types.AgentRunRequest, options TaskPolicyOptions) 
 	limits := EffectiveTaskLimits(options.Task, options.Profile, options.DeepResearch)
 	request.AllowedTools = ToolsForTask(options.Task, options.Profile.AllowedTools)
 	request.MaxTurns = limits.MaxRounds + 2
-	budget := NewTaskToolBudget(TaskBudgetOptions{
-		Task: options.Task, Role: options.Role, Question: options.Question, Profile: options.Profile,
-		DeepResearch: options.DeepResearch, SharedWeb: options.SharedWeb, InitialState: options.InitialState,
-	})
+	budget := NewTaskToolBudget(TaskBudgetOptions(options))
 	request.ToolBudget = budget
 	return budget
 }

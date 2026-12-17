@@ -35,7 +35,6 @@ const (
 
 // Messages the screen sends to itself.
 type (
-	spinnerTickMessage         struct{}
 	setupRepairFinishedMessage struct{ Err error }
 )
 
@@ -199,12 +198,11 @@ func (model *SessionModel) startSetupRepair() tea.Cmd {
 }
 
 // handleSetupRepairFinished reports the repair and runs the check again without a restart.
-func (model *SessionModel) handleSetupRepairFinished(repairErr error) tea.Cmd {
+func (model *SessionModel) handleSetupRepairFinished(repairErr error) {
 	if repairErr != nil {
 		model.Print(renderErrorLine(model.styles, "Installing Forge's AI helper failed: "+repairErr.Error()))
 	}
 	model.showSetupCheck(false)
-	return nil
 }
 
 // newPromptInput builds the prompt box: "❯ " on the first line, Enter sends, Ctrl-J or Alt-Enter adds a line.
@@ -256,21 +254,37 @@ func (model *SessionModel) Route(message tea.Msg) tea.Cmd {
 	case types.AgentEventMessage:
 		model.noteAgentEvent(typed.Event)
 		return nil
+	default:
+		if model.routeLifecycleMessage(message) {
+			return nil
+		}
+		return model.routeAgentMessage(message)
+	}
+}
+
+// routeLifecycleMessage handles the messages that end a turn, login, reflection or setup repair.
+func (model *SessionModel) routeLifecycleMessage(message tea.Msg) bool {
+	switch typed := message.(type) {
 	case types.PrintDoneMessage:
 		model.printInFlight = false
-		return nil
+		return true
 	case types.TurnFinishedMessage:
-		return model.handleTurnFinished(typed.Err)
+		model.handleTurnFinished(typed.Err)
+		return true
 	case types.LoginFinishedMessage:
-		return model.handleLoginFinished(typed)
+		model.handleLoginFinished(typed)
+		return true
 	case types.ReflectionFinishedMessage:
-		return model.handleReflectionFinished(typed)
+		model.handleReflectionFinished(typed)
+		return true
 	case types.CompactionFinishedMessage:
-		return model.handleCompactionFinished(typed)
+		model.handleCompactionFinished(typed)
+		return true
 	case setupRepairFinishedMessage:
-		return model.handleSetupRepairFinished(typed.Err)
+		model.handleSetupRepairFinished(typed.Err)
+		return true
 	default:
-		return model.routeAgentMessage(message)
+		return false
 	}
 }
 
@@ -415,7 +429,7 @@ func (model *SessionModel) addSubEvent(line string) {
 }
 
 // handleTurnFinished ends the turn: it keeps what was streamed, closes an open question and reports how it ended.
-func (model *SessionModel) handleTurnFinished(err error) tea.Cmd {
+func (model *SessionModel) handleTurnFinished(err error) {
 	model.commitStreams()
 	model.endWork()
 	model.switchToPendingModel()
@@ -438,7 +452,6 @@ func (model *SessionModel) handleTurnFinished(err error) tea.Cmd {
 	default:
 		model.Print(renderErrorLine(model.styles, err.Error()))
 	}
-	return nil
 }
 
 // switchToPendingModel switches the session to the model /login saved while the session was busy.

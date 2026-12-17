@@ -15,9 +15,6 @@ import (
 // testGenerationProjectFolderName has a space in it, so the real-node tests prove paths with spaces work (E45).
 const testGenerationProjectFolderName = "node tests project"
 
-// testGenerationNoMutantsText is the R16 failure text for a check node named review without mutants.
-const testGenerationNoMutantsText = "check node review declares no known-bad inputs (verify.mutants); a guard that catches nothing fails verification"
-
 // testGenerationHumanTimeoutText is the R17 failure text for the human node approve.
 const testGenerationHumanTimeoutText = "human node approve has no timeout; the timeout path must exist"
 

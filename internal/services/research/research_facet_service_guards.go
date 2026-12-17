@@ -339,10 +339,15 @@ func CheckFacetClaim(claim types.FacetClaimOutput, path string) string {
 			return problem
 		}
 	}
-	if len(claim.AppliesTo) > maxFacetAppliesToTags {
-		return fmt.Sprintf("%s.applies_to: at most %d tags, got %d", path, maxFacetAppliesToTags, len(claim.AppliesTo))
+	return checkFacetClaimAppliesTo(claim.AppliesTo, path)
+}
+
+// checkFacetClaimAppliesTo checks the tag list of one claim.
+func checkFacetClaimAppliesTo(tags []string, path string) string {
+	if len(tags) > maxFacetAppliesToTags {
+		return fmt.Sprintf("%s.applies_to: at most %d tags, got %d", path, maxFacetAppliesToTags, len(tags))
 	}
-	for _, tag := range claim.AppliesTo {
+	for _, tag := range tags {
 		if !intake.LowercaseNamePattern.MatchString(tag) {
 			return fmt.Sprintf("%s.applies_to: %q must match ^[a-z][a-z0-9_]*$", path, tag)
 		}
