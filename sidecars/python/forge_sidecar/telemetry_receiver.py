@@ -105,7 +105,12 @@ class LogsRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         """Answers one export."""
-        body = self.read_body()
+        try:
+            body = self.read_body()
+        except OSError:  # a reset or a stall (TimeoutError is an OSError): the export may hold a helper call
+            if self.path == self.server.logs_path:
+                self.server.has_unreadable_calls = True
+            raise
         status = 200
         if self.path != self.server.logs_path:
             status = 404

@@ -5,6 +5,8 @@ import http.client
 import os
 import re
 import socket
+import struct
+import time
 from urllib.parse import urlsplit
 
 import pytest
@@ -15,7 +17,7 @@ from fakes.fake_telemetry import api_request, post_telemetry, telemetry_body
 from fakes.host_builder import ALLOW_ANSWER, build_test_services, run_params
 from forge_sidecar.agent_runner import run_agent
 from forge_sidecar.host_services import RunHandle, request_run_abort
-from forge_sidecar.telemetry_receiver import MAX_EXPORT_BYTES, TelemetryReceiver, start_telemetry_receiver
+from forge_sidecar.telemetry_receiver import MAX_EXPORT_BYTES, LogsRequestHandler, TelemetryReceiver, start_telemetry_receiver
 from forge_sidecar.telemetry_settings import PolicyPlaces
 
 PAGE_READ = api_request("gen-2", "m/one", "web_fetch_apply")
@@ -103,6 +105,52 @@ def test_the_receiver_notes_that_it_could_not_read_a_helper_call(body, expected)
     receiver.close()
 
     assert receiver.has_unreadable_calls is expected
+
+
+def send_half_an_export(environment: dict) -> socket.socket:
+    """Sends the head of an export and only part of the body it promises, and keeps the connection open."""
+    address = urlsplit(environment["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"])
+    connection = socket.create_connection((address.hostname, address.port), timeout=2)
+    connection.sendall(f"POST {address.path} HTTP/1.1\r\nContent-Length: 1000\r\n\r\n{{".encode())
+    return connection
+
+
+def wait_for_unreadable_calls(receiver: TelemetryReceiver) -> bool:
+    """Gives the receiver's thread up to 3 seconds to note that it could not read a call."""
+    for _ in range(150):
+        if receiver.has_unreadable_calls:
+            break
+        time.sleep(0.02)
+    return receiver.has_unreadable_calls
+
+
+def test_the_receiver_notes_an_export_that_is_reset_halfway_and_counts_its_resend_once():
+    """D98, D103, D106: a half-read export may hold a helper call, so the run is an estimate."""
+    receiver = start_receiver()
+    assert receiver is not None
+
+    connection = send_half_an_export(receiver.environment)
+    connection.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack("ii", 1, 0))  # close with a reset
+    connection.close()
+    noted = wait_for_unreadable_calls(receiver)
+    assert post_telemetry(receiver.environment, telemetry_body([PAGE_READ])) == 200
+    receiver.close()
+
+    assert noted
+    assert receiver.helper_calls == KEPT_CALLS
+
+
+def test_the_receiver_notes_an_export_that_stalls_halfway(monkeypatch):
+    monkeypatch.setattr(LogsRequestHandler, "timeout", 0.2)  # not the 5 real seconds
+    receiver = start_receiver()
+    assert receiver is not None
+
+    connection = send_half_an_export(receiver.environment)
+    noted = wait_for_unreadable_calls(receiver)
+    connection.close()
+    receiver.close()
+
+    assert noted
 
 
 def test_the_receiver_drops_an_export_that_is_too_large_and_keeps_listening():
