@@ -14,13 +14,14 @@ import (
 // live in runs/<run-id>/ or cache/ now. Each repository reads the new path first, then the old one, and
 // writes only the new path.
 const (
-	RunsDirectory        = "runs"
-	RunWorkDirectoryName = "work"
-	RunSummaryFileName   = "summary.json"
-	RunEventsFileName    = "events.jsonl"
-	RunProofFileName     = "proof.json"
-	CacheDirectory       = "cache"
-	ResearchFileName     = "research.md"
+	RunsDirectory           = "runs"
+	RunWorkDirectoryName    = "work"
+	RunOutputsDirectoryName = "outputs"
+	RunSummaryFileName      = "summary.json"
+	RunEventsFileName       = "events.jsonl"
+	RunProofFileName        = "proof.json"
+	CacheDirectory          = "cache"
+	ResearchFileName        = "research.md"
 	// DefaultRunID is the folder used when a repository is built without a run id, as in old tests and tools.
 	DefaultRunID = "current"
 )
@@ -70,6 +71,11 @@ func RunWorkDirectory(runID string) string {
 // RunWorkPath returns runs/<run-id>/work/<relativePath>.
 func RunWorkPath(runID string, relativePath string) string {
 	return path.Join(RunWorkDirectory(runID), relativePath)
+}
+
+// RunOutputsDirectory returns runs/<run-id>/outputs, the saved step outputs of one run.
+func RunOutputsDirectory(runID string) string {
+	return path.Join(RunDirectory(runID), RunOutputsDirectoryName)
 }
 
 // CachePath returns cache/<relativePath>.
