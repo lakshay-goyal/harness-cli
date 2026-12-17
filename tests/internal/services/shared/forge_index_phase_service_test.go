@@ -97,6 +97,9 @@ func (service *phaseDecoratorTestPhaseService) AddCodexUsage(tokens int) error {
 	return service.addBuildCostError
 }
 
+// ContinuePhase changes nothing, like the real one.
+func (*phaseDecoratorTestPhaseService) ContinuePhase(sharedmodels.ProjectPhase) error { return nil }
+
 // CancelPhase is the same as BlockPhase: both stop the phase with a reason.
 func (service *phaseDecoratorTestPhaseService) CancelPhase(phase sharedmodels.ProjectPhase, reason string) error {
 	return service.BlockPhase(phase, reason)

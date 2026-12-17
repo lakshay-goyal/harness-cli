@@ -489,7 +489,7 @@ type intakeTestOptions struct {
 type intakeTestHarness struct {
 	service          types.IntakeService
 	memoryStore      *storage.MemoryFileStore
-	phaseService     types.PhaseService
+	phaseService     *testutil.ContinuedPhasesRecorder
 	intentService    types.IntentService
 	intentRepository types.IntentRepository
 	slotEngine       types.SlotEngine
@@ -527,7 +527,7 @@ func newTestIntakeService(t *testing.T, options intakeTestOptions) *intakeTestHa
 	prompter := newIntakeScriptedPrompter(intakeCompleteAnswers())
 	harness := &intakeTestHarness{
 		memoryStore:      memoryStore,
-		phaseService:     newTestPhaseService(fileStore, clock),
+		phaseService:     &testutil.ContinuedPhasesRecorder{PhaseService: newTestPhaseService(fileStore, clock)},
 		intentService:    intake.NewIntentService(intentRepository, testutil.DiscardLogger()),
 		intentRepository: intentRepository,
 		slotEngine:       slotEngineNewEngine(t),

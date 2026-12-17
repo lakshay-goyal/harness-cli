@@ -263,6 +263,9 @@ func (phase *fakeResearchPhaseService) AddCodexUsage(int) error {
 	return errors.New("research facets never add codex usage (D04)")
 }
 
+// ContinuePhase changes nothing, like the real one.
+func (*fakeResearchPhaseService) ContinuePhase(sharedmodels.ProjectPhase) error { return nil }
+
 // CancelPhase is the same as BlockPhase: both stop the phase with a reason.
 func (phase *fakeResearchPhaseService) CancelPhase(phaseToCancel sharedmodels.ProjectPhase, reason string) error {
 	return phase.BlockPhase(phaseToCancel, reason)

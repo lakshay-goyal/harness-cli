@@ -365,6 +365,8 @@ func addLaterWaveServices(application *App, builtRepositories RepositorySet, for
 // Later wire specs add one field per new repository.
 type RepositorySet struct {
 	projectRepository types.ProjectRepository
+	// lockingForgeFileStore is the .forge store with the lock that protects state.json between Forge processes.
+	lockingForgeFileStore types.LockingFileStore
 	// forgeIndexRepository reads and writes FORGE.md in the project store.
 	forgeIndexRepository types.ForgeIndexRepository
 	// credentialsRepository holds the user's OpenRouter key in .forge/credentials.json (ADR 0008).
@@ -419,6 +421,7 @@ type RepositorySet struct {
 func NewRepositorySet(forgeFileStore types.FileStore, projectFileStore types.FileStore) RepositorySet {
 	return RepositorySet{
 		projectRepository:       sharedrepositories.NewProjectRepository(forgeFileStore),
+		lockingForgeFileStore:   storage.AsLockingFileStore(forgeFileStore),
 		forgeIndexRepository:    sharedrepositories.NewForgeIndexRepository(projectFileStore),
 		credentialsRepository:   sharedrepositories.NewCredentialsRepository(storage.AsSecretFileStore(forgeFileStore)),
 		projectConfigRepository: sharedrepositories.NewProjectConfigRepository(forgeFileStore),
@@ -497,8 +500,10 @@ func addProjectServices(application *App, builtRepositories RepositorySet) error
 	application.LoginService = shared.NewLoginService(builtRepositories.credentialsRepository,
 		openrouteradapters.NewKeyChecker(config.LoadAgentConfig().APIBaseURL), application.ConfigService,
 		frameworkFinder, application.ModelPriceCatalog, application.Logger)
-	application.PhaseService = shared.NewPhaseService(builtRepositories.projectRepository,
+	// Other Forge processes may work in the same project, so every change of state.json holds the lock (D102).
+	phaseService := shared.NewPhaseService(builtRepositories.projectRepository,
 		builtRepositories.auditRepository, application.Logger, application.CurrentTime)
+	application.PhaseService = shared.NewLockedPhaseService(phaseService, builtRepositories.lockingForgeFileStore)
 	return nil
 }
 
@@ -584,7 +589,7 @@ func addEventLogService(application *App, builtRepositories RepositorySet) error
 	application.EventObserver = shared.NewObservedEventLogService(eventLogService, scannerEventRedactor{scanner: application.SecretScanner})
 	application.EventLogService = application.EventObserver
 	phaseServiceWithEvents := shared.NewEventEmittingPhaseService(application.PhaseService, application.EventLogService,
-		application.eventRunID, application.CurrentTime)
+		application.EventLogService, application.eventRunID, application.CurrentTime)
 	application.PhaseService = phaseServiceWithEvents
 	application.PhaseRuns = phaseServiceWithEvents
 	return nil
@@ -1450,7 +1455,7 @@ func newFixLoopService(application *App, builtRepositories RepositorySet, projec
 func newFixLoopDependencies(application *App, builtRepositories RepositorySet,
 	verifyService types.VerifyService) types.FixLoopDependencies {
 	return types.FixLoopDependencies{
-		VerifyService: verifyService, PhaseService: application.PhaseService,
+		VerifyService: verifyService, PhaseService: application.PhaseService, PhaseRuns: application.PhaseRuns,
 		SpecService: application.SpecService, IntentService: application.IntentService,
 		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, ProjectFileStore: application.ProjectFileStore,

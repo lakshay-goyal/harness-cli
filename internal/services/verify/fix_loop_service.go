@@ -44,6 +44,7 @@ const (
 type fixLoopService struct {
 	verifyService           types.VerifyService
 	phaseService            types.PhaseService
+	phaseRuns               types.PhaseRunReporter // nil without events
 	specService             types.SpecService
 	intentService           types.IntentService
 	profileService          types.ProfileService
@@ -66,6 +67,7 @@ func NewFixLoopService(dependencies types.FixLoopDependencies, settings types.Fi
 	return &fixLoopService{
 		verifyService:           dependencies.VerifyService,
 		phaseService:            dependencies.PhaseService,
+		phaseRuns:               dependencies.PhaseRuns,
 		specService:             dependencies.SpecService,
 		intentService:           dependencies.IntentService,
 		profileService:          dependencies.ProfileService,
@@ -115,7 +117,13 @@ func (service *fixLoopService) RunFixLoop(ctx context.Context, request types.Fix
 	}
 	loop := service.newFixLoopRun(request)
 
-	// 2. Run verify once with the request unchanged; an infrastructure error re-runs without using a try.
+	// 2. The repairs belong to verify: in the events the phase stays open until the loop ends (D102).
+	if service.phaseRuns != nil {
+		service.phaseRuns.KeepPhaseOpen(sharedmodels.PhaseVerify)
+		defer service.phaseRuns.EndKeptPhase(ctx)
+	}
+
+	// 2b. Run verify once with the request unchanged; an infrastructure error re-runs without using a try.
 	verifyError := service.fixRunVerify(ctx, loop, loop.request)
 
 	// 3. A pass, a blocked verdict, any other error, zero tries or a fail without a report ends here unchanged.
