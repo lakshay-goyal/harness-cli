@@ -145,6 +145,7 @@ type MonitorDependencies struct {
 	SecretScanner               SecretScanner               // S13
 	SpecRepository              SpecRepository              // the models the workflow names (D40)
 	CostService                 CostService                 // prices the model calls of a span (D40)
+	PromptContext               JudgePromptContext          // task card and level of judge calls
 	Clock                       func() time.Time
 	Logger                      *slog.Logger
 }
@@ -195,6 +196,7 @@ type MonitorThresholds struct {
 // ClaimRecheckDependencies groups what the service uses (all required).
 type ClaimRecheckDependencies struct {
 	PhaseService         PhaseService         // S03: CurrentState (gates), AppendAudit, ListAudit
+	IntentService        IntentService        // optional: loads the signed intent for the task card
 	ProfileService       ProfileService       // S08
 	CoreAdapter          CoreAdapter          // S07
 	EventSink            EventSink            // S07 EventLogService in production (adds cost)

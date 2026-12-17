@@ -338,8 +338,9 @@ func TestProposeVariantsForksTheBaseSessionOncePerVariantInLetterOrder(t *testin
 			t.Errorf("variant %s: expected the proposal schema asset as output schema", letter)
 		}
 		expectedFirstLine := shared.ProductLine("typescript") + "\n" + assets.FrameworkPage("typescript") + "variant: " + letter + " · style: " + designTestStyleOf(letter)
-		if !strings.HasPrefix(request.Prompt, expectedFirstLine+"\n") {
-			t.Errorf("variant %s: expected the prompt to start with %q, got %q", letter, expectedFirstLine, request.Prompt)
+		_, afterCard, hasCard := strings.Cut(request.Prompt, "\n\n")
+		if !hasCard || !strings.HasPrefix(request.Prompt, "TASK: plan_design:") || !strings.HasPrefix(afterCard, expectedFirstLine+"\n") {
+			t.Errorf("variant %s: expected the task card then %q, got %q", letter, expectedFirstLine, request.Prompt)
 		}
 	}
 	for _, request := range harness.coreAdapter.requests {

@@ -868,8 +868,9 @@ func updateTestAssertRepairRequest(t *testing.T, request types.AgentRunRequest, 
 	if request.ResumeSessionID != updateTestSessionID {
 		t.Errorf("expected the repair to resume %s, got %q", updateTestSessionID, request.ResumeSessionID)
 	}
-	if !strings.HasPrefix(request.Prompt, "Your proposal had these problems:") || !strings.Contains(request.Prompt, "Return the whole corrected proposal in the output schema.") {
-		t.Errorf("expected the repair prompt, got %q", updateTestShort(request.Prompt))
+	_, afterCard, hasCard := strings.Cut(request.Prompt, "\n\n")
+	if !hasCard || !strings.HasPrefix(request.Prompt, "TASK: plan_design:") || !strings.HasPrefix(afterCard, "Your proposal had these problems:") || !strings.Contains(request.Prompt, "Return the whole corrected proposal in the output schema.") {
+		t.Errorf("expected the task card and repair prompt, got %q", updateTestShort(request.Prompt))
 	}
 	if wantProblem != "" && !strings.Contains(request.Prompt, wantProblem) {
 		t.Errorf("expected the repair prompt to list %q, got %q", wantProblem, request.Prompt)
@@ -2882,8 +2883,20 @@ func TestUpdateKeepsTheLiveTarget(t *testing.T) {
 	if savedSpec.Target == nil || savedSpec.Target.Framework != "crewai" {
 		t.Errorf("target = %+v, want crewai kept", savedSpec.Target)
 	}
-	if strings.Contains(kit.core.requests[0].Prompt, "this_computer") {
+	prompt := kit.core.requests[0].Prompt
+	if strings.Contains(prompt, "this_computer") {
 		t.Error("the architect's prompt shows the target")
+	}
+	start := strings.Index(prompt, "<current_spec>")
+	if start < 0 {
+		t.Fatalf("expected the live-spec block in the architect prompt: %s", prompt)
+	}
+	liveSpecBlock := prompt[start:]
+	if end := strings.Index(liveSpecBlock, "</current_spec>"); end >= 0 {
+		liveSpecBlock = liveSpecBlock[:end]
+	}
+	if strings.Contains(liveSpecBlock, `"target"`) || strings.Contains(liveSpecBlock, "crewai") {
+		t.Errorf("the live-spec block must omit the target, got %s", liveSpecBlock)
 	}
 }
 

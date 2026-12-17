@@ -156,6 +156,8 @@ type VerifyHTMLWriter interface {
 type FixLoopRequest struct {
 	Verify   requests.VerifyRequest
 	MaxTries int // 0..10, or UseConfiguredFixTries
+	// Prompter asks the person whether to raise thinking after two failed repairs; nil means no person and no raise.
+	Prompter Prompter
 }
 
 // TrajectoryStep is one tool call, tool result or assistant message.

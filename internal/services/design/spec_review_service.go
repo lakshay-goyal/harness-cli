@@ -26,6 +26,7 @@ type specReviewService struct {
 	specService    types.SpecService
 	profileService types.ProfileService
 	judgeAdapter   types.JudgeAdapter
+	promptContext  types.JudgePromptContext
 	logger         *slog.Logger
 	currentTime    func() time.Time
 }
@@ -38,11 +39,17 @@ func NewSpecReviewService(
 	judgeAdapter types.JudgeAdapter,
 	logger *slog.Logger,
 	currentTime func() time.Time,
+	contexts ...types.JudgePromptContext,
 ) types.SpecReviewService {
+	var promptContext types.JudgePromptContext
+	if len(contexts) > 0 {
+		promptContext = contexts[0]
+	}
 	return &specReviewService{
 		specService:    specService,
 		profileService: profileService,
 		judgeAdapter:   judgeAdapter,
+		promptContext:  promptContext,
 		logger:         logger,
 		currentTime:    currentTime,
 	}
@@ -100,6 +107,10 @@ func (service *specReviewService) buildJudgeRequest(specPath string, specHash st
 	if err != nil {
 		return types.JudgeRequest{}, service.failUpstreamWithMessage("could not make a run id: " + err.Error())
 	}
+	card, level := shared.JudgeCallPrompt(service.promptContext, shared.ThinkingTaskReviewDesign,
+		"review_design: check the workflow spec and return review findings", "Review the workflow spec in the materials.",
+		"rewriting the spec, changing requirements or adding features", "a part of the spec that breaks a requirement",
+		"JSON with the review findings")
 	return types.JudgeRequest{
 		RunID:            runIdentifier,
 		RubricText:       reviewRubricFor(spec),
@@ -107,6 +118,8 @@ func (service *specReviewService) buildJudgeRequest(specPath string, specHash st
 		OutputSchemaJSON: assets.SpecReviewSchemaJSON,
 		Model:            model,
 		Role:             types.ModelRoleSpecReview,
+		TaskCard:         card,
+		ThinkingLevel:    level,
 	}, nil
 }
 

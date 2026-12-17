@@ -597,3 +597,6 @@ func TestTestIndexedLintFailsClosedWhenATestFileCheckFails(t *testing.T) {
 		t.Errorf("expected the failure in the log, got %q", rig.logOutput.String())
 	}
 }
+
+func (reader *lintIndexStateReader) SetDifficulty(sharedmodels.ComplexityScore) error { return nil }
+func (reader *lintIndexStateReader) SetThinkingFallback(string, string) error         { return nil }

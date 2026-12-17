@@ -26,6 +26,14 @@ const (
 // BuildNodePrompt returns the builder prompt: a fixed instruction, then every input in its own <forge-data> block.
 // It is pure and exported so S62 (fix loop) reuses it. Empty optional blocks are left out.
 func BuildNodePrompt(input types.NodePromptInput) string {
+	fallbackFramework := ""
+	if input.Spec != nil && input.Spec.Target != nil {
+		fallbackFramework = input.Spec.Target.Framework
+	}
+	card := shared.BuildTaskCardForIntent("small_function: write the body of workflow node "+input.Node.ID,
+		shared.FrameworkForTaskCard(input.Intent, fallbackFramework), input.Intent,
+		"other nodes, new requirements and files outside this node", "a missing input value",
+		"JSON with the node_body object that matches the schema")
 	var prompt strings.Builder
 	framework := inputFramework(input.Intent)
 	prompt.WriteString(shared.ProductLine(framework) + "\n")
@@ -45,7 +53,7 @@ func BuildNodePrompt(input types.NodePromptInput) string {
 	if input.AnswerProblem != "" {
 		writeForgeDataBlock(&prompt, "answer_problem", input.AnswerProblem)
 	}
-	return prompt.String()
+	return shared.PrependTaskCard(card, prompt.String())
 }
 
 // inputFramework returns the framework of the contract, or typescript when there is no contract in a test.

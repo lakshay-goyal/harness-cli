@@ -67,6 +67,14 @@ type PhaseService interface {
 	AppendAudit(entry sharedmodels.AuditEntry) error
 	// ListAudit returns every audit entry, oldest first.
 	ListAudit() ([]sharedmodels.AuditEntry, error)
+	// SetDifficulty saves the request's difficulty score in state.json.
+	SetDifficulty(score sharedmodels.ComplexityScore) error
+	// SetUserDifficulty saves the user's difficulty number, keeping the existing reasons, in one locked change.
+	SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error)
+	// SetThinkingFallback remembers the lowest thinking level one model accepted instead of off.
+	SetThinkingFallback(model string, level string) error
+	// RecordThinkingFallback saves the fallback and reports whether the saved value changed, in one locked change.
+	RecordThinkingFallback(model string, level string) (bool, error)
 }
 
 // PhaseRunReporter makes sure that every phase_started event gets its phase_finished event, also when a command or a tool
@@ -427,10 +435,12 @@ type UsePolicyService interface {
 
 // UsePolicySettings groups the embedded files and the model name the service needs.
 type UsePolicySettings struct {
-	RulesJSON         []byte // assets.UsePolicyRulesJSON
-	VerdictSchemaJSON []byte // assets.UsePolicyVerdictSchemaJSON
-	HelperModel       string // FORGE_HELPER_MODEL (S07 core config), default claude-haiku-5-5
-	WorkingDirectory  string // absolute project directory, sent as AgentRunRequest.WorkingDirectory (S17 R04)
+	RulesJSON         []byte       // assets.UsePolicyRulesJSON
+	VerdictSchemaJSON []byte       // assets.UsePolicyVerdictSchemaJSON
+	HelperModel       string       // FORGE_HELPER_MODEL (S07 core config), default claude-haiku-5-5
+	WorkingDirectory  string       // absolute project directory, sent as AgentRunRequest.WorkingDirectory (S17 R04)
+	Framework         string       // the fixed framework for the task card, from login/config when known
+	PhaseService      PhaseService // saves the per-model thinking fallback; nil keeps none
 }
 
 // PolicyRuleMatch is one rule (or regulated domain) whose phrases were found in the goal.

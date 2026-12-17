@@ -41,6 +41,7 @@ type frameworkExportService struct {
 	coreAdapter      types.CoreAdapter
 	eventSink        types.EventSink
 	projectFileStore types.FileStore
+	phaseService     types.PhaseService // nil in tests that need no state
 	settings         types.BuildSettings
 	logger           *slog.Logger
 	currentTime      func() time.Time
@@ -54,6 +55,7 @@ func NewFrameworkExportService(dependencies types.FrameworkExportDependencies, s
 		coreAdapter:      dependencies.CoreAdapter,
 		eventSink:        dependencies.EventSink,
 		projectFileStore: dependencies.ProjectFileStore,
+		phaseService:     dependencies.PhaseService,
 		settings:         settings,
 		logger:           logger,
 		currentTime:      currentTime,
@@ -65,6 +67,7 @@ type portRun struct {
 	framework    string
 	directory    string // exports/<framework>, relative to the project
 	spec         *designmodels.WorkflowSpec
+	intent       *intakemodels.IntentContract
 	profile      *sharedmodels.AgentProfile
 	systemPrompt string
 	// savedPortsLoad is false when the ports of an earlier export do not load; then none of them is reused.
@@ -93,7 +96,7 @@ func (service *frameworkExportService) ExportFramework(ctx context.Context, spec
 	}
 	// 4. Python family: port every verified TypeScript body that has no up-to-date port, and copy every prompt.
 	if intake.IsPythonFamilyFramework(framework) {
-		run, err := service.loadPortRun(spec, framework)
+		run, err := service.loadPortRun(spec, intent, framework)
 		if err != nil {
 			return export, err
 		}
@@ -172,7 +175,7 @@ func (service *frameworkExportService) portEveryBody(ctx context.Context, run *p
 }
 
 // loadPortRun loads the builder profile and its system prompt once for the whole export.
-func (service *frameworkExportService) loadPortRun(spec *designmodels.WorkflowSpec, framework string) (*portRun, error) {
+func (service *frameworkExportService) loadPortRun(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, framework string) (*portRun, error) {
 	profile, err := service.profileService.GetProfile(sharedmodels.ProfileBuilder)
 	if err != nil {
 		service.logger.Error("loading the builder profile for the export failed", "framework", framework, "error", err)
@@ -183,7 +186,7 @@ func (service *frameworkExportService) loadPortRun(spec *designmodels.WorkflowSp
 		service.logger.Error("loading the builder system prompt for the export failed", "framework", framework, "error", err)
 		return nil, err
 	}
-	return &portRun{framework: framework, directory: compiletarget.ExportDirectoryOf(framework), spec: spec, profile: profile, systemPrompt: systemPrompt}, nil
+	return &portRun{framework: framework, directory: compiletarget.ExportDirectoryOf(framework), spec: spec, intent: intent, profile: profile, systemPrompt: systemPrompt}, nil
 }
 
 // copyVerifiedPrompt copies prompts/<id>.md of an llm node into the export, so both runtimes send the same prompt.
@@ -213,7 +216,7 @@ func (service *frameworkExportService) portOneBody(ctx context.Context, run *por
 		service.logger.Error("reading a verified body for the export failed", "node_id", node.ID, "error", err)
 		return builderrors.NewErrLoadingNodeBody(NodeBodyPath(node.ID), err)
 	}
-	sourceHash := textHash(BuildPythonPortPrompt(run.framework, node, run.spec, string(typeScriptBody), ""))
+	sourceHash := textHash(BuildPythonPortPrompt(run.framework, node, run.spec, run.intent, string(typeScriptBody), ""))
 	isUpToDate, err := service.hasPortOf(run, node.ID, sourceHash)
 	if err != nil || isUpToDate {
 		return err
@@ -274,8 +277,10 @@ func (service *frameworkExportService) runPortOnce(ctx context.Context, run *por
 	if err != nil {
 		return buildmodels.PythonBodyOutput{}, "", err
 	}
-	prompt := BuildPythonPortPrompt(run.framework, node, run.spec, typeScriptBody, answerProblem)
-	runResult, runError := service.coreAdapter.Run(ctx, service.portRequest(run, runID, prompt, node), service.eventSink)
+	prompt := BuildPythonPortPrompt(run.framework, node, run.spec, run.intent, typeScriptBody, answerProblem)
+	runResult, runError := shared.RunModelCall(ctx, service.coreAdapter, service.portRequest(run, runID, prompt, node),
+		types.ModelRoleFrameworkPort, shared.ThinkingTaskSmallFunction, service.eventSink, service.currentTime,
+		service.phaseService, service.logger)
 	export.BuilderRuns++
 	export.CostUSD += runResult.Usage.CostUSD
 	export.UnknownCostTokens += shared.UnknownCostTokensOf(runResult.Usage)
@@ -322,7 +327,11 @@ func (service *frameworkExportService) portRequest(run *portRun, runID string, p
 
 // BuildPythonPortPrompt is the port prompt: the rules, then the node, its schema, the return contract and the
 // verified TypeScript body, each in a <forge-data> block, plus the problem of an earlier answer when there was one.
-func BuildPythonPortPrompt(framework string, node designmodels.SpecNode, spec *designmodels.WorkflowSpec, typeScriptBody string, answerProblem string) string {
+func BuildPythonPortPrompt(framework string, node designmodels.SpecNode, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, typeScriptBody string, answerProblem string) string {
+	card := shared.BuildTaskCardForIntent("small_function: port the verified TypeScript body of node "+node.ID+" to "+framework,
+		shared.FrameworkForTaskCard(intent, framework), intent,
+		"changing the verified behaviour, other nodes and new requirements", "a part of the TypeScript body Python cannot express",
+		"JSON with the python_body object")
 	var prompt strings.Builder
 	prompt.WriteString(shared.ProductLine(framework) + "\n")
 	prompt.WriteString(assets.FrameworkPage(framework))
@@ -336,5 +345,5 @@ func BuildPythonPortPrompt(framework string, node designmodels.SpecNode, spec *d
 	if answerProblem != "" {
 		writeForgeDataBlock(&prompt, "answer_problem", answerProblem)
 	}
-	return prompt.String()
+	return shared.PrependTaskCard(card, prompt.String())
 }

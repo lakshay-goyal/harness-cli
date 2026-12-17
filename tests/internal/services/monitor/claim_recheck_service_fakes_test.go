@@ -439,6 +439,7 @@ type claimRecheckFixture struct {
 	sink       *testutil.RecordingEventSink
 	verifier   *claimRecheckFakeVerifier
 	specs      *claimRecheckFakeSpecService
+	intent     types.IntentService
 	store      *claimRecheckSwitchStore
 	repository *claimRecheckOrderRepository
 	settings   types.ClaimRecheckSettings
@@ -483,6 +484,7 @@ func (fixture *claimRecheckFixture) service() types.ClaimRecheckService {
 	logger := slog.New(slog.NewTextHandler(fixture.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	return monitor.NewClaimRecheckService(types.ClaimRecheckDependencies{
 		PhaseService:         fixture.phase,
+		IntentService:        fixture.intent,
 		ProfileService:       fixture.profiles,
 		CoreAdapter:          fixture.core,
 		EventSink:            fixture.sink,
@@ -563,4 +565,20 @@ func (inner *claimRecheckFakeDeployService) DecideRun(ctx context.Context, decis
 // apperrorsSpecNotFoundForClaimRecheck is the error SpecService.GetSpec gives when spec.yaml is missing.
 func apperrorsSpecNotFoundForClaimRecheck() error {
 	return designerrors.NewErrSpecNotFound(claimRecheckTestSpecPath)
+}
+
+func (phase *claimRecheckFakePhaseService) SetDifficulty(sharedmodels.ComplexityScore) error {
+	return nil
+}
+func (phase *claimRecheckFakePhaseService) SetThinkingFallback(string, string) error { return nil }
+
+// SetUserDifficulty records the user's difficulty number for this fake.
+func (service *claimRecheckFakePhaseService) SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error) {
+	score := sharedmodels.ComplexityScore{Number: number, SetBy: sharedmodels.ComplexitySetByUser}
+	return score, service.SetDifficulty(score)
+}
+
+// RecordThinkingFallback reports a changed fallback for this fake.
+func (service *claimRecheckFakePhaseService) RecordThinkingFallback(model string, level string) (bool, error) {
+	return false, nil
 }

@@ -43,6 +43,7 @@
             "input_tokens": 1044,
             "output_tokens": 188,
             "thinking_tokens": 0,
+            "thinking_tokens_known": true,
             "cache_read_tokens": 696,
             "cache_write_tokens": 0
           }
@@ -114,6 +115,7 @@
                 "input_tokens": 1044,
                 "output_tokens": 188,
                 "thinking_tokens": 0,
+                "thinking_tokens_known": true,
                 "cache_read_tokens": 696,
                 "cache_write_tokens": 0
               }

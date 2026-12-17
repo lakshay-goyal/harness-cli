@@ -401,9 +401,24 @@ func (service *pipelineService) askToSignIntent(intent *intakemodels.IntentContr
 		return "", false, err
 	}
 	question.Why = shared.FrameworkSignLine(framework, isFromLogin) + " · " + question.Why
+	if service.dependencies.PhaseService != nil {
+		if state, stateError := service.dependencies.PhaseService.CurrentState(); stateError == nil && state != nil && state.Difficulty != nil {
+			question.Why += "\n" + intake.FormatComplexity(state.Difficulty)
+		}
+	}
 	answer, err := prompter.Ask(question)
 	if err != nil {
 		return "", false, err
+	}
+	if prompteradapters.AsksPerson(prompter) {
+		if number, isChange := intake.ParseUseDifficulty(answer.Values); isChange {
+			if service.dependencies.PhaseService != nil {
+				if err := intake.SetUserDifficulty(service.dependencies.PhaseService, number); err != nil {
+					return "", false, err
+				}
+			}
+			return framework, true, nil
+		}
 	}
 	return framework, pipelineSignAnswerIsYes(answer), nil
 }
