@@ -360,6 +360,14 @@ func TestLangGraphProofNeedsDesignEdgesBranchAndApprovalResume(t *testing.T) {
 			o.RerunSteps = []string{"write_summary"}
 		}, true, "ran again after approval"},
 		{"no continuation after approval", func(o *simulate.ProofOutcome) { o.ResumedAfterApproval = false }, true, "did not continue after approval"},
+		{"approval step on a branch not taken", func(o *simulate.ProofOutcome) {
+			o.Branches = map[string][]string{"has_news": {"nothing_new"}}
+			o.ResumedAfterApproval = false
+			o.Runs = []simulate.ProofRunOutcome{{
+				Status: "succeeded", NodesRun: 3, NodesSkipped: 2,
+				Outputs: map[string]any{"write_summary": map[string]any{"text": simulate.ProofSampleNewsTitle}},
+			}}
+		}, false, ""},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

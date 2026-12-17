@@ -348,6 +348,40 @@ def test_approval_saves_state_ends_graph_and_resumes_without_running_news_again(
     assert checkpoint_mtime != 0
 
 
+# T3: an approval.ask block output feeds a downstream write binding and survives the approval resume.
+def test_approval_ask_block_output_binds_to_a_downstream_write_after_resume(tmp_path, monkeypatch):
+    orchestrator = load_orchestrator("langgraph")
+    use_fake_graph(monkeypatch, orchestrator)
+    ask_settings = {"channel": "cli", "message": "Send?"}
+    news_body = 'def body(inputs, context):\n    return {"text": "hello"}\n'
+    nodes = [
+        node("start", "trigger"),
+        node("news", "transform"),
+        node("ask", "human", block="approval.ask", settings=ask_settings,
+             inputs={"text": {"node": "news", "field": "text"}},
+             human={"channel": "cli", "timeout_ms": 60000, "message": "Send?"}),
+        node("send", "action", effects="external_write", connector="gmail", operation="send_mail",
+             inputs={"approved": {"node": "ask", "field": "approved"}, "decision": {"node": "ask"}},
+             idempotency_key=[{"run_id": True}]),
+    ]
+    edges = [["start", "news"], ["news", "ask"], ["ask", "send"]]
+    project = write_project(tmp_path / "project", "langgraph", nodes, edges,
+                            bodies={"news": news_body, "ask": block_body("approval.ask", ask_settings)},
+                            connectors=["gmail"])
+    state = tmp_path / "state"
+    gmail = FakeConnector("gmail", [{"message_id": "m-1"}])
+    fakes = {"gmail": gmail}
+
+    waiting = run_project(project, state, orchestrator, connector_factory=connector_factory(fakes))
+    assert waiting["status"] == "waiting_approval"
+    decide_approval(approval_file_path(str(state), RUN_ID), RUN_ID, "ask", "approved", "person", FakeClock())
+    resumed = run_project(project, state, orchestrator, connector_factory=connector_factory(fakes))
+
+    assert resumed["status"] == "succeeded"
+    assert len(gmail.calls) == 1
+    assert gmail.calls[0]["input"] == {"approved": True, "decision": {"approved": True, "decided_by": "person"}}
+
+
 # T3: a changed payload after approval stops with approval_mismatch and sends nothing.
 def test_a_changed_payload_after_approval_stops_with_approval_mismatch(tmp_path, monkeypatch):
     orchestrator = load_orchestrator("langgraph")
