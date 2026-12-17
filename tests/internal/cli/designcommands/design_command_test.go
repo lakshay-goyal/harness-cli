@@ -89,6 +89,14 @@ func (service *designCommandFakeService) DiffVariants(leftLetter string, rightLe
 	return service.diff, service.diffError
 }
 
+func (service *designCommandFakeService) RepairSpec(context.Context, types.SpecRepairRequest, types.Prompter) (designmodels.SpecRepairOutcome, error) {
+	return designmodels.SpecRepairOutcome{}, nil
+}
+
+func (service *designCommandFakeService) ConfirmHandEditedSpec(context.Context, types.Prompter) (designmodels.SpecEditOutcome, error) {
+	return designmodels.SpecEditOutcome{}, nil
+}
+
 // callCount is how many service calls the commands made.
 func (service *designCommandFakeService) callCount() int {
 	return len(service.counts) + len(service.pickedLetters) + len(service.diffedLetters)

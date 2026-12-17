@@ -591,6 +591,13 @@ func (fixture *buildServiceFixture) run() (buildmodels.BuildResult, error) {
 func (fixture *buildServiceFixture) markBody(t *testing.T, nodeID string, specHash string) {
 	t.Helper()
 
+	if specHash == nodeBodyTestSpecHash {
+		for _, node := range fixture.specService.spec.Nodes {
+			if node.ID == nodeID {
+				specHash = build.NodeSpecHash(fixture.specService.spec, node)
+			}
+		}
+	}
 	content := build.BuilderMarkerLine(nodeID, specHash) + "\n" + "export const earlier = \"" + nodeID + "\";\n"
 	if err := fixture.memoryStore.WriteFile(build.NodeBodyPath(nodeID), []byte(content)); err != nil {
 		t.Fatalf("could not write the marked body: %v", err)
@@ -747,7 +754,8 @@ func TestBuildXPostingWritesOnlyBodiesAndPassesTheGate(t *testing.T) {
 		t.Errorf("expected only %v written, got %v", expectedWrites, fixture.recordingStore.writtenPaths)
 	}
 	draftBody := nodeBodyReadFile(t, fixture.memoryStore, "src/nodes/draft/body.ts")
-	if draftBody != build.BuilderMarkerLine("draft", nodeBodyTestSpecHash)+"\n"+buildServiceValidBody("draft") {
+	draftNodeHash := build.NodeSpecHash(fixture.specService.spec, fixture.specService.spec.Nodes[1])
+	if draftBody != build.BuilderMarkerLine("draft", draftNodeHash)+"\n"+buildServiceValidBody("draft") {
 		t.Errorf("expected the marked draft body, got %q", draftBody)
 	}
 	if !reflect.DeepEqual(buildServiceActions(result), []string{"templated", "built", "built", "templated", "templated", "templated"}) {

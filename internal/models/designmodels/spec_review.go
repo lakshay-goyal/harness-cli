@@ -15,6 +15,11 @@ const (
 	SpecReviewSeverityBlock = "block"
 	SpecReviewSeverityMajor = "major"
 	SpecReviewSeverityMinor = "minor"
+	// Finding categories set by the reviewer. Only approval_rule findings can never be overridden.
+	SpecReviewCategoryApprovalRule = "approval_rule"
+	SpecReviewCategorySafety       = "safety"
+	SpecReviewCategoryCorrectness  = "correctness"
+	SpecReviewCategoryClarity      = "clarity"
 )
 
 // SpecReview is the tagged record of one spec review. S38 saves it as variants/<x>/review.json.
@@ -36,12 +41,15 @@ type SpecReview struct {
 	UnknownCostTokens        int                 `json:"unknown_cost_tokens,omitempty"` // tokens without a known price
 	sharedmodels.CostQuality                     // of CostUSD
 	ReviewedAt               time.Time           `json:"reviewed_at"`
+	OverrideReason           string              `json:"override_reason,omitempty"`
+	OverriddenAt             *time.Time          `json:"overridden_at,omitempty"`
 }
 
 // SpecReviewFinding is one problem the reviewer found.
 type SpecReviewFinding struct {
 	ID       string `json:"id"`
 	Severity string `json:"severity"`
+	Category string `json:"category,omitempty"`
 	Node     string `json:"node"`
 	Problem  string `json:"problem"`
 	Fix      string `json:"fix"`

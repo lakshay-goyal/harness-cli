@@ -23,14 +23,14 @@ const specReviewAnyReason = "*"
 
 // specReviewVerdictWithFinding builds one verdict with one finding and real evidence.
 func specReviewVerdictWithFinding(severity string, node string, problem string, fix string) string {
-	return `{"findings":[{"severity":"` + severity + `","node":"` + node + `","problem":"` + problem + `","fix":"` + fix + `","evidence":"id: job-search"}]}`
+	return `{"findings":[{"severity":"` + severity + `","category":"correctness","node":"` + node + `","problem":"` + problem + `","fix":"` + fix + `","evidence":"id: job-search"}]}`
 }
 
 // T01 (R06; E05, E09, E10, E11, E19): the verdict is accepted only in the strict shape, and every rejection names its reason.
 func TestParseSpecReviewVerdictAcceptsOnlyTheStrictShape(t *testing.T) {
 	longFix := strings.Repeat("x", 1001)
-	fiftyOne := strings.TrimSuffix(strings.Repeat(`{"severity":"minor","node":"","problem":"p","fix":"f","evidence":"id: job-search"},`, 51), ",")
-	fifty := strings.TrimSuffix(strings.Repeat(`{"severity":"minor","node":"","problem":"p","fix":"f","evidence":"id: job-search"},`, 50), ",")
+	fiftyOne := strings.TrimSuffix(strings.Repeat(`{"severity":"minor","category":"correctness","node":"","problem":"p","fix":"f","evidence":"id: job-search"},`, 51), ",")
+	fifty := strings.TrimSuffix(strings.Repeat(`{"severity":"minor","category":"correctness","node":"","problem":"p","fix":"f","evidence":"id: job-search"},`, 50), ",")
 	testCases := []struct {
 		name           string
 		verdict        string
@@ -44,19 +44,19 @@ func TestParseSpecReviewVerdictAcceptsOnlyTheStrictShape(t *testing.T) {
 		{"trailing whitespace is fine", "{\"findings\":[]}\n \t", specReviewVerdictNodeIdentifiers, "", 0},
 		{"fifty findings", `{"findings":[` + fifty + `]}`, specReviewVerdictNodeIdentifiers, "", 50},
 		{"problem of exactly 1000 runes", specReviewVerdictWithFinding("minor", "", strings.Repeat("y", 1000), "f"), nil, "", 1},
-		{"evidence of exactly 1000 runes", `{"findings":[{"severity":"minor","node":"","problem":"p","fix":"f","evidence":"` + strings.Repeat("e", 1000) + `"}]}`, nil, "", 1},
+		{"evidence of exactly 1000 runes", `{"findings":[{"severity":"minor","category":"correctness","node":"","problem":"p","fix":"f","evidence":"` + strings.Repeat("e", 1000) + `"}]}`, nil, "", 1},
 		{"1000 multi-byte runes count as 1000", specReviewVerdictWithFinding("minor", "", strings.Repeat("日", 1000), "f"), nil, "", 1},
 		{"nil node ids and empty node", specReviewVerdictWithFinding("minor", "", "p", "f"), nil, "", 1},
 		{"extra top-level field", `{"findings":[],"verdict":"pass"}`, specReviewVerdictNodeIdentifiers, specReviewAnyReason, 0},
 		{"two extra top-level fields use the first in order", `{"zz":1,"aa":2,"findings":[]}`, specReviewVerdictNodeIdentifiers, `"aa" is not allowed`, 0},
 		{"long extra top-level name is cut", `{"` + strings.Repeat("k", 100) + `":1,"findings":[]}`, specReviewVerdictNodeIdentifiers, `"` + strings.Repeat("k", 64) + `" is not allowed`, 0},
 		{"two extra finding fields use the first in order", `{"findings":[{"zeta":1,"alpha":1,"severity":"minor","node":"","problem":"p","fix":"f","evidence":"id: job-search"}]}`, specReviewVerdictNodeIdentifiers, "findings[0].alpha is not allowed", 0},
-		{"extra finding field", `{"findings":[{"severity":"minor","node":"","problem":"p","fix":"f","evidence":"id: job-search","extra":1}]}`, specReviewVerdictNodeIdentifiers, specReviewAnyReason, 0},
+		{"extra finding field", `{"findings":[{"severity":"minor","category":"correctness","node":"","problem":"p","fix":"f","evidence":"id: job-search","extra":1}]}`, specReviewVerdictNodeIdentifiers, specReviewAnyReason, 0},
 		{"missing finding field", `{"findings":[{"severity":"minor","node":"","problem":"p"}]}`, specReviewVerdictNodeIdentifiers, "findings[0].fix", 0},
 		{"missing evidence", `{"findings":[{"severity":"minor","node":"","problem":"p","fix":"f"}]}`, specReviewVerdictNodeIdentifiers, "findings[0].evidence", 0},
-		{"blank evidence", `{"findings":[{"severity":"minor","node":"","problem":"p","fix":"f","evidence":"   "}]}`, specReviewVerdictNodeIdentifiers, "findings[0].evidence", 0},
-		{"evidence is not a string", `{"findings":[{"severity":"minor","node":"","problem":"p","fix":"f","evidence":3}]}`, specReviewVerdictNodeIdentifiers, "findings[0].evidence", 0},
-		{"1001-rune evidence", `{"findings":[{"severity":"minor","node":"","problem":"p","fix":"f","evidence":"` + strings.Repeat("e", 1001) + `"}]}`, specReviewVerdictNodeIdentifiers, "findings[0].evidence", 0},
+		{"blank evidence", `{"findings":[{"severity":"minor","category":"correctness","node":"","problem":"p","fix":"f","evidence":"   "}]}`, specReviewVerdictNodeIdentifiers, "findings[0].evidence", 0},
+		{"evidence is not a string", `{"findings":[{"severity":"minor","category":"correctness","node":"","problem":"p","fix":"f","evidence":3}]}`, specReviewVerdictNodeIdentifiers, "findings[0].evidence", 0},
+		{"1001-rune evidence", `{"findings":[{"severity":"minor","category":"correctness","node":"","problem":"p","fix":"f","evidence":"` + strings.Repeat("e", 1001) + `"}]}`, specReviewVerdictNodeIdentifiers, "findings[0].evidence", 0},
 		{"severity critical", specReviewVerdictWithFinding("critical", "", "p", "f"), specReviewVerdictNodeIdentifiers, "findings[0].severity must be block, major or minor", 0},
 		{"severity wrong case", specReviewVerdictWithFinding("Block", "", "p", "f"), specReviewVerdictNodeIdentifiers, "findings[0].severity must be block, major or minor", 0},
 		{"severity padded", specReviewVerdictWithFinding(" block", "", "p", "f"), specReviewVerdictNodeIdentifiers, "findings[0].severity must be block, major or minor", 0},
@@ -169,7 +169,7 @@ func TestSpecReviewOrdersFindingsAndComputesTheVerdict(t *testing.T) {
 
 // T20 (E12, E13): the findings keep the exact text, and the rune limit counts runes, not bytes.
 func TestParseSpecReviewVerdictKeepsTextAndModelOrder(t *testing.T) {
-	verdict := `{"findings":[{"severity":"minor","node":"send","problem":"日本語 <b>&","fix":"é","evidence":"id: job-search"},{"severity":"block","node":"","problem":"second","fix":"f","evidence":"id: job-search"}]}`
+	verdict := `{"findings":[{"severity":"minor","category":"correctness","node":"send","problem":"日本語 <b>&","fix":"é","evidence":"id: job-search"},{"severity":"block","category":"safety","node":"","problem":"second","fix":"f","evidence":"id: job-search"}]}`
 
 	findings, err := design.ParseSpecReviewVerdict([]byte(verdict), specReviewVerdictNodeIdentifiers)
 
@@ -182,5 +182,20 @@ func TestParseSpecReviewVerdictKeepsTextAndModelOrder(t *testing.T) {
 	encoded, marshalError := json.Marshal(findings)
 	if marshalError != nil || len(encoded) == 0 {
 		t.Errorf("expected the findings to encode, got %v", marshalError)
+	}
+}
+
+// M02: the finding category is a required typed enum.
+func TestParseSpecReviewVerdictRequiresAKnownCategory(t *testing.T) {
+	missing := `{"findings":[{"severity":"minor","node":"","problem":"p","fix":"f","evidence":"id: job-search"}]}`
+	_, err := design.ParseSpecReviewVerdict([]byte(missing), specReviewVerdictNodeIdentifiers)
+	var invalidError *designerrors.ErrSpecReviewVerdictInvalid
+	if !errors.As(err, &invalidError) || !strings.Contains(invalidError.Reason, "findings[0].category") {
+		t.Errorf("expected a missing category refusal, got %v", err)
+	}
+	unknown := `{"findings":[{"severity":"minor","category":"style","node":"","problem":"p","fix":"f","evidence":"id: job-search"}]}`
+	_, err = design.ParseSpecReviewVerdict([]byte(unknown), specReviewVerdictNodeIdentifiers)
+	if !errors.As(err, &invalidError) || !strings.Contains(invalidError.Reason, "findings[0].category") {
+		t.Errorf("expected an unknown category refusal, got %v", err)
 	}
 }

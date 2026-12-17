@@ -48,6 +48,16 @@ func (service *disclosingDesignService) PickVariant(letter string) error {
 	return err
 }
 
+// RepairSpec passes the chat repair through to the inner design service.
+func (service *disclosingDesignService) RepairSpec(ctx context.Context, request types.SpecRepairRequest, prompter types.Prompter) (designmodels.SpecRepairOutcome, error) {
+	return service.inner.RepairSpec(ctx, request, prompter)
+}
+
+// ConfirmHandEditedSpec passes the hand-edit check through to the inner design service.
+func (service *disclosingDesignService) ConfirmHandEditedSpec(ctx context.Context, prompter types.Prompter) (designmodels.SpecEditOutcome, error) {
+	return service.inner.ConfirmHandEditedSpec(ctx, prompter)
+}
+
 // FindRecordedDataHandling returns the record of the picked spec (R17).
 func (service *disclosingDesignService) FindRecordedDataHandling() (designmodels.DataHandlingRecord, error) {
 	return service.dataHandling.FindRecorded()

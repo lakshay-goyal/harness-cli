@@ -85,3 +85,8 @@ func (repository *specRepository) SpecExists(path string) (bool, error) {
 func (repository *specRepository) StorageLocation(path string) string {
 	return repository.fileStore.RootDirectory() + "/" + path
 }
+
+// ListSpecFiles lists the spec files directly inside relativeDirectory as root-relative paths.
+func (repository *specRepository) ListSpecFiles(relativeDirectory string) ([]string, error) {
+	return repository.fileStore.ListFiles(relativeDirectory)
+}
