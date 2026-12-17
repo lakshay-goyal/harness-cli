@@ -14,6 +14,9 @@ import (
 // secretEnvSpecPathForDefault makes GetSpec load the project's spec.yaml.
 const secretEnvSpecPathForDefault = ""
 
+// mcpUsesPrefix starts the uses text of a connector node: mcp:<connector>/<operation>.
+const mcpUsesPrefix = "mcp:"
+
 type secretEnvFileService struct {
 	specService             types.SpecService
 	secretEnvFileRepository types.SecretEnvFileRepository
@@ -39,6 +42,8 @@ func (service *secretEnvFileService) WriteSecretEnvFiles(spec *designmodels.Work
 	}
 	secretNames := uniqueSortedSecretNames(spec)
 	result.SecretNames = secretNames
+	result.OpenRouterKey = "Your OpenRouter key is already saved"
+	result.Purpose = secretPurposes(spec, secretNames)
 	if len(secretNames) == 0 {
 		return result, nil
 	}
@@ -178,4 +183,158 @@ func environmentHasValue(environment []string, name string) bool {
 		}
 	}
 	return false
+}
+
+// secretPurposes lists a plain-words purpose for every secret name, from its connector or the step that uses it.
+func secretPurposes(spec *designmodels.WorkflowSpec, secretNames []string) map[string]string {
+	purposes := map[string]string{}
+	if spec == nil {
+		return purposes
+	}
+	for _, name := range secretNames {
+		purposes[name] = secretPurposeOf(spec, name)
+	}
+	return purposes
+}
+
+// secretPurposeOf finds the connector that needs a secret, else the step that uses it.
+func secretPurposeOf(spec *designmodels.WorkflowSpec, secretName string) string {
+	for _, node := range spec.Nodes {
+		if !nodeMentionsSecret(node, secretName) {
+			continue
+		}
+		if connector := connectorNameOfNode(node); connector != "" {
+			if purpose, known := knownConnectorPurpose(connector); known {
+				return purpose
+			}
+		}
+		return "used by step " + node.ID
+	}
+	connectors := connectorsOfSpec(spec)
+	for _, connector := range connectors {
+		if secretMatchesConnector(secretName, connector) {
+			if purpose, known := knownConnectorPurpose(connector); known {
+				return purpose
+			}
+			return "used by step " + connector
+		}
+	}
+	return "used by your workflow"
+}
+
+// nodeMentionsSecret reports whether the node's text names the secret.
+func nodeMentionsSecret(node designmodels.SpecNode, secretName string) bool {
+	texts := []string{node.ID, node.Uses, node.Prompt, node.Model}
+	texts = append(texts, node.Rules...)
+	for _, binding := range node.In {
+		texts = append(texts, binding)
+	}
+	for _, text := range texts {
+		if strings.Contains(text, secretName) {
+			return true
+		}
+	}
+	return false
+}
+
+// connectorsOfSpec lists the connector names of every node that uses one, once each.
+func connectorsOfSpec(spec *designmodels.WorkflowSpec) []string {
+	connectors := []string{}
+	seen := map[string]bool{}
+	for _, node := range spec.Nodes {
+		connector := connectorNameOfNode(node)
+		if connector == "" || seen[connector] {
+			continue
+		}
+		seen[connector] = true
+		connectors = append(connectors, connector)
+	}
+	return connectors
+}
+
+// connectorNameOfNode returns the connector of mcp:<connector>/<operation>, or "".
+func connectorNameOfNode(node designmodels.SpecNode) string {
+	trimmed := strings.TrimSpace(node.Uses)
+	if !strings.HasPrefix(trimmed, mcpUsesPrefix) {
+		return ""
+	}
+	connector, _, found := strings.Cut(strings.TrimPrefix(trimmed, mcpUsesPrefix), "/")
+	if !found {
+		return ""
+	}
+	return connector
+}
+
+// secretMatchesConnector reports whether a secret name names its connector or an alias.
+func secretMatchesConnector(secretName string, connector string) bool {
+	compactSecret := compactIdentifier(secretName)
+	compactConnector := compactIdentifier(connector)
+	if compactConnector != "" && strings.Contains(compactSecret, compactConnector) {
+		return true
+	}
+	for _, alias := range connectorAliases(connector) {
+		if strings.Contains(compactSecret, compactIdentifier(alias)) {
+			return true
+		}
+	}
+	return false
+}
+
+// compactIdentifier replaces non-alphanumeric characters so GOOGLE_SHEETS matches google-sheets.
+func compactIdentifier(text string) string {
+	builder := strings.Builder{}
+	for _, character := range strings.ToLower(text) {
+		if character >= 'a' && character <= 'z' || character >= '0' && character <= '9' {
+			builder.WriteRune(character)
+		}
+	}
+	return builder.String()
+}
+
+// connectorAliases lists other words a secret for the connector may use.
+func connectorAliases(connector string) []string {
+	switch strings.ToLower(connector) {
+	case "gmail", "email":
+		return []string{"gmail", "email", "smtp"}
+	case "google-sheets":
+		return []string{"googlesheets", "sheets", "google"}
+	case "x", "twitter":
+		return []string{"x", "twitter"}
+	case "slack":
+		return []string{"slack"}
+	}
+	return nil
+}
+
+// connectorPurpose describes a connector in plain words for a person.
+func connectorPurpose(connector string) string {
+	purpose, known := knownConnectorPurpose(connector)
+	if known {
+		return purpose
+	}
+	return "uses " + connector
+}
+
+// knownConnectorPurpose lists the plain-words purpose of the connectors Forge knows.
+func knownConnectorPurpose(connector string) (string, bool) {
+	purposes := map[string]string{
+		"gmail":         "sends your email",
+		"email":         "sends your email",
+		"smtp":          "sends your email",
+		"google-sheets": "reads and writes your Google Sheets",
+		"slack":         "sends Slack messages",
+		"x":             "posts to X",
+		"twitter":       "posts to X",
+		"linkedin":      "posts to LinkedIn",
+		"stripe":        "creates invoices in Stripe",
+		"hubspot":       "updates your CRM",
+		"crm":           "updates your CRM",
+		"freshdesk":     "replies to support tickets",
+		"support":       "replies to support tickets",
+		"github":        "uses your GitHub account",
+		"http":          "calls an outside service",
+		"filesystem":    "reads local files",
+	}
+	purpose, known := purposes[strings.ToLower(connector)]
+	return purpose, known
 }

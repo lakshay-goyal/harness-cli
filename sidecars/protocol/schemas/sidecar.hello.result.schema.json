@@ -8,7 +8,15 @@
     "protocol_version": {"type": "integer", "const": 1},
     "language": {"enum": ["typescript", "python"]},
     "sdk_version": {"type": "string"},
-    "capabilities": {"type": "array", "items": {"type": "string"}, "uniqueItems": true}
+    "capabilities": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "unavailable": {
+      "type": "object",
+      "required": ["code"],
+      "properties": {
+        "code": {"enum": ["sdk_not_installed", "sdk_incomplete"]}
+      },
+      "additionalProperties": false
+    }
   },
   "additionalProperties": false
 }
