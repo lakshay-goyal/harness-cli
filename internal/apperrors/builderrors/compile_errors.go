@@ -55,21 +55,82 @@ func (e *ErrCompileSpecInvalid) ErrorCode() string { return "compile_spec_invali
 
 // ErrCompileSpecUnsupported means a valid spec holds something the compile target cannot turn into code.
 type ErrCompileSpecUnsupported struct {
-	NodeID string // a node id, or "trigger" / "edges"; "" when no node is at fault
-	Field  string // the node's field, or the whole place when NodeID is "", such as "schema name digest"
-	Reason string
+	NodeID         string // a node id, or "trigger" / "edges"; "" when no node is at fault
+	Field          string // the node's field, or the whole place when NodeID is "", such as "schema name digest"
+	Reason         string
+	SuggestedValue string // the value the builder can accept, or a safe example when the exact value is user data
 }
 
-// NewErrCompileSpecUnsupported creates an ErrCompileSpecUnsupported.
+// NewErrCompileSpecUnsupported creates an ErrCompileSpecUnsupported with the suggested value derived from the field.
 func NewErrCompileSpecUnsupported(nodeID string, field string, reason string) error {
-	return &ErrCompileSpecUnsupported{NodeID: nodeID, Field: field, Reason: reason}
+	return NewErrCompileSpecUnsupportedWithSuggestion(nodeID, field, reason, suggestedValueFor(field, reason))
+}
+
+// NewErrCompileSpecUnsupportedWithSuggestion creates an ErrCompileSpecUnsupported with an explicit suggested value.
+func NewErrCompileSpecUnsupportedWithSuggestion(nodeID string, field string, reason string, suggestedValue string) error {
+	return &ErrCompileSpecUnsupported{NodeID: nodeID, Field: field, Reason: reason, SuggestedValue: suggestedValue}
+}
+
+// suggestedValueFor gives the value a person can copy or ask Forge to apply for a refused field.
+func suggestedValueFor(field string, reason string) string {
+	if strings.HasPrefix(field, "schema name ") {
+		name := strings.TrimPrefix(field, "schema name ")
+		if strings.HasPrefix(reason, "the generated TypeScript uses this name itself; use ") {
+			return strings.TrimPrefix(reason, "the generated TypeScript uses this name itself; use ")
+		}
+		return capitaliseSchemaName(name)
+	}
+	switch field {
+	case "on_fail":
+		return "stop or route(<direct successor>)"
+	case "uses":
+		return "mcp:<connector>/<operation>"
+	case "out.schema":
+		return "a schema name in schemas whose type is object"
+	case "idempotency_key":
+		return "sha256(run_id)"
+	case "id":
+		return "lowercase letters, digits and _ starting with a letter"
+	case "in":
+		return "<earlier_node>.out or <earlier_node>.out.<field>"
+	case "retry":
+		return "max 10 or less; on entries 429, 5xx, timeout or 500-599"
+	case "timeout", "human.timeout":
+		return "30s"
+	case "tz":
+		return "an IANA time zone such as Europe/London"
+	}
+	return "a value that follows the rule in this message"
+}
+
+// capitaliseSchemaName turns digest into Digest and news_item into NewsItem for the suggestion only.
+func capitaliseSchemaName(name string) string {
+	parts := strings.FieldsFunc(name, func(character rune) bool {
+		return character == '_' || character == '-' || character == ' ' || character == '.'
+	})
+	built := ""
+	for _, part := range parts {
+		if part == "" {
+			continue
+		}
+		built += strings.ToUpper(part[:1]) + part[1:]
+	}
+	if built == "" {
+		return name
+	}
+	return built
 }
 
 func (e *ErrCompileSpecUnsupported) Error() string {
-	if e.NodeID == "" {
-		return fmt.Sprintf("cannot compile %s: %s", e.Field, e.Reason)
+	place := "cannot compile " + e.Field
+	if e.NodeID != "" {
+		place = fmt.Sprintf("cannot compile node %q field %s", e.NodeID, e.Field)
 	}
-	return fmt.Sprintf("cannot compile node %q field %s: %s", e.NodeID, e.Field, e.Reason)
+	suggestion := e.SuggestedValue
+	if strings.TrimSpace(suggestion) == "" {
+		suggestion = suggestedValueFor(e.Field, e.Reason)
+	}
+	return fmt.Sprintf("%s: %s; suggested value: %s; say \"fix it\" in the chat", place, e.Reason, suggestion)
 }
 
 func (e *ErrCompileSpecUnsupported) ExitCode() int     { return sharederrors.ExitCodeInvalidInput }

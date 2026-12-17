@@ -138,7 +138,8 @@ func (service *buildService) buildEveryPythonNode(ctx context.Context, run *buil
 // buildOnePythonNode builds or reuses one Python body, then runs its shared cases. A marked body whose shared
 // cases fail is rebuilt with those failures quoted in the builder prompt.
 func (service *buildService) buildOnePythonNode(ctx context.Context, run *buildRun, writer *pythonBodyWriter, framework string, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord) error {
-	currentBody, marked, err := writer.CurrentBody(node.ID, run.specHash)
+	nodeHash := NodeSpecHash(run.spec, node)
+	currentBody, marked, err := writer.CurrentBody(node.ID, nodeHash)
 	if err != nil {
 		return err
 	}
@@ -151,13 +152,13 @@ func (service *buildService) buildOnePythonNode(ctx context.Context, run *buildR
 			record.Action = buildmodels.NodeBuildReused
 			return nil
 		}
-		if err := service.writePythonBodyFromBuilder(ctx, run, writer, framework, node, currentBody, failures, record); err != nil {
+		if err := service.writePythonBodyFromBuilder(ctx, run, writer, framework, node, nodeHash, currentBody, failures, record); err != nil {
 			return err
 		}
 		record.Action = buildmodels.NodeBuildRebuilt
 		return service.testPythonNode(ctx, framework, run.productPythonProgram, node, record)
 	}
-	if err := service.writePythonBodyFromBuilder(ctx, run, writer, framework, node, currentBody, nil, record); err != nil {
+	if err := service.writePythonBodyFromBuilder(ctx, run, writer, framework, node, nodeHash, currentBody, nil, record); err != nil {
 		return err
 	}
 	record.Action = buildmodels.NodeBuildBuilt
@@ -165,7 +166,7 @@ func (service *buildService) buildOnePythonNode(ctx context.Context, run *buildR
 }
 
 // writePythonBodyFromBuilder asks the builder for one Python body and retries once with the answer problem.
-func (service *buildService) writePythonBodyFromBuilder(ctx context.Context, run *buildRun, writer *pythonBodyWriter, framework string, node designmodels.SpecNode, currentBody string, earlierFailures []sharedmodels.CheckFailure, record *buildmodels.NodeBuildRecord) error {
+func (service *buildService) writePythonBodyFromBuilder(ctx context.Context, run *buildRun, writer *pythonBodyWriter, framework string, node designmodels.SpecNode, nodeHash string, currentBody string, earlierFailures []sharedmodels.CheckFailure, record *buildmodels.NodeBuildRecord) error {
 	currentPrompt, err := writer.CurrentPrompt(node.ID)
 	if err != nil {
 		return err
@@ -187,7 +188,7 @@ func (service *buildService) writePythonBodyFromBuilder(ctx context.Context, run
 		service.logger.Error("the Python builder's answer is invalid twice", "node_id", node.ID, "reason", problem)
 		return builderrors.NewErrBuilderOutputInvalid(node.ID, problem)
 	}
-	writtenPaths, err := writer.WriteNodeBody(node, output, run.specHash)
+	writtenPaths, err := writer.WriteNodeBody(node, output, nodeHash)
 	if err != nil {
 		service.logger.Error("writing a Python node body failed", "node_id", node.ID, "error", err)
 		return err

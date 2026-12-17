@@ -10,9 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sort"
 	"strings"
 	"time"
 
+	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
@@ -226,22 +228,74 @@ func (service *specReviewService) newRunIdentifier() (string, error) {
 
 // specReviewMaterials is everything the reviewer sees. Field order is the key order of the JSON.
 type specReviewMaterials struct {
-	SpecPath string                     `json:"spec_path"`
-	SpecHash string                     `json:"spec_hash"`
-	NodeIDs  []string                   `json:"node_ids"`
-	Spec     *designmodels.WorkflowSpec `json:"spec"`
+	SpecPath      string                        `json:"spec_path"`
+	SpecHash      string                        `json:"spec_hash"`
+	NodeIDs       []string                      `json:"node_ids"`
+	Framework     string                        `json:"framework"`
+	FrameworkLine string                        `json:"framework_line"`
+	FrameworkPage string                        `json:"framework_page"`
+	Models        []string                      `json:"models"`
+	Blocks        []definitions.BlockDefinition `json:"blocks"`
+	Spec          *designmodels.WorkflowSpec    `json:"spec"`
 }
 
-// buildSpecReviewMaterials encodes the spec materials as JSON without HTML escaping.
+// buildSpecReviewMaterials encodes the spec and the facts the reviewer needs as JSON without HTML escaping.
 func buildSpecReviewMaterials(specPath string, specHash string, spec *designmodels.WorkflowSpec) (json.RawMessage, error) {
+	framework := "typescript"
+	if spec != nil && spec.Target != nil && strings.TrimSpace(spec.Target.Framework) != "" {
+		framework = strings.TrimSpace(spec.Target.Framework)
+	}
+	catalogue, err := definitions.DefaultBlockCatalogue()
+	if err != nil {
+		return nil, err
+	}
+	blocks := []definitions.BlockDefinition{}
+	for _, name := range catalogue.Names() {
+		if definition, found := catalogue.Definition(name); found {
+			blocks = append(blocks, definition)
+		}
+	}
 	var buffer bytes.Buffer
 	encoder := json.NewEncoder(&buffer)
 	encoder.SetEscapeHTML(false)
-	materials := specReviewMaterials{SpecPath: specPath, SpecHash: specHash, NodeIDs: nodeIdentifiersOf(spec), Spec: spec}
+	materials := specReviewMaterials{
+		SpecPath: specPath, SpecHash: specHash, NodeIDs: nodeIdentifiersOf(spec),
+		Framework: framework, FrameworkLine: shared.ProductLine(framework), FrameworkPage: assets.FrameworkPage(framework),
+		Models: knownModelNames(), Blocks: blocks, Spec: spec,
+	}
 	if err := encoder.Encode(materials); err != nil {
 		return nil, err
 	}
 	return json.RawMessage(strings.TrimSpace(buffer.String())), nil
+}
+
+// knownModelNames lists every model id and alias the embedded price list knows, sorted.
+func knownModelNames() []string {
+	var priceTable struct {
+		Models []struct {
+			Model string `json:"model"`
+		} `json:"models"`
+		Aliases map[string]string `json:"aliases"`
+	}
+	if err := json.Unmarshal(assets.ModelPricesJSON, &priceTable); err != nil {
+		return []string{}
+	}
+	names := []string{}
+	seen := map[string]bool{}
+	for _, model := range priceTable.Models {
+		if model.Model != "" && !seen[model.Model] {
+			seen[model.Model] = true
+			names = append(names, model.Model)
+		}
+	}
+	for alias := range priceTable.Aliases {
+		if alias != "" && !seen[alias] {
+			seen[alias] = true
+			names = append(names, alias)
+		}
+	}
+	sort.Strings(names)
+	return names
 }
 
 // dropFindingsWithInventedEvidence removes every finding whose evidence text is not found in the spec.

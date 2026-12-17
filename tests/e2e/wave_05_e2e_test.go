@@ -145,7 +145,9 @@ func waveFiveBuildDesignScript(t *testing.T, variantCBreaksLint bool) string {
 					"practice_says": "retry rate-limited posts later", "claim_ids": []string{"C7"}},
 			},
 		}),
-		waveFiveCoreEntry("architect", "design context · run", "context read", "sess-design-base", nil),
+		waveFiveCoreEntry("architect", "design context · run", "context read", "sess-design-base", map[string]any{
+			"blocks": []any{map[string]any{"id": "read_news", "block": "feed.read"}, map[string]any{"id": "log_news", "block": "log.write"}},
+		}),
 		waveFiveVariantEntry(t, "a", "simplest", "Approve every post", false),
 		waveFiveVariantEntry(t, "b", "cheapest", "Approve every post", false),
 		waveFiveVariantEntry(t, "c", "careful", "Approve every post", variantCBreaksLint),

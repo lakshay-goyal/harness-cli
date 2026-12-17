@@ -45,6 +45,10 @@ const (
 	GateVerifyThresholds   GateName = "verify_thresholds"
 	GateSimulationAccepted GateName = "simulation_accepted"
 	GateCanarySLO          GateName = "canary_slo"
+	// GateSpecRepaired records a design change made by the chat repair_spec tool or after a hand edit.
+	GateSpecRepaired GateName = "spec_repaired"
+	// GateReviewBlockOverride records a user who chose to continue despite a remaining reviewer block.
+	GateReviewBlockOverride GateName = "review_block_override"
 )
 
 // The decisions a gate can get, and who can make them.

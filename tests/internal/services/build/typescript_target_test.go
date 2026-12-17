@@ -419,7 +419,7 @@ func TestCompileSpecUnsupportedMessageNamesNodeFieldAndReason(t *testing.T) {
 
 	_, err := target.Compile(spec, testutil.NewJobSearchIntent(), storage.NewMemoryFileStore())
 
-	expectedMessage := `cannot compile node "publish" field uses: uses must look like mcp:<connector>/<operation>`
+	expectedMessage := `cannot compile node "publish" field uses: uses must look like mcp:<connector>/<operation>; suggested value: mcp:<connector>/<operation>; say "fix it" in the chat`
 	if err == nil || err.Error() != expectedMessage {
 		t.Errorf("expected %q, got %v", expectedMessage, err)
 	}

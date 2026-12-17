@@ -1239,6 +1239,8 @@ func newDesignDependencies(application *App, builtRepositories RepositorySet,
 		DesignScoringService: application.DesignScoringService, WorkingDirectory: application.AbsoluteProjectDirectory,
 		Logger: application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,
 		FrameworkChangeService: application.FrameworkChangeService,
+		DeploymentRepository:   builtRepositories.deploymentRepository,
+		SpecDiffService:        design.NewSpecDiffService(),
 	}
 }
 
