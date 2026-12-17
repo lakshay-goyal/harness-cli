@@ -102,7 +102,9 @@ forge ask_user / stages      → reads config.json and answers.json; every asked
   `NewUncheckedFrameworkService`, because that restore is never blocked.
 - `forge status` and `project_status` add one line (`framework_notice` in JSON) when `config.json` names another
   framework than the signed contract, or cannot be read: `Framework  typescript (signed) · config.json says python,
-  used only after you sign again`. Nothing is shown when they agree, or when `config.json` names none (D62, D63).
+  used only after you sign again`. This notice is not shown when they agree, or when `config.json` names none (D62,
+  D63). Since feature 012, slice 5, the line `Framework   crewai = crewai, ok` (`framework_line` in JSON) is always
+  shown once a contract is signed.
 - When the contract names another framework (its `target`, or its framework answer in a draft) than the one chosen
   for the project (`config.json`, else the contract's own answer), signing asks once: "The contract says X, your
   settings say Y. Sign for Y?" (D89). A yes just given in the chat or in `forge new` counts, so it is not asked again.
