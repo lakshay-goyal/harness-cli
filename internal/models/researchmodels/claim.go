@@ -4,7 +4,7 @@ import "time"
 
 // CurrentClaimSchemaVersion is the version of one line of research/claims.jsonl.
 // Bump it (and add a migration) whenever the shape of Claim changes.
-const CurrentClaimSchemaVersion = 1
+const CurrentClaimSchemaVersion = 2
 
 // The research facets a claim can come from (PRD §9.1).
 const (
@@ -37,6 +37,9 @@ const (
 	ClaimStatusVerified     = "verified"
 	ClaimStatusSingleSource = "single_source"
 	ClaimStatusRejected     = "rejected"
+	// ClaimStatusQuoteChecked marks a fact whose quote was found on its page but which was not sent to the judge:
+	// weaker proof than verified (slice 13). It never satisfies a must or load-bearing rule.
+	ClaimStatusQuoteChecked = "quote_checked"
 )
 
 // ClaimUncheckedReasonJudgeError says why a claim is still unverified after a quote check: the judge could not
@@ -48,7 +51,8 @@ const ClaimUncheckedReasonJudgeError = "judge_error"
 type Claim struct {
 	ID              string        `json:"id"` // C1, C2, …
 	Facet           string        `json:"facet"`
-	Claim           string        `json:"claim"`
+	Fact            string        `json:"fact"`              // the page's claim, checked against the quote
+	Meaning         string        `json:"meaning,omitempty"` // advice for this project, never checked
 	Level           string        `json:"level"`
 	Sources         []ClaimSource `json:"sources"`
 	Corroboration   int           `json:"corroboration"`

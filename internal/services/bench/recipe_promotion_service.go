@@ -203,13 +203,13 @@ func (service *recipePromotionService) countClaims(candidatesByRecipe map[string
 	}
 	countedInThisProject := map[string]bool{}
 	for _, claim := range evidence.Claims {
-		if !claimCountsForPromotion(claim) || NormalizeClaimText(claim.Claim) == "" {
+		if !claimCountsForPromotion(claim) || NormalizeClaimText(claim.Fact) == "" {
 			continue
 		}
-		signature := ClaimSignature(claim.Claim)
+		signature := ClaimSignature(claim.Fact)
 		candidate := candidatesByRecipe[recipeID][signature]
 		if candidate == nil {
-			candidate = &recipePromotionCandidate{signature: signature, text: recipePromotionCollapseWhitespace(claim.Claim), level: claim.Level, facet: claim.Facet}
+			candidate = &recipePromotionCandidate{signature: signature, text: recipePromotionCollapseWhitespace(claim.Fact), level: claim.Level, facet: claim.Facet}
 			candidatesByRecipe[recipeID][signature] = candidate
 		}
 		if !countedInThisProject[signature] {

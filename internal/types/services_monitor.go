@@ -345,7 +345,8 @@ type CriterionRowView struct {
 
 // ClaimRecheckOutputClaim is the one claim the researcher wrote. Forge sets every other field.
 type ClaimRecheckOutputClaim struct {
-	Claim     string                     `json:"claim"`
+	Fact      string                     `json:"fact"`
+	Meaning   string                     `json:"meaning"`
 	Level     string                     `json:"level"`
 	Sources   []ClaimRecheckOutputSource `json:"sources"`
 	AppliesTo []string                   `json:"applies_to"`

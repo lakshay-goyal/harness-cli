@@ -11,7 +11,7 @@ func NewTestClaim(identifier string, facet string, level string) researchmodels.
 	return researchmodels.Claim{
 		ID:    identifier,
 		Facet: facet,
-		Claim: "Claim text for " + identifier,
+		Fact:  "Claim text for " + identifier,
 		Level: level,
 		Sources: []researchmodels.ClaimSource{
 			{

@@ -25,7 +25,7 @@ func ClaimRecencyApplies(claim researchmodels.Claim) bool {
 	if claim.Facet == researchmodels.ClaimFacetPlatform {
 		return true
 	}
-	normalizedClaim := NormalizeForMatching(claim.Claim)
+	normalizedClaim := NormalizeForMatching(claim.Fact)
 	for _, word := range claimPricingWords {
 		if strings.Contains(normalizedClaim, word) {
 			return true

@@ -197,7 +197,7 @@ func buildGoldenCaseMaterials(request types.EvalGenerationRequest, inputSchemas 
 		materials.Intent = goldenCaseIntentMaterials{Goal: request.Intent.Goal, Constraints: request.Intent.Constraints, SuccessCriteria: request.Intent.SuccessCriteria}
 	}
 	for _, claim := range request.Claims {
-		materials.Claims = append(materials.Claims, goldenCaseClaimMaterial{ID: claim.ID, Claim: claim.Claim})
+		materials.Claims = append(materials.Claims, goldenCaseClaimMaterial{ID: claim.ID, Claim: claim.Fact})
 	}
 	return materials
 }

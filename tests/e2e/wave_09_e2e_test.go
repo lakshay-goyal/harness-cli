@@ -37,7 +37,7 @@ func waveNineFacetEntry(facet string, quotes []string, maxUses int) map[string]a
 	claims := []any{}
 	for quoteIndex, quote := range quotes {
 		claims = append(claims, map[string]any{
-			"claim": waveNineClaimText + " " + facet + " " + string(rune('a'+quoteIndex)), "level": "should", "applies_to": []string{"publish"},
+			"fact": waveNineClaimText + " " + facet + " " + string(rune('a'+quoteIndex)), "meaning": "Stay inside this limit", "level": "should", "applies_to": []string{"publish"},
 			"sources": []any{map[string]any{"url": waveEightQuoteURL, "quote": quote,
 				"published": time.Now().UTC().Format("2006-01"), "primary": true}},
 		})

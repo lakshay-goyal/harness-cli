@@ -320,10 +320,13 @@ func checkFacetClaimsOutput(output facetClaimsOutput, askedFacet string) string 
 	return ""
 }
 
-// CheckFacetClaim checks one claim: text, level, sources, then applies_to.
+// CheckFacetClaim checks one claim: fact, meaning, level, sources, then applies_to.
 func CheckFacetClaim(claim types.FacetClaimOutput, path string) string {
-	if !researchRuneCountWithin(claim.Claim, maxFacetClaimRunes) {
-		return fmt.Sprintf("%s.claim: must be 1 to %d characters", path, maxFacetClaimRunes)
+	if !researchRuneCountWithin(claim.Fact, maxFacetClaimRunes) {
+		return fmt.Sprintf("%s.fact: must be 1 to %d characters", path, maxFacetClaimRunes)
+	}
+	if !researchRuneCountWithin(claim.Meaning, maxFacetClaimRunes) {
+		return fmt.Sprintf("%s.meaning: must be 1 to %d characters", path, maxFacetClaimRunes)
 	}
 	if !ResearchListHas([]string{researchmodels.ClaimLevelMust, researchmodels.ClaimLevelShould, researchmodels.ClaimLevelCould, researchmodels.ClaimLevelInfo}, claim.Level) {
 		return fmt.Sprintf("%s.level: %q is not must, should, could or info", path, claim.Level)

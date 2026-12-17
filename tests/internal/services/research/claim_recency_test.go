@@ -60,7 +60,7 @@ func TestClaimRecencyFlagsOldPlatformAndPricingClaims(t *testing.T) {
 		}
 		for _, testCase := range testCases {
 			t.Run(testCase.name, func(t *testing.T) {
-				claim := researchmodels.Claim{ID: "C1", Facet: testCase.facet, Claim: testCase.claimText, Level: researchmodels.ClaimLevelShould}
+				claim := researchmodels.Claim{ID: "C1", Facet: testCase.facet, Fact: testCase.claimText, Level: researchmodels.ClaimLevelShould}
 
 				applies := research.ClaimRecencyApplies(claim)
 
