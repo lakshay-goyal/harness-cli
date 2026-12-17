@@ -203,7 +203,12 @@ def read_json_file(path):
 
 def write_json_file_atomically(path, value):
     """Writes value to a temporary file, fsyncs it and renames it over path, so readers never see a mix."""
-    content = compact_json(value).encode("utf-8")
+    write_text_file_atomically(path, compact_json(value))
+
+
+def write_text_file_atomically(path, text):
+    """Writes text the same way as write_json_file_atomically; a step output may be any JSON value."""
+    content = text.encode("utf-8")
     temporary_path = f"{path}.{os.getpid()}.{secrets.token_hex(4)}.tmp"
     try:
         os.makedirs(os.path.dirname(path), exist_ok=True)

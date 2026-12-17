@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "id": "normal-binding-absent-field-still-fails",
+  "about": "A binding without ? still fails with missing_input when the field is absent.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "seed",
+        "kind": "transform"
+      },
+      {
+        "id": "use",
+        "kind": "transform",
+        "inputs": {
+          "nick": {
+            "node": "seed",
+            "field": "nick"
+          }
+        }
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "seed"
+      ],
+      [
+        "seed",
+        "use"
+      ]
+    ]
+  },
+  "answers": {
+    "steps": {
+      "seed": [
+        {
+          "returns": {
+            "name": "Ann"
+          }
+        }
+      ],
+      "use": [
+        {
+          "returns": {
+            "ok": true
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "run",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "use",
+        "error_code": "missing_input",
+        "calls": [
+          {
+            "target": "step:seed"
+          }
+        ]
+      }
+    }
+  ]
+}

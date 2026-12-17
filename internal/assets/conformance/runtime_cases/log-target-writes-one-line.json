@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "id": "log-target-writes-one-line",
+  "about": "notify_target log: appends one line (time, run id, step, error code, message) to logs/failures.log, and sends nothing to a connector.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "notify_target": "log:",
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "pull",
+        "kind": "transform"
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "pull"
+      ]
+    ]
+  },
+  "answers": {
+    "steps": {
+      "pull": [
+        {
+          "fails": {
+            "code": "upstream_failed",
+            "message": "the feed said no"
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "fails",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "calls": [
+          {
+            "target": "step:pull"
+          }
+        ],
+        "files": {
+          "logs/failures.log": {
+            "lines": 1,
+            "contains": [
+              "2026-11-28T09:00:00.000Z",
+              "run-20261128T090000-3fa9c1",
+              "pull",
+              "upstream_failed",
+              "the feed said no"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

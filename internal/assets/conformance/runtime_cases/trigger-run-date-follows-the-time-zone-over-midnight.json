@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "id": "trigger-run-date-follows-the-time-zone-over-midnight",
+  "about": "run_date is the day in the workflow's time zone, not the UTC day.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "America/Los_Angeles"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      }
+    ],
+    "edges": []
+  },
+  "runs": [
+    {
+      "name": "23:30 in Los Angeles is still the 28th",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-29T07:30:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "span_outputs_contain": {
+          "trigger": {
+            "run_date": "2026-11-28"
+          }
+        }
+      }
+    },
+    {
+      "name": "00:30 in Los Angeles is the 29th",
+      "run_id": "run-20261128T100000-0b1c2d",
+      "now": "2026-11-29T08:30:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "span_outputs_contain": {
+          "trigger": {
+            "run_date": "2026-11-29"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -164,6 +164,7 @@ type ProjectTemplateData struct {
 	SchemasJSON           string
 	ConnectorsExampleJSON string // connectors.example.json: one empty entry per connector used
 	NotifyTargetJSON      string // where a failed run is reported, e.g. "slack:#ops", as a JSON string ("" for none)
+	SecretsJSON           string // the spec's secret variable names, as a JSON string array
 }
 
 // TypeScriptJSONSchema is one schema written as JSON Schema; every object is closed with additionalProperties false.

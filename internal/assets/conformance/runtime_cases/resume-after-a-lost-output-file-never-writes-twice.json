@@ -1,0 +1,179 @@
+{
+  "schema_version": 1,
+  "id": "resume-after-a-lost-output-file-never-writes-twice",
+  "about": "The write was done, then the run was killed before its output file was saved. On resume the send step runs again but the idempotency store answers, so the connector is not called.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "fetch",
+        "kind": "action",
+        "effects": "read",
+        "connector": "news",
+        "operation": "list"
+      },
+      {
+        "id": "summarise",
+        "kind": "transform",
+        "inputs": {
+          "items": {
+            "node": "fetch",
+            "field": "items"
+          }
+        }
+      },
+      {
+        "id": "send",
+        "kind": "action",
+        "effects": "external_write",
+        "connector": "mail",
+        "operation": "send",
+        "inputs": {
+          "text": {
+            "node": "summarise",
+            "field": "text"
+          }
+        },
+        "idempotency_key": [
+          {
+            "run_id": true
+          }
+        ]
+      },
+      {
+        "id": "after",
+        "kind": "transform",
+        "inputs": {
+          "id": {
+            "node": "send",
+            "field": "id"
+          }
+        }
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "fetch"
+      ],
+      [
+        "fetch",
+        "summarise"
+      ],
+      [
+        "summarise",
+        "send"
+      ],
+      [
+        "send",
+        "after"
+      ]
+    ]
+  },
+  "answers": {
+    "connectors": {
+      "news.list": [
+        {
+          "returns": {
+            "items": [
+              "a",
+              "b"
+            ]
+          }
+        }
+      ],
+      "mail.send": [
+        {
+          "returns": {
+            "id": "m-1"
+          }
+        }
+      ]
+    },
+    "steps": {
+      "summarise": [
+        {
+          "returns": {
+            "text": "a and b"
+          }
+        }
+      ],
+      "after": [
+        {
+          "kill": true
+        },
+        {
+          "returns": {
+            "ok": true
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "killed after the send",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "killed",
+        "ran": [
+          "trigger",
+          "fetch",
+          "summarise",
+          "send"
+        ],
+        "calls": [
+          {
+            "target": "news.list"
+          },
+          {
+            "target": "step:summarise"
+          },
+          {
+            "target": "mail.send"
+          },
+          {
+            "target": "step:after"
+          }
+        ]
+      }
+    },
+    {
+      "name": "resumed without the send output file",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "before": [
+        {
+          "op": "delete_file",
+          "path": "runs/{run_id}/outputs/send.json"
+        }
+      ],
+      "expect": {
+        "status": "succeeded",
+        "ran": [
+          "send",
+          "after"
+        ],
+        "calls": [
+          {
+            "target": "step:after"
+          }
+        ],
+        "outputs": {
+          "send": {
+            "id": "m-1"
+          }
+        }
+      }
+    }
+  ]
+}

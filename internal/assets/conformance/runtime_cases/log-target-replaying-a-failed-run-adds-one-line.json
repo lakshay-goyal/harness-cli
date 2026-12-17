@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "id": "log-target-replaying-a-failed-run-adds-one-line",
+  "about": "Replaying the same failed run id appends only one line to logs/failures.log.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "notify_target": "log:",
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "pull",
+        "kind": "transform"
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "pull"
+      ]
+    ]
+  },
+  "answers": {
+    "steps": {
+      "pull": [
+        {
+          "fails": {
+            "code": "upstream_failed",
+            "message": "the feed said no"
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "first failure",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "files": {
+          "logs/failures.log": {
+            "lines": 1,
+            "contains": [
+              "run-20261128T090000-3fa9c1",
+              "upstream_failed"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "replayed failure",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "files": {
+          "logs/failures.log": {
+            "lines": 1,
+            "contains": [
+              "run-20261128T090000-3fa9c1",
+              "upstream_failed"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
