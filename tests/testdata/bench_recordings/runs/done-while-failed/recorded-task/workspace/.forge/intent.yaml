@@ -1,0 +1,23 @@
+schema_version: 1
+goal: "Email me a short digest every morning."
+target:
+  framework: typescript
+  hosting: this_computer
+owner_timezone: UTC
+trigger:
+  type: schedule
+  every: daily
+autonomy: L1
+success_criteria:
+  - id: SC1
+    text: "A digest is sent."
+    check: deterministic
+budget:
+  llm_usd_per_month: 0
+failure_policy:
+  notify: me
+  on: [failure]
+signature:
+  signed_by: "bench recording"
+  signed_at: 2026-11-28T09:00:00Z
+  content_hash: c18d065ecaec1e65d27423013758f46d3dc0e5d5b12c5de5ea43cdc53cca0823

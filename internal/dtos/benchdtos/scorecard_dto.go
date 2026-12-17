@@ -10,6 +10,38 @@ type ScorecardDTO struct {
 	BlockedTaskIDs    []string
 	HeadlinePublished bool
 	Headline          *ScorecardHeadlineDTO // nil when withheld
+	Summary           *BenchScoreSummaryDTO
+}
+
+// BenchScoreSummaryDTO is the printed pass summary per request, framework, model and total.
+type BenchScoreSummaryDTO struct {
+	Total      BenchScoreRowDTO
+	Requests   []BenchScoreRowDTO
+	Frameworks []BenchScoreRowDTO
+	Models     []BenchScoreRowDTO
+}
+
+// BenchScoreRowDTO is one pass row of the summary.
+type BenchScoreRowDTO struct {
+	Key            string
+	RequestsPassed int
+	RequestsTotal  int
+	RequestsNotRun int
+	RunsPassed     int
+	RunsTotal      int
+	NotRun         int
+	PassRate       float64
+	RunsPassRate   float64
+	Lowest         float64
+	Highest        float64
+}
+
+// BenchMeasureDTO is one printed measure outcome.
+type BenchMeasureDTO struct {
+	Name    string
+	Outcome string
+	Reason  string
+	Value   float64
 }
 
 // ScorecardRateDTO is a rate with its parts; Value is nil for n/a.
@@ -21,15 +53,18 @@ type ScorecardRateDTO struct {
 
 // ScorecardTaskDTO is one printed task row.
 type ScorecardTaskDTO struct {
-	TaskID, Status, BlockedReason, OracleReason                            string
-	Recall, GapRecall, GapPrecision, Citations, SpecValidity, OracleChecks ScorecardRateDTO
-	QuestionsAsked                                                         int
-	Verified, OracleSuccess, FalsePass, WithinLatencyTarget                bool
-	OracleFailedCheckIDs                                                   []string
-	UnknownCostTokens                                                      int     // tokens without a known price; not in CostUSD
-	HasUnknownCost, CostIsEstimate                                         bool    // some run has an unknown cost; some cost comes from a price list
-	LegacyCostUSD                                                          float64 // recorded by an older Forge; not in CostUSD
-	CostUSD, WallMinutes                                                   float64 // WallMinutes = WallSeconds / 60
+	TaskID, CombinationID, Framework, Model, Status, BlockedReason, OracleReason string
+	Repetition                                                                   int
+	Measures                                                                     []BenchMeasureDTO
+	Passed                                                                       bool
+	Recall, GapRecall, GapPrecision, Citations, SpecValidity, OracleChecks       ScorecardRateDTO
+	QuestionsAsked                                                               int
+	Verified, OracleSuccess, FalsePass, WithinLatencyTarget                      bool
+	OracleFailedCheckIDs                                                         []string
+	UnknownCostTokens                                                            int     // tokens without a known price; not in CostUSD
+	HasUnknownCost, CostIsEstimate                                               bool    // some run has an unknown cost; some cost comes from a price list
+	LegacyCostUSD                                                                float64 // recorded by an older Forge; not in CostUSD
+	CostUSD, WallMinutes                                                         float64 // WallMinutes = WallSeconds / 60
 }
 
 // ScorecardHeadlineDTO is the printed headline.

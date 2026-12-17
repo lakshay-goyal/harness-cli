@@ -174,6 +174,7 @@ type benchABArmStep struct {
 	err         error                        // returned with the run (or alone when noRun)
 	noRun       bool                         // return no run at all
 	taskCount   int                          // 0 = one task; above 0 = this many task rows; below 0 = no task rows
+	taskRuns    []benchmodels.BenchTaskRun   // when set, the exact task rows of the run (multi-combination tests)
 	wrongTaskID bool                         // the one task row names another task
 	cancelRun   bool                         // cancel the run context, then answer like S67 does on cancel
 }
@@ -275,6 +276,15 @@ func benchABScriptedRun(options benchmodels.BenchRunOptions, taskID string, step
 		status = benchmodels.BenchTaskStatusCompleted
 	}
 	run := benchABNewRun(options, taskID, status, step.infraReason)
+	if len(step.taskRuns) > 0 {
+		run.Tasks = append([]benchmodels.BenchTaskRun{}, step.taskRuns...)
+		for index := range run.Tasks {
+			run.Tasks[index].RunID = run.RunID
+			if run.Tasks[index].Status == "" {
+				run.Tasks[index].Status = benchmodels.BenchTaskStatusCompleted
+			}
+		}
+	}
 	if step.wrongTaskID {
 		run.Tasks[0].TaskID = "some-other-task"
 	}
@@ -316,6 +326,8 @@ type benchABFakeScorecardService struct {
 	failingRunFolders     map[string]error
 	rowlessRunFolders     map[string]bool // run folder → the scorecard has no task rows
 	candidateCostIncrease float64
+	rowsPerRun            int // when > 1, return this many combination rows per run
+	knownTaskIDs          []string
 	requests              []types.ScoreRunRequest
 	recordNothing         bool
 }
@@ -331,10 +343,7 @@ func (scorer *benchABFakeScorecardService) ScoreRun(ctx context.Context, request
 	if scorer.rowlessRunFolders[request.RunDirectory] {
 		return &benchmodels.Scorecard{RunDirectory: request.RunDirectory, Tasks: []benchmodels.ScorecardTask{}, BlockedTaskIDs: []string{}}, nil
 	}
-	taskID := ""
-	if len(request.TaskIDs) == 1 {
-		taskID = request.TaskIDs[0]
-	}
+	taskID := scorer.taskIDOfScoreRequest(request)
 	if reason, isBlocked := scorer.blockedRunFolders[request.RunDirectory]; isBlocked {
 		row := benchmodels.ScorecardTask{TaskID: taskID, Status: benchmodels.ScorecardTaskInfraBlocked, BlockedReason: reason}
 		return &benchmodels.Scorecard{RunDirectory: request.RunDirectory, Tasks: []benchmodels.ScorecardTask{row}, BlockedTaskIDs: []string{taskID}}, nil
@@ -344,8 +353,31 @@ func (scorer *benchABFakeScorecardService) ScoreRun(ctx context.Context, request
 		costUSD += scorer.candidateCostIncrease
 	}
 	row := benchABScoredRow(taskID, costUSD)
-	headline := bench.BuildScorecardHeadline([]benchmodels.ScorecardTask{row})
-	return &benchmodels.Scorecard{RunDirectory: request.RunDirectory, Tasks: []benchmodels.ScorecardTask{row}, BlockedTaskIDs: []string{}, HeadlinePublished: true, Headline: &headline}, nil
+	rows := []benchmodels.ScorecardTask{row}
+	if scorer.rowsPerRun > 1 {
+		for index := 1; index < scorer.rowsPerRun; index++ {
+			copied := row
+			copied.CombinationID = taskID + "--framework-" + string(rune('a'+index))
+			copied.Framework = "framework-" + string(rune('a'+index))
+			rows = append(rows, copied)
+		}
+	}
+	headline := bench.BuildScorecardHeadline(rows)
+	return &benchmodels.Scorecard{RunDirectory: request.RunDirectory, Tasks: rows, BlockedTaskIDs: []string{}, HeadlinePublished: true, Headline: &headline}, nil
+}
+
+// taskIDOfScoreRequest derives the task id from explicit ids or the fake arm run folder.
+func (scorer *benchABFakeScorecardService) taskIDOfScoreRequest(request types.ScoreRunRequest) string {
+	if len(request.TaskIDs) == 1 {
+		return request.TaskIDs[0]
+	}
+	matched := ""
+	for _, taskID := range scorer.knownTaskIDs {
+		if strings.HasSuffix(request.RunDirectory, "-"+taskID) && len(taskID) > len(matched) {
+			matched = taskID
+		}
+	}
+	return matched
 }
 
 // benchABTestWorld holds the fakes and the store of one A/B service under test.
@@ -364,7 +396,7 @@ func newBenchABTestWorld(taskIDs ...string) *benchABTestWorld {
 	return &benchABTestWorld{
 		processRunner:    newBenchABFakeProcessRunner(),
 		benchRunner:      &benchABFakeRunnerService{tasks: benchABTasks(taskIDs...), steps: map[string]benchABArmStep{}},
-		scorecardService: &benchABFakeScorecardService{blockedRunFolders: map[string]string{}, failingRunFolders: map[string]error{}},
+		scorecardService: &benchABFakeScorecardService{blockedRunFolders: map[string]string{}, failingRunFolders: map[string]error{}, knownTaskIDs: taskIDs},
 		resultStore:      resultStore,
 		randomSource:     benchABRandomSource(),
 		logger:           testutil.DiscardLogger(),
@@ -855,11 +887,19 @@ func TestRunABWithNoRegressionShips(t *testing.T) {
 	scoredFolders := map[string]bool{}
 	for _, scoreRequest := range world.scorecardService.requests {
 		scoredFolders[scoreRequest.RunDirectory] = true
-		if scoreRequest.TasksDirectory != benchABTasksDirectory || len(scoreRequest.TaskIDs) != 1 || len(scoreRequest.InfraBlockedTasks) != 0 || scoreRequest.SkipCitationCheck {
-			t.Errorf("expected the task folder, one task id and no blocked tasks, got %+v", scoreRequest)
+		if scoreRequest.TasksDirectory != benchABTasksDirectory || len(scoreRequest.TaskIDs) != 0 || len(scoreRequest.InfraBlockedTasks) != 0 || scoreRequest.SkipCitationCheck {
+			t.Errorf("expected the task folder, no explicit ids (saved run entries) and no blocked tasks, got %+v", scoreRequest)
 		}
-		if !strings.HasSuffix(scoreRequest.RunDirectory, "-"+scoreRequest.TaskIDs[0]) {
-			t.Errorf("expected run folder %q to be the run of task %v", scoreRequest.RunDirectory, scoreRequest.TaskIDs)
+	}
+	for _, taskID := range []string{"task-a", "task-b"} {
+		foundForTask := false
+		for _, scoreRequest := range world.scorecardService.requests {
+			if strings.HasSuffix(scoreRequest.RunDirectory, "-"+taskID) {
+				foundForTask = true
+			}
+		}
+		if !foundForTask {
+			t.Errorf("expected a score request for task %s, got %+v", taskID, world.scorecardService.requests)
 		}
 	}
 	for _, label := range []string{benchABBaselineLabel, benchABCandidateLabel} {

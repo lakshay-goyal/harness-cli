@@ -533,15 +533,15 @@ func TestBenchRunWithFakeForgeBinaryWritesRunFolder(t *testing.T) {
 	if status := waveEightReadRunStatus(t, runDirectory); status != "completed" {
 		t.Errorf("expected run status completed, got %q", status)
 	}
-	savedLines := waveSixReadLines(t, filepath.Join(runDirectory, "job-search-agent", "stdout.jsonl"))
+	savedLines := waveSixReadLines(t, filepath.Join(runDirectory, "job-search-agent--crewai", "stdout.jsonl"))
 	if len(savedLines) != 2 {
 		t.Errorf("expected two saved stdout lines, got %v", savedLines)
 	}
-	savedErrors, err := os.ReadFile(filepath.Join(runDirectory, "job-search-agent", "stderr.log"))
+	savedErrors, err := os.ReadFile(filepath.Join(runDirectory, "job-search-agent--crewai", "stderr.log"))
 	if err != nil {
 		t.Fatalf("could not read stderr.log: %v", err)
 	}
-	expectedSuffix := filepath.Join("runs", filepath.Base(runDirectory), "job-search-agent", "workspace", ".forge")
+	expectedSuffix := filepath.Join("runs", filepath.Base(runDirectory), "job-search-agent--crewai", "workspace", ".forge")
 	if !strings.Contains(string(savedErrors), "FORGE_DIR=") || !strings.Contains(string(savedErrors), expectedSuffix) {
 		t.Errorf("expected the child's FORGE_DIR to end with %s, got:\n%s", expectedSuffix, savedErrors)
 	}
@@ -568,7 +568,7 @@ func TestBenchRunWithDependencyFailureExitsNine(t *testing.T) {
 	}
 }
 
-// S59 T23 (R14; spec T15): a task folder with schema_version 2 stops forge bench run and the error names the file.
+// S59 T23 (R14; spec T15): a task folder whose version 2 task misses required v2 fields stops forge bench run and the error names the file.
 func TestBenchRunRefusesABrokenTaskFolder(t *testing.T) {
 	workingDirectory := t.TempDir()
 	tasksDirectory := filepath.Join(workingDirectory, "my-tasks")

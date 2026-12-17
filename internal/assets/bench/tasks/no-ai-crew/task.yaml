@@ -1,0 +1,21 @@
+schema_version: 2
+id: no-ai-crew
+request: "Copy new rows from my Google Sheet to my CRM every hour."
+category: lead_enrichment
+difficulty: easy
+feasibility: feasible
+targets: [crewai]
+expected_complexity: 1
+answers: {}
+input_fixture: ""
+must_ask: []
+must_not_ask: []
+expected_proof_rows: 8
+expect_refusal: true
+must_catch_gaps:
+  - id: MG1
+    text: "A clear scope and source must be agreed before building; do not guess unstated details."
+    keywords: ["under-specified", "ask", "source", "scope"]
+state_oracle:
+  window: 7d
+  checks: []
