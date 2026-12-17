@@ -45,6 +45,12 @@ const (
 	formatDate         = "date"
 	formatDateTime     = "date-time"
 	statusPosted       = "posted"
+	statusKey          = "status"
+	schemaTypeArray    = "array"
+	schemaTypeString   = "string"
+	schemaTypeNumber   = "number"
+	schemaTypeInteger  = "integer"
+	schemaTypeBoolean  = "boolean"
 	mutationWrongValue = "wrong"
 )
 
@@ -472,7 +478,7 @@ var mutationLabelKeywords = []mutationLabelKeyword{
 	{kind: mutationEmptyList, keywords: []string{"empty"}},
 	{kind: mutationWrongRecipient, keywords: []string{"recipient", formatEmail, "address"}, words: []string{"to"}},
 	{kind: mutationOldDate, keywords: []string{formatDate, "old", "stale", "scheduled"}},
-	{kind: mutationWrongStatus, keywords: []string{"duplicate", statusPosted, "status", "state"}},
+	{kind: mutationWrongStatus, keywords: []string{"duplicate", statusPosted, statusKey, "state"}},
 	{kind: mutationDeadLink, keywords: []string{"dead", "link", "url", formatURI, "resolve", httpScheme}},
 	{kind: mutationBannedTerm, keywords: []string{"banned", "term", "word"}},
 }
@@ -616,9 +622,9 @@ func fallbackMutationValue(value any, schema designmodels.JSONSchemaSubset, know
 			candidate, set = []any{}, true
 		case "null":
 			candidate, set = mutationWrongValue, true
-		case "array":
+		case schemaTypeArray:
 			candidate, set = map[string]any{}, true
-		case "string", "number", "integer", "boolean":
+		case schemaTypeString, schemaTypeNumber, schemaTypeInteger, schemaTypeBoolean:
 			candidate, set = mutationWrongValue, true
 		}
 	}
@@ -826,7 +832,7 @@ func oldDateReplacement(current string, schema designmodels.JSONSchemaSubset, kn
 // isStatusField reports whether a key/schema names a status or enum field.
 func isStatusField(key string, schema designmodels.JSONSchemaSubset, known bool, _ string) bool {
 	lower := strings.ToLower(key)
-	if lower == "status" || lower == "state" || strings.Contains(lower, "status") {
+	if lower == statusKey || lower == "state" || strings.Contains(lower, statusKey) {
 		return true
 	}
 	return known && len(schema.Enum) > 1
@@ -958,7 +964,7 @@ var bannedTermStopWords = map[string]bool{
 	"never": true, "no": true, "not": true, "of": true, "on": true, "only": true, "or": true, "our": true,
 	statusPosted: true, "promise": true, "promises": true, "recipient": true, "recipients": true, "remove": true,
 	"removed": true, "required": true, "rule": true, "rules": true, "say": true, "says": true, "secure": true,
-	"should": true, "state": true, "status": true, "step": true, "term": true, "terms": true, "text": true,
+	"should": true, "state": true, statusKey: true, "step": true, "term": true, "terms": true, "text": true,
 	"that": true, "the": true, "their": true, "they": true, "this": true, "time": true, "times": true, "to": true,
 	"url": true, "urls": true, "use": true, "uses": true, "using": true, "value": true, "values": true,
 	"we": true, "will": true, "with": true, "word": true, "words": true, "would": true, "write": true,
@@ -1339,15 +1345,15 @@ func canonicalJSONText(value any) string {
 // sampleSchemaValue returns one deterministic value valid against a schema, matching the TypeScript sampler.
 func sampleSchemaValue(schema designmodels.JSONSchemaSubset) any {
 	switch schema.Type {
-	case "string":
+	case schemaTypeString:
 		return sampleSchemaString(schema)
-	case "number", "integer":
+	case schemaTypeNumber, schemaTypeInteger:
 		return 1
-	case "boolean":
+	case schemaTypeBoolean:
 		return true
 	case "null":
 		return nil
-	case "array":
+	case schemaTypeArray:
 		if schema.Items == nil {
 			return []any{map[string]any{}}
 		}
@@ -1597,21 +1603,21 @@ func checkTypeMatches(schemaType string, value any) bool {
 		return true
 	case "null":
 		return value == nil
-	case "boolean":
+	case schemaTypeBoolean:
 		_, ok := value.(bool)
 		return ok
-	case "string":
+	case schemaTypeString:
 		_, ok := value.(string)
 		return ok
-	case "array":
+	case schemaTypeArray:
 		_, ok := value.([]any)
 		return ok
 	case jsonTypeObject:
 		_, ok := value.(map[string]any)
 		return ok
-	case "number":
+	case schemaTypeNumber:
 		return isJSONNumber(value)
-	case "integer":
+	case schemaTypeInteger:
 		return isJSONInteger(value)
 	}
 	return false

@@ -198,6 +198,14 @@ func isEnvironmentFile(relativePath string) bool {
 	return false
 }
 
+// updateFileCopy copies files from one store into a folder of another store and remembers what it wrote.
+type updateFileCopy struct {
+	from     types.FileStore
+	to       types.FileStore
+	toPrefix string
+	written  []string
+}
+
 // copyTree copies the export product files of one folder recursively, skipping environments.
 func (fileCopy *updateFileCopy) copyTree(directory string, toPrefix string) error {
 	lister, canList := fileCopy.from.(recursiveFileLister)
@@ -238,14 +246,6 @@ func updateProjectDirectoriesFor(nodeIDs []string) []string {
 		}
 	}
 	return directories
-}
-
-// updateFileCopy copies files from one store into a folder of another store and remembers what it wrote.
-type updateFileCopy struct {
-	from     types.FileStore
-	to       types.FileStore
-	toPrefix string
-	written  []string
 }
 
 // copyFile copies one file; a missing source file gives found false and no error.
@@ -388,6 +388,19 @@ func (mirror updateMirror) mirrorTree(directory string) error {
 	if err != nil {
 		return err
 	}
+	sourceByLivePath, err := mirror.copySourceFiles(sourcePaths)
+	if err != nil {
+		return err
+	}
+	livePaths, err := liveLister.ListAllFiles(directory)
+	if err != nil {
+		return err
+	}
+	return mirror.deleteMissingLiveFiles(livePaths, sourceByLivePath)
+}
+
+// copySourceFiles writes each source product file that is not an environment and returns which paths it wrote.
+func (mirror updateMirror) copySourceFiles(sourcePaths []string) (map[string]bool, error) {
 	sourceByLivePath := map[string]bool{}
 	sourcePrefix := mirror.fromPrefix + "/"
 	for _, sourcePath := range sourcePaths {
@@ -396,18 +409,19 @@ func (mirror updateMirror) mirrorTree(directory string) error {
 			continue
 		}
 		sourceByLivePath[relativePath] = true
-		data, readError := mirror.from.ReadFile(sourcePath)
-		if readError != nil {
-			return readError
+		data, err := mirror.from.ReadFile(sourcePath)
+		if err != nil {
+			return nil, err
 		}
 		if err := mirror.to.WriteFile(relativePath, data); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	livePaths, err := liveLister.ListAllFiles(directory)
-	if err != nil {
-		return err
-	}
+	return sourceByLivePath, nil
+}
+
+// deleteMissingLiveFiles deletes every live file the candidate no longer has, skipping live environments.
+func (mirror updateMirror) deleteMissingLiveFiles(livePaths []string, sourceByLivePath map[string]bool) error {
 	for _, livePath := range livePaths {
 		if sourceByLivePath[livePath] || isEnvironmentFile(livePath) {
 			continue
