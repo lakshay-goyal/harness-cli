@@ -63,3 +63,5 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 4b · N1 to N3 and the nit fixed in 8e65b8e4, diff read, no new finding; make verify started
 - 2026-12-17 · coordinator · slice 1b · fixes for M1 and N1 to N6 started (D98)
 - 2026-12-17 · coordinator · slice 6 · V01 to V12 fixed at ffb6e096 and target.version filled at signing (D96), per its agent with real installs; slices 1, 3, 4 and 4b merged in (22eaf086): 2 conflicts, go test ./... and lint pass; second validation started
+- 2026-12-17 · coordinator · slice 8 · F01 and F07 fixed at d42ce73c (D59, D64); slice 4b merged in (13fbded7), go test ./... and lint pass; second review started
+- 2026-12-17 · coordinator · slice 2a · three gaps of D97 closed at 106b9acb; slices 1, 3, 4 and 4b merged in (d5dec5fa): 7 conflicts, the framework check wraps the phase events, one test got the required framework check; go test ./... and lint pass; validation started
