@@ -19,7 +19,7 @@ import (
 
 // RoundOneQuestionBudget is the most questions the first interview round may ask (PRD §8 phase 0 said 8;
 // one more since the framework question was added, so the optional inputs question still fits).
-const RoundOneQuestionBudget = 9
+const RoundOneQuestionBudget = 5
 
 // slotAnswerSeparator joins several answer values into one recorded assumption value.
 const slotAnswerSeparator = ", "
@@ -36,6 +36,7 @@ func NewSlotEngine(catalog intakemodels.IntentSlotCatalog) types.SlotEngine {
 		baseSlots = append(baseSlots, intakemodels.RecipeSlot{
 			ID: definition.ID, Question: definition.Question, Options: copyTexts(definition.Options), Default: definition.Default,
 			Leverage: definition.Leverage, Required: definition.Required, IntentField: definition.IntentField,
+			Ask: definition.Ask, Derive: definition.Derive, Specific: definition.Specific,
 		})
 	}
 	vagueTerms := [][]string{}
@@ -130,6 +131,9 @@ func buildSlotState(intent *intakemodels.IntentContract, slot intakemodels.Recip
 
 // readSlotValue reads the slot from its intent field, or from the recorded assumption when it has no field.
 func readSlotValue(intent *intakemodels.IntentContract, slot intakemodels.RecipeSlot) (bool, string) {
+	if assumption, found := FindAssumption(intent, slot.ID); found && assumption.Unresolved {
+		return true, assumption.Value
+	}
 	if slot.IntentField != intentFieldNone && isIntentFieldKnown(slot.IntentField) {
 		return readIntentField(intent, slot.IntentField)
 	}
@@ -277,11 +281,24 @@ func (engine *slotEngine) NextQuestions(states []intakemodels.SlotState, budgetL
 	}
 	// 2. Keep the open slots and put them in asking order (on a copy).
 	openStates := sortOpenStates(states)
-	// 3. Build one question per slot, up to the limit.
+	hasRequiredOpen := false
+	for _, state := range openStates {
+		if state.Slot.Required && state.Slot.Ask != SlotAskNever {
+			hasRequiredOpen = true
+			break
+		}
+	}
+	// 3. Build one question per slot, up to the limit. Optional slots wait until no required slot is open.
 	questions := []sharedmodels.Question{}
 	for _, state := range openStates {
 		if len(questions) == questionLimit {
 			break
+		}
+		if state.Slot.Ask == SlotAskNever {
+			continue
+		}
+		if hasRequiredOpen && !state.Slot.Required {
+			continue
 		}
 		questions = append(questions, buildQuestion(state))
 	}

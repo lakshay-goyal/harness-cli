@@ -22,9 +22,12 @@ func ToIntakeResultDTO(intent *intakemodels.IntentContract) intakedtos.IntakeRes
 		RegulatedDomain: intent.RegulatedDomain,
 		AnsweredSlots:   []string{},
 		AssumedSlots:    []string{},
+		Assumptions:     []intakedtos.IntakeAssumptionDTO{},
 		Criteria:        []intakedtos.IntakeCriterionDTO{},
 	}
 	for _, assumption := range intent.Assumptions {
+		resultDTO.Assumptions = append(resultDTO.Assumptions, intakedtos.IntakeAssumptionDTO{
+			Slot: assumption.Slot, Value: assumption.Value, Assumed: assumption.Assumed, Unresolved: assumption.Unresolved})
 		if assumption.Assumed {
 			resultDTO.AssumedSlots = append(resultDTO.AssumedSlots, assumption.Slot)
 		} else {
@@ -32,7 +35,7 @@ func ToIntakeResultDTO(intent *intakemodels.IntentContract) intakedtos.IntakeRes
 		}
 	}
 	for _, criterion := range intent.SuccessCriteria {
-		criterionDTO := intakedtos.IntakeCriterionDTO{ID: criterion.ID, Text: criterion.Text, Check: criterion.Check, Rubric: criterion.Rubric}
+		criterionDTO := intakedtos.IntakeCriterionDTO{ID: criterion.ID, Text: criterion.Text, Check: criterion.Check, Rubric: criterion.Rubric, Origin: criterion.Origin, Evidence: criterion.Evidence}
 		resultDTO.Criteria = append(resultDTO.Criteria, criterionDTO)
 	}
 	return resultDTO

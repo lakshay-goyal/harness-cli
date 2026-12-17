@@ -11,6 +11,7 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/intakedtos"
 	"harness_cli/internal/mappers/intakemappers"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/types"
 )
@@ -107,6 +108,9 @@ func printIntakeResult(output io.Writer, resultDTO intakedtos.IntakeResultDTO) {
 	}
 	fmt.Fprintf(output, "answered: %s\n", joinIntakeList(resultDTO.AnsweredSlots))
 	fmt.Fprintf(output, "assumed (defaults): %s\n", joinIntakeList(resultDTO.AssumedSlots))
+	if len(resultDTO.Assumptions) > 0 {
+		fmt.Fprintf(output, "assumptions: %s\n", joinIntakeAssumptions(resultDTO.Assumptions))
+	}
 	fmt.Fprintln(output, "success criteria:")
 	if len(resultDTO.Criteria) == 0 {
 		fmt.Fprintf(output, "  %s\n", intakeEmptyListText)
@@ -116,9 +120,30 @@ func printIntakeResult(output io.Writer, resultDTO intakedtos.IntakeResultDTO) {
 		if criterion.Rubric != "" {
 			checkText += " " + criterion.Rubric
 		}
-		fmt.Fprintf(output, "  %s [%s] %s\n", criterion.ID, checkText, criterion.Text)
+		originText := ""
+		if criterion.Origin == intakemodels.CriterionOriginForge {
+			originText = " (Forge suggests)"
+		} else if criterion.Origin == intakemodels.CriterionOriginUser {
+			originText = " (you said)"
+		}
+		fmt.Fprintf(output, "  %s [%s] %s%s\n", criterion.ID, checkText, criterion.Text, originText)
 	}
 	fmt.Fprintf(output, "next: review %s, then run \"forge intent sign\"\n", resultDTO.IntentPath)
+}
+
+// joinIntakeAssumptions repeats each assumption with its value for the final report.
+func joinIntakeAssumptions(assumptions []intakedtos.IntakeAssumptionDTO) string {
+	parts := []string{}
+	for _, assumption := range assumptions {
+		text := assumption.Slot + " = " + assumption.Value
+		if assumption.Unresolved {
+			text += " (unresolved)"
+		} else if assumption.Assumed {
+			text += " (assumed)"
+		}
+		parts = append(parts, text)
+	}
+	return strings.Join(parts, "; ")
 }
 
 // joinIntakeList joins the items with ", ", or returns "-" for an empty list.
