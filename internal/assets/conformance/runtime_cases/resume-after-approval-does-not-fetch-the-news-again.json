@@ -1,0 +1,184 @@
+{
+  "schema_version": 1,
+  "id": "resume-after-approval-does-not-fetch-the-news-again",
+  "about": "The news step runs after the approval. When the run is killed at the send and resumed, the news step is not called again.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "draft",
+        "kind": "transform"
+      },
+      {
+        "id": "approve",
+        "kind": "human",
+        "inputs": {
+          "text": {
+            "node": "draft",
+            "field": "text"
+          }
+        },
+        "human": {
+          "channel": "cli",
+          "timeout_ms": 3600000
+        }
+      },
+      {
+        "id": "news",
+        "kind": "action",
+        "effects": "read",
+        "connector": "news",
+        "operation": "list",
+        "inputs": {
+          "after": {
+            "node": "approve",
+            "field": "text"
+          }
+        }
+      },
+      {
+        "id": "send",
+        "kind": "action",
+        "effects": "external_write",
+        "connector": "mail",
+        "operation": "send",
+        "inputs": {
+          "items": {
+            "node": "news",
+            "field": "items"
+          },
+          "text": {
+            "node": "approve",
+            "field": "text"
+          }
+        },
+        "idempotency_key": [
+          {
+            "run_id": true
+          }
+        ]
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "draft"
+      ],
+      [
+        "draft",
+        "approve"
+      ],
+      [
+        "approve",
+        "news"
+      ],
+      [
+        "news",
+        "send"
+      ]
+    ]
+  },
+  "answers": {
+    "connectors": {
+      "news.list": [
+        {
+          "returns": {
+            "items": [
+              "a",
+              "b"
+            ]
+          }
+        }
+      ],
+      "mail.send": [
+        {
+          "kill": true
+        },
+        {
+          "returns": {
+            "id": "m-1"
+          }
+        }
+      ]
+    },
+    "steps": {
+      "draft": [
+        {
+          "returns": {
+            "text": "hello"
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "asks for approval",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "waiting_approval",
+        "ran": [
+          "trigger",
+          "draft",
+          "approve"
+        ],
+        "calls": [
+          {
+            "target": "step:draft"
+          }
+        ]
+      }
+    },
+    {
+      "name": "approved, killed at the send",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "before": [
+        {
+          "op": "approve",
+          "node": "approve"
+        }
+      ],
+      "expect": {
+        "status": "killed",
+        "ran": [
+          "approve",
+          "news"
+        ],
+        "calls": [
+          {
+            "target": "news.list"
+          },
+          {
+            "target": "mail.send"
+          }
+        ]
+      }
+    },
+    {
+      "name": "resumed",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "ran": [
+          "send"
+        ],
+        "calls": [
+          {
+            "target": "mail.send"
+          }
+        ]
+      }
+    }
+  ]
+}

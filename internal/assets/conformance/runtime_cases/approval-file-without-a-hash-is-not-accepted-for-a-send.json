@@ -1,0 +1,150 @@
+{
+  "schema_version": 1,
+  "id": "approval-file-without-a-hash-is-not-accepted-for-a-send",
+  "about": "An approval file from before this change has no hash: it is not accepted for a send and the text says to approve again.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "notify_target": "chat:#ops",
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "draft",
+        "kind": "transform"
+      },
+      {
+        "id": "approve",
+        "kind": "human",
+        "inputs": {
+          "mail": {
+            "node": "draft",
+            "field": "mail"
+          }
+        },
+        "human": {
+          "channel": "cli",
+          "timeout_ms": 3600000
+        }
+      },
+      {
+        "id": "send",
+        "kind": "action",
+        "effects": "external_write",
+        "connector": "mail",
+        "operation": "send",
+        "inputs": {
+          "mail": {
+            "node": "approve",
+            "field": "mail"
+          },
+          "fired": {
+            "node": "trigger",
+            "field": "fired_at"
+          }
+        },
+        "idempotency_key": [
+          {
+            "run_id": true
+          }
+        ]
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "draft"
+      ],
+      [
+        "draft",
+        "approve"
+      ],
+      [
+        "approve",
+        "send"
+      ]
+    ]
+  },
+  "answers": {
+    "connectors": {
+      "mail.send": [
+        {
+          "returns": {
+            "id": "m-1"
+          }
+        }
+      ],
+      "chat.notify": [
+        {
+          "returns": {
+            "ok": true
+          }
+        }
+      ]
+    },
+    "steps": {
+      "draft": [
+        {
+          "returns": {
+            "mail": {
+              "to": "ann@example.com",
+              "subject": "Hello",
+              "body": "Hi Ann"
+            }
+          }
+        },
+        {
+          "returns": {
+            "mail": {
+              "to": "ann@example.com",
+              "subject": "Hello",
+              "body": "Hi Bob"
+            }
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "asks",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "waiting_approval"
+      }
+    },
+    {
+      "name": "approved, hash removed",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "before": [
+        {
+          "op": "approve",
+          "node": "approve"
+        },
+        {
+          "op": "remove_approval_hash",
+          "node": "approve"
+        }
+      ],
+      "expect": {
+        "status": "failed",
+        "error_code": "approval_hash_missing",
+        "calls": [
+          {
+            "target": "chat.notify",
+            "input_contains": [
+              "approve again"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

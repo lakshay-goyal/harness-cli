@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "id": "route-wait-failure-runs-only-the-failure-step",
+  "about": "A failing wait step with route(log_failure) runs log_failure with its error output; the normal successor is skipped; the run still ends failed with the first error.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "under_test",
+        "kind": "wait",
+        "inputs": {
+          "x": {
+            "node": "trigger",
+            "field": "no_such_field"
+          }
+        },
+        "on_fail": "route(log_failure)"
+      },
+      {
+        "id": "after",
+        "kind": "transform",
+        "inputs": {
+          "seen": {
+            "node": "under_test"
+          }
+        }
+      },
+      {
+        "id": "log_failure",
+        "kind": "transform",
+        "inputs": {
+          "code": {
+            "node": "under_test",
+            "field": "error_code"
+          },
+          "failed": {
+            "node": "under_test",
+            "field": "failed_node"
+          },
+          "message": {
+            "node": "under_test",
+            "field": "message"
+          }
+        }
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "under_test"
+      ],
+      [
+        "under_test",
+        "after"
+      ],
+      [
+        "under_test",
+        "log_failure"
+      ]
+    ]
+  },
+  "answers": {
+    "steps": {
+      "log_failure": [
+        {
+          "returns": {
+            "logged": true
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "fails",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "under_test",
+        "error_code": "missing_input",
+        "ran": [
+          "trigger",
+          "under_test",
+          "log_failure"
+        ],
+        "skipped": [
+          "after"
+        ],
+        "calls": [
+          {
+            "target": "step:log_failure",
+            "input_contains": [
+              "\"code\":\"missing_input\"",
+              "\"failed\":\"under_test\""
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

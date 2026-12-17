@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "id": "optional-binding-null-field-gives-null",
+  "about": "A field that is present and null gives null.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "seed",
+        "kind": "transform"
+      },
+      {
+        "id": "use",
+        "kind": "transform",
+        "inputs": {
+          "nick": {
+            "node": "seed",
+            "field": "nick",
+            "optional": true
+          }
+        }
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "seed"
+      ],
+      [
+        "seed",
+        "use"
+      ]
+    ]
+  },
+  "answers": {
+    "steps": {
+      "seed": [
+        {
+          "returns": {
+            "nick": null
+          }
+        }
+      ],
+      "use": [
+        {
+          "returns": {
+            "ok": true
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "run",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "calls": [
+          {
+            "target": "step:seed"
+          },
+          {
+            "target": "step:use",
+            "input": {
+              "nick": null
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

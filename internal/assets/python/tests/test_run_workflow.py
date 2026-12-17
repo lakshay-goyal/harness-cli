@@ -90,7 +90,13 @@ def test_a_sequential_run_calls_every_node_in_order_and_records_it(tmp_path, clo
     assert [(span["node_id"], span["status"]) for span in spans] == [
         ("tick", "ok"), ("lookup", "ok"), ("draft", "ok"), ("send", "ok"),
     ]
-    assert spans[0]["output"] == {"fired_at": "2026-11-28T09:00:00.000Z"}
+    assert spans[0]["output"] == {
+        "fired_at": "2026-11-28T09:00:00.000Z",
+        "run_id": RUN_ID,
+        "run_date": "2026-11-28",
+        "window_start": "2026-11-28T08:00:00.000Z",
+        "window_end": "2026-11-28T09:00:00.000Z",
+    }
     record = read_run_record(state, RUN_ID)
     assert record["status"] == "succeeded"
     assert record["mode"] == "live"

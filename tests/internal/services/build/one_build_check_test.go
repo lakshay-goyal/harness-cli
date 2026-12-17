@@ -451,7 +451,9 @@ func TestN8nCheckSpecRefusesAnOnFailTextItWouldDrop(t *testing.T) {
 	}{
 		{onFail: "", expectedPaths: []string{}},
 		{onFail: "stop", expectedPaths: []string{}},
-		{onFail: "route(approve)", expectedPaths: []string{}},
+		// 012 slice 14a (D45, D117): n8n does not wire a route yet, so a route on the llm step (nodes[1]) is now a
+		// warning that names the step. Before: no problem at all. The route of the check (nodes[2]) stays silent.
+		{onFail: "route(approve)", expectedPaths: []string{"nodes[1].on_fail"}},
 		{onFail: "tell the owner", expectedPaths: []string{"nodes[1].on_fail", "nodes[2].on_fail"}},
 		{onFail: "route()", expectedPaths: []string{"nodes[1].on_fail", "nodes[2].on_fail"}},
 	}
