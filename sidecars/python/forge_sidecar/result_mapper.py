@@ -104,6 +104,9 @@ def result_usage(message: dict, run_state: RunState) -> dict:
     reported_cost = run_state.usage_tracker.reported_cost(model) if run_state.usage_tracker is not None else None
     if reported_cost is not None:
         usage["reported_cost"] = reported_cost
+    helper_calls = run_state.usage_tracker.helper_calls if run_state.usage_tracker is not None else []
+    if helper_calls:
+        usage["helper_calls"] = list(helper_calls)
     over_budget_tokens = run_state.usage_tracker.over_budget_tokens() if run_state.usage_tracker is not None else 0
     if over_budget_tokens > 0:
         usage["over_budget_tokens"] = over_budget_tokens

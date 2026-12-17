@@ -684,8 +684,10 @@ func newCoreAdapter(application *App, builtRepositories RepositorySet) (types.Cl
 	if err != nil {
 		return nil, err
 	}
+	generationCostReader := openrouteradapters.NewGenerationCostReader(openrouteradapters.APIBaseURL,
+		application.LoginService.SavedOpenRouterAPIKey, openrouteradapters.GenerationCostWaitLimit, openrouteradapters.GenerationCostRetryInterval)
 	runUsagePricer := shared.NewRunUsagePricer(shared.NewRunCostService(application.ModelPriceCatalog),
-		builtRepositories.sessionRepository, application.Logger, application.CurrentTime)
+		builtRepositories.sessionRepository, generationCostReader, application.Logger, application.CurrentTime)
 	return adapters.NewPricedCoreAdapterFromConfig(coreConfig, sidecarConfig, application.ToolGateService,
 		application.LoginService.SavedOpenRouterAPIKey, runUsagePricer, application.Logger)
 }
