@@ -19,7 +19,25 @@ import (
 
 // newTestLoginService builds a login service on the given store and key checker.
 func newTestLoginService(fileStore types.SecretFileStore, keyChecker *testutil.FakeKeyChecker) types.LoginService {
-	return shared.NewLoginService(sharedrepositories.NewCredentialsRepository(fileStore), keyChecker, testutil.DiscardLogger())
+	return newLoginServiceOnStore(fileStore, keyChecker)
+}
+
+// newLoginServiceOnStore builds the login service on one store: config.json and credentials.json live there. The
+// finder is the small test one (the real one, with contracts, is tested in the intake and app tests).
+func newLoginServiceOnStore(fileStore types.SecretFileStore, keyChecker types.KeyChecker) types.LoginService {
+	if failingStore, isFailing := fileStore.(testutil.FailingSecretFileStore); isFailing {
+		// Saving the key must fail, while config.json and the contract can still be read.
+		return newLoginServiceWithCredentialsStore(storage.NewMemoryFileStore(), failingStore, keyChecker)
+	}
+	return newLoginServiceWithCredentialsStore(fileStore, fileStore, keyChecker)
+}
+
+// newLoginServiceWithCredentialsStore keeps credentials.json on its own store, so a test can make saving the key fail.
+func newLoginServiceWithCredentialsStore(configStore types.FileStore, credentialsStore types.SecretFileStore, keyChecker types.KeyChecker) types.LoginService {
+	configService := shared.NewProjectConfigService(sharedrepositories.NewProjectConfigRepository(configStore), testutil.DiscardLogger(), testutil.FixedClock())
+	credentialsRepository := sharedrepositories.NewCredentialsRepository(credentialsStore)
+	frameworkFinder := testutil.ConfigAndCredentialsFinder{Config: configService, Credentials: credentialsRepository}
+	return shared.NewLoginService(credentialsRepository, keyChecker, configService, frameworkFinder, nil, testutil.DiscardLogger())
 }
 
 func TestLoginWithAnAcceptedKeySavesItAndReturnsTheCredentials(t *testing.T) {
@@ -253,12 +271,14 @@ func TestLoginWithAnUnknownFrameworkNeverCallsOpenRouter(t *testing.T) {
 
 func TestSavedFrameworkFallsBackToTypeScript(t *testing.T) {
 	testCases := []struct {
-		name        string
-		credentials *sharedmodels.Credentials
+		name              string
+		credentials       *sharedmodels.Credentials
+		expectedFramework string
 	}{
-		{name: "not logged in", credentials: nil},
-		{name: "file saved before the framework was asked", credentials: &sharedmodels.Credentials{SchemaVersion: 1, OpenRouterAPIKey: testutil.TestOpenRouterAPIKey}},
-		{name: "hand-edited unknown framework", credentials: &sharedmodels.Credentials{SchemaVersion: 1, OpenRouterAPIKey: testutil.TestOpenRouterAPIKey, Framework: "cobol"}},
+		{name: "not logged in", credentials: nil, expectedFramework: "typescript"},
+		{name: "file saved before the framework was asked", credentials: &sharedmodels.Credentials{SchemaVersion: 1, OpenRouterAPIKey: testutil.TestOpenRouterAPIKey}, expectedFramework: "typescript"},
+		// An unknown name is never replaced by a guess (S01): it is shown as it is, and login and every stage refuse it.
+		{name: "hand-edited unknown framework", credentials: &sharedmodels.Credentials{SchemaVersion: 1, OpenRouterAPIKey: testutil.TestOpenRouterAPIKey, Framework: "cobol"}, expectedFramework: "cobol"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -272,8 +292,8 @@ func TestSavedFrameworkFallsBackToTypeScript(t *testing.T) {
 
 			framework := service.SavedFramework()
 
-			if framework != "typescript" {
-				t.Errorf("expected typescript, got %q", framework)
+			if framework != testCase.expectedFramework {
+				t.Errorf("expected %q, got %q", testCase.expectedFramework, framework)
 			}
 		})
 	}

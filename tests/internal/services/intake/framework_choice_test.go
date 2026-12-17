@@ -11,22 +11,23 @@ import (
 
 func TestFrameworkOfReadsTheAnswerOrDefaultsToTypeScript(t *testing.T) {
 	testCases := []struct {
-		name   string
-		intent *intakemodels.IntentContract
-		want   string
+		name      string
+		intent    *intakemodels.IntentContract
+		want      string
+		wantError bool
 	}{
-		{name: "no intent", intent: nil, want: "typescript"},
+		{name: "no intent", intent: nil, wantError: true},
 		{name: "intent from before the question", intent: &intakemodels.IntentContract{}, want: "typescript"},
 		{name: "blank answer", intent: intentWithFramework("  "), want: "typescript"},
 		{name: "answer is trimmed and lower-cased", intent: intentWithFramework(" CrewAI "), want: "crewai"},
-		{name: "unknown answer is kept for the caller to refuse", intent: intentWithFramework("cobol"), want: "cobol"},
+		{name: "unknown answer is refused", intent: intentWithFramework("cobol"), wantError: true},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			framework := intake.FrameworkOf(testCase.intent)
+			framework, err := intake.FrameworkOf(testCase.intent)
 
-			if framework != testCase.want {
-				t.Errorf("expected %q, got %q", testCase.want, framework)
+			if framework != testCase.want || (err != nil) != testCase.wantError {
+				t.Errorf("expected %q (error %v), got %q, %v", testCase.want, testCase.wantError, framework, err)
 			}
 		})
 	}
@@ -113,8 +114,9 @@ func TestSlotEngineTakesTheSavedFrameworkWhenTheDefaultIsUsed(t *testing.T) {
 
 	_, err = engine.AssumeDefaults(intent, engine.OpenSlots(intent, nil))
 
-	if err != nil || intake.FrameworkOf(intent) != "n8n" {
-		t.Fatalf("err = %v, framework = %q; want n8n", err, intake.FrameworkOf(intent))
+	framework, frameworkErr := intake.FrameworkOf(intent)
+	if err != nil || frameworkErr != nil || framework != "n8n" {
+		t.Fatalf("errors = %v, %v, framework = %q; want n8n", err, frameworkErr, framework)
 	}
 }
 

@@ -568,3 +568,16 @@ func TestToolNamesAndErrorsAreDrawnWithoutEscapeSequences(t *testing.T) {
 		t.Fatalf("printed = %q, want no escape sequences from the model or the server", printed(model))
 	}
 }
+
+// A notice from Forge itself stays in the scrollback, with control characters removed.
+func TestANoticeStaysOnScreen(t *testing.T) {
+	model, _ := newTestScreen(&fakeAgentService{}, &fakeLoginService{savedKey: "k"})
+	model.PendingOutput = nil
+
+	model.Route(types.NoticeMessage{Text: "Framework: crewai (from your login)\x1b[2J"})
+
+	output := printed(model)
+	if !strings.Contains(output, "Framework: crewai (from your login)") || strings.Contains(output, "\x1b[2J") {
+		t.Errorf("printed = %q, want the notice without the escape sequence", output)
+	}
+}

@@ -9,7 +9,7 @@ so a user who restarted intake (to fix a goal, after a refusal, after an interru
 Now every answer is saved in `.forge/answers.json` and reused.
 
 ```
-start_project("every hour, draft a mail …")     asks framework, autonomy, schedule, …  → answers.json
+start_project("every hour, draft a mail …")     asks autonomy, schedule, …  → answers.json
 start_project("every hour, draft a mail … + X")  asks only what has no saved answer
 start_project(goal, forget_answers=["schedule"]) asks schedule again, keeps the rest
 ```
@@ -30,7 +30,7 @@ start_project(goal, forget_answers=["schedule"]) asks schedule again, keeps the 
   "schema_version": 1,
   "answers": [
     {"slot": "schedule", "question": "How often should it run? …", "values": ["every hour"], "answered_at": "2026-12-12T09:00:00Z"},
-    {"slot": "framework", "question": "Which tool should Forge build it with? …", "values": ["typescript"], "assumed": true, "answered_at": "…"},
+    {"slot": "autonomy", "question": "How much may it do alone? …", "values": ["L1"], "assumed": true, "answered_at": "…"},
     {"question": "Which schedule should the contract use?", "values": ["Every hour"], "answered_at": "…"}
   ]
 }
@@ -50,6 +50,8 @@ matched by question text. The user may edit or delete the file; a file that is n
 
 ## Limits
 
+- The framework is not a saved answer: it is fixed in `.forge/config.json` (feature 012). `forget_answers` and
+  `change_answers` with the slot `framework` fail with `framework_is_fixed` (exit 2).
 - Apart from `autonomy` and `irreversible_actions`, a saved answer wins over what a changed goal says (the goal's
   pre-fill only touches open slots). When the user changes their mind, the agent passes the slot in
   `forget_answers`, or the user edits `.forge/answers.json`.

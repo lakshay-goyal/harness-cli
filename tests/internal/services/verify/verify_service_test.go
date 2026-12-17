@@ -1945,3 +1945,15 @@ func verifyLadderRequireSameJSON(t *testing.T, actual *verifymodels.VerifyReport
 		t.Errorf("expected the same report\nactual:   %s\nexpected: %s", actualJSON, expectedJSON)
 	}
 }
+
+// The report carries the target of the signed contract.
+func TestVerifyCopiesTheSignedTargetIntoTheReport(t *testing.T) {
+	fixture := newVerifyLadderServiceFixture(t)
+	fixture.intent.Target = &sharedmodels.ProductTarget{Framework: "crewai", Hosting: sharedmodels.HostingThisComputer}
+
+	outcome, _ := fixture.runWithReport(t, requests.VerifyRequest{})
+
+	if outcome.Report.Target == nil || outcome.Report.Target.Framework != "crewai" {
+		t.Errorf("target = %+v, want the signed crewai target", outcome.Report.Target)
+	}
+}

@@ -74,6 +74,9 @@ type ToolFinishedMessage struct {
 // SubEventMessage carries one progress line from a phase service.
 type SubEventMessage struct{ Line string }
 
+// NoticeMessage carries one line from Forge itself that stays on screen, such as the framework of a stage.
+type NoticeMessage struct{ Text string }
+
 // QuestionMessage carries a question for the screen and its reply channel.
 type QuestionMessage struct {
 	Question sharedmodels.Question
@@ -91,5 +94,7 @@ type LoginFinishedMessage struct {
 	MaskedKey string
 	Model     string
 	Framework string
-	Err       error
+	// WasFrameworkFixed says the framework was fixed before this login, so the screen explains why it was not asked.
+	WasFrameworkFixed bool
+	Err               error
 }

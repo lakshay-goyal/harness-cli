@@ -97,6 +97,7 @@ type UpdateRecord struct {
 	LiveVersion                string                     `json:"live_version"`
 	LiveSpecHash               string                     `json:"live_spec_hash"`
 	DeployTarget               string                     `json:"deploy_target"`
+	LiveFramework              string                     `json:"live_framework,omitempty"` // of deployment.json when the update started; a restore deploys it again
 	CandidateSpecHash          string                     `json:"candidate_spec_hash,omitempty"`
 	CandidateVersion           string                     `json:"candidate_version,omitempty"`
 	Plan                       *designmodels.ReverifyPlan `json:"plan,omitempty"` // S52, after the forge.lock and regression nodes are added

@@ -1,5 +1,7 @@
 package designmodels
 
+import "harness_cli/internal/models/sharedmodels"
+
 // CurrentWorkflowSpecVersion is the only spec.yaml format version this Forge reads.
 const CurrentWorkflowSpecVersion = 1
 
@@ -55,6 +57,7 @@ type WorkflowSpec struct {
 	Version int                         `yaml:"version" json:"version"`
 	ID      string                      `yaml:"id" json:"id"`
 	Intent  string                      `yaml:"intent" json:"intent"`
+	Target  *sharedmodels.ProductTarget `yaml:"target,omitempty" json:"target,omitempty"` // copied from the signed intent by Go
 	Trigger SpecTrigger                 `yaml:"trigger" json:"trigger"`
 	Schemas map[string]JSONSchemaSubset `yaml:"schemas,omitempty" json:"schemas,omitempty"`
 	Secrets []string                    `yaml:"secrets,omitempty" json:"secrets,omitempty"` // env names only (PRD §14)

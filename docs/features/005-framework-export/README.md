@@ -4,9 +4,9 @@
 
 ## What it does
 
-Intake asks first which framework or service the workflow is built with (D1670): `typescript`, `python`, `n8n`,
-`crewai`, `langgraph` or `agent-sdk`. This feature makes that answer drive the build and the deploy. The question's
-default is the framework `forge login` saved (D1696 in feature 007), else `typescript`.
+The first `forge login` asks which framework or service the workflows are built with (D1670): `typescript`, `python`,
+`n8n`, `crewai`, `langgraph` or `agent-sdk`. The answer is fixed for the project (feature 012); intake asks only when
+no framework is saved yet. This feature makes that choice drive the build and the deploy.
 
 Forge still builds, verifies and simulates its own TypeScript project, because every check (L1 tests, the holistic
 judge, the simulated clock) runs on that runtime. After the TypeScript build passes, `forge build` **exports** the
@@ -72,7 +72,7 @@ Export: crewai project in exports/crewai · 31 files · 2 bodies ported · load 
 | `FORGE_PYTHON_COMMAND` | the program that runs Python exports; blank means `python3`. Used as one word, never split. `forge deploy` writes its absolute path into the scheduler entry |
 | load check environment | `python3 main.py --check` gets only `PATH`, `HOME`, `LANG`, `TMPDIR`, `VIRTUAL_ENV`, `PYTHONPATH` (when set) and `PYTHONDONTWRITEBYTECODE=1`, never Forge's API keys: it imports builder-ported code no test has run yet |
 | `connectors.json` | a Python export reads its own `exports/<framework>/connectors.json`, else the project's (deployed runs get `FORGE_PROJECT_DIR`), so one file serves both runtimes |
-| `unknown_framework` (exit 2) | intent.yaml names a framework Forge cannot build (hand edit); run `forge intake` again |
+| `unknown_framework` (exit 2) | `config.json` or `intent.yaml` names a framework Forge does not know (hand edit); the message lists the six names |
 | `python_not_installed` (exit 9) | python cannot be found or started during the export's load check |
 | `python_check_failed` (exit 6) | `python3 main.py --check` failed, timed out or printed a wrong check line |
 | `framework_export_not_found` (exit 3) | `forge deploy` found no `exports/<framework>/main.py` (or `src/main.ts` for agent-sdk); run `forge build` |
