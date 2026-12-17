@@ -95,8 +95,9 @@ type FrameworkChangeService interface {
 	// CheckSpecTarget refuses a spec.yaml whose target is not the target of the signed contract. A missing or broken
 	// spec is not its business: the stage that needs the spec says so.
 	CheckSpecTarget() error
-	// FrameworkToSign returns the framework that signing this draft fixes.
-	FrameworkToSign(intent *intakemodels.IntentContract) (string, error)
+	// FrameworkToSign returns the framework that signing this draft fixes, and whether config.json names it (it comes
+	// from the person's login) or only the contract's own answer does.
+	FrameworkToSign(intent *intakemodels.IntentContract) (framework string, isFromLogin bool, err error)
 	// AnnounceFramework shows which framework the stage that just started works for.
 	AnnounceFramework()
 }

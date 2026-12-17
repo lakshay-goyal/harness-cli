@@ -332,3 +332,15 @@ func TestSignIntentOnASignedContractConfirmsNoFramework(t *testing.T) {
 		t.Errorf("sign requests = %+v, want no confirmed framework and the chat's prompter", intakeService.requests)
 	}
 }
+
+// N2: with no framework in config.json the chat's sign question makes no claim about the login.
+func TestSignIntentMakesNoLoginClaimWithoutAConfigFramework(t *testing.T) {
+	toolbox := newFrameworkCheckToolbox(t, &testutil.FakeFrameworkChangeService{SignFramework: "python", SignNotFromLogin: true})
+	prompter := &refusingPrompter{}
+
+	toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: "sign_intent"}, prompter)
+
+	if len(prompter.questions) != 1 || strings.Contains(prompter.questions[0].Why, "from your login") || !strings.Contains(prompter.questions[0].Why, "Framework: python") {
+		t.Errorf("questions = %+v, want a framework line without the login claim", prompter.questions)
+	}
+}

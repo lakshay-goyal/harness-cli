@@ -88,3 +88,17 @@ func TestPipelineSignRequestNamesTheFrameworkThePersonWasShown(t *testing.T) {
 		t.Errorf("sign requests = %+v, want the confirmed framework python", fixture.intakeService.signRequests)
 	}
 }
+
+// N2: with no framework in config.json the sign question makes no claim about the login.
+func TestPipelineSignQuestionMakesNoLoginClaimWithoutAConfigFramework(t *testing.T) {
+	fixture := newPipelineTestFixture(t)
+	fixture.prompter.signAnswer = []string{sharedmodels.ConfirmAnswerNo}
+	changeService := &testutil.FakeFrameworkChangeService{SignFramework: "python", SignNotFromLogin: true}
+	request := pipelinemodels.PipelineRequest{Mode: pipelinemodels.PipelineModeNew, Goal: "post to X"}
+
+	_, _ = fixture.newServiceWithFrameworkCheck(changeService).RunPipeline(context.Background(), request, fixture.prompter, fixture.sink)
+
+	if len(fixture.prompter.questions) != 1 || strings.Contains(fixture.prompter.questions[0].Why, "from your login") || !strings.HasPrefix(fixture.prompter.questions[0].Why, "Framework: python") {
+		t.Errorf("questions = %+v, want a framework line without the login claim", fixture.prompter.questions)
+	}
+}

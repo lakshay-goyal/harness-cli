@@ -1261,8 +1261,13 @@ func (service *intakeService) writeTargetFromLogin(ctx context.Context, intent *
 // confirmFrameworkAtSigning handles a contract that names another framework than the one chosen (D89): a yes the
 // person just gave to this framework counts, else the person is asked once; without a person signing is refused, naming both.
 func (service *intakeService) confirmFrameworkAtSigning(ctx context.Context, intent *intakemodels.IntentContract, chosenFramework string, isSaved bool, request requests.SignIntentRequest) error {
-	contractFramework := contractOwnFramework(intent)
-	if contractFramework == "" || contractFramework == chosenFramework || request.ConfirmedFramework == chosenFramework {
+	chosenIsConfirmed := request.ConfirmedFramework == chosenFramework
+	otherFramework, otherSubject := contractOwnFramework(intent), signingSubjectContract
+	if otherFramework == "" || otherFramework == chosenFramework {
+		// A person said yes to another framework than the one signed now: the config changed while the question was open.
+		otherFramework, otherSubject = request.ConfirmedFramework, signingSubjectShown
+	}
+	if chosenIsConfirmed || otherFramework == "" || otherFramework == chosenFramework {
 		return nil
 	}
 	// The chosen framework comes from config.json, or else from the contract's own answer; the text says which.
@@ -1277,15 +1282,15 @@ func (service *intakeService) confirmFrameworkAtSigning(ctx context.Context, int
 	approved, err := askPersonToConfirm(ctx, prompter, sharedmodels.Question{
 		ID:      FrameworkSigningQuestionID,
 		Kind:    sharedmodels.QuestionKindConfirm,
-		Text:    fmt.Sprintf(frameworkSigningQuestionFormat, contractFramework, chosenFramework, chosenSource),
-		Why:     frameworkSigningQuestionWhy,
+		Text:    fmt.Sprintf(frameworkSigningQuestionFormat, otherFramework, chosenFramework, chosenSource, otherSubject),
+		Why:     fmt.Sprintf(frameworkSigningQuestionWhy, chosenFramework),
 		Default: sharedmodels.ConfirmAnswerNo,
 	})
 	if err != nil {
 		return err
 	}
 	if !approved {
-		return sharederrors.NewErrSigningFrameworkDiffers(contractFramework, chosenFramework, chosenSource)
+		return sharederrors.NewErrSigningFrameworkDiffers(otherFramework, chosenFramework, chosenSource, strings.ToLower(otherSubject))
 	}
 	return nil
 }
