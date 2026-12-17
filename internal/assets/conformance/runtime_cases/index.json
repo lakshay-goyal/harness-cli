@@ -1,9 +1,10 @@
 {
   "schema_version": 1,
-  "count": 59,
+  "count": 63,
   "cases": [
     "approval-file-without-a-hash-is-not-accepted-for-a-send.json",
     "approval-holds-the-payload-the-send-will-use-with-its-hash.json",
+    "approval-refuses-a-later-known-send-input.json",
     "approval-rejected-still-stops-the-run.json",
     "approval-with-a-different-send-payload-is-refused.json",
     "approval-with-an-edited-payload-is-refused-and-nothing-is-sent.json",
@@ -60,6 +61,9 @@
     "trigger-run-date-over-a-spring-clock-change.json",
     "trigger-run-date-over-an-autumn-clock-change.json",
     "trigger-window-after-a-failed-run-ignores-it.json",
-    "trigger-window-after-a-good-run-starts-where-it-ended.json"
+    "trigger-window-after-a-good-run-starts-where-it-ended.json",
+    "trigger-window-cron-crosses-midnight.json",
+    "trigger-window-cron-first-run-across-dst.json",
+    "trigger-window-ignores-a-corrupt-earlier-run.json"
   ]
 }

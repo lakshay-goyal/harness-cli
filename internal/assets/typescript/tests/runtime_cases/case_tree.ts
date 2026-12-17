@@ -11,12 +11,20 @@ import { fileURLToPath } from "node:url";
 
 const typescriptAssets = fileURLToPath(new URL("../../", import.meta.url));
 
-// buildProductTree writes the tree into destination, with the given schemas.
+// buildProductTree writes the tree into destination, with the given schemas. When
+// FORGE_RENDERED_TYPESCRIPT_PRODUCT names a compiled product, its rendered runtime and forge files are used instead
+// of the source assets, so the shared cases run against what forge compile really wrote.
 export function buildProductTree(destination: string, schemas: Record<string, unknown>): void {
   const withoutTests = (source: string): boolean => !source.endsWith(".test.ts");
+  const renderedProduct = process.env.FORGE_RENDERED_TYPESCRIPT_PRODUCT;
   mkdirSync(join(destination, "src"), { recursive: true });
-  cpSync(join(typescriptAssets, "runtime"), join(destination, "src", "runtime"), { recursive: true, filter: withoutTests });
-  cpSync(join(typescriptAssets, "project", "src", "forge"), join(destination, "src", "forge"), { recursive: true, filter: withoutTests });
+  if (renderedProduct !== undefined && renderedProduct !== "") {
+    cpSync(join(renderedProduct, "src", "runtime"), join(destination, "src", "runtime"), { recursive: true, filter: withoutTests });
+    cpSync(join(renderedProduct, "src", "forge"), join(destination, "src", "forge"), { recursive: true, filter: withoutTests });
+  } else {
+    cpSync(join(typescriptAssets, "runtime"), join(destination, "src", "runtime"), { recursive: true, filter: withoutTests });
+    cpSync(join(typescriptAssets, "project", "src", "forge"), join(destination, "src", "forge"), { recursive: true, filter: withoutTests });
+  }
   const schemasText = `export const schemas: Record<string, Record<string, unknown>> = ${JSON.stringify(schemas)};\n`;
   writeFileSync(join(destination, "src", "schemas.ts"), schemasText);
   writeFileSync(join(destination, "package.json"), '{ "type": "module" }\n');

@@ -47,6 +47,7 @@ src/runtime/sim/simulation_runtime.ts
 src/runtime/sim/simulation_types.ts
 src/runtime/sim/transcript.ts
 src/runtime/tracing.ts
+src/runtime/trigger_output.schema.json
 src/runtime/trigger_window.ts
 src/schemas.ts
 src/workflow.ts

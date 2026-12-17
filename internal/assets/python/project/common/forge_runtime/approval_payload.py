@@ -80,8 +80,6 @@ def _require_same_inputs(write_definition, human_id, entry, inputs):
     approved = entry.get("payload") if isinstance(entry.get("payload"), dict) else {}
     for input_name, value in inputs.items():
         long_name = f"{write_definition['id']}.{input_name}"
-        if long_name in (entry.get("not_known_yet") or []):
-            continue
         approved_name = long_name if long_name in approved else input_name
         if approved_name not in approved or canonical_json(approved[approved_name]) != canonical_json(value):
             raise _mismatch_error(write_definition["id"], human_id, f"input {input_name} of node {write_definition['id']} is not what was approved")

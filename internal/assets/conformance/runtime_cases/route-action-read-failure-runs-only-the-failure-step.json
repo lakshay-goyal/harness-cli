@@ -112,7 +112,14 @@
               "\"failed\":\"under_test\""
             ]
           }
-        ]
+        ],
+        "outputs_contain": {
+          "under_test": {
+            "error_code": "connector_error",
+            "failed_node": "under_test"
+          }
+        },
+        "output_hashes_match_files": true
       }
     }
   ]

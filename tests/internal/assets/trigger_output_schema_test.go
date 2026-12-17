@@ -10,6 +10,9 @@ import (
 // triggerOutputSchemaPath is where the published TriggerOutput schema lives, relative to this test's folder.
 const triggerOutputSchemaPath = "../../../internal/assets/schemas/trigger_output.schema.json"
 
+// runtimeTriggerOutputSchemaPath is the copy the generated trigger test reads inside a compiled product.
+const runtimeTriggerOutputSchemaPath = "../../../internal/assets/typescript/runtime/trigger_output.schema.json"
+
 // T2 (slice 14a): the trigger output is a published JSON Schema with exactly the five fields every trigger gives
 // (L0-15 of slice 25 checks specs against it; the generated trigger test compares with it).
 func TestTriggerOutputSchemaIsPublishedWithTheFiveFields(t *testing.T) {
@@ -49,5 +52,21 @@ func TestTriggerOutputSchemaIsPublishedWithTheFiveFields(t *testing.T) {
 	}
 	if schema.Properties["run_date"]["format"] != "date" {
 		t.Errorf("expected run_date to have format date, got %v", schema.Properties["run_date"]["format"])
+	}
+}
+
+// T4 (slice 14a): the runtime copy the generated trigger test validates against must not drift from the published
+// TriggerOutput schema.
+func TestRuntimeTriggerOutputSchemaMatchesThePublishedSchema(t *testing.T) {
+	published, publishedError := os.ReadFile(triggerOutputSchemaPath)
+	runtimeCopy, runtimeError := os.ReadFile(runtimeTriggerOutputSchemaPath)
+	if publishedError != nil {
+		t.Fatalf("cannot read published schema: %v", publishedError)
+	}
+	if runtimeError != nil {
+		t.Fatalf("the generated trigger test needs the runtime copy at %s: %v", runtimeTriggerOutputSchemaPath, runtimeError)
+	}
+	if string(published) != string(runtimeCopy) {
+		t.Fatal("internal/assets/typescript/runtime/trigger_output.schema.json drifted from internal/assets/schemas/trigger_output.schema.json")
 	}
 }

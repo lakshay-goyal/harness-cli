@@ -104,11 +104,15 @@ class WorkflowRun:
             return False
         route_target = failure_route_of(definition, error_code)
         if route_target is not None:
-            self.outputs[node_id] = {
+            error_output = {
                 "error_code": error_code or "workflow_failed",
                 "message": str(result),
                 "failed_node": node_id,
             }
+            saved = save_step_output(self.options.state_directory, self.options.run_id, node_id, error_output)
+            self.output_hashes[node_id] = saved["hash"]
+            self.outputs[node_id] = saved["output"]
+            write_json_file_atomically(self.record_path, dict(self.record, schema_version=1))
             self.active_edges.add((node_id, route_target))
             return True
         return False
