@@ -1465,7 +1465,7 @@ func addAdoptService(application *App, builtRepositories RepositorySet, forgeFil
 		PhaseService: application.PhaseService, SpecService: application.SpecService,
 		SpecRepository: builtRepositories.specRepository, IntentService: application.IntentService,
 		IntentRepository: builtRepositories.intentRepository, VerifyService: application.VerifyService,
-		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
+		FrameworkChangeService: application.FrameworkChangeService, ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, SecretScanner: application.SecretScanner,
 		ProjectFileStore: application.ProjectFileStore, ForgeFileStore: forgeFileStore,
 		N8nNodeTypesJSON: assets.N8nNodeTypesJSON, Logger: application.Logger,

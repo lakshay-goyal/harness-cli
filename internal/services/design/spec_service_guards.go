@@ -380,7 +380,7 @@ func checkSpecNodes(spec *designmodels.WorkflowSpec) []designmodels.SpecValidati
 	problems := []designmodels.SpecValidationProblem{}
 	for index, node := range spec.Nodes {
 		nodePath := fmt.Sprintf("nodes[%d]", index)
-		problems = append(problems, checkNodeID(nodePath, node.ID, repeatedNodeIndexes[index])...)
+		problems = append(problems, checkNodeID(nodePath, node.ID, repeatedNodeIndexes[index], definitions.IsOlderSpec(spec))...)
 		problems = append(problems, checkNodeKindFields(nodePath, node)...)
 		problems = append(problems, checkNodeBindings(nodePath, node.In, knownNodeIDs)...)
 		problems = append(problems, checkNodeOutputSchema(nodePath, node.Out, spec.Schemas)...)
@@ -402,11 +402,12 @@ func nodeIDSet(nodes []designmodels.SpecNode) map[string]bool {
 }
 
 // checkNodeID checks the id shape, its length (files are named after it) and that no earlier node used it (W14).
-func checkNodeID(nodePath string, nodeID string, isRepeated bool) []designmodels.SpecValidationProblem {
+func checkNodeID(nodePath string, nodeID string, isRepeated bool, isOlderSpec bool) []designmodels.SpecValidationProblem {
 	if !NodeIDPattern.MatchString(nodeID) {
 		return []designmodels.SpecValidationProblem{specProblem(nodePath+".id", ruleMessageBadNodeID)}
 	}
-	if len(nodeID) > definitions.MaxNodeIDLength {
+	// The length limit is new in slice 8: for a spec without a target the build check only warns.
+	if len(nodeID) > definitions.MaxNodeIDLength && !isOlderSpec {
 		message := fmt.Sprintf("node id must be at most %d characters", definitions.MaxNodeIDLength)
 		return []designmodels.SpecValidationProblem{specProblem(nodePath+".id", message)}
 	}

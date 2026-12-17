@@ -427,6 +427,20 @@ func TestBuildRefusalOfADesignThatFailedTheCheckIsNotAForgeBug(t *testing.T) {
 	}
 }
 
+// 012 slice 8 review 2, R04: a warning is not a reported refusal. A build that refuses a part the check only warned about
+// is a Forge bug.
+func TestBuildRefusalOfAPartTheCheckOnlyWarnedAboutIsAForgeBug(t *testing.T) {
+	warnings := []designmodels.SpecValidationProblem{{Path: "nodes[2].on_fail", Message: "on_fail must be stop", Warning: true}}
+	refusal := builderrors.NewErrCompileSpecUnsupported("guard", "on_fail", "on_fail must be stop")
+	service := oneCheckServiceWith(t, &oneCheckFakeTarget{name: "n8n", problems: warnings, compileError: refusal})
+
+	checkError := service.CheckTargetCanCompile("n8n", newXPostingCompileSpec(), testutil.NewXPostingIntent())
+
+	if checkError == nil || !strings.Contains(checkError.Error(), "Forge bug") {
+		t.Errorf("expected the Forge bug text, got %v", checkError)
+	}
+}
+
 // 012 slice 8: an on_fail text with no known form is refused by n8n on every kind of node, because n8n would drop the
 // instruction without a word; the forms with a meaning stay accepted.
 func TestN8nCheckSpecRefusesAnOnFailTextItWouldDrop(t *testing.T) {
@@ -589,11 +603,11 @@ func TestNodeIDLengthKeepsGeneratedFileNamesSafe(t *testing.T) {
 			}
 		}
 	}
-	problems := oneCheckSpecService().CheckSpec(oneCheckSpecWithLastID(longestID + "a"))
+	problems := oneCheckSpecService().CheckSpec(oldSpecWithTarget(oneCheckSpecWithLastID(longestID+"a"), intakemodels.FrameworkTypeScript)) // a spec with a target gets the length limit as an error
 	if len(problems) != 1 || problems[0].Path != definitions.NodePath(len(newXPostingCompileSpec().Nodes)-1)+".id" || !strings.Contains(problems[0].Message, "at most 100 characters") {
 		t.Errorf("expected one problem about the length, got %+v", problems)
 	}
-	typeScriptProblems := targets[intakemodels.FrameworkTypeScript].CheckSpec(oneCheckSpecWithLastID(longestID+"a"), testutil.NewXPostingIntent())
+	typeScriptProblems := targets[intakemodels.FrameworkTypeScript].CheckSpec(oldSpecWithTarget(oneCheckSpecWithLastID(longestID+"a"), intakemodels.FrameworkTypeScript), testutil.NewXPostingIntent())
 	if !reflect.DeepEqual(oneCheckPaths(typeScriptProblems), []string{definitions.NodePath(len(newXPostingCompileSpec().Nodes)-1) + ".id"}) {
 		t.Errorf("expected the target to refuse it as well, got %+v", typeScriptProblems)
 	}
