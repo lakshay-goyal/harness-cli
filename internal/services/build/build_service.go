@@ -233,6 +233,11 @@ func newBuildResult(run *buildRun, compileResult buildmodels.CompileResult) buil
 	}
 }
 
+// checkExampleRefresher regenerates one check node's generated examples once the earlier step bodies exist.
+type checkExampleRefresher interface {
+	RefreshCheckExamples(spec *designmodels.WorkflowSpec, out types.FileStore, nodeID string) error
+}
+
 // buildEveryNode builds the nodes in spec order and stops at the first one that does not pass.
 func (service *buildService) buildEveryNode(ctx context.Context, run *buildRun, result *buildmodels.BuildResult) error {
 	for index, node := range run.spec.Nodes {
@@ -250,6 +255,15 @@ func (service *buildService) buildEveryNode(ctx context.Context, run *buildRun, 
 
 // buildOneNode is one node's step: reuse a marked body that still passes, else ask the builder, write and test.
 func (service *buildService) buildOneNode(ctx context.Context, run *buildRun, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord) error {
+	// A check node's examples come from the earlier step bodies, which are built by now.
+	if node.Kind == designmodels.NodeKindCheck {
+		if refresher, ok := service.testGenerationService.(checkExampleRefresher); ok {
+			if err := refresher.RefreshCheckExamples(run.spec, service.projectFileStore, node.ID); err != nil {
+				service.logger.Error("refreshing check examples failed", "node_id", node.ID, "error", err)
+				return err
+			}
+		}
+	}
 	// Templated nodes have no body: only their L1 tests run.
 	if !NodeKindHasBody(node.Kind) {
 		record.Action = buildmodels.NodeBuildTemplated
