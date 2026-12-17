@@ -8,12 +8,12 @@ import (
 	"strings"
 	"testing"
 
-	compiletarget "harness_cli/compile-target"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
 )
@@ -225,7 +225,7 @@ func TestBuildPreparesNoEnvironmentForTypeScript(t *testing.T) {
 
 // Behaviour 1: the Agent SDK is pinned in versions.json and in the export's package.json; both must name one version.
 func TestAgentSDKPinIsTheSameInBothFiles(t *testing.T) {
-	version, err := compiletarget.FrameworkVersionOf("agent-sdk")
+	version, err := shared.FrameworkVersionOf("agent-sdk")
 	if err != nil {
 		t.Fatalf("expected an agent-sdk entry, got %v", err)
 	}
