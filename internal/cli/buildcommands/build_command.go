@@ -113,8 +113,12 @@ func printBuildExportLine(output io.Writer, exportDTO builddtos.BuildExportDTO) 
 	if !exportDTO.Exported || exportDTO.Files == 0 {
 		return
 	}
-	fmt.Fprintf(output, "Export: %s project in %s · %d files · %d bodies ported · %s\n", exportDTO.Framework,
+	line := fmt.Sprintf("Export: %s project in %s · %d files · %d bodies ported · %s", exportDTO.Framework,
 		exportDTO.Directory, exportDTO.Files, len(exportDTO.PortedNodes), buildExportCheckText(exportDTO))
+	if exportDTO.TestStatus != "" {
+		line += " · " + exportDTO.TestStatus
+	}
+	fmt.Fprintln(output, line)
 }
 
 // buildExportCheckText says what is known about the export: it loads and can run, it was only built, or it has no load

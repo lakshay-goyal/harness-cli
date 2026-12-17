@@ -387,3 +387,41 @@ func isFolderBelowRoot(relativeDirectory string) bool {
 	cleanDirectory := path.Clean(relativeDirectory)
 	return cleanDirectory != "." && filepath.IsLocal(filepath.FromSlash(cleanDirectory))
 }
+
+// ListAllFiles returns every file below relativeDirectory, recursively, as root-relative paths in byte order.
+// Temporary files are skipped and missing folders give an empty list.
+func (store *LocalFileStore) ListAllFiles(relativeDirectory string) ([]string, error) {
+	cleanDirectory := path.Clean(relativeDirectory)
+	fullDirectory := store.fullPath(cleanDirectory)
+	folderInfo, err := os.Stat(fullDirectory)
+	if errors.Is(err, fs.ErrNotExist) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !folderInfo.IsDir() {
+		return nil, ErrNotDirectory
+	}
+	files := []string{}
+	walkError := filepath.WalkDir(fullDirectory, func(filePath string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() || IsTemporaryFileName(entry.Name()) {
+			return nil
+		}
+		relativePath, relativeError := filepath.Rel(fullDirectory, filePath)
+		if relativeError != nil {
+			return relativeError
+		}
+		joined := path.Join(cleanDirectory, filepath.ToSlash(relativePath))
+		files = append(files, joined)
+		return nil
+	})
+	if walkError != nil {
+		return nil, walkError
+	}
+	sort.Strings(files)
+	return files, nil
+}
