@@ -99,3 +99,4 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 6 · code review round 1 at 17c32e86: 1 blocker, 3 majors, 13 minors (D115); sent to its agent together with the third validation. No python link was left in ~/.local/bin of this machine
 - 2026-12-17 · coordinator · slice 11 · brief written (D116), in three parts; starts after slice 2a is merged
 - 2026-12-17 · coordinator · slice 14 · brief written, started as 14a in parallel (D117): red tests first
+- 2026-12-17 · coordinator · slice 14a · red tests at 88bfb006: 59 shared cases for both runtimes (50 fail in each, 9 guard cases pass), 12 Go tests; three old expectations changed as the brief demands; open points settled (D118); implementation started
