@@ -45,7 +45,8 @@ func FindUnsupportedParts(spec *designmodels.WorkflowSpec, intent *intakemodels.
 
 // findUnsupportedNodeParts lists what is wrong with one node, in the order buildNodeDefinition checks it.
 func findUnsupportedNodeParts(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, nodePath string, runPositions map[string]int) []types.UnsupportedSpecPart {
-	parts := AppendRefusal(nil, nodePath+".id", checkNodeID(node))
+	parts := AppendRefusal(nil, nodePath+".id", checkNodeIDShape(node))
+	parts = AppendNewRefusal(parts, spec, nodePath+".id", checkNodeIDLength(node))
 	if strings.TrimSpace(node.Uses) != "" {
 		_, _, usesError := parseUses(node)
 		parts = AppendRefusal(parts, nodePath+".uses", usesError)
@@ -145,11 +146,18 @@ func FirstRefusal(parts []types.UnsupportedSpecPart) error {
 	return nil
 }
 
+// onFailIgnoredNote ends the warning about an on_fail text: the older design still builds, and the text does nothing.
+const onFailIgnoredNote = "; the generated project ignores this text"
+
 // ProblemsOf turns the refused parts into spec problems, in the same order and with the same texts.
 func ProblemsOf(parts []types.UnsupportedSpecPart) []designmodels.SpecValidationProblem {
 	problems := []designmodels.SpecValidationProblem{}
 	for _, part := range parts {
-		problems = append(problems, designmodels.SpecValidationProblem{Path: part.Path, Message: part.Refusal.Error(), Warning: part.Warning})
+		message := part.Refusal.Error()
+		if part.Warning && strings.HasSuffix(part.Path, "."+onFailField) {
+			message += onFailIgnoredNote
+		}
+		problems = append(problems, designmodels.SpecValidationProblem{Path: part.Path, Message: message, Warning: part.Warning})
 	}
 	return problems
 }

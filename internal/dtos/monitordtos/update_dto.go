@@ -18,6 +18,7 @@ type UpdateResultDTO struct {
 	Cause              string               `json:"cause"`
 	Reasons            []string             `json:"reasons"`
 	SchemaNote         string               `json:"schema_note,omitempty"` // which schema names Forge corrected
+	Warnings           []string             `json:"warnings,omitempty"`    // lint warnings of the proposal
 }
 
 // ShadowComparisonDTO is the result of the update's shadow run; nil when no shadow ran.

@@ -23,6 +23,7 @@ import (
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 	"harness_cli/internal/validators"
 )
@@ -259,20 +260,25 @@ func checkUpdateProposal(result types.AgentRunResult, liveSpecID string, specSer
 }
 
 // lintCandidateSpec lints the saved candidate spec.yaml and returns one line per lint error, because the build or
-// the verification would refuse it later, after more paid work. Warnings do not stop an update. The error means the lint could not run.
-func lintCandidateSpec(specLintService types.SpecLintService) ([]string, error) {
+// the verification would refuse it later, after more paid work. Warnings do not stop an update: they come back as lines
+// for the user. The error means the lint could not run.
+func lintCandidateSpec(specLintService types.SpecLintService) ([]string, []string, error) {
 	report, err := specLintService.LintSpec(designmodels.DefaultSpecPath)
 	var lintFailed *designerrors.ErrLintFailed
 	if err != nil && !errors.As(err, &lintFailed) {
-		return nil, err
+		return nil, nil, err
 	}
 	problems := []string{}
+	warnings := []string{}
 	for _, finding := range report.Findings {
 		if finding.Severity == designmodels.LintSeverityError {
 			problems = append(problems, "lint: "+finding.RuleID+" "+finding.Path+": "+finding.Message)
 		}
+		if finding.Severity == designmodels.LintSeverityWarning {
+			warnings = append(warnings, shared.LintWarningLine(finding))
+		}
 	}
-	return problems, nil
+	return problems, warnings, nil
 }
 
 // decodeUpdateProposal decodes the structured output strictly: present, at most 1 MiB, one object, no unknown

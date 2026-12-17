@@ -2,8 +2,10 @@ package build_test
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
+	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -181,4 +183,78 @@ func TestAgentSDKOnFailOfTheAgentStaysAnErrorForAnOldSpec(t *testing.T) {
 	problems := target.CheckSpec(spec, agentSDKJobSearchIntent())
 
 	oldSpecExpectOne(t, problems, "nodes[1].on_fail", false)
+}
+
+// 012 slice 8 review 2, R01: a node id over the length limit is a warning for an older spec, in the build check and in the
+// spec rules, and an error for a new one.
+func TestTooLongNodeIDIsAWarningForAnOldSpecAndAnErrorForANewOne(t *testing.T) {
+	targets := oneCheckAllTargets(t)
+	tooLongID := strings.Repeat("a", definitions.MaxNodeIDLength+1)
+	lastNodePath := definitions.NodePath(len(newXPostingCompileSpec().Nodes)-1) + ".id"
+	for _, isOld := range []bool{true, false} {
+		for _, framework := range []string{
+			intakemodels.FrameworkTypeScript, intakemodels.FrameworkPython, intakemodels.FrameworkCrewAI, intakemodels.FrameworkLangGraph,
+		} {
+			t.Run(fmt.Sprintf("%s/old=%v", framework, isOld), func(t *testing.T) {
+				spec := oneCheckSpecWithLastID(tooLongID)
+				if !isOld {
+					oldSpecWithTarget(spec, framework)
+				}
+
+				problems := targets[framework].CheckSpec(spec, testutil.NewXPostingIntent())
+
+				oldSpecExpectOne(t, problems, lastNodePath, isOld)
+				compileError := oneCheckCompiles(targets[framework], spec)
+				if isOld && compileError != nil {
+					t.Errorf("an older spec must still build, got %v", compileError)
+				}
+				if !isOld && compileError == nil {
+					t.Error("a new spec with a too long node id must be refused by the build")
+				}
+			})
+		}
+		spec := oneCheckSpecWithLastID(tooLongID)
+		if !isOld {
+			oldSpecWithTarget(spec, intakemodels.FrameworkTypeScript)
+		}
+		ruleProblems := oneCheckSpecService().CheckSpec(spec)
+		if isOld && len(ruleProblems) != 0 {
+			t.Errorf("the spec rules must not refuse a too long id of an older spec, got %+v", ruleProblems)
+		}
+		if !isOld && len(ruleProblems) != 1 {
+			t.Errorf("the spec rules must refuse a too long id of a new spec, got %+v", ruleProblems)
+		}
+	}
+}
+
+func TestNodeIDShapeStaysAnErrorForAnOldSpec(t *testing.T) {
+	target := oneCheckAllTargets(t)[intakemodels.FrameworkTypeScript]
+	spec := oneCheckSpecWithLastID("Bad-ID")
+
+	problems := target.CheckSpec(spec, testutil.NewXPostingIntent())
+
+	oldSpecExpectOne(t, problems, definitions.NodePath(len(spec.Nodes)-1)+".id", false)
+}
+
+// 012 slice 8 review 2, R02: the warning about an on_fail text says that the text is ignored, for every target.
+func TestOnFailWarningSaysTheTextIsIgnored(t *testing.T) {
+	targets := oneCheckAllTargets(t)
+	for _, framework := range []string{intakemodels.FrameworkTypeScript, intakemodels.FrameworkPython, intakemodels.FrameworkN8n} {
+		t.Run(framework, func(t *testing.T) {
+			spec := newXPostingCompileSpec()
+			spec.Nodes[1].OnFail = "tell the owner"
+
+			problems := targets[framework].CheckSpec(spec, testutil.NewXPostingIntent())
+
+			if len(problems) != 1 || !problems[0].Warning || !strings.Contains(problems[0].Message, "ignore") {
+				t.Errorf("expected one warning that says the text is ignored, got %+v", problems)
+			}
+		})
+	}
+	agentSpec := newAgentSDKJobSearchSpec()
+	agentSpec.Nodes[0].OnFail = "tell the owner"
+	problems := targets[intakemodels.FrameworkAgentSDK].CheckSpec(agentSpec, agentSDKJobSearchIntent())
+	if len(problems) != 1 || !strings.Contains(problems[0].Message, "ignore") {
+		t.Errorf("agent-sdk: expected one warning that says the text is ignored, got %+v", problems)
+	}
 }

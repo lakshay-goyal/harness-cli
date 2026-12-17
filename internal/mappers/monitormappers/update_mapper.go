@@ -23,6 +23,7 @@ func ToUpdateResultDTO(result monitormodels.UpdateResult) monitordtos.UpdateResu
 		Cause:              result.Cause,
 		Reasons:            result.Reasons,
 		SchemaNote:         result.SchemaNote,
+		Warnings:           result.Warnings,
 	}
 }
 

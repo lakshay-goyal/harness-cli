@@ -198,6 +198,9 @@ func printUpdateCanarySummary(output io.Writer, result monitordtos.UpdateResultD
 	if result.SchemaNote != "" {
 		fmt.Fprintln(output, sharedcommands.StatusPrintableText(result.SchemaNote))
 	}
+	for _, warning := range result.Warnings {
+		fmt.Fprintf(output, "Warning: %s\n", sharedcommands.StatusPrintableText(warning))
+	}
 	fmt.Fprint(output, updateNextLine)
 }
 

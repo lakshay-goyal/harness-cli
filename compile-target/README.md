@@ -47,6 +47,10 @@ and runs tests, and handles framework exports; it calls the compile targets thro
   itself. A name that arrives in a design, an update or an adoption is corrected before lint (`digest` becomes
   `Digest`, `record` becomes `RecordData`), and the user reads one line about it. A picked or signed spec is never changed.
 
+These three refusals are errors only for a spec with a `target`. For an older spec without one they are warnings (D59):
+the build still builds it, as it did before slice 8, and lint, build, verify and update show the text of each warning.
+Everything that was refused before slice 8 stays an error for both kinds of spec.
+
 `forge adopt` also turns the plain text answer of an llm node into an object with the required field `text`, because an
 llm node must answer with an object.
 
