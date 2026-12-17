@@ -18,14 +18,23 @@ type fakeGenerationCostReader struct {
 	ranOutOfTime bool
 	askedCalls   []types.HelperCall
 	waitLimits   []time.Duration
+	duringLookup func() // what happens while the reader waits, or nil
+	contextError error  // whether the context of the last lookup had ended at its end
 }
 
 // ReadGenerationCosts returns the fixed costs.
-func (reader *fakeGenerationCostReader) ReadGenerationCosts(_ context.Context, calls []types.HelperCall, waitLimit time.Duration) types.GenerationCostLookup {
+func (reader *fakeGenerationCostReader) ReadGenerationCosts(ctx context.Context, calls []types.HelperCall, waitLimit time.Duration) types.GenerationCostLookup {
 	reader.askedCalls = append(reader.askedCalls, calls...)
 	reader.waitLimits = append(reader.waitLimits, waitLimit)
+	if reader.duringLookup != nil {
+		reader.duringLookup()
+	}
+	reader.contextError = ctx.Err()
 	return types.GenerationCostLookup{Costs: reader.costs, RanOutOfTime: reader.ranOutOfTime}
 }
+
+// oneQwenHelperCall is one helper call on the cheap test model.
+var oneQwenHelperCall = []types.HelperCall{{GenerationID: "gen-1", Model: "qwen/qwen4-35b-a3b"}}
 
 // helperCost is the recorded cost of one helper call on the cheap test model.
 func helperCost(inputTokens int, webSearches int, costUSD float64) types.ReportedCost {
@@ -133,6 +142,40 @@ func TestPriceReportedUsageIsNeverExactWhenAHelperCostIsMissing(t *testing.T) {
 			requireCostClose(t, "run cost", testCase.expectedRunUSD, priced.CostUSD)
 			if priced.CostSource != testCase.expectedSource || priced.SessionCostSource != testCase.expectedSource {
 				t.Errorf("expected source %q for the run and the session, got %q and %q", testCase.expectedSource, priced.CostSource, priced.SessionCostSource)
+			}
+		})
+	}
+}
+
+// D103 (F05): the sidecar saw a helper call that it could not read. Its cost is not in the sum, so the run is an estimate,
+// also when every other cost is known.
+func TestPriceReportedUsageIsNeverExactWithAHelperCallNobodyCouldRead(t *testing.T) {
+	testCases := []struct {
+		name           string
+		hasUnreadable  bool
+		helperCalls    []types.HelperCall
+		costs          []types.ReportedCost
+		sessionTokens  int
+		expectedRunUSD float64
+		expectedSource string
+	}{
+		{name: "the only helper call", hasUnreadable: true, sessionTokens: 1000000, expectedRunUSD: 0.2, expectedSource: "openrouter_list_price"},
+		{name: "next to a call with a cost", hasUnreadable: true, helperCalls: oneQwenHelperCall, costs: []types.ReportedCost{helperCost(500000, 0, 0.05)},
+			sessionTokens: 1500000, expectedRunUSD: 0.25, expectedSource: "openrouter_list_price"},
+		{name: "every call was readable", helperCalls: oneQwenHelperCall, costs: []types.ReportedCost{helperCost(500000, 0, 0.05)},
+			sessionTokens: 1500000, expectedRunUSD: 0.25, expectedSource: "openrouter_cost"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			usage := types.Usage{SessionModels: []types.SessionModelUsage{qwenTokens(testCase.sessionTokens, 0)}, ReportedCost: qwenReportedCost(1000000, 0, 0.2),
+				HelperCalls: testCase.helperCalls, HasUnreadableHelperCalls: testCase.hasUnreadable}
+			pricer := newWaitingPricer(t, &fakeGenerationCostReader{costs: testCase.costs}, &testutil.RecordingEventSink{})
+
+			priced := pricer.PriceReportedUsage(context.Background(), usage, "")
+
+			requireCostClose(t, "run cost", testCase.expectedRunUSD, priced.CostUSD)
+			if priced.CostSource != testCase.expectedSource || priced.HasUnreadableHelperCalls {
+				t.Errorf("expected source %q and no mark left, got %q and %v", testCase.expectedSource, priced.CostSource, priced.HasUnreadableHelperCalls)
 			}
 		})
 	}
