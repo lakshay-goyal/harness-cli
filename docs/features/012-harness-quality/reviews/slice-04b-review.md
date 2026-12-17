@@ -17,3 +17,6 @@ Known and accepted: `echo yes | forge -p` counts as a person (documented); close
 700 intake states and signing from answers files give the same results as at 8ee2f0d5 (`change_answers` was not covered).
 Mutations: 6 of 7 noticed; the seventh is N3. Passed: gofmt, vet, -race on eight package groups, 51 e2e tests. Not run by the
 reviewer: full e2e, lint, cover, sidecars, runtime, `make verify`.
+
+Re-check of 8e65b8e4 by the coordinator (read the diff, every removed test line looked at): N1, N2, N3 and the nit are closed,
+no new finding. The fixer's checks there: gofmt, vet, unit tests, lint and the framework, login and signing e2e tests passed.
