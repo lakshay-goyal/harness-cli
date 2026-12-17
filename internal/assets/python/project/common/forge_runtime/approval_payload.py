@@ -99,7 +99,7 @@ def normal_successors_of(workflow, node_id):
 
 
 def next_writes_of(workflow, human_id):
-    """External writes reached after a human step without passing another human step or another write."""
+    """External writes reached after a human step without passing another human step."""
     writes = []
     visited = set()
     waiting = list(normal_successors_of(workflow, human_id))
@@ -111,8 +111,7 @@ def next_writes_of(workflow, human_id):
         visited.add(node_id)
         if definition.get("effects") == "external_write":
             writes.append(definition)
-        else:
-            waiting.extend(normal_successors_of(workflow, node_id))
+        waiting.extend(normal_successors_of(workflow, node_id))
     return writes
 
 

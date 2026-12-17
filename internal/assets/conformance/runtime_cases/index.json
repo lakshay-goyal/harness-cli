@@ -1,7 +1,8 @@
 {
   "schema_version": 1,
-  "count": 65,
+  "count": 71,
   "cases": [
+    "approval-covers-two-sequential-writes.json",
     "approval-file-without-a-hash-is-not-accepted-for-a-send.json",
     "approval-holds-the-payload-the-send-will-use-with-its-hash.json",
     "approval-refuses-a-later-known-send-input.json",
@@ -11,6 +12,7 @@
     "log-target-appends-a-line-for-every-failed-run.json",
     "log-target-hides-a-secret-in-the-message.json",
     "log-target-keeps-a-message-with-a-new-line-on-one-line.json",
+    "log-target-replaying-a-failed-run-adds-one-line.json",
     "log-target-two-processes-write-two-whole-lines.json",
     "log-target-writes-one-line.json",
     "normal-binding-absent-field-still-fails.json",
@@ -26,6 +28,7 @@
     "output-shape-human-fails-at-its-source.json",
     "output-shape-llm-fails-at-its-source.json",
     "output-shape-map-fails-at-its-source.json",
+    "output-shape-pattern-format-and-closed-object-fails.json",
     "output-shape-store-fails-at-its-source.json",
     "output-shape-transform-fails-at-its-source.json",
     "output-shape-wait-fails-at-its-source.json",
@@ -56,6 +59,7 @@
     "route-success-never-runs-the-failure-step.json",
     "route-transform-failure-runs-only-the-failure-step.json",
     "route-wait-failure-runs-only-the-failure-step.json",
+    "state-gitignore-keeps-runs-and-logs-out-of-git.json",
     "trigger-bad-time-zone-is-refused.json",
     "trigger-first-run-has-five-fields.json",
     "trigger-resumed-run-keeps-its-first-values.json",
@@ -66,6 +70,8 @@
     "trigger-window-after-a-good-run-starts-where-it-ended.json",
     "trigger-window-cron-crosses-midnight.json",
     "trigger-window-cron-first-run-across-dst.json",
-    "trigger-window-ignores-a-corrupt-earlier-run.json"
+    "trigger-window-ignores-a-corrupt-earlier-run.json",
+    "trigger-window-ny-gap-cron.json",
+    "trigger-window-ny-gap-every.json"
   ]
 }

@@ -5,6 +5,7 @@ between two runs is missed also when a run in between failed or was late.
 """
 
 import datetime
+import math
 import os
 import re
 from zoneinfo import ZoneInfo
@@ -287,21 +288,42 @@ def _day_matches(schedule, day):
 
 
 def _local_to_utc(zone, year, month, day, hour, minute):
-    naive = datetime.datetime(year, month, day, hour, minute)
-    candidates = []
-    for fold in (0, 1):
-        instant = naive.replace(tzinfo=zone, fold=fold).astimezone(datetime.timezone.utc)
+    """Turns a local wall clock time into one instant; a gap time maps to the first instant after the gap."""
+    wall_as_utc = datetime.datetime(year, month, day, hour, minute, tzinfo=datetime.timezone.utc)
+    probe_distance = datetime.timedelta(days=1)
+    offset_before = _zone_offset_at(wall_as_utc - probe_distance, zone)
+    offset_after = _zone_offset_at(wall_as_utc + probe_distance, zone)
+    candidate_offsets = [offset_before] if offset_before == offset_after else [offset_before, offset_after]
+    earliest_match = None
+    for offset in candidate_offsets:
+        instant = wall_as_utc - offset
         local = instant.astimezone(zone)
-        if (local.year, local.month, local.day, local.hour, local.minute) == (year, month, day, hour, minute):
-            candidates.append(instant)
-    if candidates:
-        return min(candidates)
-    # The wall clock time does not exist (a clock change jumped over it): use the first instant after the gap.
-    probe = datetime.datetime(year, month, day, hour, minute, tzinfo=datetime.timezone.utc)
-    start = probe - datetime.timedelta(hours=3)
-    for offset_minutes in range(0, 6 * 60 + 1):
-        instant = start + datetime.timedelta(minutes=offset_minutes)
-        local = instant.astimezone(zone)
-        if datetime.datetime(local.year, local.month, local.day, local.hour, local.minute) >= probe.replace(tzinfo=None):
-            return instant
-    return naive.replace(tzinfo=zone).astimezone(datetime.timezone.utc)
+        if (local.year, local.month, local.day, local.hour, local.minute) != (year, month, day, hour, minute):
+            continue
+        if earliest_match is None or instant < earliest_match:
+            earliest_match = instant
+    if earliest_match is not None:
+        return earliest_match
+    return _first_minute_after_gap(wall_as_utc, offset_before, zone)
+
+
+def _zone_offset_at(instant, zone):
+    offset = instant.astimezone(zone).utcoffset()
+    return offset if offset is not None else datetime.timedelta(0)
+
+
+def _first_minute_after_gap(wall_as_utc, offset_before, zone):
+    """Binary search, one minute at a time, for the first minute whose offset is no longer the old one."""
+    epoch = datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)
+    low_seconds = (wall_as_utc - datetime.timedelta(days=1) - epoch).total_seconds()
+    high_seconds = (wall_as_utc - offset_before - epoch).total_seconds()
+    low_minute = int(math.floor(low_seconds / 60))
+    high_minute = int(math.ceil(high_seconds / 60))
+    while high_minute - low_minute > 1:
+        middle_minute = (low_minute + high_minute) // 2
+        instant = epoch + datetime.timedelta(minutes=middle_minute)
+        if _zone_offset_at(instant, zone) == offset_before:
+            low_minute = middle_minute
+        else:
+            high_minute = middle_minute
+    return epoch + datetime.timedelta(minutes=high_minute)

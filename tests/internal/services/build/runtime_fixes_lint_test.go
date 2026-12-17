@@ -93,6 +93,25 @@ func TestAgentSDKWarnsAboutARouteOnTheAgentStep(t *testing.T) {
 	}
 }
 
+// T10 (D45, D117): a route on the trigger node is not wired in agent-sdk yet either, and gets a warning naming it.
+func TestAgentSDKWarnsAboutARouteOnTheTrigger(t *testing.T) {
+	target := oneCheckAllTargets(t)[intakemodels.FrameworkAgentSDK]
+	spec := oldSpecWithTarget(newAgentSDKJobSearchSpec(), intakemodels.FrameworkAgentSDK)
+	spec.Nodes[0].OnFail = "route(find_jobs)"
+
+	problems := target.CheckSpec(spec, agentSDKJobSearchIntent())
+
+	if len(problems) != 1 {
+		t.Fatalf("expected one warning, got %+v", problems)
+	}
+	if !problems[0].Warning || problems[0].Path != "nodes[0].on_fail" || !strings.Contains(problems[0].Message, `"daily"`) {
+		t.Errorf("expected a warning at nodes[0].on_fail that names the step daily, got %+v", problems[0])
+	}
+	if compileError := oneCheckCompiles(target, spec); compileError != nil {
+		t.Errorf("a warning must not stop the build, got %v", compileError)
+	}
+}
+
 // T10 (D45): the optional marker is in the binding pattern of the compile targets, of design (W21) and of lint (L0-02),
 // and the two copies of the pattern stay equal.
 func TestBindingPatternsKnowTheOptionalMarker(t *testing.T) {
