@@ -22,7 +22,7 @@ const frameworkField = "framework"
 
 // LoginRequest is the input of `forge login`: the user's own OpenRouter API key and, optionally, the OpenRouter
 // model the forge agent uses (blank means sharedmodels.DefaultAgentModel) and the framework Forge builds
-// workflows with by default (blank means typescript).
+// workflows with (blank means typescript). Only the first login of a project uses the framework.
 type LoginRequest struct {
 	APIKey    string
 	Model     string

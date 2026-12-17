@@ -180,8 +180,13 @@ func (observer *printObserver) ToolFinished(_ types.ToolCall, result types.ToolR
 	writeText(observer.output, renderToolResult(sessionStyles{}, result, 120)+"\n")
 }
 
-// forwardEvent prints a progress line of a phase service's own agent.
+// forwardEvent prints a progress line of a phase service's own agent, or a notice from Forge itself.
 func (observer *printObserver) forwardEvent(event types.Event) {
+	if notice := noticeOfEvent(event); notice != "" {
+		observer.endLine()
+		writeText(observer.output, SanitizeScreenText(notice)+"\n")
+		return
+	}
 	line := subEventLine(event)
 	if line != "" {
 		writeText(observer.output, continueIndent+line+"\n")

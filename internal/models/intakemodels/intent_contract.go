@@ -59,23 +59,24 @@ func FrameworkOptions() []string {
 
 // IntentContract is what Forge saves in .forge/intent.yaml: what the user wants automated and how success is measured.
 type IntentContract struct {
-	SchemaVersion       int                  `yaml:"schema_version" json:"schema_version"`
-	Goal                string               `yaml:"goal" json:"goal"`
-	OwnerTimezone       string               `yaml:"owner_timezone" json:"owner_timezone"`
-	Trigger             IntentTrigger        `yaml:"trigger" json:"trigger"`
-	Inputs              []NamedSource        `yaml:"-" json:"inputs,omitempty"`  // written by the repository in one-key form
-	Outputs             []NamedSource        `yaml:"-" json:"outputs,omitempty"` // written by the repository in one-key form
-	Autonomy            AutonomyLevel        `yaml:"autonomy" json:"autonomy"`
-	CanaryRuns          int                  `yaml:"canary_runs,omitempty" json:"canary_runs,omitempty"`
-	IrreversibleActions []IrreversibleAction `yaml:"irreversible_actions,omitempty" json:"irreversible_actions,omitempty"`
-	Constraints         []string             `yaml:"constraints,omitempty" json:"constraints,omitempty"`
-	SuccessCriteria     []SuccessCriterion   `yaml:"success_criteria" json:"success_criteria"`
-	Budget              IntentBudget         `yaml:"budget" json:"budget"`
-	FailurePolicy       FailurePolicy        `yaml:"failure_policy" json:"failure_policy"`
-	Assumptions         []Assumption         `yaml:"assumptions,omitempty" json:"assumptions,omitempty"`
-	RegulatedDomain     string               `yaml:"regulated_domain,omitempty" json:"regulated_domain,omitempty"`
-	RecipeID            string               `yaml:"recipe_id,omitempty" json:"recipe_id,omitempty"`
-	Signature           *IntentSignature     `yaml:"signature,omitempty" json:"signature,omitempty"`
+	SchemaVersion       int                         `yaml:"schema_version" json:"schema_version"`
+	Goal                string                      `yaml:"goal" json:"goal"`
+	Target              *sharedmodels.ProductTarget `yaml:"target,omitempty" json:"target,omitempty"` // nil only in an intent signed before the framework was a field
+	OwnerTimezone       string                      `yaml:"owner_timezone" json:"owner_timezone"`
+	Trigger             IntentTrigger               `yaml:"trigger" json:"trigger"`
+	Inputs              []NamedSource               `yaml:"-" json:"inputs,omitempty"`  // written by the repository in one-key form
+	Outputs             []NamedSource               `yaml:"-" json:"outputs,omitempty"` // written by the repository in one-key form
+	Autonomy            AutonomyLevel               `yaml:"autonomy" json:"autonomy"`
+	CanaryRuns          int                         `yaml:"canary_runs,omitempty" json:"canary_runs,omitempty"`
+	IrreversibleActions []IrreversibleAction        `yaml:"irreversible_actions,omitempty" json:"irreversible_actions,omitempty"`
+	Constraints         []string                    `yaml:"constraints,omitempty" json:"constraints,omitempty"`
+	SuccessCriteria     []SuccessCriterion          `yaml:"success_criteria" json:"success_criteria"`
+	Budget              IntentBudget                `yaml:"budget" json:"budget"`
+	FailurePolicy       FailurePolicy               `yaml:"failure_policy" json:"failure_policy"`
+	Assumptions         []Assumption                `yaml:"assumptions,omitempty" json:"assumptions,omitempty"`
+	RegulatedDomain     string                      `yaml:"regulated_domain,omitempty" json:"regulated_domain,omitempty"`
+	RecipeID            string                      `yaml:"recipe_id,omitempty" json:"recipe_id,omitempty"`
+	Signature           *IntentSignature            `yaml:"signature,omitempty" json:"signature,omitempty"`
 }
 
 // IntentTrigger says what starts a run: a schedule (every or cron), a webhook, polling (every) or the user.

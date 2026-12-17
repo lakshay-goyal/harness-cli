@@ -671,6 +671,8 @@ type designTestHarness struct {
 	clock          func() time.Time
 	randomSource   io.Reader
 	logBuffer      *bytes.Buffer
+	// frameworkChangeService checks the framework; nil skips the check.
+	frameworkChangeService types.FrameworkChangeService
 }
 
 // newDesignTestHarness saves the x-posting intent and claim C7 and builds every fake with its default answers.
@@ -716,25 +718,29 @@ func (harness *designTestHarness) newService() types.DesignService {
 	specService := design.NewSpecService(specRepository, testutil.DiscardLogger())
 	harness.reviewService.specService = specService
 	logger := slog.New(slog.NewJSONHandler(harness.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	if harness.frameworkChangeService == nil {
+		harness.frameworkChangeService = &testutil.FakeFrameworkChangeService{}
+	}
 	return design.NewDesignService(types.DesignServiceDependencies{
-		PhaseService:         harness.phaseService,
-		IntentService:        intake.NewIntentService(intakerepositories.NewIntentRepository(harness.fileStore), testutil.DiscardLogger()),
-		ResearchRepository:   researchrepositories.NewResearchRepository(harness.fileStore),
-		SpecService:          specService,
-		SpecRepository:       specRepository,
-		VariantRepository:    designrepositories.NewVariantRepository(harness.fileStore),
-		ProfileService:       harness.profileService,
-		CoreAdapter:          harness.coreAdapter,
-		EventSink:            harness.eventSink,
-		SpecLintService:      harness.lintService,
-		LintRules:            harness.lintRules,
-		SpecReviewService:    harness.reviewService,
-		CostService:          harness.costService,
-		DesignScoringService: harness.scoringService,
-		WorkingDirectory:     designTestWorkingDirectory,
-		Logger:               logger,
-		Clock:                harness.clock,
-		RandomSource:         harness.randomSource,
+		PhaseService:           harness.phaseService,
+		IntentService:          intake.NewIntentService(intakerepositories.NewIntentRepository(harness.fileStore), testutil.DiscardLogger()),
+		ResearchRepository:     researchrepositories.NewResearchRepository(harness.fileStore),
+		SpecService:            specService,
+		SpecRepository:         specRepository,
+		VariantRepository:      designrepositories.NewVariantRepository(harness.fileStore),
+		ProfileService:         harness.profileService,
+		CoreAdapter:            harness.coreAdapter,
+		EventSink:              harness.eventSink,
+		SpecLintService:        harness.lintService,
+		LintRules:              harness.lintRules,
+		SpecReviewService:      harness.reviewService,
+		CostService:            harness.costService,
+		DesignScoringService:   harness.scoringService,
+		WorkingDirectory:       designTestWorkingDirectory,
+		Logger:                 logger,
+		Clock:                  harness.clock,
+		RandomSource:           harness.randomSource,
+		FrameworkChangeService: harness.frameworkChangeService,
 	})
 }
 

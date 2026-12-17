@@ -10,10 +10,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
-	"harness_cli/internal/services/intake"
 )
 
 // pythonBodyDecodeProblemPrefix starts the problem text of an answer that is not the python_body object.
@@ -31,14 +29,6 @@ var (
 	pythonAsyncPattern            = regexp.MustCompile(`\b(await|async\s+def)\b`)
 	pythonCamelCaseContextPattern = regexp.MustCompile(`\bcontext\.[a-z]+[A-Z]\w*`)
 )
-
-// guardFrameworkIsKnown refuses a framework the framework slot does not offer (a hand-edited intent.yaml).
-func guardFrameworkIsKnown(framework string) error {
-	if intake.IsKnownFramework(framework) {
-		return nil
-	}
-	return builderrors.NewErrUnknownFramework(framework, intake.KnownFrameworks())
-}
 
 // pythonBodyAnswerFields is the answer as decoded. Pointers tell a missing field (or null) from an empty string.
 type pythonBodyAnswerFields struct {

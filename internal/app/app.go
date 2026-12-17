@@ -91,18 +91,25 @@ type App struct {
 	EventLogService      types.EventLogService
 	EventObserver        types.ObservedEventLogService // ADR 0009: the agent's TUI watches every event
 	AgentService         types.AgentService            // ADR 0009: the interactive agent `forge` runs
+	AgentToolbox         types.AgentToolbox            // ADR 0009: the tools the agent calls (tests call them too)
 	AgentModel           string                        // ADR 0009: the model the agent starts with
 	AgentMemoryService   types.MemoryService           // feature 010: the agent's global and project memory
 	AgentReflectOnExit   bool                          // feature 010: reflect on the session when it ends
 	LoginModel           string                        // the model `forge login` saved, or "" (read once, at start)
 	ProfileService       types.ProfileService
 	ToolGateService      types.ToolGateService
-	SecretScanner        types.SecretScanner       // S13
-	SpecLintService      types.SpecLintService     // S12
-	RecipeService        types.RecipeService       // S14
-	ProcessRunner        types.ProcessRunner       // S18
-	CoreAdapter          types.ClosableCoreAdapter // S17; never nil
-	JudgeAdapter         types.JudgeAdapter        // S18; never nil
+	// FrameworkChangeService notices a framework edited in config.json after signing (feature 012, S01).
+	FrameworkChangeService types.FrameworkChangeService
+	// uncheckedPhaseService and updateDeployService never check the framework: `forge update` checks it once before it
+	// touches live, and the version that ran before must always come back (D38).
+	uncheckedPhaseService types.PhaseService
+	updateDeployService   types.RestoringDeployService
+	SecretScanner         types.SecretScanner       // S13
+	SpecLintService       types.SpecLintService     // S12
+	RecipeService         types.RecipeService       // S14
+	ProcessRunner         types.ProcessRunner       // S18
+	CoreAdapter           types.ClosableCoreAdapter // S17; never nil
+	JudgeAdapter          types.JudgeAdapter        // S18; never nil
 	// Wave 3.
 	CostService              types.CostService      // S22
 	SlotEngine               types.SlotEngine       // S25
@@ -224,6 +231,7 @@ func NewApplication(appConfig types.Config, forgeFileStore types.FileStore, proj
 	wrapPhaseServiceToGrowForgeIndex(application, sharedAdapters)
 	addContractServices(application, builtRepositories)
 	addEventLogService(application, builtRepositories)
+	addFrameworkCheck(application, builtRepositories)
 	err = addAgentServices(application, builtRepositories)
 	if err != nil {
 		return nil, err
@@ -283,9 +291,12 @@ func addForgeAgentService(application *App, builtRepositories RepositorySet, for
 		BuildService: application.BuildService, SecretEnvFileService: application.SecretEnvFileService,
 		FixLoopService: application.FixLoopService, SimulationService: application.SimulationService,
 		AcceptanceService: application.AcceptanceService, ReportRenderService: application.ReportRenderService,
+		RunQueryService:    application.RunQueryService,
 		SavedAnswerService: application.SavedAnswerService, ConfigService: application.ConfigService,
 		MemoryService: memoryService, Logger: application.Logger,
+		FrameworkChangeService: application.FrameworkChangeService,
 	}, types.ToolboxSettings{ProjectDirectory: application.AbsoluteProjectDirectory})
+	application.AgentToolbox = toolbox
 	chatClient := openrouteradapters.NewChatClient(agentConfig.APIBaseURL, application.LoginService.SavedOpenRouterAPIKey)
 	application.AgentService = agent.NewAgentService(types.AgentDependencies{
 		ChatClient: chatClient, Tools: toolbox, Logger: application.Logger, Memory: memoryService,
@@ -470,15 +481,18 @@ func addProjectServices(application *App, builtRepositories RepositorySet) error
 	gitRunner := processadapters.NewGitRunner(processadapters.NewProcessRunner())
 	application.ConfigService = shared.NewProjectConfigService(builtRepositories.projectConfigRepository,
 		application.Logger, application.CurrentTime)
+	application.IntentService = intake.NewIntentService(builtRepositories.intentRepository, application.Logger)
+	frameworkFinder := intake.NewFrameworkFinder(application.ConfigService, application.IntentService,
+		builtRepositories.credentialsRepository)
 	application.ProjectService = shared.NewProjectServiceWithConfig(builtRepositories.projectRepository,
 		application.ForgeIndexService, application.ConfigService, gitRunner, projectDirectory, application.Logger, application.CurrentTime)
 	err = addModelPriceCatalog(application)
 	if err != nil {
 		return err
 	}
-	application.LoginService = shared.NewLoginServiceWithConfigAndModelPrices(builtRepositories.credentialsRepository,
-		openrouteradapters.NewKeyChecker(openrouteradapters.APIBaseURL), application.ConfigService,
-		application.ModelPriceCatalog, application.Logger)
+	application.LoginService = shared.NewLoginService(builtRepositories.credentialsRepository,
+		openrouteradapters.NewKeyChecker(config.LoadAgentConfig().APIBaseURL), application.ConfigService,
+		frameworkFinder, application.ModelPriceCatalog, application.Logger)
 	application.PhaseService = shared.NewPhaseService(builtRepositories.projectRepository,
 		builtRepositories.auditRepository, application.Logger, application.CurrentTime)
 	return nil
@@ -544,7 +558,6 @@ func wrapPhaseServiceToGrowForgeIndex(application *App, sharedAdapters *types.Ag
 
 // addContractServices builds the intent and spec services.
 func addContractServices(application *App, builtRepositories RepositorySet) {
-	application.IntentService = intake.NewIntentService(builtRepositories.intentRepository, application.Logger)
 	application.SpecService = design.NewSpecService(builtRepositories.specRepository, application.Logger)
 	application.SecretEnvFileService = build.NewSecretEnvFileService(application.SpecService,
 		buildrepositories.NewSecretEnvFileRepository(storage.AsSecretFileStore(application.ProjectFileStore)),
@@ -559,6 +572,18 @@ func addEventLogService(application *App, builtRepositories RepositorySet) {
 	// Every later service writes through the observed log, so the agent's TUI can show their progress (ADR 0009).
 	application.EventObserver = shared.NewObservedEventLogService(eventLogService, scannerEventRedactor{scanner: application.SecretScanner})
 	application.EventLogService = application.EventObserver
+}
+
+// addFrameworkCheck makes every stage start compare the framework in config.json with the signed contract. It runs
+// before the stage services are built, so they all read the checked PhaseService.
+func addFrameworkCheck(application *App, builtRepositories RepositorySet) {
+	application.FrameworkChangeService = intake.NewFrameworkChangeService(types.IntakeDependencies{
+		PhaseService: application.PhaseService, IntentService: application.IntentService,
+		IntentRepository: builtRepositories.intentRepository, EventSink: application.EventLogService,
+		Config: application.ConfigService, SpecRepository: builtRepositories.specRepository,
+	}, application.Logger, application.CurrentTime)
+	application.uncheckedPhaseService = application.PhaseService
+	application.PhaseService = intake.NewFrameworkCheckedPhaseService(application.PhaseService, application.FrameworkChangeService)
 }
 
 // addAgentServices builds the profile service and the tool-call gate.
@@ -967,6 +992,7 @@ func newGapDependencies(application *App, builtRepositories RepositorySet) types
 		PhaseService: application.PhaseService, IntentService: application.IntentService,
 		ResearchRepository: builtRepositories.researchRepository, ProfileService: application.ProfileService,
 		CoreAdapter: application.CoreAdapter, EventSink: application.EventLogService,
+		FrameworkChangeService: application.FrameworkChangeService,
 	}
 }
 
@@ -984,6 +1010,7 @@ func newDesignDependencies(application *App, builtRepositories RepositorySet,
 		SpecReviewService: application.SpecReviewService, CostService: application.CostService,
 		DesignScoringService: application.DesignScoringService, WorkingDirectory: application.AbsoluteProjectDirectory,
 		Logger: application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,
+		FrameworkChangeService: application.FrameworkChangeService,
 	}
 }
 
@@ -1075,7 +1102,7 @@ func addAcceptanceAndReport(application *App, builtRepositories RepositorySet, f
 		builtRepositories.forgeReportRepository,
 		simulate.NewSecretHidingReader(builtRepositories.simulationRepository, application.SecretEnvFileService),
 		builtRepositories.acceptanceRepository,
-		application.SecretScanner, application.Logger, application.CurrentTime)
+		application.SecretScanner, application.FrameworkChangeService, application.Logger, application.CurrentTime)
 	application.ReportRenderService = monitor.NewReportRenderServiceWithDiagram(builtRepositories.forgeReportRepository,
 		builtRepositories.projectReportRepository, forgeFileStore, application.ProjectFileStore,
 		application.SecretScanner, application.Logger, application.SpecService, application.SpecDiagramService)
@@ -1094,10 +1121,11 @@ func addDeployServices(application *App, builtRepositories RepositorySet, forgeF
 		application.SecretScanner, application.CostService, application.Logger)
 	deployConfig, err := config.LoadDeployConfig()
 	if err != nil {
-		application.DeployService = UnavailableDeployService{Reason: err} // fail on first use, not at start-up
-		return nil                                                        //nolint:nilerr // a bad deploy setting must not stop start-up: the stand-in reports it on first use
+		unavailableService := UnavailableDeployService{Reason: err} // fail on first use, not at start-up
+		application.DeployService, application.updateDeployService = unavailableService, unavailableService
+		return nil //nolint:nilerr // a bad deploy setting must not stop start-up: the stand-in reports it on first use
 	}
-	application.DeployService = deploy.NewDeployService(types.DeployDependencies{
+	dependencies := types.DeployDependencies{
 		PhaseService: application.PhaseService, IntentService: application.IntentService,
 		SpecService: application.SpecService, ApprovalService: application.ApprovalService,
 		DeploymentRepository: builtRepositories.deploymentRepository, RunRepository: builtRepositories.runRepository,
@@ -1108,8 +1136,14 @@ func addDeployServices(application *App, builtRepositories RepositorySet, forgeF
 		RunLock:          deployadapters.NewFileRunLock(filepath.Join(forgeDirectory, "deploy", "run.lock")),
 		ProjectFileStore: application.ProjectFileStore, SecretScanner: application.SecretScanner,
 		LoginService: application.LoginService, SecretEnvFileService: application.SecretEnvFileService,
-		Logger: application.Logger, CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
-	}, NewDeploySettings(deployConfig, application.NodeConfig, application.PythonConfig, forgeDirectory, projectDirectory))
+		FrameworkChangeService: application.FrameworkChangeService,
+		Logger:                 application.Logger, CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
+	}
+	settings := NewDeploySettings(deployConfig, application.NodeConfig, application.PythonConfig, forgeDirectory, projectDirectory)
+	application.DeployService = deploy.NewDeployService(dependencies, settings)
+	dependencies.PhaseService = application.uncheckedPhaseService
+	dependencies.FrameworkChangeService = intake.NewUncheckedFrameworkService()
+	application.updateDeployService = deploy.NewDeployService(dependencies, settings)
 	return nil
 }
 
@@ -1143,6 +1177,12 @@ type UnavailableDeployService struct {
 
 // Deploy returns the settings error.
 func (service UnavailableDeployService) Deploy(ctx context.Context, target string) (*deploymodels.Deployment, error) {
+	return nil, service.Reason
+}
+
+// RestoreDeployment returns the settings error.
+func (service UnavailableDeployService) RestoreDeployment(ctx context.Context, target string,
+	framework string) (*deploymodels.Deployment, error) {
 	return nil, service.Reason
 }
 
@@ -1226,10 +1266,11 @@ func newVerifyDependencies(application *App, builtRepositories RepositorySet,
 		EvalRepository: builtRepositories.evalRepository, EventRepository: builtRepositories.eventRepository,
 		EdgeTestService: application.EdgeTestService, SimulationService: application.SimulationService,
 		HolisticJudgeService: application.HolisticJudgeService, TraceabilityService: application.TraceabilityService,
-		ReportRepository: builtRepositories.forgeReportRepository,
-		HTMLWriter:       ReportPageWriter{RenderService: application.ReportRenderService},
-		AgentEvalRunner:  agentEvalRunner, // nil when the sidecar settings are bad
-		Clock:            application.CurrentTime, Logger: application.Logger,
+		ReportRepository:       builtRepositories.forgeReportRepository,
+		HTMLWriter:             ReportPageWriter{RenderService: application.ReportRenderService},
+		AgentEvalRunner:        agentEvalRunner, // nil when the sidecar settings are bad
+		FrameworkChangeService: application.FrameworkChangeService,
+		Clock:                  application.CurrentTime, Logger: application.Logger,
 	}
 }
 
@@ -1528,8 +1569,9 @@ func NewUpdateDependencies(application *App, builtRepositories RepositorySet,
 	forgeFileStore types.FileStore) types.UpdateDependencies {
 	return types.UpdateDependencies{
 		PhaseService: application.PhaseService, SpecService: application.SpecService,
-		DeploymentRepository: builtRepositories.deploymentRepository, DeployService: application.DeployService,
-		VersionService: application.VersionService, VersionRepository: builtRepositories.versionRepository,
+		DeploymentRepository: builtRepositories.deploymentRepository, DeployService: application.updateDeployService,
+		FrameworkChangeService: application.FrameworkChangeService,
+		VersionService:         application.VersionService, VersionRepository: builtRepositories.versionRepository,
 		SpecDiffService: application.SpecDiffService, MonitorService: application.MonitorService,
 		RegressionFixtureRepository: builtRepositories.regressionFixtureRepository,
 		LockRepository:              builtRepositories.lockRepository,
@@ -1630,8 +1672,9 @@ func newPipelineDependencies(application *App, builtRepositories RepositorySet) 
 		DesignService: application.DesignService, BuildService: application.BuildService,
 		FixLoopService: application.FixLoopService, SimulationService: application.SimulationService,
 		AcceptanceService: application.AcceptanceService, EventLog: application.EventLogService,
-		SecretEnvFileService: application.SecretEnvFileService,
-		Logger:               application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,
+		SecretEnvFileService:   application.SecretEnvFileService,
+		FrameworkChangeService: application.FrameworkChangeService,
+		Logger:                 application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,
 	}
 }
 

@@ -150,6 +150,14 @@ type DeployService interface {
 	DecideRun(ctx context.Context, decision deploymodels.ApprovalDecision) (deploymodels.RunOutcome, error)
 }
 
+// RestoringDeployService can also put back the version that ran before an update.
+type RestoringDeployService interface {
+	DeployService
+	// RestoreDeployment deploys like Deploy, but always starts the given framework: the one saved in the deployment
+	// record of the version that ran before. A blank framework means the record is not known; then the spec decides.
+	RestoreDeployment(ctx context.Context, target string, framework string) (*deploymodels.Deployment, error)
+}
+
 // DeployDependencies are the services, repositories and adapters the deploy service uses.
 type DeployDependencies struct {
 	PhaseService         PhaseService
@@ -169,9 +177,12 @@ type DeployDependencies struct {
 	// SecretEnvFileService adds the filled .env values to a live run's environment (feature 006). nil: the run sees
 	// Forge's own environment only.
 	SecretEnvFileService SecretEnvFileService
-	Logger               *slog.Logger
-	CurrentTime          func() time.Time
-	RandomSource         io.Reader // crypto/rand.Reader in production; run ids use NewLiveRunID
+	// FrameworkChangeService refuses a deploy or a run when config.json names another framework than the signed
+	// contract; required: nil makes every use an error.
+	FrameworkChangeService FrameworkChangeService
+	Logger                 *slog.Logger
+	CurrentTime            func() time.Time
+	RandomSource           io.Reader // crypto/rand.Reader in production; run ids use NewLiveRunID
 }
 
 // DeploySettings are the absolute folders and programs deploy writes into the scheduler entry.

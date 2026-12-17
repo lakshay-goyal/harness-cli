@@ -158,6 +158,8 @@ func (fixture *pipelineTestFixture) dependencies() types.PipelineDependencies {
 		Logger:               slog.New(slog.NewTextHandler(fixture.logOutput, nil)),
 		Clock:                testutil.FixedClock(),
 		RandomSource:         fixture.randomSource,
+		// A fake that agrees; pipeline_framework_test.go swaps in one that does not.
+		FrameworkChangeService: &testutil.FakeFrameworkChangeService{SignFramework: "typescript"},
 	}
 }
 

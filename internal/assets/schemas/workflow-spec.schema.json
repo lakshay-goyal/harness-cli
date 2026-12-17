@@ -10,6 +10,7 @@
     "version": { "const": 1 },
     "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "maxLength": 60 },
     "intent": { "type": "string", "minLength": 1 },
+    "target": { "$ref": "#/$defs/productTarget" },
     "trigger": { "$ref": "#/$defs/trigger" },
     "nodes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/node" } },
     "edges": {
@@ -34,6 +35,17 @@
     }
   },
   "$defs": {
+    "productTarget": {
+      "description": "What Forge hands over. Forge copies it from the signed contract; leave it out.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["framework"],
+      "properties": {
+        "framework": { "enum": ["typescript", "n8n", "agent-sdk", "python", "crewai", "langgraph"] },
+        "version": { "type": "string" },
+        "hosting": { "enum": ["this_computer", "n8n_self_hosted", "n8n_cloud"] }
+      }
+    },
     "identifier": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
     "nodeId": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
     "nonBlankString": { "type": "string", "pattern": "\\S" },

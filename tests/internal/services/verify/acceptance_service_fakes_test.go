@@ -189,6 +189,8 @@ type acceptanceSetup struct {
 	prompter    *acceptanceScriptedPrompter
 	logBuffer   *bytes.Buffer
 	service     types.AcceptanceService
+	// frameworkChangeService checks the framework of a resumed acceptance; nil means a fake that always passes.
+	frameworkChangeService types.FrameworkChangeService
 }
 
 // newAcceptanceSetup builds the service on a memory store holding the default run (acceptanceDefaultOutputs).
@@ -212,12 +214,16 @@ func newAcceptanceSetup(t *testing.T) *acceptanceSetup {
 // rebuildService builds the service again, after a test changed a collaborator.
 func (setup *acceptanceSetup) rebuildService() {
 	logger := slog.New(slog.NewTextHandler(setup.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	if setup.frameworkChangeService == nil {
+		setup.frameworkChangeService = &testutil.FakeFrameworkChangeService{}
+	}
 	setup.service = verify.NewAcceptanceService(
 		setup.phase,
 		setup.reports,
 		simulaterepositories.NewSimulationOutputReader(setup.readerStore),
 		verifyrepositories.NewAcceptanceRepository(setup.labelStore),
 		acceptanceFakeScanner{},
+		setup.frameworkChangeService,
 		logger,
 		testutil.FixedClock(),
 	)
