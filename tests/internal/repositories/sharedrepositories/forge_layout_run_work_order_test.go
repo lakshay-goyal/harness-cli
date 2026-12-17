@@ -55,3 +55,31 @@ func TestMigrationThenNewRunReadsNewRunClaimsNotOldFile(t *testing.T) {
 		t.Error("expected missing variant spec error, not old fallback")
 	}
 }
+
+// N-1: ListRunIDs merges the index with unindexed run folders, so readers and cleanup still see them.
+func TestListRunIDsIncludesUnindexedRunFolders(t *testing.T) {
+	store := storage.NewMemoryFileStore()
+	indexed := "run-20261128T090000-aaaaaa"
+	unindexed := "run-20261128T100000-bbbbbb"
+	if err := sharedrepositories.RegisterRunID(store, indexed); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.WriteFile(sharedrepositories.RunFilePath(unindexed, "events.jsonl"), []byte{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.WriteFile(sharedrepositories.RunWorkPath(unindexed, "research/claims.jsonl"), []byte(`{"id":"C-NEW"}`+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	runIDs, err := sharedrepositories.ListRunIDs(store)
+	if err != nil || len(runIDs) != 2 || runIDs[0] != indexed || runIDs[1] != unindexed {
+		t.Fatalf("ListRunIDs = %v (%v), want [%s %s]", runIDs, err, indexed, unindexed)
+	}
+	events, err := sharedrepositories.NewEventRepository(store).ListEvents()
+	if err != nil || len(events) != 0 {
+		t.Fatalf("ListEvents = %v (%v), want no error for the unindexed run log", events, err)
+	}
+	data, readPath, err := sharedrepositories.ReadRunWorkFile(store, "run-20261128T110000-cccccc", "research/claims.jsonl", "research/claims.jsonl")
+	if err != nil || string(data) != `{"id":"C-NEW"}`+"\n" || readPath != sharedrepositories.RunWorkPath(unindexed, "research/claims.jsonl") {
+		t.Fatalf("ReadRunWorkFile = %q from %q (%v), want the unindexed run work", data, readPath, err)
+	}
+}

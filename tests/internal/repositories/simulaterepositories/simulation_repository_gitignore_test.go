@@ -6,6 +6,7 @@ import (
 
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -30,11 +31,20 @@ func TestSimulationRepositoryKeepsSimAndRunsOutOfGit(t *testing.T) {
 	if _, err := repository.SaveFaultPlan(run.RunID, verifymodels.FaultPlan{SchemaVersion: 1, Faults: []verifymodels.FaultRule{}}); err != nil {
 		t.Fatalf("SaveFaultPlan: %v", err)
 	}
+	if err := sharedrepositories.NewRunSummaryRepository(store).SaveRunSummary(&sharedmodels.RunSummary{
+		SchemaVersion: sharedmodels.CurrentRunSummarySchemaVersion, RunID: run.RunID, Result: sharedmodels.RunResultReady,
+		Tokens: sharedmodels.RunTokenCounts{}, Proof: sharedmodels.RunProofCounts{},
+	}); err != nil {
+		t.Fatalf("SaveRunSummary: %v", err)
+	}
 	gitignore, err := store.ReadFile(".gitignore")
 	if err != nil {
 		t.Fatalf("expected .forge/.gitignore: %v", err)
 	}
 	if !strings.Contains(string(gitignore), "sim/\n") {
 		t.Errorf(".gitignore = %q, want the sim/ line", gitignore)
+	}
+	if !strings.Contains(string(gitignore), "runs/\n") {
+		t.Errorf(".gitignore = %q, want the runs/ line added by SaveRunSummary", gitignore)
 	}
 }

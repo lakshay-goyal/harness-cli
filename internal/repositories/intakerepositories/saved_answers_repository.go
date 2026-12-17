@@ -48,27 +48,36 @@ func (repository *savedAnswersRepository) SaveSavedAnswers(answers *intakemodels
 	return repository.fileStore.WriteFile(configFileName, append(data, '\n'))
 }
 
-// FindSavedAnswers reads config.json first, then the old answers.json, and returns every answer once.
+// FindSavedAnswers reads config.json first, then the old answers.json, and returns every answer once. When
+// config.json holds an answers list, it is authoritative, so a forgotten slot never comes back from answers.json.
 func (repository *savedAnswersRepository) FindSavedAnswers() (*intakemodels.SavedAnswers, error) {
 	answers := &intakemodels.SavedAnswers{SchemaVersion: intakemodels.CurrentSavedAnswersSchemaVersion, Answers: []intakemodels.SavedAnswer{}}
-	foundAny := false
-	oldData, oldErr := repository.fileStore.ReadFile(savedAnswersFileName)
-	if oldErr == nil {
-		var oldAnswers intakemodels.SavedAnswers
-		if err := json.Unmarshal(oldData, &oldAnswers); err != nil {
-			return nil, err
+	config, configErr := repository.readConfig()
+	if configErr != nil && !errors.Is(configErr, fs.ErrNotExist) {
+		return nil, configErr
+	}
+	configHasAnswersList := configErr == nil && config.Answers != nil
+	foundAny := configErr == nil
+	if !configHasAnswersList {
+		oldData, oldErr := repository.fileStore.ReadFile(savedAnswersFileName)
+		if oldErr == nil {
+			var oldAnswers intakemodels.SavedAnswers
+			if err := json.Unmarshal(oldData, &oldAnswers); err != nil {
+				return nil, err
+			}
+			answers = &oldAnswers
+			if answers.Answers == nil {
+				answers.Answers = []intakemodels.SavedAnswer{}
+			}
+			foundAny = true
+		} else if !errors.Is(oldErr, fs.ErrNotExist) {
+			return nil, oldErr
 		}
-		answers = &oldAnswers
-		if answers.Answers == nil {
+	}
+	if configErr == nil {
+		if configHasAnswersList {
 			answers.Answers = []intakemodels.SavedAnswer{}
 		}
-		foundAny = true
-	} else if !errors.Is(oldErr, fs.ErrNotExist) {
-		return nil, oldErr
-	}
-	config, configErr := repository.readConfig()
-	if configErr == nil {
-		foundAny = true
 		for _, answer := range config.Answers {
 			replacement := intakemodels.SavedAnswer{
 				Slot: answer.Slot, Goal: answer.Goal, Question: answer.Question,
@@ -77,8 +86,6 @@ func (repository *savedAnswersRepository) FindSavedAnswers() (*intakemodels.Save
 			answers.Answers = withoutMatchingSavedAnswer(answers.Answers, replacement)
 			answers.Answers = append(answers.Answers, replacement)
 		}
-	} else if !errors.Is(configErr, fs.ErrNotExist) {
-		return nil, configErr
 	}
 	if !foundAny {
 		return nil, fs.ErrNotExist

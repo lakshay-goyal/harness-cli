@@ -95,24 +95,43 @@ func RegisterRunID(fileStore types.FileStore, runID string) error {
 			return nil
 		}
 	}
+	line := runID + "\n"
 	content := string(existing)
 	if content != "" && !strings.HasSuffix(content, "\n") {
 		content += "\n"
+		line = "\n" + line
 	}
-	return fileStore.WriteFile(indexPath, []byte(content+runID+"\n"))
+	if err := fileStore.WriteFile(indexPath, []byte(content+runID+"\n")); err != nil {
+		return fileStore.AppendFile(indexPath, []byte(line))
+	}
+	return nil
 }
 
-// ListRunIDs returns the run ids under runs/ in recorded order (oldest first). When runs/index.jsonl exists it is
-// the source and no folder is walked; without it the store is listed and the ids are sorted.
+// ListRunIDs returns the run ids under runs/: recorded in runs/index.jsonl order first, then any unindexed run
+// folders found directly in runs/ (sorted). It never walks the files inside a run folder.
 func ListRunIDs(fileStore types.FileStore) ([]string, error) {
-	runIDs, exists, err := readRunIndex(fileStore)
+	indexedRunIDs, _, err := readRunIndex(fileStore)
 	if err != nil {
 		return nil, err
 	}
-	if exists {
-		return runIDs, nil
+	folderRunIDs, err := listRunFolders(fileStore, RunsDirectory)
+	if err != nil {
+		return nil, err
 	}
-	return listRunFolders(fileStore, RunsDirectory)
+	seen := map[string]bool{}
+	runIDs := make([]string, 0, len(indexedRunIDs)+len(folderRunIDs))
+	for _, runID := range indexedRunIDs {
+		seen[runID] = true
+		runIDs = append(runIDs, runID)
+	}
+	for _, runID := range folderRunIDs {
+		if seen[runID] {
+			continue
+		}
+		seen[runID] = true
+		runIDs = append(runIDs, runID)
+	}
+	return runIDs, nil
 }
 
 // listRunFolders returns the run folder names directly inside runs/, sorted, without walking their files.

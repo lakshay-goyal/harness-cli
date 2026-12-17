@@ -151,13 +151,13 @@ func (service *traceabilityService) loadGapList() (*researchmodels.GapList, bool
 	if errors.Is(err, fs.ErrNotExist) {
 		return &researchmodels.GapList{Gaps: []researchmodels.Gap{}}, false, nil
 	}
-	service.logger.Error("loading research gaps failed", "file", researchrepositories.ResearchGapsFile, "error", err)
+	service.logger.Error("loading research gaps failed", "file", researchrepositories.GapsLocation(service.researchRepository), "error", err)
 	var corruptError *researcherrors.ErrResearchFileCorrupt
 	var unsupportedError *researcherrors.ErrUnsupportedResearchVersion
 	if errors.As(err, &corruptError) || errors.As(err, &unsupportedError) {
 		return nil, false, err
 	}
-	return nil, false, researcherrors.NewErrLoadingResearch(researchrepositories.ResearchGapsFile, err)
+	return nil, false, researcherrors.NewErrLoadingResearch(researchrepositories.GapsLocation(service.researchRepository), err)
 }
 
 // buildTracedCriteria builds one traced criterion per intent success criterion, in intent order, with no evidence.

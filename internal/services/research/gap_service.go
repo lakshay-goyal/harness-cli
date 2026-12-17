@@ -252,7 +252,7 @@ func (service *gapService) findSavedGaps() (*researchmodels.GapList, bool, error
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, service.logGapFailure("loading gaps.json failed", researcherrors.NewErrLoadingResearch(researchrepositories.ResearchGapsFile, err))
+		return nil, false, service.logGapFailure("loading gaps.json failed", researcherrors.NewErrLoadingResearch(researchrepositories.GapsLocation(service.dependencies.ResearchRepository), err))
 	}
 	return gapList, true, nil
 }
@@ -279,10 +279,10 @@ func (service *gapService) findGapsForSignedTarget() (*researchmodels.GapList, b
 func (service *gapService) loadGapReference() (*researchmodels.ReferenceWorkflow, error) {
 	reference, err := service.dependencies.ResearchRepository.FindReference()
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, service.logGapFailure("reference.json is missing", researcherrors.NewErrResearchArtifactNotFound(researchrepositories.ResearchReferenceFile))
+		return nil, service.logGapFailure("reference.json is missing", researcherrors.NewErrResearchArtifactNotFound(researchrepositories.ReferenceLocation(service.dependencies.ResearchRepository)))
 	}
 	if err != nil {
-		return nil, service.logGapFailure("loading reference.json failed", researcherrors.NewErrLoadingResearch(researchrepositories.ResearchReferenceFile, err))
+		return nil, service.logGapFailure("loading reference.json failed", researcherrors.NewErrLoadingResearch(researchrepositories.ReferenceLocation(service.dependencies.ResearchRepository), err))
 	}
 	return reference, nil
 }
@@ -291,7 +291,7 @@ func (service *gapService) loadGapReference() (*researchmodels.ReferenceWorkflow
 func (service *gapService) loadGapClaims() ([]researchmodels.Claim, error) {
 	claims, err := service.dependencies.ResearchRepository.FindClaims()
 	if err != nil {
-		return nil, service.logGapFailure("loading claims.jsonl failed", researcherrors.NewErrLoadingResearch(researchrepositories.ResearchClaimsFile, err))
+		return nil, service.logGapFailure("loading claims.jsonl failed", researcherrors.NewErrLoadingResearch(researchrepositories.ClaimsLocation(service.dependencies.ResearchRepository), err))
 	}
 	return claims, nil
 }
@@ -730,7 +730,7 @@ func (service *gapService) loadPreviousGapAnalysis() (types.GapAnalysis, error) 
 		return types.GapAnalysis{Gaps: previousGaps}, nil
 	}
 	if err != nil {
-		return types.GapAnalysis{}, service.logGapFailure("loading reference.json failed", researcherrors.NewErrLoadingResearch(researchrepositories.ResearchReferenceFile, err))
+		return types.GapAnalysis{}, service.logGapFailure("loading reference.json failed", researcherrors.NewErrLoadingResearch(researchrepositories.ReferenceLocation(service.dependencies.ResearchRepository), err))
 	}
 	return types.GapAnalysis{Reference: previousReference, Gaps: previousGaps}, nil
 }
@@ -752,7 +752,7 @@ func (service *gapService) auditGapRefresh(previousGaps *researchmodels.GapList)
 	}
 	entry := sharedmodels.AuditEntry{
 		Kind:    gapAuditKindRefreshed,
-		Subject: researchrepositories.ResearchGapsFile,
+		Subject: researchrepositories.GapsLocation(service.dependencies.ResearchRepository),
 		Detail:  fmt.Sprintf("refresh discarded %d gap decisions", decidedCount),
 		By:      sharedmodels.GateDeciderUser,
 	}
@@ -765,7 +765,7 @@ func (service *gapService) auditGapRefresh(previousGaps *researchmodels.GapList)
 // saveGapAnalysis saves reference.json, then brief.md, then gaps.json (D09).
 func (service *gapService) saveGapAnalysis(goal string, reference *researchmodels.ReferenceWorkflow, gapList *researchmodels.GapList, citedClaims []researchmodels.Claim) error {
 	if err := service.dependencies.ResearchRepository.SaveReference(reference); err != nil {
-		return service.logGapFailure("saving reference.json failed", researcherrors.NewErrSavingResearch(researchrepositories.ResearchReferenceFile, err))
+		return service.logGapFailure("saving reference.json failed", researcherrors.NewErrSavingResearch(researchrepositories.ReferenceLocation(service.dependencies.ResearchRepository), err))
 	}
 	if err := service.dependencies.ResearchRepository.SaveBrief(RenderGapBrief(goal, reference, gapList, citedClaims)); err != nil {
 		return service.logGapFailure("saving brief.md failed", researcherrors.NewErrSavingResearch(researchrepositories.ResearchBriefFile, err))
@@ -933,7 +933,7 @@ func (service *gapService) loadGapsToDecide() (*researchmodels.GapList, error) {
 		return nil, err
 	}
 	if !found {
-		return nil, service.logGapFailure("gaps.json is missing", researcherrors.NewErrResearchArtifactNotFound(researchrepositories.ResearchGapsFile))
+		return nil, service.logGapFailure("gaps.json is missing", researcherrors.NewErrResearchArtifactNotFound(researchrepositories.GapsLocation(service.dependencies.ResearchRepository)))
 	}
 	return gapList, nil
 }
@@ -1207,7 +1207,7 @@ func (service *gapService) recordGapOverride(gapID string, reason string) error 
 // saveDecidedGaps saves gaps.json.
 func (service *gapService) saveDecidedGaps(gapList *researchmodels.GapList) error {
 	if err := service.dependencies.ResearchRepository.SaveGaps(gapList); err != nil {
-		return service.logGapFailure("saving gaps.json failed", researcherrors.NewErrSavingResearch(researchrepositories.ResearchGapsFile, err))
+		return service.logGapFailure("saving gaps.json failed", researcherrors.NewErrSavingResearch(researchrepositories.GapsLocation(service.dependencies.ResearchRepository), err))
 	}
 	return nil
 }

@@ -208,7 +208,7 @@ func (service *quoteVerifierService) VerifyClaims(ctx context.Context, claims []
 	// 3. Load the saved claims first, so a corrupt file stops the run before any fetch.
 	savedClaims, err := service.researchRepository.FindClaims()
 	if err != nil {
-		return nil, service.failRun(researcherrors.NewErrLoadingResearch(researchrepositories.ResearchClaimsFile, err))
+		return nil, service.failRun(researcherrors.NewErrLoadingResearch(researchrepositories.ClaimsLocation(service.researchRepository), err))
 	}
 	// 4. Start the run with one run id, one clock reading and the whole-step time limit.
 	run, err := service.startRun()
@@ -750,7 +750,7 @@ func (service *quoteVerifierService) finalizeAndSaveClaim(run *quoteVerification
 func (service *quoteVerifierService) saveCheckedClaimLocked(run *quoteVerificationRun, checkedClaim researchmodels.Claim) error {
 	mergedClaims := mergeCheckedClaims(run.savedClaims, []researchmodels.Claim{checkedClaim})
 	if err := service.researchRepository.ReplaceClaims(mergedClaims); err != nil {
-		return service.failRun(researcherrors.NewErrSavingResearch(researchrepositories.ResearchClaimsFile, err))
+		return service.failRun(researcherrors.NewErrSavingResearch(researchrepositories.ClaimsLocation(service.researchRepository), err))
 	}
 	run.savedClaims = mergedClaims
 	return nil

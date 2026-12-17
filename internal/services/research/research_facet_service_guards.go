@@ -190,7 +190,7 @@ func isProgressForOtherFramework(progress *researchmodels.FacetProgress, intent 
 // repeated by the next run.
 func (service *researchFacetService) startAgainForOtherFramework(intent *intakemodels.IntentContract, now time.Time) (*researchmodels.FacetProgress, error) {
 	if err := service.researchRepository.ReplaceClaims([]researchmodels.Claim{}); err != nil {
-		return nil, researcherrors.NewErrSavingResearch(researchrepositories.ResearchClaimsFile, err)
+		return nil, researcherrors.NewErrSavingResearch(researchrepositories.ClaimsLocation(service.researchRepository), err)
 	}
 	if err := service.ResetFacets(); err != nil {
 		return nil, err
