@@ -164,7 +164,7 @@ func DeployedRunIDs(fileStore types.FileStore) ([]string, error) {
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	runIDs, err := ListRunIDs(fileStore)
+	runIDs, err := listRunFolders(fileStore, RunsDirectory)
 	if err != nil {
 		return nil, err
 	}

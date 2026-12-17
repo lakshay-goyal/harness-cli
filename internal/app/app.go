@@ -501,7 +501,7 @@ func NewRepositorySet(forgeFileStore types.FileStore, projectFileStore types.Fil
 		savedAnswersRepository:  intakerepositories.NewSavedAnswersRepository(forgeFileStore),
 		rubricRepository:        intakerepositories.NewRubricRepository(projectFileStore),
 		specRepository:          designrepositories.NewSpecRepository(forgeFileStore, workRunID),
-		eventRepository:         sharedrepositories.NewEventRepository(forgeFileStore),
+		eventRepository:         sharedrepositories.NewEventRepository(forgeFileStore, workRunID),
 		eventTextRepository:     sharedrepositories.NewEventTextRepository(forgeFileStore),
 		runSummaryRepository:    sharedrepositories.NewRunSummaryRepository(forgeFileStore),
 		runProofRepository:      verifyrepositories.NewRunProofRepository(forgeFileStore),
@@ -684,7 +684,7 @@ func addEventLogService(application *App, builtRepositories RepositorySet) error
 	}
 	eventLogService := shared.NewEventLogService(builtRepositories.eventRepository,
 		builtRepositories.sessionRepository, application.buildCostRecorder, scannerEventRedactor{scanner: application.SecretScanner},
-		builtRepositories.eventTextRepository, application.Logger, application.CurrentTime)
+		builtRepositories.eventTextRepository, application.Logger, application.CurrentTime, application.EventRunID)
 	// Every later service writes through the observed log, so the agent's TUI can show their progress (ADR 0009).
 	application.EventObserver = shared.NewObservedEventLogService(eventLogService, scannerEventRedactor{scanner: application.SecretScanner})
 	application.EventLogService = application.EventObserver

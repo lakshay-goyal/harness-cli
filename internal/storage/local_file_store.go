@@ -388,6 +388,36 @@ func isFolderBelowRoot(relativeDirectory string) bool {
 	return cleanDirectory != "." && filepath.IsLocal(filepath.FromSlash(cleanDirectory))
 }
 
+// ListDirectories returns the folders directly inside relativeDirectory as root-relative paths in byte order.
+// A missing folder gives an empty list, and a path that names a file returns ErrNotDirectory.
+func (store *LocalFileStore) ListDirectories(relativeDirectory string) ([]string, error) {
+	cleanDirectory := path.Clean(relativeDirectory)
+	fullDirectory := store.fullPath(cleanDirectory)
+	folderInfo, err := os.Stat(fullDirectory)
+	if errors.Is(err, fs.ErrNotExist) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !folderInfo.IsDir() {
+		return nil, ErrNotDirectory
+	}
+	entries, err := os.ReadDir(fullDirectory)
+	if err != nil {
+		return nil, err
+	}
+	directories := []string{}
+	for _, entry := range entries {
+		if !entry.IsDir() || IsTemporaryFileName(entry.Name()) {
+			continue
+		}
+		directories = append(directories, path.Join(cleanDirectory, entry.Name()))
+	}
+	sort.Strings(directories)
+	return directories, nil
+}
+
 // ListAllFiles returns every file below relativeDirectory, recursively, as root-relative paths in byte order.
 // Temporary files are skipped and missing folders give an empty list.
 func (store *LocalFileStore) ListAllFiles(relativeDirectory string) ([]string, error) {

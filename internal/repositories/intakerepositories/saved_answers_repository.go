@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"strings"
 
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -39,6 +40,7 @@ func (repository *savedAnswersRepository) SaveSavedAnswers(answers *intakemodels
 			Values: append([]string{}, answer.Values...), Assumed: answer.Assumed, AnsweredAt: answer.AnsweredAt,
 		})
 	}
+	config.Decisions = withoutDecisionsMatchingSavedAnswers(config.Decisions, config.Answers)
 	data, err := json.MarshalIndent(config, "", "  ")
 	if err != nil {
 		return err
@@ -130,4 +132,33 @@ func withoutMatchingSavedAnswer(answers []intakemodels.SavedAnswer, replacement 
 		kept = append(kept, answer)
 	}
 	return kept
+}
+
+// withoutDecisionsMatchingSavedAnswers drops decisions that repeat a saved answer, as the config service does.
+func withoutDecisionsMatchingSavedAnswers(decisions []sharedmodels.ConfigDecision, answers []sharedmodels.ConfigAnswer) []sharedmodels.ConfigDecision {
+	kept := []sharedmodels.ConfigDecision{}
+	for _, decision := range decisions {
+		if decisionRepeatsSavedAnswer(decision, answers) {
+			continue
+		}
+		kept = append(kept, decision)
+	}
+	return kept
+}
+
+// decisionRepeatsSavedAnswer reports whether an answer has the same slot or the same question text.
+func decisionRepeatsSavedAnswer(decision sharedmodels.ConfigDecision, answers []sharedmodels.ConfigAnswer) bool {
+	decisionSlot := strings.ToLower(strings.TrimSpace(decision.Slot))
+	decisionQuestion := strings.ToLower(strings.Join(strings.Fields(decision.Question), " "))
+	for _, answer := range answers {
+		answerSlot := strings.ToLower(strings.TrimSpace(answer.Slot))
+		answerQuestion := strings.ToLower(strings.Join(strings.Fields(answer.Question), " "))
+		if decisionSlot != "" && answerSlot == decisionSlot {
+			return true
+		}
+		if decisionQuestion != "" && answerQuestion == decisionQuestion {
+			return true
+		}
+	}
+	return false
 }

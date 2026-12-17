@@ -47,6 +47,7 @@ type eventLogService struct {
 	eventTextRepository types.EventTextRepository
 	logger              *slog.Logger
 	currentTime         func() time.Time
+	storageRunID        string // invocation run folder for every event; "" stores each event under its own RunID
 
 	// emitMutex lets one Emit or AppendEvent run at a time, because research workers emit in parallel (ADR 0005). It guards the
 	// three fields below, the order of the lines in the file, and the session and cost records.
@@ -65,7 +66,12 @@ func NewEventLogService(
 	eventTextRepository types.EventTextRepository,
 	logger *slog.Logger,
 	currentTime func() time.Time,
+	storageRunID ...string,
 ) types.EventLogService {
+	configuredRunID := ""
+	if len(storageRunID) > 0 {
+		configuredRunID = strings.TrimSpace(storageRunID[0])
+	}
 	return &eventLogService{
 		eventRepository:     eventRepository,
 		sessionRepository:   sessionRepository,
@@ -74,6 +80,7 @@ func NewEventLogService(
 		eventTextRepository: eventTextRepository,
 		logger:              logger,
 		currentTime:         currentTime,
+		storageRunID:        configuredRunID,
 		runStartedAt:        map[string]time.Time{},
 	}
 }
@@ -299,6 +306,18 @@ func (service *eventLogService) logRunTimeSplit(runID string) {
 // ListEvents returns the events of one run in file order; a blank runID returns every event. It is strict: one line that
 // cannot be read is an error that names the line.
 func (service *eventLogService) ListEvents(runID string) ([]types.Event, error) {
+	if service.storageRunID != "" && strings.TrimSpace(runID) == service.storageRunID {
+		if lister, canList := service.eventRepository.(interface {
+			ListReadableEventsInRun(string) ([]types.Event, int, error)
+		}); canList {
+			runEvents, _, listErr := lister.ListReadableEventsInRun(runID)
+			if listErr != nil {
+				service.logger.Error("loading events failed", "error", listErr)
+				return nil, sharederrors.NewErrLoadingEvents(listErr)
+			}
+			return runEvents, nil
+		}
+	}
 	allEvents, err := service.eventRepository.ListEvents()
 	if err != nil {
 		service.logger.Error("loading events failed", "error", err)
@@ -332,6 +351,14 @@ func (service *eventLogService) FindSession(sessionID string) (*types.SessionRec
 		return nil, sharederrors.NewErrLoadingSession(sessionID, err)
 	}
 	return record, nil
+}
+
+// eventStorageRunID returns the run folder for the event's side files (long texts).
+func (service *eventLogService) eventStorageRunID(event types.Event) string {
+	if service.storageRunID != "" {
+		return service.storageRunID
+	}
+	return event.RunID
 }
 
 // prepareEventData returns the data to store: {} for no data, then the data without secrets, or a marker when it is
