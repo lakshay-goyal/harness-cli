@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	intake "harness_cli/internal/services/intake"
 	"harness_cli/internal/types"
@@ -170,7 +171,7 @@ func TestSpecificityGuardsSourceRecipientSchedule(t *testing.T) {
 			t.Errorf("recipient %q should fail", value)
 		}
 	}
-	for _, value := range []string{"daily 09:00", "every hour", "weekday 08:00", "0 9 * * 1-5"} {
+	for _, value := range []string{"daily 09:00", "every hour", "weekday 08:00", "weekdays at 08:00", "every day at 9am", "daily at 09:30", "0 9 * * 1-5"} {
 		if !intake.IsSpecificValue("schedule", value) {
 			t.Errorf("schedule %q should pass", value)
 		}
@@ -244,9 +245,32 @@ func TestValidateFollowUpOptionsChecksCountLengthURLAndFeedList(t *testing.T) {
 	if _, ok := intake.ValidateFollowUpOptions("inputs", known); !ok {
 		t.Errorf("a feed address from the block/recipe list must pass")
 	}
-	defaults := intake.FollowUpDefaultOptions("inputs")
-	if !strings.Contains(strings.Join(defaults, " "), "not checked yet") {
-		t.Errorf("default source options must mark suggested feeds as not checked yet: %v", defaults)
+	for _, testCase := range []struct {
+		slot  string
+		check string
+	}{
+		{slot: "inputs", check: "source"},
+		{slot: "outputs", check: "recipient"},
+		{slot: "schedule", check: "schedule"},
+	} {
+		for _, option := range intake.FollowUpDefaultOptions(testCase.slot) {
+			if !intake.IsSpecificValue(testCase.check, option) {
+				t.Errorf("default %s option %q must be a concrete specific value", testCase.slot, option)
+			}
+		}
+	}
+	for _, value := range []string{
+		"Google News search for the topic", "a feed address you give me", "suggest three feeds (not checked yet)",
+		"search", "google news", "query", "news updates", "the internet", "my data",
+	} {
+		if intake.IsSpecificValue("source", value) {
+			t.Errorf("source placeholder or bare keyword %q must fail", value)
+		}
+	}
+	for _, value := range []string{"an email address you give me", "a channel you name", "me (the account owner)"} {
+		if intake.IsSpecificValue("recipient", value) {
+			t.Errorf("recipient placeholder %q must fail", value)
+		}
 	}
 }
 
@@ -556,6 +580,7 @@ func TestCriterionOriginEvidenceExactOccurrencesAndNumberRule(t *testing.T) {
 		intakeTestCriterion{ID: "SC1", Text: "At most 1 digest is sent per day", Check: "deterministic", Evidence: "EVERY  DAY at 9am"},
 		intakeTestCriterion{ID: "SC2", Text: "At most 2 outbound actions", Check: "deterministic", Evidence: "email me a digest"},
 		intakeTestCriterion{ID: "SC3", Text: "The digest mentions 3 things", Check: "deterministic", Evidence: "email me a digest"},
+		intakeTestCriterion{ID: "SC4", Text: "The digest mentions 1 thing", Check: "deterministic", Evidence: "email me a digest"},
 	)))
 	for slot, values := range map[string][]string{
 		"autonomy": {"L1"}, "accounts": {"Gmail"}, "schedule": {"daily 09:00"},
@@ -581,6 +606,9 @@ func TestCriterionOriginEvidenceExactOccurrencesAndNumberRule(t *testing.T) {
 	}
 	if origins["The digest mentions 3 things"] != intakemodels.CriterionOriginForge {
 		t.Errorf("invented 3 should be forge: %v", origins)
+	}
+	if origins["The digest mentions 1 thing"] != intakemodels.CriterionOriginForge {
+		t.Errorf("1 without an explicit period must be forge, not derived from a daily fire count: %v", origins)
 	}
 }
 
@@ -610,17 +638,15 @@ failure_policy:
 	}
 	intentService := newTestIntentService(storage.NewMemoryFileStore())
 	oldHash := hashIntentForTest(t, intentService, intent)
-	sameIntent := *intent
-	sameIntent.SuccessCriteria = append([]intakemodels.SuccessCriterion{}, intent.SuccessCriteria...)
-	sameIntent.SuccessCriteria[0].Origin = ""
-	sameIntent.SuccessCriteria[0].Evidence = ""
-	if newHash := hashIntentForTest(t, intentService, &sameIntent); newHash != oldHash {
-		t.Errorf("old intent hash changed: %s != %s", oldHash, newHash)
-	}
+	wantCanonical := `{"autonomy":"L1","budget":{"llm_usd_per_month":20},"failure_policy":{"notify":"forge status","on":["run_failed"]},"goal":"Post my content calendar to X every day at 9am","owner_timezone":"UTC","schema_version":1,"success_criteria":[{"check":"deterministic","id":"SC1","text":"At most 3 posts are published per day"}],"trigger":{"every":"daily 09:00","type":"schedule"}}`
+	wantHash := "6a729414a4e11db8d191da1570ed5ebae73e8142b9c2dc174bcd2f99e55ca92b"
 	canonical, err := intake.CanonicalIntentJSON(intent)
 	requireNoError(t, err, "canonical JSON")
-	if strings.Contains(string(canonical), "origin") || strings.Contains(string(canonical), "evidence") {
-		t.Errorf("empty origin/evidence must be omitted from canonical JSON: %s", canonical)
+	if string(canonical) != wantCanonical {
+		t.Errorf("old intent canonical JSON changed:\n got %s\nwant %s", canonical, wantCanonical)
+	}
+	if oldHash != wantHash {
+		t.Errorf("old intent hash changed: %s != pre-feature %s", oldHash, wantHash)
 	}
 }
 
@@ -729,4 +755,305 @@ func TestRunIntakeAsksFrameworkExtraQuestionsOnlyWhenNeeded(t *testing.T) {
 			t.Errorf("typescript asks no extra question, got %v", harness.prompter.askedSlots())
 		}
 	})
+}
+
+// M1: every answer in an --answers file is applied before Forge derives defaults or assumes Gmail.
+func TestAnswersFileValuesApplyBeforeDerivedAssumptions(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{})
+	fileAnswers := map[string][]string{
+		"autonomy": {"L1"}, "accounts": {"Notion"}, "schedule": {"daily 07:00"},
+		"outputs": {"a page in my Notion workspace"}, "budget": {"$25 per month"},
+		"owner_timezone": {"Europe/Berlin"}, "irreversible_actions": {"create a Notion page"},
+		"failure_notify": {"email me"}, "processing": {"AI summary"}, "inputs": {"my Gmail inbox"},
+		"constraints": {"Use only public weather data"},
+	}
+	harness.prompter.answers = fileAnswers
+	request := requests.IntakeRequest{
+		Goal: "Email me the Berlin weather forecast every morning", AnswersFlagGiven: true, AnswersPath: intakeTestAnswersPath,
+	}
+	_, err := harness.runIntake(request)
+	if err != nil && !errors.As(err, new(*intakeerrors.ErrIntakeDraftIncomplete)) {
+		t.Fatalf("expected draft, got %v", err)
+	}
+	saved := harness.savedIntent(t)
+	for _, expected := range []struct{ slot, value string }{
+		{"accounts", "Notion"}, {"budget", "$25 per month"}, {"owner_timezone", "Europe/Berlin"},
+		{"irreversible_actions", "create a Notion page"}, {"failure_notify", "email me"},
+		{"processing", "AI summary"}, {"inputs", "my Gmail inbox"},
+	} {
+		assumption := intakeFindAssumption(t, saved, expected.slot)
+		if assumption.Value != expected.value {
+			t.Errorf("%s = %q, want file answer %q", expected.slot, assumption.Value, expected.value)
+		}
+		if assumption.Assumed {
+			t.Errorf("%s should be a user answer, not assumed: %+v", expected.slot, assumption)
+		}
+	}
+	if saved.Budget.LLMUSDPerMonth != 25 || saved.OwnerTimezone != "Europe/Berlin" {
+		t.Errorf("budget %v timezone %q not from answers file", saved.Budget.LLMUSDPerMonth, saved.OwnerTimezone)
+	}
+	if len(saved.IrreversibleActions) != 1 || saved.IrreversibleActions[0].Action != "create a Notion page" {
+		t.Errorf("irreversible_actions = %+v, want the file value", saved.IrreversibleActions)
+	}
+	if !reflect.DeepEqual(saved.Constraints, []string{"Use only public weather data"}) {
+		t.Errorf("constraints = %v, want the file value", saved.Constraints)
+	}
+}
+
+// M1: an unknown framework in an --answers file is refused, not silently replaced by typescript.
+func TestAnswersFileUnknownFrameworkIsRefused(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{})
+	harness.prompter.answers["framework"] = []string{"not-a-framework"}
+	request := requests.IntakeRequest{Goal: intakeTestGoal, AnswersFlagGiven: true, AnswersPath: intakeTestAnswersPath}
+
+	_, err := harness.runIntake(request)
+
+	if errorCodeOf(err) != "unknown_framework" {
+		t.Fatalf("err = %v, want unknown_framework", err)
+	}
+	harness.requireNoIntentFile(t)
+}
+
+// M2: Forge's own assumed defaults and nothing-new/budget text are not the user's words for criterion evidence.
+func TestCriterionEvidenceIgnoresForgeAssumedDefaults(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{})
+	harness.prompter.answers["forge_criteria"] = []string{"accept all"}
+	harness.prompter.answers["autonomy"] = []string{"L1"}
+	harness.prompter.answers["accounts"] = []string{"X"}
+	harness.prompter.answers["schedule"] = []string{"daily 09:00"}
+	harness.prompter.answers["outputs"] = []string{"x.com/me"}
+	harness.prompter.answers["inputs"] = []string{"none"}
+	harness.core.script(intakeTestTaskDraft, intakeReply(intakeCriteriaJSON(
+		intakeTestCriterion{ID: "SC1", Text: "At most 5 actions happen", Check: "deterministic", Evidence: "5"},
+		intakeTestCriterion{ID: "SC2", Text: "The digest is empty", Check: "deterministic", Evidence: "send nothing"},
+		intakeTestCriterion{ID: "SC3", Text: "Failures are quiet", Check: "deterministic", Evidence: "forge status"},
+	)))
+	_, err := harness.runIntake(requests.IntakeRequest{Goal: "Post my report to X daily at 09:00"})
+	if err != nil && !errors.As(err, new(*intakeerrors.ErrIntakeDraftIncomplete)) {
+		t.Fatalf("expected draft, got %v", err)
+	}
+	for _, criterion := range harness.savedIntent(t).SuccessCriteria {
+		if criterion.Origin != intakemodels.CriterionOriginForge {
+			t.Errorf("criterion quoting a Forge default must be forge, got %+v", criterion)
+		}
+	}
+}
+
+// M3: rewrite data carries evidence and origin; a rewrite that changes a user criterion to forge is dropped.
+func TestCriteriaRewriteCarriesEvidenceAndDropsNewForgeOrigin(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{})
+	harness.core.script(intakeTestTaskDraft, intakeReply(intakeCriteriaJSON(
+		intakeTestCriterion{ID: "SC1", Text: "posts are engaging", Check: "deterministic", Evidence: "Post my content calendar"},
+	)))
+	harness.core.script(intakeTestTaskRewrite, intakeReply(intakeCriteriaJSON(
+		intakeTestCriterion{ID: "SC1", Text: "Each post gets 5 likes", Check: "deterministic", Evidence: "not in the request"},
+	)))
+	_, err := harness.runIntake(intakeTestRequest())
+	if err == nil {
+		t.Fatal("expected the original vague criterion to remain untestable")
+	}
+	rewriteCalls := harness.core.callsFor(intakeTestTaskRewrite)
+	if len(rewriteCalls) == 0 {
+		t.Fatal("expected a rewrite call")
+	}
+	if !strings.Contains(rewriteCalls[0].Prompt, `"evidence":"Post my content calendar"`) ||
+		!strings.Contains(rewriteCalls[0].Prompt, `"origin":"user"`) {
+		t.Errorf("rewrite prompt must carry evidence and origin: %q", rewriteCalls[0].Prompt)
+	}
+	intent := harness.savedIntent(t)
+	for _, criterion := range intent.SuccessCriteria {
+		if strings.Contains(criterion.Text, "5 likes") {
+			t.Errorf("a rewrite that became forge must be dropped, got %+v", criterion)
+		}
+	}
+}
+
+// M3: a rewrite that keeps the user's evidence stays user and replaces the vague criterion.
+func TestCriteriaRewriteKeepingEvidenceStaysUser(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{})
+	harness.core.script(intakeTestTaskDraft, intakeReply(intakeCriteriaJSON(
+		intakeTestCriterion{ID: "SC1", Text: "posts are engaging", Check: "deterministic", Evidence: "Post my content calendar"},
+	)))
+	harness.core.script(intakeTestTaskRewrite, intakeReply(intakeCriteriaJSON(
+		intakeTestCriterion{ID: "SC1", Text: "Each post matches the Post my content calendar", Check: "deterministic", Evidence: "Post my content calendar"},
+	)))
+	_, err := harness.runIntake(intakeTestRequest())
+	if err != nil && !errors.As(err, new(*intakeerrors.ErrIntakeDraftIncomplete)) {
+		t.Fatalf("expected draft, got %v", err)
+	}
+	saved := harness.savedIntent(t)
+	if len(saved.SuccessCriteria) != 1 || saved.SuccessCriteria[0].Origin != intakemodels.CriterionOriginUser {
+		t.Errorf("rewritten criterion = %+v, want user origin", saved.SuccessCriteria)
+	}
+}
+
+// m2: the assumption screen hides framework and refuses to ask or change it.
+func TestAssumptionScreenHidesAndRefusesFramework(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{})
+	harness.prompter.answers["assumption_screen"] = []string{"change framework"}
+	harness.prompter.answers["framework"] = []string{"n8n"}
+
+	_, err := harness.runIntake(intakeTestRequest())
+	requireNoError(t, err, "RunIntake")
+	screen := harness.prompter.askedQuestion(t, "assumption_screen")
+	if strings.Contains(screen.Text, "framework =") {
+		t.Errorf("assumption screen must not list framework: %q", screen.Text)
+	}
+	if harness.prompter.askCount("framework") != 0 {
+		t.Errorf("change framework must not ask the framework question: %v", harness.prompter.askedSlots())
+	}
+	framework := intakeFindAssumption(t, harness.savedIntent(t), "framework")
+	if framework.Value != "typescript" || !framework.Assumed {
+		t.Errorf("framework = %+v, want the untouched assumed typescript", framework)
+	}
+}
+
+// m3: number derivation from the schedule is deterministic with the injected clock and needs an explicit period.
+func TestCriterionNumberDerivationIsFixedTimeAndNeedsPeriod(t *testing.T) {
+	for _, clockTime := range []time.Time{
+		time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC),
+		time.Date(2026, 11, 28, 23, 30, 0, 0, time.UTC),
+	} {
+		harness := newTestIntakeService(t, intakeTestOptions{clock: func() time.Time { return clockTime }})
+		harness.prompter.answers["schedule"] = []string{"daily 09:00"}
+		harness.core.script(intakeTestTaskDraft, intakeReply(intakeCriteriaJSON(
+			intakeTestCriterion{ID: "SC1", Text: "At most 1 digest is sent per day", Check: "deterministic", Evidence: "email me a digest"},
+			intakeTestCriterion{ID: "SC2", Text: "The digest mentions 1 thing", Check: "deterministic", Evidence: "email me a digest"},
+		)))
+		harness.prompter.answers["forge_criteria"] = []string{"accept all"}
+		_, err := harness.runIntake(requests.IntakeRequest{Goal: "Every morning email me a digest"})
+		if err != nil && !errors.As(err, new(*intakeerrors.ErrIntakeDraftIncomplete)) {
+			t.Fatalf("expected draft, got %v", err)
+		}
+		origins := map[string]string{}
+		for _, criterion := range harness.savedIntent(t).SuccessCriteria {
+			origins[criterion.Text] = criterion.Origin
+		}
+		if origins["At most 1 digest is sent per day"] != intakemodels.CriterionOriginUser {
+			t.Errorf("clock %v: 1 per day should derive from daily schedule, got %v", clockTime, origins)
+		}
+		if origins["The digest mentions 1 thing"] != intakemodels.CriterionOriginForge {
+			t.Errorf("clock %v: number without explicit period must be forge, got %v", clockTime, origins)
+		}
+	}
+}
+
+// BLOCKER: a valid follow-up answer (typed URL or default option) is accepted and signs, not saved unresolved.
+func TestSpecificityFollowUpValidAnswerIsAcceptedAndSigns(t *testing.T) {
+	t.Run("typed URL", func(t *testing.T) {
+		harness := newFixedFrameworkHarness(t, "typescript")
+		harness.prompter.answers["autonomy"] = []string{"L1"}
+		harness.prompter.answers["accounts"] = []string{"Gmail"}
+		harness.prompter.answers["schedule"] = []string{"daily 09:00"}
+		harness.prompter.answers["outputs"] = []string{"me"}
+		harness.prompter.answers["inputs"] = []string{"news feed.", "https://example.com/feed.xml"}
+		_, err := harness.runIntake(requests.IntakeRequest{Goal: "Every day at 9am, email me the news from a feed."})
+		requireNoError(t, err, "RunIntake")
+		if harness.prompter.askCount("inputs") != 2 {
+			t.Fatalf("expected question plus follow-up, got %v", harness.prompter.askedSlots())
+		}
+		inputs := intakeFindAssumption(t, harness.savedIntent(t), "inputs")
+		if inputs.Value != "https://example.com/feed.xml" || inputs.Unresolved || inputs.Assumed {
+			t.Errorf("inputs = %+v, want accepted URL", inputs)
+		}
+		_, signErr := harness.signIntent()
+		requireNoError(t, signErr, "SignIntent")
+	})
+	t.Run("default option", func(t *testing.T) {
+		harness := newFixedFrameworkHarness(t, "typescript")
+		harness.prompter.answers["autonomy"] = []string{"L1"}
+		harness.prompter.answers["accounts"] = []string{"Gmail"}
+		harness.prompter.answers["schedule"] = []string{"daily 09:00"}
+		harness.prompter.answers["outputs"] = []string{"me"}
+		harness.prompter.answers["inputs"] = []string{"news feed."}
+		prompter := &followUpDefaultPrompter{intakeScriptedPrompter: harness.prompter}
+		_, err := harness.service.RunIntake(context.Background(),
+			requests.IntakeRequest{Goal: "Every day at 9am, email me the news from a feed."}, prompter)
+		requireNoError(t, err, "RunIntake")
+		inputs := intakeFindAssumption(t, harness.savedIntent(t), "inputs")
+		if inputs.Unresolved || !intake.IsSpecificValue("source", inputs.Value) {
+			t.Errorf("default follow-up option must be accepted, got %+v", inputs)
+		}
+		_, signErr := harness.signIntent()
+		requireNoError(t, signErr, "SignIntent")
+	})
+}
+
+// MAJOR: "not sure", "no idea" and "whatever you think" are not specific sources.
+func TestSpecificitySourceRejectsVaguePhrases(t *testing.T) {
+	for _, value := range []string{"not sure", "no idea", "whatever you think", "anything", "whatever"} {
+		if intake.IsSpecificValue("source", value) {
+			t.Errorf("vague source %q must fail", value)
+		}
+	}
+}
+
+// MAJOR: after the forge acceptance screen, a user criterion rewritten into a forge origin is dropped.
+func TestCriteriaRewriteBecomingForgeAfterForgeQuestionIsDropped(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{})
+	harness.core.script(intakeTestTaskDraft, intakeReply(intakeCriteriaJSON(
+		intakeTestCriterion{ID: "SC1", Text: "posts are engaging", Check: "deterministic", Evidence: "Post my content calendar"},
+		intakeTestCriterion{ID: "SC2", Text: "At most 5 actions happen", Check: "deterministic", Evidence: "no matching words"},
+	)))
+	harness.core.script(intakeTestTaskRewrite, intakeReply(intakeCriteriaJSON(
+		intakeTestCriterion{ID: "SC1", Text: "Each post gets at least 5 likes within 24 hours", Check: "deterministic", Evidence: "Post my content calendar"},
+	)))
+	harness.prompter.answers["forge_criteria"] = []string{"drop"}
+
+	_, err := harness.runIntake(intakeTestRequest())
+	if err == nil {
+		t.Fatal("expected the original vague criterion to remain untestable")
+	}
+	if harness.prompter.askCount("forge_criteria") != 1 {
+		t.Fatalf("expected the forge acceptance question once, got %d", harness.prompter.askCount("forge_criteria"))
+	}
+	for _, criterion := range harness.savedIntent(t).SuccessCriteria {
+		if strings.Contains(criterion.Text, "5 likes") {
+			t.Errorf("rewritten forge criterion must be dropped, got %+v", criterion)
+		}
+	}
+}
+
+// MAJOR: answering only_me on the recipient contradiction changes the recipient to me.
+func TestContradictionOnlyMeResolutionUpdatesOutputs(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{})
+	harness.core.script(intakeTestTaskPropose, intakeReply(intakeProposalJSON(
+		`[{"slot":"constraints","value":"only me","evidence":"only me"}]`, `[]`)))
+	harness.prompter.answers["autonomy"] = []string{"L1"}
+	harness.prompter.answers["accounts"] = []string{"Gmail"}
+	harness.prompter.answers["schedule"] = []string{"daily 09:00"}
+	harness.prompter.answers["outputs"] = []string{"team@example.com"}
+	harness.prompter.answers["inputs"] = []string{"none"}
+	harness.prompter.answers["contradiction.recipient_only_me"] = []string{"only_me"}
+
+	_, err := harness.runIntake(requests.IntakeRequest{Goal: "Send the report daily at 09:00, only me."})
+	if err != nil && !errors.As(err, new(*intakeerrors.ErrIntakeDraftIncomplete)) {
+		t.Fatalf("expected draft, got %v", err)
+	}
+	if harness.prompter.askCount("contradiction.recipient_only_me") != 1 {
+		t.Fatalf("expected the recipient contradiction question")
+	}
+	saved := harness.savedIntent(t)
+	if outputs := intakeFindAssumption(t, saved, "outputs"); outputs.Value != "me" || outputs.Assumed {
+		t.Errorf("outputs = %+v, want chosen only_me recipient", outputs)
+	}
+	if len(saved.Outputs) != 1 || saved.Outputs[0].Value != "me" {
+		t.Errorf("intent outputs = %+v, want me", saved.Outputs)
+	}
+	if len(saved.Constraints) != 1 || saved.Constraints[0] != "only me" {
+		t.Errorf("constraints = %v, want only me kept", saved.Constraints)
+	}
+}
+
+// followUpDefaultPrompter takes the default option on the source follow-up question.
+type followUpDefaultPrompter struct {
+	*intakeScriptedPrompter
+}
+
+func (prompter *followUpDefaultPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
+	if question.ID == "inputs.followup" {
+		prompter.asked = append(prompter.asked, question)
+		return sharedmodels.Answer{QuestionID: question.ID, UsedDefault: true}, nil
+	}
+	return prompter.intakeScriptedPrompter.Ask(question)
 }

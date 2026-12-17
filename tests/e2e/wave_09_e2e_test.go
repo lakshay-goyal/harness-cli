@@ -115,9 +115,9 @@ func waveNineUseXPostingCriteria(coreEntries []any) {
 		}
 		structuredOutput := entry["result"].(map[string]any)["structured_output"].(map[string]any)
 		structuredOutput["criteria"] = []any{
-			map[string]any{"id": "SC1", "text": "every queued row that is due is posted", "check": "deterministic"},
-			map[string]any{"id": "SC2", "text": "no row is posted twice", "check": "deterministic"},
-			map[string]any{"id": "SC3", "text": "drafts match the brand voice", "check": "judge", "rubric": "rubrics/voice.md"},
+			map[string]any{"id": "SC1", "text": "every queued row that is due is posted", "check": "deterministic", "evidence": "Every weekday morning"},
+			map[string]any{"id": "SC2", "text": "no row is posted twice", "check": "deterministic", "evidence": "find new remote Go jobs"},
+			map[string]any{"id": "SC3", "text": "drafts match the brand voice", "check": "judge", "rubric": "rubrics/voice.md", "evidence": "save a shortlist"},
 		}
 	}
 }
