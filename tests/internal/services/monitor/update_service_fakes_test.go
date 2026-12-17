@@ -1072,6 +1072,7 @@ func (kit *updateTestKit) wireFakes() {
 		CoreAdapter:                 kit.core,
 		EventSink:                   kit.eventSink,
 		WorkspaceRepository:         monitorrepositories.NewUpdateWorkspaceRepository(kit.forgeStore, kit.projectStore),
+		StateLock:                   storage.AsLockingFileStore(kit.forgeStore),
 		CandidateFactory:            kit.factory,
 		ShadowRunService:            kit.shadow,
 		LiveProbeService:            kit.liveProbe,

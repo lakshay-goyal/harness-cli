@@ -11,6 +11,8 @@ import (
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/types"
 )
 
@@ -253,6 +255,24 @@ func (fileCopy *updateFileCopy) copyVerifyReports() error {
 		}
 	}
 	return nil
+}
+
+// FindState reads the state.json of a workspace, or of the live Forge folder when forgeDirectory is "".
+func (repository *updateWorkspaceRepository) FindState(forgeDirectory string) (*sharedmodels.ProjectState, error) {
+	data, err := repository.forgeFileStore.ReadFile(path.Join(forgeDirectory, sharedrepositories.ProjectStateFileName))
+	if err != nil {
+		return nil, err
+	}
+	return sharedrepositories.DecodeProjectState(data)
+}
+
+// SaveState writes the state.json of a workspace.
+func (repository *updateWorkspaceRepository) SaveState(forgeDirectory string, state *sharedmodels.ProjectState) error {
+	data, err := sharedrepositories.EncodeProjectState(state)
+	if err != nil {
+		return err
+	}
+	return repository.forgeFileStore.WriteFile(path.Join(forgeDirectory, sharedrepositories.ProjectStateFileName), data)
 }
 
 // InstallIntoLive copies spec.yaml, state.json and traceability.json, the report and its HTML page, then mirrors

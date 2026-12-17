@@ -57,6 +57,7 @@ type LastLineFileStore interface {
 type LockingFileStore interface {
 	FileStore
 	// WithLock runs the action while no one else, in this or another process, runs one on the same root folder.
-	// The action must not call WithLock again.
+	// The action must not call WithLock again. When someone else holds the lock too long, the action does not run and the
+	// error is storage.ErrLockTimeout.
 	WithLock(action func() error) error
 }
