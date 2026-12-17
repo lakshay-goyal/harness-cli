@@ -83,8 +83,8 @@ type FrameworkNoticeSource interface {
 	FrameworkNotice() string
 }
 
-// FrameworkStatusLineSource gives the status line "Framework   crewai = crewai, ok" (S08 example, S01 step 2).
-// STUB for the red tests of slice 5. A source that also has this method gets the line printed by `forge status`.
+// FrameworkStatusLineSource gives the status line "Framework   crewai = crewai, ok": the signed framework and the one
+// in config.json. It is "" when nothing is signed. `forge status` prints it.
 type FrameworkStatusLineSource interface {
 	FrameworkStatusLine() string
 }
@@ -106,8 +106,9 @@ type FrameworkChangeService interface {
 	FrameworkToSign(intent *intakemodels.IntentContract) (framework string, isFromLogin bool, err error)
 	// AnnounceFramework shows which framework the stage that just started works for.
 	AnnounceFramework()
-	// GuardFrameworkMatches checks the framework at the start or end of one stage and saves one framework_check
-	// event. STUB for the red tests of slice 5: the real one is built in the slice.
+	// GuardFrameworkMatches is the framework check of a stage, at its start or end: the settings, the signed contract,
+	// the spec and the product itself must name one framework. Each call saves one framework_check event; a check that
+	// cannot be saved is an error. A prompter is only asked about a changed config.json.
 	GuardFrameworkMatches(ctx context.Context, prompter Prompter, stage string, moment string) error
 }
 
@@ -125,6 +126,7 @@ type IntakeDependencies struct {
 	SavedAnswers     SavedAnswerService   // .forge/answers.json: answers reused by later interviews
 	Config           ProjectConfigService // .forge/config.json: login choices and answers checked before asking
 	SpecRepository   SpecRepository       // S05: only the FrameworkChangeService reads spec.yaml; nil skips that check
+	EventRepository  EventRepository      // S07: only the FrameworkChangeService reads the saved checks, for the report
 }
 
 // IntakeSettings are plain values from wiring.
