@@ -234,7 +234,10 @@ func (service *simulationService) runN8nSimulation(ctx context.Context, request 
 	service.emitSimulationProgress(1, 1)
 	run := service.newSimulationRun(request, runID, window, "")
 	run.Target = intent.Target
-	run.TestedFolder, run.TestStatus = program.TestedFolder, program.Status
+	// Only a passing container check proves the exported n8n product was tested; unknown or failed leaves it unset.
+	if checkErr == nil && report.Passed() {
+		run.TestedFolder, run.TestStatus = program.TestedFolder, program.Status
+	}
 	service.judgeN8nCheckRun(run, report, checkErr)
 	if err := service.runProofSheet(ctx, run, spec); err != nil {
 		return nil, err

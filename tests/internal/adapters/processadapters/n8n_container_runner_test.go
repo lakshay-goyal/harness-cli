@@ -155,6 +155,33 @@ func TestN8nContainerRunnerParsesMultiLineJSONOutput(t *testing.T) {
 	}
 }
 
+// Slice 19 re-review m2: logs after the JSON object and several JSON objects are tolerated; the last object wins.
+func TestN8nContainerRunnerParsesJSONWithTrailingLogLinesAndMultipleObjects(t *testing.T) {
+	process := testutil.NewFakeProcessRunner()
+	process.Paths["docker"] = "/usr/local/bin/docker"
+	process.Handler = func(request types.ProcessRequest) *testutil.FakeAnswer {
+		joined := strings.Join(request.Command, " ")
+		if strings.Contains(joined, "image inspect") {
+			return &testutil.FakeAnswer{Result: types.ProcessResult{ExitCode: 0}}
+		}
+		stdout := "n8n log line\n{\"run\":\"first\"}\ntrailing log after first { not json }\n" +
+			"{\"run\":\"second\",\"nested\":{\"ok\":true}}\n2026-12-18T00:00:00Z finished\n"
+		return &testutil.FakeAnswer{Result: types.ProcessResult{ExitCode: 0, Stdout: []byte(stdout)}}
+	}
+	runner := processadapters.NewN8nContainerRunner(process, "n8nio/n8n:2.50.14")
+	result, err := runner.ExecuteWorkflow(context.Background(), []byte(`{"name":"t","nodes":[],"connections":{}}`), 1)
+	if err != nil || !result.Available || len(result.Runs) != 1 {
+		t.Fatalf("expected the run output parsed, got %+v %v", result, err)
+	}
+	if result.Runs[0]["run"] != "second" {
+		t.Errorf("expected the last JSON object to win, got %+v", result.Runs[0])
+	}
+	nested, ok := result.Runs[0]["nested"].(map[string]any)
+	if !ok || nested["ok"] != true {
+		t.Errorf("expected the nested object kept intact, got %+v", result.Runs[0])
+	}
+}
+
 // T3: docker/image unavailable returns Available false with a reason, never an error or a pass.
 func TestN8nContainerRunnerReportsUnavailableWithoutRunning(t *testing.T) {
 	t.Run("no docker", func(t *testing.T) {
