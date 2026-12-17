@@ -256,6 +256,7 @@ func TestRunFixLoopRepairsAFailingNodeAndRerunsTheFailedLayerThenTheFullRequest(
 		TokenBudget:      200000,
 		OutputSchemaJSON: assets.NodeBodySchemaJSON,
 		WorkingDirectory: fixLoopProjectDirectory,
+		ThinkingLevel:    "low",
 	}
 	if !reflect.DeepEqual(fixture.coreAdapter.requests[0], expectedBuilderRequest) {
 		t.Errorf("expected builder request\n%+v\ngot\n%+v", expectedBuilderRequest, fixture.coreAdapter.requests[0])

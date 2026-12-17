@@ -59,6 +59,7 @@ func All() []Command {
 		newLoginCommand(),
 		newModelCommand(),
 		newEffortCommand(),
+		newDifficultyCommand(),
 		newToolsCommand(),
 		newCostCommand(),
 		newMemoryCommand(),

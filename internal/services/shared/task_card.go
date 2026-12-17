@@ -1,0 +1,138 @@
+package shared
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/types"
+)
+
+// TaskCardRequirement is one requirement line of a task card, for example R1 "every hour".
+type TaskCardRequirement struct {
+	ID   string
+	Text string
+}
+
+// TaskCardInput is everything shared.BuildTaskCard writes at the top of one model prompt.
+type TaskCardInput struct {
+	Task              string
+	Framework         string
+	Request           string   // R1: the user's whole request, word for word
+	Answers           []string // R2, R3, …: each answer as given
+	Requirements      []TaskCardRequirement
+	NotPartOfThisTask string
+	Open              string
+	Return            string
+}
+
+// EscapePromptText escapes one quote so it stays data inside the task card: quotes, backslashes, control
+// characters and angle brackets become JSON escapes, so text can never close a data block or add an instruction.
+func EscapePromptText(text string) string {
+	encoded, err := json.Marshal(text)
+	if err != nil {
+		return ""
+	}
+	inner := string(encoded)
+	if len(inner) >= 2 {
+		inner = inner[1 : len(inner)-1]
+	}
+	return inner
+}
+
+// BuildTaskCard builds the one task card every model prompt starts with: TASK, FRAMEWORK, THE USER ASKED FOR,
+// NOT PART OF THIS TASK, OPEN, RETURN, and the task repeated on one line at the end.
+func BuildTaskCard(input TaskCardInput) string {
+	task := strings.TrimSpace(input.Task)
+	framework := strings.TrimSpace(input.Framework)
+	if framework == "" {
+		framework = intakemodels.FrameworkTypeScript
+	}
+	requirements := input.Requirements
+	if len(requirements) == 0 {
+		requirements = taskCardRequirements(input.Request, input.Answers)
+	}
+	lines := []string{
+		"TASK: " + task,
+		"FRAMEWORK: " + framework + ". Do not propose another one.",
+		"THE USER ASKED FOR:",
+	}
+	for _, requirement := range requirements {
+		if strings.TrimSpace(requirement.ID) == "" {
+			continue
+		}
+		lines = append(lines, fmt.Sprintf("  %s \"%s\"", requirement.ID, EscapePromptText(requirement.Text)))
+	}
+	lines = append(lines,
+		"NOT PART OF THIS TASK: "+strings.TrimSpace(input.NotPartOfThisTask),
+		"OPEN: "+strings.TrimSpace(input.Open),
+		"RETURN: "+strings.TrimSpace(input.Return),
+		"TASK: "+task,
+	)
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// taskCardRequirements makes R1 the whole request and each answer one more R (until slice 24 brings exact quotes).
+func taskCardRequirements(request string, answers []string) []TaskCardRequirement {
+	requirements := []TaskCardRequirement{{ID: "R1", Text: request}}
+	for _, answer := range answers {
+		if strings.TrimSpace(answer) == "" {
+			continue
+		}
+		requirements = append(requirements, TaskCardRequirement{ID: fmt.Sprintf("R%d", len(requirements)+1), Text: answer})
+	}
+	return requirements
+}
+
+// BuildTaskCardForIntent builds a card from a signed or drafted intent: R1 is its goal, every answer in it is another R.
+func BuildTaskCardForIntent(task string, framework string, intent *intakemodels.IntentContract, notPart string, open string, returnText string) string {
+	input := TaskCardInput{
+		Task:              task,
+		Framework:         framework,
+		NotPartOfThisTask: notPart,
+		Open:              open,
+		Return:            returnText,
+	}
+	if intent != nil {
+		input.Request = intent.Goal
+		for _, assumption := range intent.Assumptions {
+			if strings.TrimSpace(assumption.Value) != "" {
+				input.Answers = append(input.Answers, assumption.Value)
+			}
+		}
+	}
+	return BuildTaskCard(input)
+}
+
+// PrependTaskCard puts a task card before one prompt with exactly one blank line between them.
+func PrependTaskCard(card string, prompt string) string {
+	if strings.TrimSpace(card) == "" {
+		return prompt
+	}
+	if strings.TrimSpace(prompt) == "" {
+		return card
+	}
+	return strings.TrimRight(card, "\n") + "\n\n" + strings.TrimLeft(prompt, "\n")
+}
+
+// JudgeCallPrompt builds the task card and the fixed thinking level of one judge call from an optional intent
+// context. When no signed intent is readable, the fallback request is shown as R1.
+func JudgeCallPrompt(context types.JudgePromptContext, thinkingTask string, cardTask string, fallbackRequest string,
+	notPart string, open string, returnText string) (string, string) {
+	var intent *intakemodels.IntentContract
+	if context.IntentService != nil {
+		intent, _ = context.IntentService.GetIntent()
+	}
+	framework := FrameworkForTaskCard(intent, "")
+	var card string
+	if intent != nil {
+		card = BuildTaskCardForIntent(cardTask, framework, intent, notPart, open, returnText)
+	} else {
+		card = BuildTaskCard(TaskCardInput{
+			Task: cardTask, Framework: framework, Request: fallbackRequest,
+			NotPartOfThisTask: notPart, Open: open, Return: returnText,
+		})
+	}
+	return card, ThinkingLevelForRequest(context.PhaseService, thinkingTask)
+}

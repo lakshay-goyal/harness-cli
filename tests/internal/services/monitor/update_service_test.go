@@ -865,8 +865,9 @@ func updateTestAssertRepairRequest(t *testing.T, request types.AgentRunRequest, 
 	if request.ResumeSessionID != updateTestSessionID {
 		t.Errorf("expected the repair to resume %s, got %q", updateTestSessionID, request.ResumeSessionID)
 	}
-	if !strings.HasPrefix(request.Prompt, "Your proposal had these problems:") || !strings.Contains(request.Prompt, "Return the whole corrected proposal in the output schema.") {
-		t.Errorf("expected the repair prompt, got %q", updateTestShort(request.Prompt))
+	_, afterCard, hasCard := strings.Cut(request.Prompt, "\n\n")
+	if !hasCard || !strings.HasPrefix(request.Prompt, "TASK: plan_design:") || !strings.HasPrefix(afterCard, "Your proposal had these problems:") || !strings.Contains(request.Prompt, "Return the whole corrected proposal in the output schema.") {
+		t.Errorf("expected the task card and repair prompt, got %q", updateTestShort(request.Prompt))
 	}
 	if wantProblem != "" && !strings.Contains(request.Prompt, wantProblem) {
 		t.Errorf("expected the repair prompt to list %q, got %q", wantProblem, request.Prompt)

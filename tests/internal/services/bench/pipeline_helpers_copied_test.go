@@ -621,3 +621,8 @@ func (prompter *pipelineScriptedPrompter) Ask(question sharedmodels.Question) (s
 func pipelineNewRequest(stopAfter sharedmodels.ProjectPhase) pipelinemodels.PipelineRequest {
 	return pipelinemodels.PipelineRequest{Mode: pipelinemodels.PipelineModeNew, Goal: pipelineTestGoal, StopAfter: stopAfter}
 }
+
+func (service *pipelineRecordingPhaseService) SetDifficulty(sharedmodels.ComplexityScore) error {
+	return nil
+}
+func (service *pipelineRecordingPhaseService) SetThinkingFallback(string, string) error { return nil }

@@ -563,3 +563,8 @@ func (inner *claimRecheckFakeDeployService) DecideRun(ctx context.Context, decis
 func apperrorsSpecNotFoundForClaimRecheck() error {
 	return designerrors.NewErrSpecNotFound(claimRecheckTestSpecPath)
 }
+
+func (phase *claimRecheckFakePhaseService) SetDifficulty(sharedmodels.ComplexityScore) error {
+	return nil
+}
+func (phase *claimRecheckFakePhaseService) SetThinkingFallback(string, string) error { return nil }

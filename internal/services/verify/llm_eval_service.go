@@ -98,6 +98,7 @@ type llmEvalService struct {
 	evalSetGenerator   types.EvalSetGenerator
 	nodeRunner         types.NodeRunner
 	judge              types.JudgeAdapter
+	promptContext      types.JudgePromptContext
 	settings           types.LLMEvalSettings
 	logger             *slog.Logger
 	currentTime        func() time.Time
@@ -107,7 +108,12 @@ type llmEvalService struct {
 func NewLLMEvalService(specService types.SpecService, intentRepository types.IntentRepository,
 	researchRepository types.ResearchRepository, evalRepository types.EvalRepository,
 	evalSetGenerator types.EvalSetGenerator, nodeRunner types.NodeRunner, judge types.JudgeAdapter,
-	settings types.LLMEvalSettings, logger *slog.Logger, currentTime func() time.Time) types.LLMEvalService {
+	settings types.LLMEvalSettings, logger *slog.Logger, currentTime func() time.Time,
+	contexts ...types.JudgePromptContext) types.LLMEvalService {
+	var promptContext types.JudgePromptContext
+	if len(contexts) > 0 {
+		promptContext = contexts[0]
+	}
 	return &llmEvalService{
 		specService:        specService,
 		intentRepository:   intentRepository,
@@ -116,6 +122,7 @@ func NewLLMEvalService(specService types.SpecService, intentRepository types.Int
 		evalSetGenerator:   evalSetGenerator,
 		nodeRunner:         nodeRunner,
 		judge:              judge,
+		promptContext:      promptContext,
 		settings:           settings,
 		logger:             logger,
 		currentTime:        currentTime,
@@ -676,6 +683,9 @@ func (service *llmEvalService) judgeSample(ctx context.Context, run *llmEvalRun,
 	}
 	request := types.JudgeRequest{RubricText: run.rubricText, MaterialsJSON: materialsJSON, OutputSchemaJSON: json.RawMessage(assets.EvalVerdictSchemaJSON),
 		Role: types.ModelRoleLLMEval}
+	request.TaskCard, request.ThinkingLevel = shared.JudgeCallPrompt(service.promptContext, shared.ThinkingTaskReviewDesign,
+		"review_design: score one llm eval sample against the rubric", "Score output of node "+nodeID+".",
+		"changing the rubric, the request or the output", "an output the rubric cannot judge", "JSON with the eval verdict")
 	infraReason := ""
 	for attempt := 1; attempt <= MaxInfraAttempts; attempt++ {
 		request.RunID = evalJudgeRunID(nodeID, evalCase.ID, sample.Index, attempt)

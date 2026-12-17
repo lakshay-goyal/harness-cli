@@ -740,7 +740,7 @@ func (service *UpdateServiceImpl) proposeCandidate(ctx context.Context, run *upd
 	if err != nil {
 		return err
 	}
-	prompt, err := buildUpdateArchitectPrompt(run.record.Trigger.Kind, run.record.Change, run.liveSpec)
+	prompt, err := buildUpdateArchitectPrompt(run.record.Trigger.Kind, run.record.Change, run.liveSpec, updateTaskCard(run.liveSpec, run.record.Change))
 	if err != nil {
 		return err
 	}
@@ -799,7 +799,7 @@ func (service *UpdateServiceImpl) loadUpdateArchitect() (updateArchitect, error)
 
 // buildUpdateArchitectPrompt writes the §4.5 prompt. The change and the live spec go inside data blocks whose
 // closing tags cannot be forged from inside (D05).
-func buildUpdateArchitectPrompt(triggerKind string, change string, liveSpec *designmodels.WorkflowSpec) (string, error) {
+func buildUpdateArchitectPrompt(triggerKind string, change string, liveSpec *designmodels.WorkflowSpec, card string) (string, error) {
 	// The architect may not write the target, so it does not see one it could copy into its answer.
 	specForArchitect := *liveSpec
 	specForArchitect.Target = nil
@@ -809,7 +809,20 @@ func buildUpdateArchitectPrompt(triggerKind string, change string, liveSpec *des
 	}
 	escapedChange := strings.ReplaceAll(change, "</change_request", `<\/change_request`)
 	escapedSpec := strings.ReplaceAll(string(liveSpecJSON), "</current_spec", `<\/current_spec`)
-	return fmt.Sprintf(updateArchitectPromptFormat, liveSpec.ID, triggerKind, escapedChange, escapedSpec), nil
+	return shared.PrependTaskCard(card, fmt.Sprintf(updateArchitectPromptFormat, liveSpec.ID, triggerKind, escapedChange, escapedSpec)), nil
+}
+
+// updateTaskCard builds the card of an update prompt from the live spec's framework and the change text.
+func updateTaskCard(liveSpec *designmodels.WorkflowSpec, change string) string {
+	framework := ""
+	if liveSpec != nil && liveSpec.Target != nil {
+		framework = liveSpec.Target.Framework
+	}
+	return shared.BuildTaskCard(shared.TaskCardInput{
+		Task: "plan_design: update the deployed workflow spec for the requested change", Framework: framework,
+		Request: change, NotPartOfThisTask: "changing the framework, deploying or new unrelated features",
+		Open: "a part of the change the specs cannot express", Return: "JSON with the complete new workflow spec",
+	})
 }
 
 // runArchitect runs the architect once (a new session when resumeSessionID is "") and adds its cost to the record.
@@ -828,7 +841,9 @@ func (service *UpdateServiceImpl) runArchitect(ctx context.Context, run *updateR
 		OutputSchemaJSON: json.RawMessage(updateProposalSchemaJSON),
 		ResumeSessionID:  resumeSessionID,
 	}
-	result, err := service.Dependencies.CoreAdapter.Run(ctx, request, service.Dependencies.EventSink)
+	result, err := shared.RunModelCall(ctx, service.Dependencies.CoreAdapter, request, types.ModelRoleUpdate,
+		shared.ThinkingTaskPlanDesign, service.Dependencies.EventSink, service.Dependencies.CurrentTime,
+		service.Dependencies.PhaseService, service.Dependencies.Logger)
 	if err != nil {
 		return types.AgentRunResult{}, err
 	}
@@ -845,7 +860,8 @@ func (service *UpdateServiceImpl) repairProposal(ctx context.Context, run *updat
 		return monitorerrors.NewErrUpdateProposalInvalid(limitUpdateProblems(problems))
 	}
 	eventadapters.EmitRepair(service.Dependencies.EventSink, run.record.UpdateID, "update proposal: "+problems[0], 1)
-	repairResult, err := service.runArchitect(ctx, run, architect, buildUpdateRepairPrompt(problems), sessionID)
+	repairPrompt := shared.PrependTaskCard(updateTaskCard(run.liveSpec, run.record.Change), buildUpdateRepairPrompt(problems))
+	repairResult, err := service.runArchitect(ctx, run, architect, repairPrompt, sessionID)
 	if err != nil {
 		return err
 	}

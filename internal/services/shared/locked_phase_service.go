@@ -70,6 +70,16 @@ func (service *lockedPhaseService) AddCodexUsage(tokens int) error {
 	return service.count(func() error { return service.PhaseService.AddCodexUsage(tokens) })
 }
 
+// SetDifficulty saves the difficulty under the lock.
+func (service *lockedPhaseService) SetDifficulty(score sharedmodels.ComplexityScore) error {
+	return service.change(func() error { return service.PhaseService.SetDifficulty(score) })
+}
+
+// SetThinkingFallback saves the per-model fallback under the lock.
+func (service *lockedPhaseService) SetThinkingFallback(model string, level string) error {
+	return service.change(func() error { return service.PhaseService.SetThinkingFallback(model, level) })
+}
+
 // change saves the waiting counts and then runs the change, both under the lock.
 func (service *lockedPhaseService) change(change func() error) error {
 	return ChangeStateUnderLock(service.stateLock, service.logger, func() error {

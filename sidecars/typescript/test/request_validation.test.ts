@@ -156,3 +156,14 @@ test("validateAgentRunParams checks number limits, array items, schema shape, se
     });
   }
 });
+
+test("validateAgentRunParams accepts thinking levels off to high and refuses another value", async () => {
+  const { validateAgentRunParams } = await import("../src/request_validation.ts");
+  for (const level of ["off", "low", "medium", "high"]) {
+    const validated = validateAgentRunParams({ run_id: "run-1", phase: "build", profile_name: "builder", prompt: "hi", model: "m", thinking_level: level });
+    assert.equal(validated.error, null);
+    assert.equal(validated.params?.thinking_level, level);
+  }
+  const refused = validateAgentRunParams({ run_id: "run-1", phase: "build", profile_name: "builder", prompt: "hi", model: "m", thinking_level: "max" });
+  assert.equal(refused.error?.code, -32602);
+});

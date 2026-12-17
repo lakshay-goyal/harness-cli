@@ -188,3 +188,8 @@ func ablationRequireInvalidAblation(t *testing.T, err error) {
 	}
 	requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
 }
+
+func (service *ablationRecordingPhaseService) SetDifficulty(sharedmodels.ComplexityScore) error {
+	return nil
+}
+func (service *ablationRecordingPhaseService) SetThinkingFallback(string, string) error { return nil }

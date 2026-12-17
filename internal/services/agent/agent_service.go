@@ -24,8 +24,8 @@ import (
 const (
 	// MaxAgentStepsPerTurn bounds how many model calls one prompt may cause, so a confused model cannot loop for ever.
 	MaxAgentStepsPerTurn = 80
-	// DefaultReasoningEffort is how hard the model thinks before it answers or calls a tool.
-	DefaultReasoningEffort = "high"
+	// DefaultReasoningEffort is how hard the model thinks at the default number 3 (medium); /effort can still change it.
+	DefaultReasoningEffort = "medium"
 	// InterruptedToolResult is the result of a tool call that never ran because the user pressed Esc.
 	InterruptedToolResult = "not run: the user interrupted the agent"
 	// maxConsecutiveToolFailures is how many errors in a row one tool may return in a turn before Forge refuses it.
@@ -68,10 +68,16 @@ func (service *AgentServiceImpl) NewSession(model string) *types.Session {
 		systemPrompt += "\n\n" + memoryContext
 	}
 	systemMessage := types.ChatMessage{Role: openrouteradapters.ChatRoleSystem, Content: systemPrompt}
+	effort := DefaultReasoningEffort
+	if service.dependencies.PhaseService != nil {
+		if computed := shared.ChatEffortForNumber(shared.ThinkingNumberForPhaseService(service.dependencies.PhaseService)); computed != "" {
+			effort = computed
+		}
+	}
 	return &types.Session{
 		ID:              service.dependencies.CurrentTime().UTC().Format(sessionIDTimeFormat),
 		Model:           model,
-		ReasoningEffort: DefaultReasoningEffort,
+		ReasoningEffort: effort,
 		Messages:        []types.ChatMessage{systemMessage},
 	}
 }
@@ -90,9 +96,13 @@ func (service *AgentServiceImpl) RunTurn(ctx context.Context, session *types.Ses
 	}
 	prompter = service.configuredPrompter(prompter)
 
-	// 2. Add the prompt to the conversation.
+	// 2. Add the prompt to the conversation, with the task card first when a signed intent exists.
 	session.TurnCount++
-	session.Messages = append(session.Messages, types.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: userPrompt})
+	promptForModel := userPrompt
+	if card := service.taskCardFor("chat_agent: answer the person's request with the project tools", userPrompt); card != "" {
+		promptForModel = shared.PrependTaskCard(card, userPrompt)
+	}
+	session.Messages = append(session.Messages, types.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: promptForModel})
 
 	// 3. The first turn of a session downloads the model price list when it is old.
 	if session.TurnCount == 1 {
@@ -197,12 +207,12 @@ func (service *AgentServiceImpl) callModel(ctx context.Context, session *types.S
 			observer.TextDelta(delta.ContentText)
 		}
 	}
-	response, err := service.dependencies.ChatClient.StreamChat(ctx, service.chatRequest(session), onDelta)
+	response, err := service.streamChatWithEvent(ctx, session, service.chatRequest(session), onDelta)
 	if err != nil && isReasoningRefusal(err) && session.ReasoningEffort != "" {
 		service.dependencies.Logger.Warn("model refused the reasoning blocks; retrying without reasoning", "error", err)
 		dropReasoningDetails(session)
 		session.ReasoningEffort = ""
-		response, err = service.dependencies.ChatClient.StreamChat(ctx, service.chatRequest(session), onDelta)
+		response, err = service.streamChatWithEvent(ctx, session, service.chatRequest(session), onDelta)
 	}
 	if err != nil {
 		return types.ChatResponse{}, service.modelCallError(ctx, session.Model, err)
@@ -213,19 +223,69 @@ func (service *AgentServiceImpl) callModel(ctx context.Context, session *types.S
 	return response, nil
 }
 
+// streamChatWithEvent makes one StreamChat call, measures how long reasoning streamed, and reports the call as
+// exactly one model_call event with its level and measured or unknown values. The call's events go to the run sink.
+func (service *AgentServiceImpl) streamChatWithEvent(ctx context.Context, session *types.Session, request types.ChatRequest,
+	onDelta func(types.ChatDelta)) (types.ChatResponse, error) {
+	startedAt := service.dependencies.CurrentTime()
+	reasoningStart := time.Time{}
+	lastDelta := time.Time{}
+	wrappedDelta := func(delta types.ChatDelta) {
+		now := service.dependencies.CurrentTime()
+		if delta.ReasoningText != "" {
+			if reasoningStart.IsZero() {
+				reasoningStart = now
+			}
+			lastDelta = now
+		}
+		if delta.ContentText != "" && !reasoningStart.IsZero() && lastDelta.IsZero() {
+			lastDelta = now
+		}
+		onDelta(delta)
+	}
+	response, err := service.dependencies.ChatClient.StreamChat(ctx, request, wrappedDelta)
+	usage := usageOfChatCall(response.Usage, err)
+	if !reasoningStart.IsZero() {
+		thinkingEnd := lastDelta
+		if thinkingEnd.IsZero() || thinkingEnd.Before(reasoningStart) {
+			thinkingEnd = service.dependencies.CurrentTime()
+		}
+		if elapsed := thinkingEnd.Sub(reasoningStart); elapsed > 0 {
+			usage.ThinkingMS = elapsed.Milliseconds()
+			usage.ThinkingMSKnown = true
+		}
+	}
+	usage.ThinkingTokensKnown = response.Usage.ThinkingTokensKnown
+	usage.ThinkingTokens = response.Usage.ThinkingTokens
+	if service.dependencies.EventSink != nil {
+		level := request.ReasoningEffort
+		if level == "" {
+			level = "off"
+		}
+		eventadapters.EmitModelCall(service.dependencies.EventSink, service.dependencies.EventRunID(), eventadapters.ModelCall{
+			Role: types.ModelRoleChat, Provider: eventadapters.ModelProviderOpenRouter, RequestedModel: request.Model,
+			Usage: usage, Duration: service.dependencies.CurrentTime().Sub(startedAt), Err: err, ThinkingLevel: level,
+		})
+	}
+	return response, err
+}
+
 // callHelperModel asks the chat model for one helper text, such as a summary, adds its usage to the session and reports
-// the call as one model_call event with the given role.
+// the call as one model_call event with the given role. A helper call always uses level off (form task).
 func (service *AgentServiceImpl) callHelperModel(ctx context.Context, session *types.Session, request types.ChatRequest, role string) (types.ChatResponse, error) {
+	request.ReasoningEffort = ""
 	startedAt := service.dependencies.CurrentTime()
 	response, err := service.dependencies.ChatClient.StreamChat(ctx, request, func(types.ChatDelta) {})
 	if err == nil {
 		addCallToSessionUsage(session, response.Usage)
 	}
 	if service.dependencies.EventSink != nil {
+		usage := usageOfChatCall(response.Usage, err)
+		usage.ThinkingTokens = response.Usage.ThinkingTokens
+		usage.ThinkingTokensKnown = response.Usage.ThinkingTokensKnown
 		eventadapters.EmitModelCall(service.dependencies.EventSink, service.dependencies.EventRunID(), eventadapters.ModelCall{
 			Role: role, Provider: eventadapters.ModelProviderOpenRouter, RequestedModel: request.Model,
-			Usage:    usageOfChatCall(response.Usage, err),
-			Duration: service.dependencies.CurrentTime().Sub(startedAt), Err: err,
+			Usage: usage, Duration: service.dependencies.CurrentTime().Sub(startedAt), Err: err, ThinkingLevel: "off",
 		})
 	}
 	return response, err
@@ -250,6 +310,29 @@ func (service *AgentServiceImpl) chatRequest(session *types.Session) types.ChatR
 		Tools:           service.dependencies.Tools.Definitions(),
 		ReasoningEffort: session.ReasoningEffort,
 	}
+}
+
+// taskCardFor builds the task card of a chat prompt. A signed intent gives the request, answers and framework;
+// without one the prompt text is R1 and the fixed login framework (or typescript) names the framework.
+func (service *AgentServiceImpl) taskCardFor(task string, requestText string) string {
+	framework := ""
+	if service.dependencies.ConfigService != nil {
+		if config, err := service.dependencies.ConfigService.LoadConfig(); err == nil && config != nil {
+			framework = config.Framework
+		}
+	}
+	if service.dependencies.IntentService != nil {
+		if intent, err := service.dependencies.IntentService.GetIntent(); err == nil && intent != nil {
+			return shared.BuildTaskCardForIntent(task, shared.FrameworkForTaskCard(intent, framework), intent,
+				"changing requirements silently, other frameworks and files outside the project", "a missing value",
+				"the answer or tool call the task asks for")
+		}
+	}
+	return shared.BuildTaskCard(shared.TaskCardInput{
+		Task: task, Framework: shared.FrameworkForTaskCard(nil, framework), Request: requestText,
+		NotPartOfThisTask: "changing requirements silently, other frameworks and files outside the project",
+		Open:              "a missing value", Return: "the answer or tool call the task asks for",
+	})
 }
 
 // modelCallError turns a failed call into the error the user sees: cancelled when they pressed Esc, the

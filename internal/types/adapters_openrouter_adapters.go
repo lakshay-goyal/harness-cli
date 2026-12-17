@@ -118,6 +118,9 @@ type ChatUsage struct {
 	// UnknownCostTokens are the tokens of a call OpenRouter sent no cost for; 0 when the cost is known.
 	UnknownCostTokens int  `json:"-"`
 	CostIsUnknown     bool `json:"-"` // OpenRouter sent no cost for the call
+	// ThinkingTokens is the reasoning token count the provider reported; ThinkingTokensKnown says whether it reported one.
+	ThinkingTokens      int  `json:"-"`
+	ThinkingTokensKnown bool `json:"-"`
 }
 
 // ChatResponse is the finished assistant message and why the model stopped.

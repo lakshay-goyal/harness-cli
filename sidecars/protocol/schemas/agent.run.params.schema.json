@@ -17,6 +17,7 @@
     "token_budget": {"type": "integer", "minimum": 0},
     "output_schema_json": {"type": "object", "description": "A JSON Schema as raw JSON, never base64."},
     "resume_session_id": {"type": "string"},
-    "working_directory": {"type": "string"}
+    "working_directory": {"type": "string"},
+    "thinking_level": {"type": "string", "enum": ["off", "low", "medium", "high"], "description": "The fixed thinking level for this task. Absent sends no thinking option."}
   }
 }

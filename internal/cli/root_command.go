@@ -54,8 +54,8 @@ func NewRootCommand(application *app.App) *cobra.Command {
 	agentcommands.AttachSession(rootCommand, types.SessionServices{
 		AgentService: application.AgentService, LoginService: application.LoginService,
 		EventObserver: application.EventObserver, Model: application.AgentModel,
-		ProjectDirectory: application.AbsoluteProjectDirectory,
-		MemoryService:    application.AgentMemoryService, ReflectOnExit: application.AgentReflectOnExit,
+		ProjectDirectory: application.AbsoluteProjectDirectory, PhaseService: application.PhaseService,
+		MemoryService: application.AgentMemoryService, ReflectOnExit: application.AgentReflectOnExit,
 		CurrentTime: application.CurrentTime,
 	})
 	return rootCommand

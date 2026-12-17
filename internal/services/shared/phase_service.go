@@ -249,6 +249,35 @@ func (service *phaseService) AddCodexUsage(tokens int) error {
 	return service.saveState(state, service.currentTime())
 }
 
+// SetDifficulty saves the difficulty score in state.json. It never touches the signed intent, so a change needs no signature.
+func (service *phaseService) SetDifficulty(score sharedmodels.ComplexityScore) error {
+	if score.Number < 1 || score.Number > 5 {
+		return sharederrors.NewErrInvalidInput("difficulty", "must be from 1 to 5")
+	}
+	state, err := service.loadExistingState()
+	if err != nil {
+		return err
+	}
+	state.Difficulty = &score
+	return service.saveState(state, service.currentTime())
+}
+
+// SetThinkingFallback remembers for one model the lowest thinking level it accepted when it refused off.
+func (service *phaseService) SetThinkingFallback(model string, level string) error {
+	if strings.TrimSpace(model) == "" || strings.TrimSpace(level) == "" {
+		return sharederrors.NewErrInvalidInput("thinking_fallback", "must not be blank")
+	}
+	state, err := service.loadExistingState()
+	if err != nil {
+		return err
+	}
+	if state.ThinkingFallbacks == nil {
+		state.ThinkingFallbacks = map[string]string{}
+	}
+	state.ThinkingFallbacks[model] = level
+	return service.saveState(state, service.currentTime())
+}
+
 // AppendAudit adds a decision made by another part of Forge (for example a gap override) to the audit log.
 func (service *phaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	// 1. An entry needs a kind and an author.

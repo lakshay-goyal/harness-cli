@@ -8,6 +8,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -23,6 +24,14 @@ const (
 // BuildNodePrompt returns the builder prompt: a fixed instruction, then every input in its own <forge-data> block.
 // It is pure and exported so S62 (fix loop) reuses it. Empty optional blocks are left out.
 func BuildNodePrompt(input types.NodePromptInput) string {
+	fallbackFramework := ""
+	if input.Spec != nil && input.Spec.Target != nil {
+		fallbackFramework = input.Spec.Target.Framework
+	}
+	card := shared.BuildTaskCardForIntent("small_function: write the body of workflow node "+input.Node.ID,
+		shared.FrameworkForTaskCard(input.Intent, fallbackFramework), input.Intent,
+		"other nodes, new requirements and files outside this node", "a missing input value",
+		"JSON with the node_body object that matches the schema")
 	var prompt strings.Builder
 	fmt.Fprintf(&prompt, "Write the body of workflow node %q (kind %s). Return only the node_body JSON object.\n", input.Node.ID, input.Node.Kind)
 	prompt.WriteString(builderPromptRulesLine)
@@ -39,7 +48,7 @@ func BuildNodePrompt(input types.NodePromptInput) string {
 	if input.AnswerProblem != "" {
 		writeForgeDataBlock(&prompt, "answer_problem", input.AnswerProblem)
 	}
-	return prompt.String()
+	return shared.PrependTaskCard(card, prompt.String())
 }
 
 // writeForgeDataBlock writes one named data block on its own line, with every closing tag inside escaped.

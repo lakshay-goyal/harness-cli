@@ -484,3 +484,8 @@ func simulationExpectHarnessNotStarted(t *testing.T, fixture *simulationServiceF
 		t.Errorf("expected the harness not to start, got %d runs", len(fixture.nodeRunner.runRequests))
 	}
 }
+
+// CurrentState returns the default state for this test phase service.
+func (service *simulationFakePhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
+	return &sharedmodels.ProjectState{SchemaVersion: sharedmodels.CurrentProjectStateSchemaVersion, Name: "demo", Phase: sharedmodels.PhaseVerify}, nil
+}

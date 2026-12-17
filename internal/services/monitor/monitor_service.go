@@ -97,6 +97,7 @@ type monitorService struct {
 	alertRepository             types.AlertRepository
 	regressionFixtureRepository types.RegressionFixtureRepository
 	judgeAdapter                types.JudgeAdapter
+	promptContext               types.JudgePromptContext
 	secretScanner               types.SecretScanner
 	clock                       func() time.Time
 	specRepository              types.SpecRepository
@@ -123,6 +124,7 @@ func NewMonitorService(dependencies types.MonitorDependencies, settings types.Mo
 		alertRepository:             dependencies.AlertRepository,
 		regressionFixtureRepository: dependencies.RegressionFixtureRepository,
 		judgeAdapter:                dependencies.JudgeAdapter,
+		promptContext:               dependencies.PromptContext,
 		secretScanner:               dependencies.SecretScanner,
 		clock:                       dependencies.Clock,
 		specRepository:              dependencies.SpecRepository,
@@ -783,6 +785,9 @@ func (service *monitorService) callDriftJudge(ctx context.Context, materials mon
 	if err != nil {
 		return types.JudgeResult{}, err
 	}
+	card, level := shared.JudgeCallPrompt(service.promptContext, shared.ThinkingTaskReviewDesign,
+		"review_design: judge the monitor drift samples against the request", "Judge monitor drift.",
+		"changing the request or the workflow", "too few samples to judge", "JSON with the drift verdict")
 	request := types.JudgeRequest{
 		RunID:            MonitorDriftRunID(monitorSampleRunIDs(materials.Samples)),
 		RubricText:       assets.MonitorDriftRubricMarkdown,
@@ -790,6 +795,8 @@ func (service *monitorService) callDriftJudge(ctx context.Context, materials mon
 		OutputSchemaJSON: json.RawMessage(assets.MonitorDriftVerdictSchemaJSON),
 		Model:            service.settings.JudgeModel,
 		Role:             types.ModelRoleMonitor,
+		TaskCard:         card,
+		ThinkingLevel:    level,
 	}
 	return service.judgeAdapter.Judge(ctx, request)
 }

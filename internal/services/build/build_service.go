@@ -376,7 +376,8 @@ func (service *buildService) runBuilderOnce(ctx context.Context, run *buildRun, 
 		return buildmodels.NodeBodyOutput{}, "", err
 	}
 	request := service.builderRequest(run, runID, BuildNodePrompt(promptInput), allowedPaths)
-	runResult, runError := service.coreAdapter.Run(ctx, request, service.eventSink)
+	runResult, runError := shared.RunModelCall(ctx, service.coreAdapter, request, types.ModelRoleBuildNode,
+		shared.ThinkingTaskSmallFunction, service.eventSink, service.currentTime, service.phaseService, service.logger)
 	// Every run counts, even a failed one. The event sink already adds its cost to the project (D07).
 	record.BuilderRuns++
 	record.CostUSD += runResult.Usage.CostUSD

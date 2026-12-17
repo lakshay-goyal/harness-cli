@@ -353,7 +353,9 @@ func (service *fixLoopService) fixRunBuilder(ctx context.Context, loop *fixLoopR
 			eventadapters.EmitRepair(service.eventSink, runID, fixRepairCause(target), loop.usage.TriesUsed+1)
 			isFirstCall = false
 		}
-		runResult, runError := service.coreAdapter.Run(ctx, service.fixBuilderRequest(loop, runID, prompt, allowedPaths), service.eventSink)
+		runResult, runError := shared.RunModelCall(ctx, service.coreAdapter,
+			service.fixBuilderRequest(loop, runID, prompt, allowedPaths), types.ModelRoleFixLoop,
+			shared.ThinkingTaskSmallFunction, service.eventSink, service.clock, service.phaseService, service.logger)
 		loop.usage.TokensUsed += runResult.Usage.InputTokens + runResult.Usage.OutputTokens
 		if fixBuilderCancelled(ctx, runResult, runError) {
 			return types.AgentRunResult{}, "", verifyerrors.NewErrVerificationCancelled(fixCancelCause(ctx))

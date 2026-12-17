@@ -35,6 +35,7 @@ class AgentRunParams(TypedDict):
     output_schema_json: NotRequired[dict | None]
     resume_session_id: NotRequired[str]
     working_directory: NotRequired[str]
+    thinking_level: NotRequired[str]
 
 
 class SessionModelUsage(TypedDict):

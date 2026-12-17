@@ -236,8 +236,9 @@ func TestProposeVariantsRepairsABadProposalOnceInTheSameSession(t *testing.T) {
 		t.Errorf("expected the repair to use the proposal schema")
 	}
 	expectedStart := "variant: b · repair\nYour proposal for variant b was rejected. The problems are listed as data below. Return a corrected proposal through the output schema.\n"
-	if !strings.HasPrefix(repairRequest.Prompt, expectedStart) {
-		t.Errorf("expected the repair prompt to start with %q, got %q", expectedStart, repairRequest.Prompt)
+	_, repairAfterCard, hasRepairCard := strings.Cut(repairRequest.Prompt, "\n\n")
+	if !hasRepairCard || !strings.HasPrefix(repairRequest.Prompt, "TASK: plan_design:") || !strings.HasPrefix(repairAfterCard, expectedStart) {
+		t.Errorf("expected the task card then repair prompt starting with %q, got %q", expectedStart, repairRequest.Prompt)
 	}
 	record, err := harness.variantRepository().FindVariantRecord(designmodels.VariantLetterB)
 	requireNoError(t, err, "FindVariantRecord")
