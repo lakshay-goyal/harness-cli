@@ -72,6 +72,10 @@ func printCompileSummary(output io.Writer, result buildmodels.CompileResult) {
 		fmt.Fprintf(output, "  check:  %s (%d nodes)\n", compileLoaderText(result), result.NodeCount)
 		return
 	}
+	if result.Target == "agent-sdk" {
+		fmt.Fprintln(output, "  check:  not run (the agent-sdk target does not check this project's shape)")
+		return
+	}
 	fmt.Fprintf(output, "  check:  not run (the %s target has no node check)\n", result.Target)
 }
 

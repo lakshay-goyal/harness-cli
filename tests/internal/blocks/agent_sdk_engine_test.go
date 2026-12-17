@@ -259,6 +259,75 @@ export async function* query({ options }) {
 	}
 }
 
+// Slice 22 re-review F6: an engine agent step redacts the workflow's spec secrets from its run records.
+func TestAgentTaskStepRedactsWorkflowSecretsInRunRecords(t *testing.T) {
+	const secret = "job-feed-secret-012"
+	t.Setenv("JOB_FEED_TOKEN", secret)
+	const sdk = `export async function* query() {
+  yield { type: "system", subtype: "init", session_id: "s1" };
+  yield { type: "result", subtype: "success", is_error: false, session_id: "s1", result: "the token is job-feed-secret-012",
+    usage: { input_tokens: 20, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    modelUsage: { "qwen/qwen4-35b-a3b": { inputTokens: 20, outputTokens: 5, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0 } } };
+}`
+	spec := agentEngineSpec(1)
+	spec.Secrets = []string{"JOB_FEED_TOKEN"}
+	project := agentEngineCompile(t, spec, sdk)
+	result := runAgentEngineScript(t, project)
+	summary, _ := result["summary"].(map[string]any)
+	if summary["status"] != "succeeded" {
+		t.Fatalf("expected succeeded, got %v", result)
+	}
+	runDirectory := filepath.Join(project, "state", "runs", "run-20270104T090000-000001")
+	entries, err := os.ReadDir(runDirectory)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		content, readError := os.ReadFile(filepath.Join(runDirectory, entry.Name()))
+		if readError != nil {
+			t.Fatal(readError)
+		}
+		if strings.Contains(string(content), secret) {
+			t.Errorf("run record %s leaked the spec secret: %s", entry.Name(), content)
+		}
+	}
+}
+
+// Slice 22 re-review F7: a closed output schema with no text field succeeds and keeps only the structured fields.
+func TestAgentTaskStepClosedStructuredSchemaWithoutTextSucceeds(t *testing.T) {
+	const sdk = `export async function* query() {
+  yield { type: "system", subtype: "init", session_id: "s1" };
+  yield { type: "result", subtype: "success", is_error: false, session_id: "s1", result: "done",
+    structured_output: { summary: "Found news" },
+    usage: { input_tokens: 20, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    modelUsage: { "qwen/qwen4-35b-a3b": { inputTokens: 20, outputTokens: 5, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0 } } };
+}`
+	spec := agentEngineSpec(1)
+	spec.Schemas = map[string]designmodels.JSONSchemaSubset{
+		"Strict": {Type: "object", Required: []string{"summary"}, Properties: map[string]designmodels.JSONSchemaSubset{
+			"summary": {Type: "string"},
+		}},
+	}
+	spec.Nodes[1].Out = designmodels.NodeOutput{Schema: "Strict"}
+	project := agentEngineCompile(t, spec, sdk)
+	result := runAgentEngineScript(t, project)
+	summary, _ := result["summary"].(map[string]any)
+	if summary["status"] != "succeeded" {
+		t.Fatalf("expected succeeded with a closed schema and no text, got %v", result)
+	}
+	span, _ := result["span"].(map[string]any)
+	output, _ := span["output"].(map[string]any)
+	if output["summary"] != "Found news" {
+		t.Errorf("expected the structured summary in the span output, got %v", span)
+	}
+	if _, found := output["text"]; found {
+		t.Errorf("closed schema without text must not get a text field, got %v", output)
+	}
+}
+
 // M3: the new Node unit tests of agent_proof.ts and engine blocks.ts pass against a compiled engine project.
 func TestAgentSDKEngineNodeUnitTestsPass(t *testing.T) {
 	node := typeScriptNodeCommandForBlocks(t)

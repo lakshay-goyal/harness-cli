@@ -98,23 +98,23 @@ func findNodeEngineUnsupportedParts(spec *designmodels.WorkflowSpec, intent *int
 		return parts
 	}
 	for nodeIndex, node := range spec.Nodes {
+		nodePath := definitions.NodePath(nodeIndex)
 		if node.Block == "agent.task" {
+			seenTools := map[string]bool{}
 			for toolIndex, toolName := range agentTaskToolNames(node.Settings["tools"]) {
-				if !agentToolIsForbidden(toolName) {
+				reason := agentStepToolProblem(toolName)
+				if reason == "" && seenTools[toolName] {
+					reason = fmt.Sprintf(agentUnsupportedToolTwiceReason, toolName)
+				}
+				seenTools[toolName] = true
+				if reason == "" {
 					continue
 				}
-				refusal := builderrors.NewErrBlockSettingsInvalid("agent.task", fmt.Sprintf("tools[%d]", toolIndex),
-					fmt.Sprintf(agentUnsupportedToolForbiddenReason, toolName))
-				parts = append(parts, types.UnsupportedSpecPart{Path: definitions.NodePath(nodeIndex) + fmt.Sprintf(".settings.tools[%d]", toolIndex), Refusal: refusal})
+				refusal := builderrors.NewErrBlockSettingsInvalid("agent.task", fmt.Sprintf("tools[%d]", toolIndex), reason)
+				parts = append(parts, types.UnsupportedSpecPart{Path: nodePath + fmt.Sprintf(".settings.tools[%d]", toolIndex), Refusal: refusal})
 			}
 		}
-		for toolIndex, toolName := range node.Tools {
-			if !agentToolIsForbidden(toolName) {
-				continue
-			}
-			refusal := builderrors.NewErrCompileSpecUnsupported(node.ID, "tools", fmt.Sprintf(agentUnsupportedToolForbiddenReason, toolName))
-			parts = append(parts, types.UnsupportedSpecPart{Path: definitions.NodePath(nodeIndex) + fmt.Sprintf(".tools[%d]", toolIndex), Refusal: refusal})
-		}
+		parts = append(parts, findUnsupportedToolParts(node, nodePath)...)
 	}
 	return parts
 }
@@ -167,13 +167,44 @@ func agentToolWords(toolName string) []string {
 }
 
 // agentToolIsForbidden reports whether a tool name is a file write, send or shell tool an agent step may not use.
+// It checks whole words split on case and punctuation and the start or end of a concatenated lowercase operation
+// token, so sendmail and writefile are refused while list_postings stays allowed.
 func agentToolIsForbidden(toolName string) bool {
 	for _, word := range agentToolWords(toolName) {
 		if agentForbiddenToolWords[word] {
 			return true
 		}
 	}
+	for _, word := range agentToolWords(agentToolOperationText(toolName)) {
+		if agentForbiddenCompoundAllowTokens[word] {
+			continue
+		}
+		for forbidden := range agentForbiddenToolWords {
+			if len(word) > len(forbidden) && (strings.HasPrefix(word, forbidden) || strings.HasSuffix(word, forbidden)) {
+				return true
+			}
+		}
+	}
 	return false
+}
+
+// agentToolOperationText returns the operation part of an mcp tool name, or the whole name for other tools.
+func agentToolOperationText(toolName string) string {
+	trimmed := strings.TrimSpace(toolName)
+	if strings.HasPrefix(trimmed, agentMCPToolPrefix) {
+		if slash := strings.Index(trimmed, "/"); slash >= 0 {
+			return trimmed[slash+1:]
+		}
+		return ""
+	}
+	if strings.HasPrefix(trimmed, agentMCPSDKToolPrefix) {
+		body := strings.TrimPrefix(trimmed, agentMCPSDKToolPrefix)
+		if separator := strings.LastIndex(body, agentMCPSDKToolSeparator); separator >= 0 {
+			return body[separator+len(agentMCPSDKToolSeparator):]
+		}
+		return ""
+	}
+	return trimmed
 }
 
 // hasBlockNodes reports whether the spec uses at least one block; block designs run on the shared Node engine.

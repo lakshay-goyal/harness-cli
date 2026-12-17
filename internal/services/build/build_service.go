@@ -3,6 +3,7 @@ package build
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -662,6 +663,10 @@ func countTestedNodes(result buildmodels.BuildResult) int {
 // buildCancelledWhenContextEnded turns a compile error caused by Ctrl-C (the compile's node check returns the raw
 // context error) into ErrBuildCancelled, exit 10 (R17). Any other error comes back unchanged.
 func buildCancelledWhenContextEnded(ctx context.Context, err error) error {
+	var cancelled *builderrors.ErrBuildCancelled
+	if errors.As(err, &cancelled) {
+		return err
+	}
 	if ctx.Err() != nil && compiletarget.IsContextError(err) {
 		return builderrors.NewErrBuildCancelled(ctx.Err())
 	}

@@ -235,12 +235,14 @@ func TestAgentSDKPrepareRejectsAnUnpinnedPackageAfterNpm(t *testing.T) {
 	if !errors.As(err, &failed) {
 		t.Fatalf("err = %v, want ErrPythonEnvironmentFailed", err)
 	}
-	_ = time.Second
 }
 
 // Slice 22 M1: the simple single-agent project ships a complete pinned lock, so the environment service's real
 // npm ci installs the pinned Agent SDK into exports/agent-sdk.
 func TestAgentSDKSimpleProjectInstallsWithRealNpmCi(t *testing.T) {
+	if strings.TrimSpace(os.Getenv("FORGE_REAL_AGENT_SDK_NPM_CI")) == "" {
+		t.Skip("FORGE_REAL_AGENT_SDK_NPM_CI is not set; real npm ci over the network is not run in the unit suite")
+	}
 	if _, err := execLookPath("npm"); err != nil {
 		t.Skip("npm is not available")
 	}
@@ -281,5 +283,34 @@ func TestAgentSDKSimpleProjectInstallsWithRealNpmCi(t *testing.T) {
 	content, err := projectStore.ReadFile(agentSDKManifestPath)
 	if err != nil || !strings.Contains(string(content), `"version": "0.3.332"`) {
 		t.Errorf("expected the pinned Agent SDK 0.3.332 installed, got %s and %v", content, err)
+	}
+}
+
+// Slice 22 re-review F3: cancellation during the node load check is returned as the context error, never a reason string.
+func TestAgentSDKCheckPropagatesCancellationDuringNodeLoad(t *testing.T) {
+	projectStore := storage.NewMemoryFileStore()
+	if err := projectStore.WriteFile(agentSDKManifestPath, []byte(`{"name":"@anthropic-ai/claude-agent-sdk","version":"0.3.332"}`)); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	runner := testutil.NewFakeProcessRunner()
+	runner.Handler = func(request types.ProcessRequest) *testutil.FakeAnswer {
+		if isNodeLoadCheck(request) {
+			cancel()
+			return &testutil.FakeAnswer{Result: types.ProcessResult{ExitCode: 1, Stderr: []byte("cancelled")}}
+		}
+		return nil
+	}
+	service := agentSDKEnvFixture(t, projectStore, runner, true)
+
+	environment, err := service.CheckProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: "agent-sdk"})
+
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled (environment %+v)", err, environment)
+	}
+	var cancelled *builderrors.ErrBuildCancelled
+	if !errors.As(err, &cancelled) {
+		t.Fatalf("err = %v, want ErrBuildCancelled", err)
 	}
 }

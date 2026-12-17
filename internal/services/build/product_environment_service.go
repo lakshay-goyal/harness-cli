@@ -128,7 +128,8 @@ type pythonStart struct {
 // the load check, deploy, update and every live run ask this one function (D85).
 func (service *productEnvironmentService) CheckProductEnvironment(ctx context.Context, request types.ProductEnvironmentRequest) (types.ProductEnvironment, error) {
 	if request.Framework == agentSDKFrameworkName {
-		return service.checkAgentSDKEnvironment(ctx)
+		environment, err := service.checkAgentSDKEnvironment(ctx)
+		return environment, buildCancelledWhenContextEnded(ctx, err)
 	}
 	// 1. A build or deploy of today uses FORGE_PYTHON_COMMAND when it is set, so it must fit. A deployed product keeps
 	//    the Python it was deployed with.

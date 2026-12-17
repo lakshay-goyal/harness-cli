@@ -105,6 +105,28 @@ func TestCompileCommandPrintsCheckNotRunForAnUncheckedTarget(t *testing.T) {
 	}
 }
 
+// Slice 22 re-review F9: an unchecked simple agent-sdk project says this project's shape was not checked, not that
+// the target has no node check (the target checks engine projects).
+func TestCompileCommandPrintsProjectShapeNotCheckedForUncheckedAgentSDK(t *testing.T) {
+	uncheckedResult := compileCommandSuccessResult()
+	uncheckedResult.Target = "agent-sdk"
+	uncheckedResult.Checked = false
+	uncheckedResult.NodeVersion = ""
+	compileService := &compileCommandFakeService{result: uncheckedResult}
+
+	result := clitest.RunCommand(t, buildcommands.NewCompileCommand(compileService), "", "--target", "agent-sdk")
+
+	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
+		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
+	}
+	expectedText := "Compiled spec x-scheduled-posts to agent-sdk in /home/user/my-x-scheduler\n" +
+		"  files:  41 (templated 38, LLM-owned 3, kept 0)\n" +
+		"  check:  not run (the agent-sdk target does not check this project's shape)\n"
+	if result.Stdout != expectedText {
+		t.Errorf("expected:\n%s\ngot:\n%s", expectedText, result.Stdout)
+	}
+}
+
 // Review F05: a checked python-family project says python ran main.py, not node.
 func TestCompileCommandPrintsThePythonCheckForAPythonTarget(t *testing.T) {
 	pythonResult := compileCommandSuccessResult()

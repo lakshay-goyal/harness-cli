@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { agentStepToolIsForbidden, agentSystemPrompt, buildAgentPrompt, normalizeAgentStepTool, pointSdkAtLocalProof, resolveAgentInputs, runAgentOnce, startProofModelServer, toRunSummary } from "./run_agent.ts";
+import { agentStepToolIsForbidden, agentSystemPrompt, buildAgentPrompt, buildAgentStepDefinition, normalizeAgentStepTool, pointSdkAtLocalProof, resolveAgentInputs, runAgentOnce, startProofModelServer, stepOutputOf, toRunSummary } from "./run_agent.ts";
 import type { AgentDefinition, AgentSdkModule, AgentRunSummary } from "./agent_types.ts";
 
 const runTestRunId = "run-20261128T070000-a1b2c3";
@@ -302,6 +302,45 @@ test("normalizeAgentStepTool refuses send and write names and keeps safe read to
   assert.equal(normalizeAgentStepTool("mcp__job-feed__list_postings"), "mcp__job-feed__list_postings");
   assert.equal(normalizeAgentStepTool("mcp__gmail__send"), "");
   assert.equal(normalizeAgentStepTool("mcp__broken"), "");
+});
+
+// Slice 22 re-review F4/F5: concatenated lowercase send/write stems are refused, and mcp grammar and unknown builtins match Go.
+test("normalizeAgentStepTool refuses concatenated forbidden stems and enforces the shared grammar", () => {
+  for (const toolName of [
+    "mcp:gmail/sendmail", "mcp:filesystem/writefile", "mcp__gmail__sendmail", "mcp__filesystem__writefile",
+    "sendmail", "writefile", "resend", "powershell",
+  ]) {
+    assert.equal(normalizeAgentStepTool(toolName), "", `${toolName} must be refused`);
+    assert.equal(agentStepToolIsForbidden(toolName), true, `${toolName} must be forbidden`);
+  }
+  for (const toolName of ["mcp:Jobs/list", "mcp:jobs/list__all", "mcp:jobs/", "mcp__broken", "totally_unknown_tool"]) {
+    assert.equal(normalizeAgentStepTool(toolName), "", `${toolName} must be refused`);
+  }
+  assert.equal(agentStepToolIsForbidden("credit_card"), false);
+  assert.equal(agentStepToolIsForbidden("mcp:job-feed/list_postings"), false);
+  assert.equal(normalizeAgentStepTool("mcp:job-feed/list_postings"), "mcp__job-feed__list_postings");
+});
+
+// Slice 22 re-review F6: engine step definitions keep the workflow secrets so records redact them.
+test("buildAgentStepDefinition threads workflow secrets into the definition", () => {
+  const definition = buildAgentStepDefinition({
+    nodeId: "write", runId: runTestRunId, projectDirectory: "/tmp/project", stateDirectory: "/tmp/state",
+    prompt: "Write.", tools: ["read"], inputs: {}, environment: {}, now: () => new Date(),
+    loadSdk: async () => ({ query: async function* () {} }), secrets: ["JOB_FEED_TOKEN"],
+  });
+
+  assert.deepEqual(definition.secrets, ["JOB_FEED_TOKEN"]);
+});
+
+// Slice 22 re-review F7: a closed structured schema without text never gets an extra text field.
+test("stepOutputOf adds text only when the output schema declares or permits it", () => {
+  const summary = { structured_output: { summary: "Found news" }, final_text: "fallback" } as unknown as AgentRunSummary;
+  const closedWithoutText = { type: "object", additionalProperties: false, properties: { summary: { type: "string" } }, required: ["summary"] };
+  const closedWithText = { type: "object", additionalProperties: false, properties: { text: { type: "string" } }, required: ["text"] };
+
+  assert.deepEqual(stepOutputOf(summary, closedWithoutText), { summary: "Found news" });
+  assert.deepEqual(stepOutputOf(summary, closedWithText), { summary: "Found news", text: "fallback" });
+  assert.deepEqual(stepOutputOf(summary), { summary: "Found news", text: "fallback" });
 });
 
 // Slice 22 B1: the local proof model server answers text and structured requests with the recorded answer.

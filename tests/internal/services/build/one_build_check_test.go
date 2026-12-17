@@ -243,6 +243,44 @@ func TestCheckSpecAndCompileRefuseSendAndWriteToolsInAgentTask(t *testing.T) {
 	}
 }
 
+// Slice 22 re-review F4/F5: engine agent.task settings and engine node tools apply the shared tool-name grammar,
+// known-builtin, duplicate and forbidden rules, including concatenated lowercase send/write stems.
+func TestAgentSDKTargetRefusesBadToolNamesOnEngineSettingsAndNodeTools(t *testing.T) {
+	target := oneCheckAllTargets(t)[intakemodels.FrameworkAgentSDK]
+	engineNodeToolsSpec := func(tools []string) *designmodels.WorkflowSpec {
+		spec := newAgentSDKJobSearchSpec()
+		spec.Nodes[0].OnFail = "route(find_jobs)" // forces the Node engine path
+		spec.Nodes[1].Tools = tools
+		return spec
+	}
+	cases := []struct {
+		name   string
+		spec   *designmodels.WorkflowSpec
+		path   string
+		reason string
+	}{
+		{name: "unknown setting builtin", spec: agentTaskToolSpec([]any{"totally_unknown"}), path: "nodes[1].settings.tools[0]", reason: agentSDKNotAllowedReasonOf("totally_unknown")},
+		{name: "bad mcp grammar setting", spec: agentTaskToolSpec([]any{"mcp:Jobs/list"}), path: "nodes[1].settings.tools[0]", reason: agentSDKMCPGrammarReason},
+		{name: "duplicate setting tool", spec: agentTaskToolSpec([]any{"web_search", "web_search"}), path: "nodes[1].settings.tools[1]", reason: `tool "web_search" is listed twice`},
+		{name: "compound forbidden setting tool", spec: agentTaskToolSpec([]any{"mcp:gmail/sendmail"}), path: "nodes[1].settings.tools[0]", reason: agentSDKForbiddenReasonOf("mcp:gmail/sendmail")},
+		{name: "unknown node tool", spec: engineNodeToolsSpec([]string{"totally_unknown"}), path: "nodes[1].tools[0]", reason: agentSDKNotAllowedReasonOf("totally_unknown")},
+		{name: "bad mcp grammar node tool", spec: engineNodeToolsSpec([]string{"mcp:Jobs/list"}), path: "nodes[1].tools[0]", reason: agentSDKMCPGrammarReason},
+		{name: "duplicate node tool", spec: engineNodeToolsSpec([]string{"Read", "Read"}), path: "nodes[1].tools[1]", reason: `tool "Read" is listed twice`},
+		{name: "compound forbidden node tool", spec: engineNodeToolsSpec([]string{"mcp:filesystem/writefile"}), path: "nodes[1].tools[0]", reason: agentSDKForbiddenReasonOf("mcp:filesystem/writefile")},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			problems := target.CheckSpec(testCase.spec, agentSDKJobSearchIntent())
+			if len(problems) != 1 || problems[0].Path != testCase.path || !strings.Contains(problems[0].Message, testCase.reason) {
+				t.Errorf("expected one problem at %s containing %q, got %+v", testCase.path, testCase.reason, problems)
+			}
+			if oneCheckCompiles(target, testCase.spec) == nil {
+				t.Errorf("expected Compile to refuse the bad tool")
+			}
+		})
+	}
+}
+
 // agentTaskToolSpec builds a one-agent-task workflow with the listed tool settings.
 func agentTaskToolSpec(tools []any) *designmodels.WorkflowSpec {
 	return &designmodels.WorkflowSpec{

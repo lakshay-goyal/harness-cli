@@ -334,6 +334,7 @@ export interface AgentStepOptions {
   stepCap?: number;
   timeoutMs?: number;
   dataEgress?: string[];
+  secrets?: string[];
   outputSchema?: Record<string, unknown>;
   inputs: Record<string, unknown>;
   environment: Record<string, string | undefined>;
@@ -376,9 +377,42 @@ function toolNameWords(toolName: string): string[] {
   return spaced.toLowerCase().split(/\s+/).filter((word) => word !== "");
 }
 
+// allowedForbiddenCompoundTokens are read-only operation names whose start or end happens to spell a forbidden word.
+const allowedForbiddenCompoundTokens = new Set(["postings", "credit"]);
+
+// toolOperationText returns the operation part of an mcp tool name, or the whole name for other tools.
+function toolOperationText(toolName: string): string {
+  const trimmed = toolName.trim();
+  if (trimmed.startsWith("mcp:")) {
+    const slash = trimmed.indexOf("/");
+    return slash >= 0 ? trimmed.slice(slash + 1) : "";
+  }
+  if (trimmed.startsWith("mcp__")) {
+    const body = trimmed.slice("mcp__".length);
+    const separator = body.lastIndexOf("__");
+    return separator >= 0 ? body.slice(separator + 2) : "";
+  }
+  return trimmed;
+}
+
 // agentStepToolIsForbidden reports whether a tool name is a file write, shell or send tool an agent step may not use.
+// It checks whole words and starts or ends of concatenated lowercase operation tokens, so sendmail and writefile are
+// refused while list_postings stays allowed.
 export function agentStepToolIsForbidden(toolName: string): boolean {
-  return toolNameWords(toolName).some((word) => forbiddenAgentToolWords.has(word));
+  if (toolNameWords(toolName).some((word) => forbiddenAgentToolWords.has(word))) {
+    return true;
+  }
+  return toolNameWords(toolOperationText(toolName)).some((word) => {
+    if (allowedForbiddenCompoundTokens.has(word)) {
+      return false;
+    }
+    for (const forbidden of forbiddenAgentToolWords) {
+      if (word.length > forbidden.length && (word.startsWith(forbidden) || word.endsWith(forbidden))) {
+        return true;
+      }
+    }
+    return false;
+  });
 }
 
 // toolAliases maps friendly block setting tool names to the SDK tool names.
@@ -387,7 +421,11 @@ const toolAliases: Record<string, string> = {
   write: "Write", edit: "Edit", notebookedit: "NotebookEdit", bash: "Bash", agent: "Agent",
 };
 
-// normalizeAgentStepTool maps one tool setting to its SDK name, or returns "" for a forbidden tool.
+// mcpConnectorPattern and mcpOperationPattern mirror the Go compiler's mcp tool grammar.
+const mcpConnectorPattern = /^[a-z0-9][a-z0-9-]*$/;
+const mcpOperationPattern = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+
+// normalizeAgentStepTool maps one tool setting to its SDK name, or returns "" for a forbidden, malformed or unknown tool.
 export function normalizeAgentStepTool(toolName: string): string {
   const trimmed = toolName.trim();
   if (trimmed === "") {
@@ -399,14 +437,22 @@ export function normalizeAgentStepTool(toolName: string): string {
     if (slash <= 0 || slash === body.length - 1) {
       return "";
     }
+    const connector = body.slice(0, slash);
+    const operation = body.slice(slash + 1);
+    if (!mcpConnectorPattern.test(connector) || !mcpOperationPattern.test(operation) || operation.includes("__")) {
+      return "";
+    }
     if (agentStepToolIsForbidden(trimmed)) {
       return "";
     }
-    return `mcp__${body.slice(0, slash)}__${body.slice(slash + 1)}`;
+    return `mcp__${connector}__${operation}`;
   }
   if (trimmed.startsWith("mcp__")) {
     const parts = trimmed.slice("mcp__".length).split("__");
-    if (parts.length !== 2 || parts[0] === "" || parts[1] === "" || agentStepToolIsForbidden(trimmed)) {
+    if (parts.length !== 2 || !mcpConnectorPattern.test(parts[0]!) || !mcpOperationPattern.test(parts[1]!)) {
+      return "";
+    }
+    if (agentStepToolIsForbidden(trimmed)) {
       return "";
     }
     return trimmed;
@@ -415,7 +461,7 @@ export function normalizeAgentStepTool(toolName: string): string {
     return "";
   }
   const lower = trimmed.toLowerCase().replace(/[-_\s]/g, "");
-  return toolAliases[lower] ?? trimmed;
+  return toolAliases[lower] ?? "";
 }
 
 // buildAgentStepDefinition turns one engine step into the single-agent definition runAgentOnce expects.
@@ -444,7 +490,7 @@ export function buildAgentStepDefinition(options: AgentStepOptions): AgentDefini
     id: options.nodeId, spec_id: "", spec_hash: "", version: "", prompt_file: "",
     builtin_tools: mappedBuiltin, allowed_tools: mappedAllowed, spec_tools: [...options.tools], mcp_connectors: connectors,
     step_cap: stepCap, max_turns: stepCap + 1, effects: "read",
-    inputs: {}, data_egress: options.dataEgress ?? [], secrets: [], covers: [], trigger: { type: "manual" },
+    inputs: {}, data_egress: options.dataEgress ?? [], secrets: options.secrets ?? [], covers: [], trigger: { type: "manual" },
   };
   if (options.model !== undefined && options.model.trim() !== "") {
     definition.model = options.model;
@@ -478,23 +524,42 @@ function loadStepMcpServers(projectDirectory: string, connectors: string[]): Rec
   return servers;
 }
 
+// schemaAllowsTextField reports whether a step output schema declares a text field or permits extra fields.
+function schemaAllowsTextField(outputSchema: Record<string, unknown> | undefined): boolean {
+  if (outputSchema === undefined) {
+    return true;
+  }
+  const properties = outputSchema.properties;
+  if (typeof properties === "object" && properties !== null && Object.hasOwn(properties as object, "text")) {
+    return true;
+  }
+  return outputSchema.additionalProperties !== false;
+}
+
 // stepOutputOf turns a summary into the block output object { text }. A structured object with extra fields is
-// kept, with its text made a string.
-export function stepOutputOf(summary: AgentRunSummary): Record<string, unknown> {
+// kept, with its text made a string only when the output schema declares text or permits extra fields.
+export function stepOutputOf(summary: AgentRunSummary, outputSchema?: Record<string, unknown>): Record<string, unknown> {
   const structured = summary.structured_output;
   if (typeof structured === "object" && structured !== null && !Array.isArray(structured)) {
     const record = structured as Record<string, unknown>;
     const output: Record<string, unknown> = { ...record };
-    if (typeof record.text === "string") {
-      output.text = record.text;
-    } else if (record.text !== undefined) {
-      output.text = JSON.stringify(record.text);
-    } else if (typeof summary.final_text === "string") {
-      output.text = summary.final_text;
-    } else {
-      output.text = "";
+    if (Object.hasOwn(record, "text")) {
+      if (typeof record.text === "string") {
+        output.text = record.text;
+      } else if (record.text !== undefined) {
+        output.text = JSON.stringify(record.text);
+      }
+    } else if (schemaAllowsTextField(outputSchema)) {
+      if (typeof summary.final_text === "string") {
+        output.text = summary.final_text;
+      } else {
+        output.text = "";
+      }
     }
     return output;
+  }
+  if (!schemaAllowsTextField(outputSchema)) {
+    return {};
   }
   return { text: typeof summary.final_text === "string" ? summary.final_text : "" };
 }
@@ -532,7 +597,7 @@ export async function runAgentStep(options: AgentStepOptions): Promise<AgentStep
     error.summary = summary;
     throw error;
   }
-  return { output: stepOutputOf(summary), summary };
+  return { output: stepOutputOf(summary, options.outputSchema), summary };
 }
 
 // ---------------------------------------------------------------------------

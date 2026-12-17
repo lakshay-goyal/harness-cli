@@ -229,15 +229,16 @@ func (service *buildServiceFakeProfileService) GetSystemPrompt(profile sharedmod
 
 // buildServiceFakeCompileService writes S34-like stubs for body nodes when absent and returns a fixed result.
 type buildServiceFakeCompileService struct {
-	callLog        *buildServiceCallLog
-	spec           *designmodels.WorkflowSpec
-	memoryStore    *storage.MemoryFileStore
-	specHash       string
-	warnings       []string      // the warnings the fake compile result carries
-	errorsByCall   map[int]error // 1-based call number → error
-	calls          int
-	targetNames    []string
-	outDirectories []string
+	callLog           *buildServiceCallLog
+	spec              *designmodels.WorkflowSpec
+	memoryStore       *storage.MemoryFileStore
+	specHash          string
+	warnings          []string      // the warnings the fake compile result carries
+	errorsByCall      map[int]error // 1-based call number → error
+	calls             int
+	targetNames       []string
+	outDirectories    []string
+	builtNotRunByCall map[int]bool // 1-based compile call number -> BuiltNotRun on that call
 }
 
 // Compile records the arguments, writes missing stubs and returns the result or the canned error for this call.
@@ -255,11 +256,16 @@ func (service *buildServiceFakeCompileService) Compile(ctx context.Context, targ
 			service.writeStubWhenAbsent(build.NodePromptPath(node.ID), node, "prompt for "+node.ID+"\n")
 		}
 	}
-	return buildmodels.CompileResult{
+	result := buildmodels.CompileResult{
 		Target: buildmodels.CompileTargetTypeScript, OutDirectory: buildServiceTestProjectDirectory,
 		TemplatedFiles: 48, LLMFiles: 3, LLMOwnedFiles: []string{}, KeptFiles: []string{},
 		SpecHash: service.specHash, SpecID: service.spec.ID, NodeCount: len(service.spec.Nodes), Checked: true, Warnings: service.warnings,
-	}, nil
+	}
+	if service.builtNotRunByCall[service.calls] {
+		result.BuiltNotRun = true
+		result.NotRunReason = "its packages are not installed: exports/agent-sdk/node_modules is missing"
+	}
+	return result, nil
 }
 
 // writeStubWhenAbsent writes a stub for a body-kind node, like S34, only when the file is missing.

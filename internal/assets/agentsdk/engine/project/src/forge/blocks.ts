@@ -136,6 +136,7 @@ async function runAgentBlockNode(definition: NodeDefinition, context: NodeContex
           stepCap,
           timeoutMs: definition.timeout_ms,
           dataEgress: definition.data_egress,
+          secrets: context.secrets ?? [],
           outputSchema,
           inputs,
           environment: process.env,

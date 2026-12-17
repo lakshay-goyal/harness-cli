@@ -200,7 +200,7 @@ func TestMapAgentToolsMapsBuiltinAndMCPToolNames(t *testing.T) {
 
 // Slice 22 B1/M11: a simple single-agent spec may not give its agent a write, send or shell tool, in any spelling.
 func TestAgentSDKTargetRefusesWriteAndSendToolsOnSimpleAgent(t *testing.T) {
-	for _, toolName := range []string{"Write", "Edit", "NotebookEdit", "WRITE", "BASH", "SEND", "mcp:gmail/send_email", "mcp:gmail/SEND"} {
+	for _, toolName := range []string{"Write", "Edit", "NotebookEdit", "WRITE", "BASH", "SEND", "mcp:gmail/send_email", "mcp:gmail/SEND", "mcp:gmail/sendmail", "mcp:filesystem/writefile", "resend", "powershell"} {
 		t.Run(toolName, func(t *testing.T) {
 			spec := newAgentSDKMinimalSpec()
 			spec.Nodes[0].Tools = []string{"Read", toolName}

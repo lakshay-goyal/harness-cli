@@ -47,6 +47,47 @@ var agentSDKAllowedBuiltinTools = []string{"Glob", "Grep", "Read", "WebFetch", "
 // agentSDKMCPToolPattern is the grammar of an mcp tool: mcp:<connector>/<operation>.
 var agentSDKMCPToolPattern = regexp.MustCompile(`^mcp:([a-z0-9][a-z0-9-]*)/([A-Za-z0-9][A-Za-z0-9_-]*)$`)
 
+// agentSDKStepMCPToolPattern is the grammar of the engine step's SDK spelling: mcp__<connector>__<operation>.
+var agentSDKStepMCPToolPattern = regexp.MustCompile(`^mcp__([a-z0-9][a-z0-9-]*)__([A-Za-z0-9][A-Za-z0-9_-]*)$`)
+
+// agentForbiddenCompoundAllowTokens are read-only names whose start or end happens to spell a forbidden word.
+var agentForbiddenCompoundAllowTokens = map[string]bool{"postings": true, "credit": true}
+
+// agentStepToolProblem checks one engine agent.task tool name against the shared grammar, builtin and forbidden rules.
+func agentStepToolProblem(toolName string) string {
+	if agentToolIsForbidden(toolName) {
+		return fmt.Sprintf(agentUnsupportedToolForbiddenReason, toolName)
+	}
+	if strings.HasPrefix(toolName, agentMCPToolPrefix) {
+		match := agentSDKMCPToolPattern.FindStringSubmatch(toolName)
+		if len(match) == 0 || strings.Contains(match[2], agentMCPSDKToolSeparator) {
+			return agentUnsupportedMCPGrammarReason
+		}
+		return ""
+	}
+	if strings.HasPrefix(toolName, agentMCPSDKToolPrefix) {
+		match := agentSDKStepMCPToolPattern.FindStringSubmatch(toolName)
+		if len(match) == 0 || strings.Contains(match[2], agentMCPSDKToolSeparator) {
+			return agentUnsupportedMCPGrammarReason
+		}
+		return ""
+	}
+	if agentStepBuiltinToolAllowed(toolName) {
+		return ""
+	}
+	return fmt.Sprintf(agentUnsupportedToolNotAllowed, toolName)
+}
+
+// agentStepBuiltinToolAllowed reports whether an engine agent.task builtin is one of the allowed read tools, in its
+// SDK name or friendly step spelling.
+func agentStepBuiltinToolAllowed(toolName string) bool {
+	if toolName == "" || strings.TrimSpace(toolName) != toolName {
+		return false
+	}
+	normalized := strings.NewReplacer("-", "", "_", "", " ", "").Replace(strings.ToLower(toolName))
+	return agentSDKListContains([]string{"read", "glob", "grep", "websearch", "webfetch"}, normalized)
+}
+
 // findUnsupportedParts lists every part of the spec the agent-sdk target cannot compile, in a fixed order: the node
 // kinds, the edges, the agent node, then the trigger. Compile refuses the first one. A nil spec is checked as an
 // empty one.
