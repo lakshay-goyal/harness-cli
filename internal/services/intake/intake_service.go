@@ -64,7 +64,7 @@ const (
 	intakeRulesProposeQuestions = "In `prefills`, give a value only for an open slot that the goal states outright, and copy the exact words of the goal into `evidence`. Never pre-fill framework, autonomy, irreversible_actions, owner_timezone, budget or failure_notify. If a source answer must be specific, an input prefills only a URL, feed, search phrase or a named system plus what to read. In `questions`, rewrite each open slot's question so a non-technical person understands it at once: plain everyday words, no jargon, at most 25 words, fitted to this goal, then a short example of a good answer (\"For example: ...\"); keep the meaning. For a follow-up you may give 2 to 4 short `options`."
 	intakeRulesListQuotes       = "List what the user asked for, one ask per line, with an exact quote copied from the goal or an answer. Good example: ask \"email a daily digest\", quote \"email me a digest every day\". Bad example: ask \"send updates\", quote \"high quality updates\" (the words are not in the request)."
 	intakeRulesDraftCriteria    = "Write one check for each listed ask, 1 to 8 criteria. Each one must be checkable: `deterministic` with a number or a yes/no fact, `simulated-clock` for time and schedule behaviour, or `judge` with a `rubric` path such as `rubrics/tone.md`. Return `evidence` as the exact words from the request or an answer. Good example: text \"At most 1 digest is sent per day\", check deterministic, evidence \"email me a digest every day\". Bad example: text \"At most 2 actions per run\", evidence \"email me a digest every day\" (the number 2 is not the user's). Do not use vague words such as \"good\", \"high quality\" or \"engaging\"."
-	intakeRulesRewriteCriteria  = "Rewrite each criterion so the reason no longer applies. Keep its id, its intent, its evidence and its origin."
+	intakeRulesRewriteCriteria  = "Rewrite each criterion so the reason no longer applies. Keep its id, its intent and its evidence."
 )
 
 // The reasons logged when an interviewer call is skipped (never model text, it may hold personal data).
@@ -1350,7 +1350,13 @@ func (service *intakeService) collectDraftCriteria(intent *intakemodels.IntentCo
 
 // chooseForgeCriteria keeps Forge criteria only when the user accepts them, or in an --answers run.
 func (service *intakeService) chooseForgeCriteria(forgeCriteria []intakemodels.SuccessCriterion, prompter types.Prompter, progress *intakeProgress) ([]intakemodels.SuccessCriterion, error) {
-	if len(forgeCriteria) == 0 || progress.answersRun {
+	if len(forgeCriteria) == 0 {
+		return forgeCriteria, nil
+	}
+	if progress.answersRun {
+		for index := range forgeCriteria {
+			forgeCriteria[index].Note = true
+		}
 		return forgeCriteria, nil
 	}
 	return service.askForgeCriteria(forgeCriteria, prompter, progress)
@@ -1495,6 +1501,7 @@ func (service *intakeService) replaceRewrittenCriteria(intent *intakemodels.Inte
 		if criterion.Origin == intakemodels.CriterionOriginForge && original.Origin != intakemodels.CriterionOriginForge {
 			continue
 		}
+		criterion.Note = original.Note && criterion.Origin == intakemodels.CriterionOriginForge
 		for index := range intent.SuccessCriteria {
 			if intent.SuccessCriteria[index].ID == rewrite.ID {
 				criterion.ID = rewrite.ID
@@ -1817,6 +1824,38 @@ func (service *intakeService) applyAnswersFileValues(intent *intakemodels.Intent
 	if !canPeek {
 		return nil
 	}
+	if err := validateAnswersFileFramework(peeker); err != nil {
+		return err
+	}
+	// An answer can open a new slot (autonomy L2 adds canary_runs), so apply until nothing more fits.
+	for pass := 0; pass <= len(KnownFrameworks())+maxIntakeQuestions; pass++ {
+		appliedCount, err := service.applyAnswersFileValuesOnce(intent, recipe, peeker)
+		if err != nil {
+			return err
+		}
+		if appliedCount == 0 {
+			break
+		}
+	}
+	applyNothingNewFileAnswer(intent, peeker)
+	return nil
+}
+
+// validateAnswersFileFramework checks the framework value in the answers file even when config.json already
+// filled that slot, so an unknown framework is never silently ignored.
+func validateAnswersFileFramework(peeker slotAnswerPeeker) error {
+	values, found := peeker.AnswerForSlot(intakemodels.FrameworkSlot)
+	if !found || len(values) == 0 {
+		return nil
+	}
+	_, err := answersFileValuesForSlot(intakemodels.RecipeSlot{ID: intakemodels.FrameworkSlot}, values)
+	return err
+}
+
+// applyAnswersFileValuesOnce writes every answers-file value that fits a slot still open, and returns how many
+// it wrote.
+func (service *intakeService) applyAnswersFileValuesOnce(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, peeker slotAnswerPeeker) (int, error) {
+	appliedCount := 0
 	for _, state := range service.interviewStates(intent, recipe) {
 		if state.Filled {
 			continue
@@ -1826,31 +1865,34 @@ func (service *intakeService) applyAnswersFileValues(intent *intakemodels.Intent
 		if !found || len(values) == 0 {
 			continue
 		}
-		if err := service.applyAnswersFileSlotAnswer(intent, slot, values); err != nil {
-			return err
+		applied, err := service.applyAnswersFileSlotAnswer(intent, slot, values)
+		if err != nil {
+			return appliedCount, err
+		}
+		if applied {
+			appliedCount++
 		}
 	}
-	applyNothingNewFileAnswer(intent, peeker)
-	return nil
+	return appliedCount, nil
 }
 
 // applyAnswersFileSlotAnswer applies one slot's answers file values, or rejects a bad ask-never value.
-func (service *intakeService) applyAnswersFileSlotAnswer(intent *intakemodels.IntentContract, slot intakemodels.RecipeSlot, values []string) error {
+func (service *intakeService) applyAnswersFileSlotAnswer(intent *intakemodels.IntentContract, slot intakemodels.RecipeSlot, values []string) (bool, error) {
 	values, err := answersFileValuesForSlot(slot, values)
 	if err != nil {
-		return err
+		return false, err
 	}
 	replayQuestion := sharedmodels.Question{ID: slot.ID, Slot: slot.ID, Default: slot.Default}
 	answer := sharedmodels.Answer{QuestionID: slot.ID, Values: values}
 	rejection := service.acceptAnswer(intent, slot, replayQuestion, answer)
 	if rejection == "" {
-		return nil
+		return true, nil
 	}
 	if slot.Ask == SlotAskNever {
-		return intakeerrors.NewErrIntakeAnswerRejected(slot.ID, maxAnswerAttempts, rejection)
+		return false, intakeerrors.NewErrIntakeAnswerRejected(slot.ID, maxAnswerAttempts, rejection)
 	}
 	service.logger.Info("an answers file value no longer fits its slot; asking again", "slot", slot.ID)
-	return nil
+	return false, nil
 }
 
 // applyNothingNewFileAnswer saves a nothing_new answer from the answers file when none is recorded.

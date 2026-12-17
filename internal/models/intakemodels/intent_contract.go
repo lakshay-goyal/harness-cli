@@ -115,6 +115,8 @@ type SuccessCriterion struct {
 	Rubric   string `yaml:"rubric,omitempty" json:"rubric,omitempty"`
 	Origin   string `yaml:"origin,omitempty" json:"origin,omitempty"`
 	Evidence string `yaml:"evidence,omitempty" json:"evidence,omitempty"`
+	// Note is true for a Forge criterion kept as a note by an --answers run; notes never block signing.
+	Note bool `yaml:"note,omitempty" json:"note,omitempty"`
 }
 
 // IntentBudget is how much the workflow may spend on LLM calls each month.
