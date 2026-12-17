@@ -112,8 +112,8 @@ func TestRunIntakeGoldenDemoUsesAtMostFiveQuestionsAndNoConfirmationRound(t *tes
 	if zone := intakeFindAssumption(t, saved, "owner_timezone"); !zone.Assumed {
 		t.Errorf("owner_timezone should be assumed, got %+v", zone)
 	}
-	if schedule := intakeFindAssumption(t, saved, "schedule"); !schedule.Assumed || schedule.Value != "every hour" {
-		t.Errorf("prefilled schedule = %+v, want assumed every hour", schedule)
+	if schedule := intakeFindAssumption(t, saved, "schedule"); !schedule.Assumed || schedule.Value != "every 1 hours" {
+		t.Errorf("prefilled schedule = %+v, want assumed normalized every 1 hours", schedule)
 	}
 }
 
@@ -959,7 +959,7 @@ func TestSpecificityFollowUpValidAnswerIsAcceptedAndSigns(t *testing.T) {
 		_, signErr := harness.signIntent()
 		requireNoError(t, signErr, "SignIntent")
 	})
-	t.Run("default option", func(t *testing.T) {
+	t.Run("default option stores the option not slot default", func(t *testing.T) {
 		harness := newFixedFrameworkHarness(t, "typescript")
 		harness.prompter.answers["autonomy"] = []string{"L1"}
 		harness.prompter.answers["accounts"] = []string{"Gmail"}
@@ -970,12 +970,45 @@ func TestSpecificityFollowUpValidAnswerIsAcceptedAndSigns(t *testing.T) {
 		_, err := harness.service.RunIntake(context.Background(),
 			requests.IntakeRequest{Goal: "Every day at 9am, email me the news from a feed."}, prompter)
 		requireNoError(t, err, "RunIntake")
+		wantOption := intake.FollowUpDefaultOptions("inputs")[0]
 		inputs := intakeFindAssumption(t, harness.savedIntent(t), "inputs")
-		if inputs.Unresolved || !intake.IsSpecificValue("source", inputs.Value) {
-			t.Errorf("default follow-up option must be accepted, got %+v", inputs)
+		if inputs.Value != wantOption || inputs.Unresolved || inputs.Assumed {
+			t.Errorf("inputs = %+v, want chosen option %q as user answer", inputs, wantOption)
 		}
 		_, signErr := harness.signIntent()
 		requireNoError(t, signErr, "SignIntent")
+	})
+	t.Run("outputs and schedule default options", func(t *testing.T) {
+		for _, testCase := range []struct {
+			slot, vague, want string
+		}{
+			{slot: "outputs", vague: "someone", want: intake.FollowUpDefaultOptions("outputs")[0]},
+			{slot: "schedule", vague: "sometimes", want: intake.FollowUpDefaultOptions("schedule")[0]},
+		} {
+			t.Run(testCase.slot, func(t *testing.T) {
+				harness := newFixedFrameworkHarness(t, "typescript")
+				harness.prompter.answers["autonomy"] = []string{"L1"}
+				harness.prompter.answers["accounts"] = []string{"Gmail"}
+				if testCase.slot == "schedule" {
+					harness.prompter.answers["schedule"] = []string{testCase.vague}
+					harness.prompter.answers["outputs"] = []string{"me"}
+				} else {
+					harness.prompter.answers["schedule"] = []string{"daily 09:00"}
+					harness.prompter.answers["outputs"] = []string{testCase.vague}
+				}
+				harness.prompter.answers["inputs"] = []string{"none"}
+				prompter := &followUpDefaultPrompter{intakeScriptedPrompter: harness.prompter}
+				_, err := harness.service.RunIntake(context.Background(),
+					requests.IntakeRequest{Goal: "Email me the report daily at 09:00."}, prompter)
+				requireNoError(t, err, "RunIntake")
+				assumption := intakeFindAssumption(t, harness.savedIntent(t), testCase.slot)
+				if assumption.Value != testCase.want || assumption.Unresolved || assumption.Assumed {
+					t.Errorf("%s = %+v, want chosen default option %q", testCase.slot, assumption, testCase.want)
+				}
+				_, signErr := harness.signIntent()
+				requireNoError(t, signErr, "SignIntent")
+			})
+		}
 	})
 }
 
@@ -1051,9 +1084,65 @@ type followUpDefaultPrompter struct {
 }
 
 func (prompter *followUpDefaultPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
-	if question.ID == "inputs.followup" {
+	if strings.HasSuffix(question.ID, ".followup") {
 		prompter.asked = append(prompter.asked, question)
 		return sharedmodels.Answer{QuestionID: question.ID, UsedDefault: true}, nil
 	}
 	return prompter.intakeScriptedPrompter.Ask(question)
+}
+
+// Residual minor: invalid ask-never values in an --answers file are refused with a typed error.
+func TestAnswersFileInvalidAskNeverValuesAreRefused(t *testing.T) {
+	for _, testCase := range []struct {
+		name, slot, value, wantReason string
+	}{
+		{name: "bad budget", slot: "budget", value: "lots", wantReason: "budget must be a number"},
+		{name: "bad timezone", slot: "owner_timezone", value: "Mars/Olympus_Mons", wantReason: "IANA time zone"},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			harness := newTestIntakeService(t, intakeTestOptions{})
+			harness.prompter.answers = map[string][]string{
+				"autonomy": {"L1"}, "accounts": {"Gmail"}, "schedule": {"daily 09:00"},
+				"outputs": {"me"}, "inputs": {"none"}, testCase.slot: {testCase.value},
+			}
+			request := requests.IntakeRequest{Goal: intakeTestGoal, AnswersFlagGiven: true, AnswersPath: intakeTestAnswersPath}
+
+			_, err := harness.runIntake(request)
+
+			var rejected *intakeerrors.ErrIntakeAnswerRejected
+			if !errors.As(err, &rejected) || rejected.Slot != testCase.slot || !strings.Contains(rejected.Reason, testCase.wantReason) {
+				t.Fatalf("err = %v, want ErrIntakeAnswerRejected for %s (%s)", err, testCase.slot, testCase.wantReason)
+			}
+			requireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
+			harness.requireNoIntentFile(t)
+		})
+	}
+}
+
+// Residual minor: schedule answers are converted from 12-hour text and stored normalized.
+func TestScheduleAnswerIsNormalizedAndStored(t *testing.T) {
+	for _, testCase := range []struct{ answer, want string }{
+		{"every day at 9pm", "daily 21:00"},
+		{"every day at 12am", "daily 00:00"},
+		{"every day at 12pm", "daily 12:00"},
+		{"daily at 9:30pm", "daily 21:30"},
+		{"weekdays at 08:00", "weekday 08:00"},
+		{"every hour", "every 1 hours"},
+	} {
+		t.Run(testCase.answer, func(t *testing.T) {
+			harness := newTestIntakeService(t, intakeTestOptions{})
+			harness.prompter.answers["schedule"] = []string{testCase.answer}
+
+			_, err := harness.runIntake(intakeTestRequest())
+			requireNoError(t, err, "RunIntake")
+			saved := harness.savedIntent(t)
+			if saved.Trigger.Every != testCase.want {
+				t.Errorf("trigger.every = %q, want normalized %q", saved.Trigger.Every, testCase.want)
+			}
+			assumption := intakeFindAssumption(t, saved, "schedule")
+			if assumption.Value != testCase.want {
+				t.Errorf("schedule assumption = %q, want normalized %q", assumption.Value, testCase.want)
+			}
+		})
+	}
 }
