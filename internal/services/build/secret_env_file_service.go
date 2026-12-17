@@ -203,26 +203,35 @@ func secretPurposeOf(spec *designmodels.WorkflowSpec, secretName string) string 
 		if !nodeMentionsSecret(node, secretName) {
 			continue
 		}
-		if connector := connectorNameOfNode(node); connector != "" {
-			if purpose, known := knownConnectorPurpose(connector); known {
-				return purpose
-			}
-		}
-		return "used by step " + node.ID
+		return purposeOfNode(node)
 	}
-	connectors := connectorsOfSpec(spec)
-	for _, connector := range connectors {
+	for _, connector := range connectorsOfSpec(spec) {
 		if secretMatchesConnector(secretName, connector) {
-			if purpose, known := knownConnectorPurpose(connector); known {
-				return purpose
-			}
-			if nodeID := nodeIDForConnector(spec, connector); nodeID != "" {
-				return "used by step " + nodeID
-			}
-			return "uses " + connector
+			return purposeOfConnector(spec, connector)
 		}
 	}
 	return "used by your workflow"
+}
+
+// purposeOfNode names the connector purpose of a node, else the step that names the secret.
+func purposeOfNode(node designmodels.SpecNode) string {
+	if connector := connectorNameOfNode(node); connector != "" {
+		if purpose, known := knownConnectorPurpose(connector); known {
+			return purpose
+		}
+	}
+	return "used by step " + node.ID
+}
+
+// purposeOfConnector names the connector purpose, else the step or connector that uses it.
+func purposeOfConnector(spec *designmodels.WorkflowSpec, connector string) string {
+	if purpose, known := knownConnectorPurpose(connector); known {
+		return purpose
+	}
+	if nodeID := nodeIDForConnector(spec, connector); nodeID != "" {
+		return "used by step " + nodeID
+	}
+	return "uses " + connector
 }
 
 // nodeIDForConnector returns the first node whose uses names the connector, or "".
@@ -307,8 +316,8 @@ func compactIdentifier(text string) string {
 // connectorAliases lists other words a secret for the connector may use.
 func connectorAliases(connector string) []string {
 	switch strings.ToLower(connector) {
-	case "gmail", "email":
-		return []string{"gmail", "email", "smtp"}
+	case "gmail", formatEmail:
+		return []string{"gmail", formatEmail, "smtp"}
 	case "google-sheets":
 		return []string{"googlesheets", "sheets", "google"}
 	case "x", "twitter":
@@ -323,7 +332,7 @@ func connectorAliases(connector string) []string {
 func knownConnectorPurpose(connector string) (string, bool) {
 	purposes := map[string]string{
 		"gmail":         "sends your email",
-		"email":         "sends your email",
+		formatEmail:     "sends your email",
 		"smtp":          "sends your email",
 		"google-sheets": "reads and writes your Google Sheets",
 		"slack":         "sends Slack messages",
@@ -336,7 +345,7 @@ func knownConnectorPurpose(connector string) (string, bool) {
 		"freshdesk":     "replies to support tickets",
 		"support":       "replies to support tickets",
 		"github":        "uses your GitHub account",
-		"http":          "calls an outside service",
+		httpScheme:      "calls an outside service",
 		"filesystem":    "reads local files",
 	}
 	purpose, known := purposes[strings.ToLower(connector)]

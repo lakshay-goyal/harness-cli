@@ -109,15 +109,9 @@ type intakeProgress struct {
 
 // RunIntake interviews the user about the goal and saves .forge/intent.yaml as an unsigned draft.
 func (service *intakeService) RunIntake(ctx context.Context, request requests.IntakeRequest, prompter types.Prompter) (*intakemodels.IntentContract, error) {
-	// 1. Check the input; the goal is used trimmed everywhere. The framework fixed at login cannot be changed here.
-	request, err := PrepareIntakeRequest(service.dependencies.Config, request)
+	// 1-2. Check the input, the goal is used trimmed everywhere, and the project and phase must be ready.
+	request, goal, err := service.prepareIntakeRequest(request)
 	if err != nil {
-		return nil, err
-	}
-	goal := strings.TrimSpace(request.Goal)
-	// 2. The project must exist, a signed intent is never replaced by a new interview, and the intake phase
-	//    starts (or resumes after an interrupted run).
-	if err := service.prepareIntakePhase(); err != nil {
 		return nil, err
 	}
 	// 5. Ask the use policy before anything else; a refusal blocks the phase.
@@ -158,6 +152,22 @@ func (service *intakeService) RunIntake(ctx context.Context, request requests.In
 	}
 	// 14. Report what still stops the draft from being signed.
 	return service.finishIntakeDraft(intent, recipe, progress)
+}
+
+// prepareIntakeRequest validates the input, trims the goal and starts or resumes the intake phase.
+func (service *intakeService) prepareIntakeRequest(request requests.IntakeRequest) (requests.IntakeRequest, string, error) {
+	// The framework fixed at login cannot be changed here.
+	request, err := PrepareIntakeRequest(service.dependencies.Config, request)
+	if err != nil {
+		return request, "", err
+	}
+	goal := strings.TrimSpace(request.Goal)
+	// The project must exist, a signed intent is never replaced by a new interview, and the intake phase
+	// starts (or resumes after an interrupted run).
+	if err := service.prepareIntakePhase(); err != nil {
+		return request, "", err
+	}
+	return request, goal, nil
 }
 
 // prepareIntakePhase checks the project exists and the intent is not signed, then starts the intake phase.

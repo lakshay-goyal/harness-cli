@@ -730,12 +730,13 @@ func (run *FacetRun) run(workerContext context.Context) error {
 		run.Result.hasBudgetState = true
 	}
 	output, failureCode, failureReason := checkFacetAnswer(run.Facet, agentResult, runError)
-	if failureCode != "" && workerContext.Err() == nil && run.budget != nil && (run.budget.LimitReached() || run.budget.LastTurnTaken()) {
-		run.stageOutput(facetClaimsOutput{Facet: run.Facet, Claims: []types.FacetClaimOutput{}})
-	} else if failureCode != "" {
-		run.recordFailure(workerContext, facetContext, callTimeout, failureCode, failureReason)
-	} else {
+	switch {
+	case failureCode == "":
 		run.stageOutput(output)
+	case workerContext.Err() == nil && run.budget != nil && (run.budget.LimitReached() || run.budget.LastTurnTaken()):
+		run.stageOutput(facetClaimsOutput{Facet: run.Facet, Claims: []types.FacetClaimOutput{}})
+	default:
+		run.recordFailure(workerContext, facetContext, callTimeout, failureCode, failureReason)
 	}
 	if workerContext.Err() == nil {
 		run.finished.reportOneMore(run.request.RunID)

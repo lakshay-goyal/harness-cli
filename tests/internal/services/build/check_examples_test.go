@@ -129,12 +129,6 @@ func checkExampleFixture(t *testing.T, fileStore types.FileStore, path string) m
 
 // S06-019/T1: named, safe-path and empty-mutants check steps get filled generated examples in plan order.
 func TestCheckExampleGenerationFillsNamedPathAndEmptyMutantSteps(t *testing.T) {
-	first := testGenerationGuardNode([]string{"named_case"}, []string{"named_bad"})
-	first.ID = "named"
-	second := testGenerationGuardNode([]string{"tests/fixtures/shared/cases/custom.json"}, []string{"tests/fixtures/shared/mutants/custom_bad.json"})
-	second.ID = "path"
-	third := testGenerationGuardNode(nil, nil)
-	third.ID = "empty"
 	spec := checkExampleInputSpec(designmodels.NodeVerify{})
 	spec.Nodes = []designmodels.SpecNode{
 		{ID: "source", Kind: designmodels.NodeKindTransform, Out: designmodels.NodeOutput{Schema: "CheckerInput"}},
@@ -604,7 +598,7 @@ export async function body(inputs: Record<string, unknown>, context: NodeContext
 			}
 			good := checkExampleFixture(t, store, "tests/fixtures/review/cases/good_example.json")["inputs"]
 			mutant := checkExampleFixture(t, store, "tests/fixtures/review/mutants/wrong_shape.json")["inputs"]
-			if canonicalFixtureText(good) == canonicalFixtureText(mutant) {
+			if canonicalFixtureText(t, good) == canonicalFixtureText(t, mutant) {
 				t.Fatalf("expected the mutant to differ from the good example, both %v", good)
 			}
 			project := testGenerationBuildRealProject(t, spec)
@@ -615,8 +609,12 @@ export async function body(inputs: Record<string, unknown>, context: NodeContext
 }
 
 // canonicalFixtureText encodes a fixture value for comparison.
-func canonicalFixtureText(value any) string {
-	encoded, _ := json.Marshal(value)
+func canonicalFixtureText(t *testing.T, value any) string {
+	t.Helper()
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		t.Fatalf("encode fixture value: %v", err)
+	}
 	return string(encoded)
 }
 

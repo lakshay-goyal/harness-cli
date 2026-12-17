@@ -211,24 +211,9 @@ func (service *quoteVerifierService) VerifyClaims(ctx context.Context, claims []
 	service.prepareRunState(run, claims, savedClaims)
 	checkContext, cancelCheck := context.WithTimeout(ctx, service.checkTimeout())
 	defer cancelCheck()
-	// 5. Emit the first progress event, then match every source on its page. Claims that need no judge are saved now.
-	service.emitProgress(run, 0)
-	works, err := service.prepareClaimChecks(checkContext, run, claims)
-	if err != nil {
-		if service.checkTimedOut(ctx, checkContext) && errors.Is(err, context.DeadlineExceeded) {
-			return service.finishTimedOut(run, claims), nil
-		}
-		return nil, err
-	}
-	run.mutex.Lock()
-	run.works = works
-	batches := buildJudgeBatches(run.judgeItems)
-	run.mutex.Unlock()
-	// 6. Judge up to 10 facts per call, at most 3 calls at once. Each batch saves its checked claims.
-	if len(batches) > 0 {
-		if saveError := service.runJudgeBatches(checkContext, run, batches); saveError != nil {
-			return nil, saveError
-		}
+	// 5-6. Match every source, then judge up to 10 facts per call and save each finished batch.
+	if err := service.checkClaimSources(checkContext, run, claims); err != nil {
+		return service.finishClaimCheckFailure(ctx, checkContext, run, claims, err)
 	}
 	// 7. A cancel from the caller stops cleanly; our own 3-minute limit returns the checked claims and a notice.
 	if ctx.Err() != nil {
@@ -240,6 +225,32 @@ func (service *quoteVerifierService) VerifyClaims(ctx context.Context, claims []
 	results := service.resultClaims(run, claims)
 	service.warnAboutClaimsTheJudgeCouldNotCheck(run, results)
 	return results, nil
+}
+
+// checkClaimSources matches every source on its page, then judges the facts in batches.
+func (service *quoteVerifierService) checkClaimSources(ctx context.Context, run *quoteVerificationRun, claims []researchmodels.Claim) error {
+	service.emitProgress(run, 0)
+	works, err := service.prepareClaimChecks(ctx, run, claims)
+	if err != nil {
+		return err
+	}
+	run.mutex.Lock()
+	run.works = works
+	batches := buildJudgeBatches(run.judgeItems)
+	run.mutex.Unlock()
+	if len(batches) == 0 {
+		return nil
+	}
+	return service.runJudgeBatches(ctx, run, batches)
+}
+
+// finishClaimCheckFailure turns a timed-out source check into a clean stop; other errors pass through.
+func (service *quoteVerifierService) finishClaimCheckFailure(callerContext context.Context, checkContext context.Context,
+	run *quoteVerificationRun, claims []researchmodels.Claim, err error) ([]researchmodels.Claim, error) {
+	if service.checkTimedOut(callerContext, checkContext) && errors.Is(err, context.DeadlineExceeded) {
+		return service.finishTimedOut(run, claims), nil
+	}
+	return nil, err
 }
 
 // prepareRunState sets the per-run result slots, saved claims and counters.
@@ -340,42 +351,67 @@ func (service *quoteVerifierService) emitJudgeProgress(run *quoteVerificationRun
 // item are finalized and saved at once.
 func (service *quoteVerifierService) prepareClaimChecks(ctx context.Context, run *quoteVerificationRun, claims []researchmodels.Claim) ([]*claimCheckWork, error) {
 	works := make([]*claimCheckWork, len(claims))
-	itemByKey := map[string]*judgeItem{}
-	judgeItems := []*judgeItem{}
+	state := &claimCheckBuildState{itemByKey: map[string]*judgeItem{}, judgeItems: []*judgeItem{}}
 	for claimIndex, claim := range claims {
-		work := &claimCheckWork{claim: claim, sourceChecks: make([]types.SourceCheck, len(claim.Sources)), finalURLs: make([]string, len(claim.Sources))}
+		work, err := service.prepareClaimWork(ctx, run, claim, claimIndex, state)
+		if err != nil {
+			return nil, err
+		}
 		works[claimIndex] = work
-		claimedItems := map[*judgeItem]bool{}
-		for sourceIndex, source := range claim.Sources {
-			matched, err := service.matchSource(ctx, run, claim, source)
-			if err != nil {
-				return nil, err
-			}
-			work.sourceChecks[sourceIndex] = matched.sourceCheck
-			work.finalURLs[sourceIndex] = matched.finalURL
-			service.logger.Debug("quote source checked", "claim_id", claim.ID, "host", quoteSourceHost(source.URL),
-				"outcome", matched.sourceCheck.Outcome, "extractor", matched.sourceCheck.Extractor)
-			if !matched.needsJudge {
-				continue
-			}
-			item := findOrCreateJudgeItem(claim, source, matched.excerpt, sourceIndex, itemByKey, &judgeItems)
-			item.slots = append(item.slots, factSlot{claimIndex: claimIndex, sourceIndex: sourceIndex})
-			if !claimedItems[item] {
-				claimedItems[item] = true
-				item.claimIndexes = append(item.claimIndexes, claimIndex)
-				work.remaining++
-			}
-		}
-		if work.remaining > 0 {
-			run.remaining[claimIndex] = work.remaining
-			continue
-		}
-		if err := service.finalizeAndSaveClaim(run, claimIndex, work); err != nil {
+	}
+	run.judgeItems = state.judgeItems
+	return works, nil
+}
+
+// claimCheckBuildState holds the shared judge items while every claim's sources are matched.
+type claimCheckBuildState struct {
+	itemByKey  map[string]*judgeItem
+	judgeItems []*judgeItem
+}
+
+// prepareClaimWork matches every source of one claim, then saves it at once when it needs no judge.
+func (service *quoteVerifierService) prepareClaimWork(ctx context.Context, run *quoteVerificationRun,
+	claim researchmodels.Claim, claimIndex int, state *claimCheckBuildState) (*claimCheckWork, error) {
+	work := &claimCheckWork{claim: claim, sourceChecks: make([]types.SourceCheck, len(claim.Sources)), finalURLs: make([]string, len(claim.Sources))}
+	claimedItems := map[*judgeItem]bool{}
+	for sourceIndex, source := range claim.Sources {
+		if err := service.addClaimSourceCheck(ctx, run, claim, source, claimIndex, sourceIndex, work, claimedItems, state); err != nil {
 			return nil, err
 		}
 	}
-	run.judgeItems = judgeItems
-	return works, nil
+	if work.remaining > 0 {
+		run.remaining[claimIndex] = work.remaining
+		return work, nil
+	}
+	if err := service.finalizeAndSaveClaim(run, claimIndex, work); err != nil {
+		return nil, err
+	}
+	return work, nil
+}
+
+// addClaimSourceCheck matches one source and adds its judge item when the source needs a judge.
+func (service *quoteVerifierService) addClaimSourceCheck(ctx context.Context, run *quoteVerificationRun,
+	claim researchmodels.Claim, source researchmodels.ClaimSource, claimIndex int, sourceIndex int,
+	work *claimCheckWork, claimedItems map[*judgeItem]bool, state *claimCheckBuildState) error {
+	matched, err := service.matchSource(ctx, run, claim, source)
+	if err != nil {
+		return err
+	}
+	work.sourceChecks[sourceIndex] = matched.sourceCheck
+	work.finalURLs[sourceIndex] = matched.finalURL
+	service.logger.Debug("quote source checked", "claim_id", claim.ID, "host", quoteSourceHost(source.URL),
+		"outcome", matched.sourceCheck.Outcome, "extractor", matched.sourceCheck.Extractor)
+	if !matched.needsJudge {
+		return nil
+	}
+	item := findOrCreateJudgeItem(claim, source, matched.excerpt, sourceIndex, state.itemByKey, &state.judgeItems)
+	item.slots = append(item.slots, factSlot{claimIndex: claimIndex, sourceIndex: sourceIndex})
+	if !claimedItems[item] {
+		claimedItems[item] = true
+		item.claimIndexes = append(item.claimIndexes, claimIndex)
+		work.remaining++
+	}
+	return nil
 }
 
 // findOrCreateJudgeItem returns the shared item for this fact/quote/url, creating it once.
@@ -425,7 +461,6 @@ func (service *quoteVerifierService) runJudgeBatches(ctx context.Context, run *q
 	var saveErrorMutex sync.Mutex
 	tasks := make([]func(context.Context) error, 0, len(batches))
 	for _, batch := range batches {
-		batch := batch
 		tasks = append(tasks, func(taskContext context.Context) error {
 			err := service.runJudgeBatch(taskContext, run, batch)
 			if err == nil {
@@ -447,7 +482,7 @@ func (service *quoteVerifierService) runJudgeBatches(ctx context.Context, run *q
 // runJudgeBatch judges one batch, then finalizes and saves every claim whose judge items are now complete.
 func (service *quoteVerifierService) runJudgeBatch(ctx context.Context, run *quoteVerificationRun, batch []*judgeItem) error {
 	if ctx.Err() != nil {
-		return nil
+		return nil //nolint:nilerr // a batch skipped after a cancel is a clean stop, not a failure
 	}
 	outcomes := map[*judgeItem]judgedQuoteSupport{}
 	if service.judgeIsStopped(run) {

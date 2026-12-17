@@ -28,11 +28,6 @@ func testGenerationCaseStub(nodeIdentifier string, name string) string {
 	return "{\n  \"schema_version\": 1,\n  \"node_id\": \"" + nodeIdentifier + "\",\n  \"name\": \"" + name + "\",\n  \"inputs\": null,\n  \"expected\": null\n}\n"
 }
 
-// testGenerationMutantStub is the §4.4 mutant stub: two-space JSON, inputs null, trailing newline.
-func testGenerationMutantStub(nodeIdentifier string, name string) string {
-	return "{\n  \"schema_version\": 1,\n  \"node_id\": \"" + nodeIdentifier + "\",\n  \"name\": \"" + name + "\",\n  \"inputs\": null\n}\n"
-}
-
 // T05 (R08, R14, R15, E24, E35): a transform plan has 50 property runs, the bound input schemas, one case per
 // fixture name with a case stub, and only the out. asserts; an assert that only looks like ledger: (other case,
 // leading space) is not left out but fails closed.

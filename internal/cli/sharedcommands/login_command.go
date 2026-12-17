@@ -10,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/dtos/shareddtos"
 	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -59,52 +60,69 @@ func NewLoginCommand(loginService types.LoginService, setupCheckService types.Se
 			"You can also pipe them in, one per line (key, model, framework): forge login < login.txt",
 		Args: refuseLoginArguments,
 		RunE: func(command *cobra.Command, arguments []string) error {
-			// 1. Read the key, the model and, when the project has none yet, the framework into a request.
-			lineReader := bufio.NewReader(io.LimitReader(command.InOrStdin(), loginLineLimit))
-			apiKey, err := askLoginLine(command.OutOrStdout(), lineReader, LoginPrompt)
-			if err != nil {
-				return err
-			}
-			model, err := askLoginLine(command.OutOrStdout(), lineReader, fmt.Sprintf(ModelPromptFormat, sharedmodels.DefaultAgentModel))
-			if err != nil {
-				return err
-			}
-			request := requests.LoginRequest{APIKey: apiKey, Model: model}
-			_, isFrameworkFixed := loginService.FixedFramework()
-			isSettledAtSigning := loginService.FrameworkSettledAtSigning()
-			request.Framework, err = askLoginFrameworkIfOpen(command.OutOrStdout(), lineReader, isFrameworkFixed || isSettledAtSigning)
-			if err != nil {
-				return err
-			}
-
-			// 2. Check the shape of the input.
-			if err := request.Validate(); err != nil {
-				return err
-			}
-
-			// 3. Call the service.
-			credentials, err := loginService.Login(command.Context(), request)
-			if err != nil {
-				return err
-			}
-
-			// 4. Map to a DTO and print, then show the key purpose and the setup check.
-			loginDTO := sharedmappers.ToLoginDTO(credentials)
-			output := command.OutOrStdout()
-			if isSettledAtSigning {
-				fmt.Fprintf(output, "\nLogged in to %s with key %s. The forge agent uses %s. %s\n",
-					loginDTO.Provider, loginDTO.MaskedKey, loginDTO.Model, shared.FrameworkSettledAtSigningLine)
-			} else {
-				fmt.Fprintf(output, "\nLogged in to %s with key %s. The forge agent uses %s. New workflows are built with %s.\n",
-					loginDTO.Provider, loginDTO.MaskedKey, loginDTO.Model, loginDTO.Framework)
-				if isFrameworkFixed {
-					fmt.Fprintln(output, sharederrors.FrameworkFixedMessage(loginDTO.Framework, intakemodels.FrameworkOptions()))
-				}
-			}
-			fmt.Fprintln(output, loginKeyPurposeLine)
-			return showSetupAfterLogin(command, lineReader, setupCheckService)
+			return runLogin(command, loginService, setupCheckService)
 		},
 	}
+}
+
+// loginInput is what the prompts read, with the framework facts that decide the summary line.
+type loginInput struct {
+	request          requests.LoginRequest
+	frameworkFixed   bool
+	settledAtSigning bool
+}
+
+// runLogin reads the login lines, checks and saves the key, then prints the result and the setup list.
+func runLogin(command *cobra.Command, loginService types.LoginService, setupCheckService types.SetupCheckService) error {
+	lineReader := bufio.NewReader(io.LimitReader(command.InOrStdin(), loginLineLimit))
+	input, err := readLoginInput(command, lineReader, loginService)
+	if err != nil {
+		return err
+	}
+	if err := input.request.Validate(); err != nil {
+		return err
+	}
+	credentials, err := loginService.Login(command.Context(), input.request)
+	if err != nil {
+		return err
+	}
+	printLoginResult(command.OutOrStdout(), sharedmappers.ToLoginDTO(credentials), input)
+	return showSetupAfterLogin(command, lineReader, setupCheckService)
+}
+
+// readLoginInput reads the key, the model and, when the project has none yet, the framework into a request.
+func readLoginInput(command *cobra.Command, lineReader *bufio.Reader, loginService types.LoginService) (loginInput, error) {
+	apiKey, err := askLoginLine(command.OutOrStdout(), lineReader, LoginPrompt)
+	if err != nil {
+		return loginInput{}, err
+	}
+	model, err := askLoginLine(command.OutOrStdout(), lineReader, fmt.Sprintf(ModelPromptFormat, sharedmodels.DefaultAgentModel))
+	if err != nil {
+		return loginInput{}, err
+	}
+	input := loginInput{request: requests.LoginRequest{APIKey: apiKey, Model: model}}
+	_, input.frameworkFixed = loginService.FixedFramework()
+	input.settledAtSigning = loginService.FrameworkSettledAtSigning()
+	input.request.Framework, err = askLoginFrameworkIfOpen(command.OutOrStdout(), lineReader, input.frameworkFixed || input.settledAtSigning)
+	if err != nil {
+		return loginInput{}, err
+	}
+	return input, nil
+}
+
+// printLoginResult prints the saved key summary, the fixed-framework note and the key purpose line.
+func printLoginResult(output io.Writer, loginDTO shareddtos.LoginDTO, input loginInput) {
+	if input.settledAtSigning {
+		fmt.Fprintf(output, "\nLogged in to %s with key %s. The forge agent uses %s. %s\n",
+			loginDTO.Provider, loginDTO.MaskedKey, loginDTO.Model, shared.FrameworkSettledAtSigningLine)
+	} else {
+		fmt.Fprintf(output, "\nLogged in to %s with key %s. The forge agent uses %s. New workflows are built with %s.\n",
+			loginDTO.Provider, loginDTO.MaskedKey, loginDTO.Model, loginDTO.Framework)
+		if input.frameworkFixed {
+			fmt.Fprintln(output, sharederrors.FrameworkFixedMessage(loginDTO.Framework, intakemodels.FrameworkOptions()))
+		}
+	}
+	fmt.Fprintln(output, loginKeyPurposeLine)
 }
 
 // showSetupAfterLogin shows the setup list at the end of login, offers the helper repair in a terminal and keeps the

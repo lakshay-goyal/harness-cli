@@ -127,7 +127,7 @@ func TestSetupAfterRepairIsReadyWithoutRestart(t *testing.T) {
 	if strings.Contains(printed(model), "npm ci") {
 		t.Errorf("request output = %q, want no missing list after the repair", printed(model))
 	}
-	if model.SetupReady != true {
+	if !model.SetupReady {
 		t.Errorf("SetupReady = %v, want true after /setup", model.SetupReady)
 	}
 }

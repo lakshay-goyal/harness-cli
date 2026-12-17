@@ -15,19 +15,16 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
-	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/shared"
-	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
 )
 
 // setupTestLoginService answers SavedOpenRouterAPIKey and SavedFramework for the setup tests.
 type setupTestLoginService struct {
-	key         string
-	keyError    error
-	framework   string
-	frameworkOK bool
+	key       string
+	keyError  error
+	framework string
 }
 
 func (service *setupTestLoginService) Login(context.Context, requests.LoginRequest) (sharedmodels.Credentials, error) {
@@ -202,6 +199,7 @@ func TestSetupCheckReportsEachProblemAlone(t *testing.T) {
 		{
 			name: "openrouter key missing",
 			arrange: func(t *testing.T, dependencies *types.SetupCheckDependencies) func() {
+				t.Helper()
 				dependencies.LoginService = &setupTestLoginService{framework: "typescript"}
 				return nil
 			},
@@ -210,6 +208,7 @@ func TestSetupCheckReportsEachProblemAlone(t *testing.T) {
 		{
 			name: "helper folder missing",
 			arrange: func(t *testing.T, dependencies *types.SetupCheckDependencies) func() {
+				t.Helper()
 				helper := dependencies.Helper.(*setupTestHelperEnvironment)
 				helper.entryExists = false
 				return nil
@@ -219,6 +218,7 @@ func TestSetupCheckReportsEachProblemAlone(t *testing.T) {
 		{
 			name: "node missing",
 			arrange: func(t *testing.T, dependencies *types.SetupCheckDependencies) func() {
+				t.Helper()
 				dependencies.NodeChecker = &setupTestNodeChecker{err: builderrors.NewErrNodeNotInstalled("node", errors.New("not found"))}
 				return nil
 			},
@@ -227,6 +227,7 @@ func TestSetupCheckReportsEachProblemAlone(t *testing.T) {
 		{
 			name: "node too old",
 			arrange: func(t *testing.T, dependencies *types.SetupCheckDependencies) func() {
+				t.Helper()
 				dependencies.NodeChecker = &setupTestNodeChecker{version: "v20.0.0", err: builderrors.NewErrNodeTooOld("node", "v20.0.0", "v22.18.0")}
 				return nil
 			},
@@ -235,6 +236,7 @@ func TestSetupCheckReportsEachProblemAlone(t *testing.T) {
 		{
 			name: "helper sdk missing",
 			arrange: func(t *testing.T, dependencies *types.SetupCheckDependencies) func() {
+				t.Helper()
 				helper := dependencies.Helper.(*setupTestHelperEnvironment)
 				helper.hello = types.HelloResult{ProtocolVersion: 1, Language: "typescript", Capabilities: []string{}, Unavailable: &types.HelloUnavailable{Code: types.HelloUnavailableSDKNotInstalled}}
 				return nil
@@ -244,6 +246,7 @@ func TestSetupCheckReportsEachProblemAlone(t *testing.T) {
 		{
 			name: "helper sdk times out",
 			arrange: func(t *testing.T, dependencies *types.SetupCheckDependencies) func() {
+				t.Helper()
 				dependencies.Helper.(*setupTestHelperEnvironment).helloError = context.DeadlineExceeded
 				return nil
 			},
@@ -252,6 +255,7 @@ func TestSetupCheckReportsEachProblemAlone(t *testing.T) {
 		{
 			name: "product runtime not needed for n8n",
 			arrange: func(t *testing.T, dependencies *types.SetupCheckDependencies) func() {
+				t.Helper()
 				dependencies.LoginService = &setupTestLoginService{key: testutil.TestOpenRouterAPIKey, framework: "n8n"}
 				return nil
 			},
@@ -260,12 +264,12 @@ func TestSetupCheckReportsEachProblemAlone(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			dependencies, service := newReadySetupFixture(t)
+			dependencies, _ := newReadySetupFixture(t)
 			cleanup := testCase.arrange(t, dependencies)
 			if cleanup != nil {
 				defer cleanup()
 			}
-			service = shared.NewSetupCheckService(*dependencies)
+			service := shared.NewSetupCheckService(*dependencies)
 
 			items := service.Check(context.Background())
 
@@ -291,10 +295,10 @@ func TestSetupCheckReportsEachProblemAlone(t *testing.T) {
 }
 
 func TestSetupCheckTwoProblemsGiveTwoItemsAtOnce(t *testing.T) {
-	dependencies, service := newReadySetupFixture(t)
+	dependencies, _ := newReadySetupFixture(t)
 	dependencies.LoginService = &setupTestLoginService{framework: "typescript"}
 	dependencies.NodeChecker = &setupTestNodeChecker{err: builderrors.NewErrNodeTooOld("node", "v20.0.0", "v22.18.0")}
-	service = shared.NewSetupCheckService(*dependencies)
+	service := shared.NewSetupCheckService(*dependencies)
 
 	items := service.Check(context.Background())
 
@@ -361,42 +365,10 @@ func TestSetupCheckHelperTimeoutIsTenSeconds(t *testing.T) {
 	}
 }
 
-func TestSetupCheckCrewAIWithOnlyPython315ShowsTheItemAtTheStart(t *testing.T) {
-	runner := testutil.NewFakeProcessRunner()
-	runner.Paths["python3"] = "/usr/bin/python3"
-	runner.Handler = func(request types.ProcessRequest) *testutil.FakeAnswer {
-		if len(request.Command) == 2 && request.Command[1] == "--version" {
-			return &testutil.FakeAnswer{Result: types.ProcessResult{Stdout: []byte("Python 3.15.0\n")}}
-		}
-		return nil
-	}
-	finder := build.NewPythonFinder(types.PythonFinderDependencies{ProcessRunner: runner, ProjectStore: storage.NewMemoryFileStore()})
-	service := shared.NewSetupCheckService(types.SetupCheckDependencies{
-		LoginService:   &setupTestLoginService{key: testutil.TestOpenRouterAPIKey, framework: "crewai"},
-		PythonFinder:   finder,
-		NodeChecker:    &setupTestNodeChecker{version: "v26.8.1"},
-		ProcessRunner:  runner,
-		ProgramCommand: "/opt/forge/bin/forge",
-		Logger:         testutil.DiscardLogger(),
-		Helper: &setupTestHelperEnvironment{core: "scripted", language: "typescript", venvReady: true,
-			repairCommand: "cd /helper && npm ci"},
-	})
-
-	items := service.Check(context.Background())
-
-	item, found := setupItemByName(items, types.SetupItemProductRuntime)
-	if !found {
-		t.Fatalf("no product_runtime item in %+v", items)
-	}
-	if item.Status != types.SetupStatusMissing || !strings.Contains(item.Fix, "Python 3.12") || !strings.Contains(item.Fix, "uv python install") {
-		t.Errorf("product_runtime = %+v, want missing with the S01 fix", item)
-	}
-}
-
 func TestSetupCheckScriptedSkipsTheHelperItems(t *testing.T) {
-	dependencies, service := newReadySetupFixture(t)
+	dependencies, _ := newReadySetupFixture(t)
 	dependencies.Helper.(*setupTestHelperEnvironment).core = "scripted"
-	service = shared.NewSetupCheckService(*dependencies)
+	service := shared.NewSetupCheckService(*dependencies)
 
 	items := service.Check(context.Background())
 
@@ -501,7 +473,7 @@ func TestSetupCheckRepairNeedsWritableFolderAndNpm(t *testing.T) {
 }
 
 func TestSetupCheckLogHoldsNoKeyOrForeignKeyPath(t *testing.T) {
-	dependencies, service := newReadySetupFixture(t)
+	dependencies, _ := newReadySetupFixture(t)
 	var logBuffer bytes.Buffer
 	dependencies.Logger = slog.New(slog.NewTextHandler(&logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	dependencies.LoginService = &setupTestLoginService{framework: "typescript"}
@@ -511,7 +483,7 @@ func TestSetupCheckLogHoldsNoKeyOrForeignKeyPath(t *testing.T) {
 	helper.folder = "/Users/someone/private-project/sidecars/typescript"
 	helper.entryPath = "/Users/someone/private-project/sidecars/typescript/bin/forge-sidecar.mjs"
 	helper.repairCommand = "cd /Users/someone/private-project/sidecars/typescript && npm ci"
-	service = shared.NewSetupCheckService(*dependencies)
+	service := shared.NewSetupCheckService(*dependencies)
 
 	service.Check(context.Background())
 

@@ -285,15 +285,15 @@ func (budget *ToolBudget) CheckCall(toolName string, inputJSON json.RawMessage) 
 		}
 		return denyBudget(rule, reason), nil
 	}
-	if decision, notices, refused := budget.checkRemovedLocked(toolName); refused {
-		return decision, notices
+	if decision, refused := budget.checkRemovedLocked(toolName); refused {
+		return decision, nil
 	}
 	key := toolCallKey(toolName, inputJSON)
 	if decision, notices, refused := budget.checkFailedLocked(toolName, key); refused {
 		return decision, notices
 	}
-	if decision, notices, handled := budget.checkRepeatLocked(toolName, key); handled {
-		return decision, notices
+	if decision, handled := budget.checkRepeatLocked(key); handled {
+		return decision, nil
 	}
 	if decision, notices, refused := budget.checkSimilarSearchLocked(toolName, inputJSON); refused {
 		return decision, notices
@@ -306,12 +306,12 @@ func (budget *ToolBudget) CheckCall(toolName string, inputJSON json.RawMessage) 
 }
 
 // checkRemovedLocked refuses a tool removed after two refusals.
-func (budget *ToolBudget) checkRemovedLocked(toolName string) (sharedmodels.ToolCallDecision, []types.ToolLimitData, bool) {
+func (budget *ToolBudget) checkRemovedLocked(toolName string) (sharedmodels.ToolCallDecision, bool) {
 	if !budget.removedTools[toolName] && !budget.removedTools[toolFamily(toolName)] {
-		return sharedmodels.ToolCallDecision{}, nil, false
+		return sharedmodels.ToolCallDecision{}, false
 	}
 	budget.refused++
-	return denyBudget(sharedmodels.RuleToolBudgetRefusedTwice, fmt.Sprintf(ToolBudgetRemovedReasonFormat, toolName)), nil, true
+	return denyBudget(sharedmodels.RuleToolBudgetRefusedTwice, fmt.Sprintf(ToolBudgetRemovedReasonFormat, toolName)), true
 }
 
 // checkFailedLocked refuses an input that failed before, with the exact sentence.
@@ -326,10 +326,10 @@ func (budget *ToolBudget) checkFailedLocked(toolName string, key string) (shared
 
 // checkRepeatLocked gives the saved result for the same tool and input, counting the repeat apart from used calls
 // without consuming any used, web, per-tool or shared budget.
-func (budget *ToolBudget) checkRepeatLocked(toolName string, key string) (sharedmodels.ToolCallDecision, []types.ToolLimitData, bool) {
+func (budget *ToolBudget) checkRepeatLocked(key string) (sharedmodels.ToolCallDecision, bool) {
 	saved, hasSaved := budget.savedResults[key]
 	if !hasSaved && !budget.inFlight[key] {
-		return sharedmodels.ToolCallDecision{}, nil, false
+		return sharedmodels.ToolCallDecision{}, false
 	}
 	budget.repeated++
 	reason := ToolBudgetRepeatText
@@ -338,7 +338,7 @@ func (budget *ToolBudget) checkRepeatLocked(toolName string, key string) (shared
 	}
 	return sharedmodels.ToolCallDecision{
 		Allow: false, Rule: sharedmodels.RuleToolBudgetRepeat, Reason: reason,
-	}, nil, true
+	}, true
 }
 
 // checkSimilarSearchLocked refuses a search whose words are the same in another order and shows the earlier results.
@@ -420,40 +420,65 @@ func (budget *ToolBudget) perToolCap(toolName string) (int, bool) {
 // consumeLocked checks every limit and then takes one call place.
 func (budget *ToolBudget) consumeLocked(toolName string) (bool, []types.ToolLimitData, string) {
 	remainingNote := ""
-	if isWebTool(toolName) {
-		if budget.webCallsZero {
-			return false, budget.limitOnRefusalLocked(toolName, ToolLimitReasonWebAction, budget.webCalls), ""
+	isWeb := isWebTool(toolName)
+	if isWeb {
+		allowed, notices, note := budget.webCallRoomLocked(toolName)
+		if !allowed {
+			return false, notices, ""
 		}
-		if budget.MaxWebCalls > 0 {
-			remaining := budget.MaxWebCalls - budget.webCalls
-			if remaining <= 0 {
-				return false, budget.limitOnRefusalLocked(toolName, ToolLimitReasonWebAction, budget.webCalls), ""
-			}
-			if remaining == 2 {
-				remainingNote = fmt.Sprintf(ToolBudgetLeftNoteFormat, remaining)
-			}
-		}
-		if !budget.SharedWeb.hasRoomLocked() {
-			return false, budget.limitOnRefusalLocked(toolName, ToolLimitReasonWebAction, budget.SharedWeb.Used()), ""
-		}
+		remainingNote = note
 	}
-	if budget.toolCallsZero {
-		return false, budget.limitOnRefusalLocked(toolName, ToolLimitReasonToolCall, 0), ""
+	if allowed, notices := budget.checkToolCallRoomLocked(toolName); !allowed {
+		return false, notices, ""
 	}
-	if budget.MaxToolCalls > 0 && budget.totalToolCalls >= budget.MaxToolCalls {
-		return false, budget.limitOnRefusalLocked(toolName, ToolLimitReasonToolCall, budget.totalToolCalls), ""
-	}
-	if isWebTool(toolName) && budget.SharedWeb != nil && !budget.SharedWeb.consumeLocked() {
+	if isWeb && budget.SharedWeb != nil && !budget.SharedWeb.consumeLocked() {
 		return false, budget.limitOnRefusalLocked(toolName, ToolLimitReasonWebAction, budget.SharedWeb.Used()), ""
 	}
+	budget.recordConsumedCallLocked(toolName, isWeb)
+	return true, nil, remainingNote
+}
+
+// webCallRoomLocked checks the web caps and the shared web limiter, returning the 2-left note when one applies.
+func (budget *ToolBudget) webCallRoomLocked(toolName string) (bool, []types.ToolLimitData, string) {
+	if budget.webCallsZero {
+		return false, budget.limitOnRefusalLocked(toolName, ToolLimitReasonWebAction, budget.webCalls), ""
+	}
+	remainingNote := ""
+	if budget.MaxWebCalls > 0 {
+		remaining := budget.MaxWebCalls - budget.webCalls
+		if remaining <= 0 {
+			return false, budget.limitOnRefusalLocked(toolName, ToolLimitReasonWebAction, budget.webCalls), ""
+		}
+		if remaining == 2 {
+			remainingNote = fmt.Sprintf(ToolBudgetLeftNoteFormat, remaining)
+		}
+	}
+	if !budget.SharedWeb.hasRoomLocked() {
+		return false, budget.limitOnRefusalLocked(toolName, ToolLimitReasonWebAction, budget.SharedWeb.Used()), ""
+	}
+	return true, nil, remainingNote
+}
+
+// checkToolCallRoomLocked checks the whole-task tool call caps.
+func (budget *ToolBudget) checkToolCallRoomLocked(toolName string) (bool, []types.ToolLimitData) {
+	if budget.toolCallsZero {
+		return false, budget.limitOnRefusalLocked(toolName, ToolLimitReasonToolCall, 0)
+	}
+	if budget.MaxToolCalls > 0 && budget.totalToolCalls >= budget.MaxToolCalls {
+		return false, budget.limitOnRefusalLocked(toolName, ToolLimitReasonToolCall, budget.totalToolCalls)
+	}
+	return true, nil
+}
+
+// recordConsumedCallLocked takes one call place after every limit passed.
+func (budget *ToolBudget) recordConsumedCallLocked(toolName string, isWeb bool) {
 	budget.totalToolCalls++
 	budget.callsByTool[toolName]++
 	budget.usedCallsByFamily[toolFamily(toolName)]++
-	if isWebTool(toolName) {
+	if isWeb {
 		budget.webCalls++
 	}
 	budget.used++
-	return true, nil, remainingNote
 }
 
 // limitOnRefusalLocked marks the global limit reached when a call was refused past it.

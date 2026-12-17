@@ -61,7 +61,10 @@ func TestHelloResultSchemaHasOptionalUnavailableCodes(t *testing.T) {
 		t.Fatal("schema has no unavailable property")
 	}
 	codeProperty, _ := unavailable["properties"].(map[string]any)["code"].(map[string]any)
-	encoded, _ := json.Marshal(codeProperty["enum"])
+	encoded, err := json.Marshal(codeProperty["enum"])
+	if err != nil {
+		t.Fatalf("marshal unavailable code enum: %v", err)
+	}
 	if !strings.Contains(string(encoded), "sdk_not_installed") || !strings.Contains(string(encoded), "sdk_incomplete") {
 		t.Errorf("unavailable code enum = %s, want both codes", encoded)
 	}
