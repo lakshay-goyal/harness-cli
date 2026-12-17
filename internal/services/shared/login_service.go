@@ -18,54 +18,24 @@ type loginService struct {
 	credentialsRepository types.CredentialsRepository
 	keyChecker            types.KeyChecker
 	configService         types.ProjectConfigService
-	signedFramework       types.SignedFrameworkSource // nil: no contract is read
+	frameworkFinder       types.FrameworkFinder
 	logger                *slog.Logger
 }
 
-// NewLoginService is the factory for LoginService without a project config. Only then the framework is kept in
-// credentials.json, because there is no other file.
+// NewLoginService is the factory for LoginService. The chosen model and framework are saved in .forge/config.json, so
+// intake reads them first and never asks the framework question again; the finder says which framework a project has.
 func NewLoginService(
 	credentialsRepository types.CredentialsRepository,
 	keyChecker types.KeyChecker,
-	logger *slog.Logger,
-) types.LoginService {
-	return &loginService{
-		credentialsRepository: credentialsRepository,
-		keyChecker:            keyChecker,
-		logger:                logger,
-	}
-}
-
-// NewLoginServiceWithConfig is the factory for LoginService when the chosen model and framework are also saved
-// in .forge/config.json, so intake reads them first and never asks the framework question again.
-func NewLoginServiceWithConfig(
-	credentialsRepository types.CredentialsRepository,
-	keyChecker types.KeyChecker,
 	configService types.ProjectConfigService,
+	frameworkFinder types.FrameworkFinder,
 	logger *slog.Logger,
 ) types.LoginService {
 	return &loginService{
 		credentialsRepository: credentialsRepository,
 		keyChecker:            keyChecker,
 		configService:         configService,
-		logger:                logger,
-	}
-}
-
-// NewLoginServiceWithSignedContract is NewLoginServiceWithConfig for a project that may have a signed contract: when
-// config.json has no framework, the signed contract's framework is used before any old copy.
-func NewLoginServiceWithSignedContract(
-	credentialsRepository types.CredentialsRepository,
-	keyChecker types.KeyChecker,
-	configService types.ProjectConfigService,
-	signedFramework types.SignedFrameworkSource,
-	logger *slog.Logger,
-) types.LoginService {
-	return &loginService{
-		credentialsRepository: credentialsRepository,
-		keyChecker:            keyChecker,
-		configService:         configService,
-		signedFramework:       signedFramework,
+		frameworkFinder:       frameworkFinder,
 		logger:                logger,
 	}
 }
@@ -94,9 +64,6 @@ func (service *loginService) Login(ctx context.Context, request requests.LoginRe
 		SchemaVersion:    sharedmodels.CredentialsSchemaVersion,
 		OpenRouterAPIKey: request.APIKey,
 		Model:            modelOrDefault(request.Model),
-	}
-	if service.configService == nil {
-		credentials.Framework = framework
 	}
 	if err := service.credentialsRepository.SaveCredentials(credentials); err != nil {
 		service.logger.Error("saving the OpenRouter key failed", "error", err)
@@ -130,11 +97,9 @@ func (service *loginService) chooseFramework(requestedFramework string) (string,
 	return framework, guardFrameworkIsKnown(framework)
 }
 
-// saveLoginPreferences saves the model and the framework in the project config, when the service has one.
+// saveLoginPreferences saves the model and the framework in the project config. This is one of the three places that
+// write the framework (login, signing, the check before a stage).
 func (service *loginService) saveLoginPreferences(credentials sharedmodels.Credentials) error {
-	if service.configService == nil {
-		return nil
-	}
 	preferences := map[string]string{
 		intakemodels.FrameworkSlot: credentials.Framework,
 		modelPreference:            credentials.Model,
@@ -165,11 +130,9 @@ func (service *loginService) SavedOpenRouterAPIKey() (string, error) {
 // SavedAgentModel returns the saved model. Without saved credentials, or with a file saved before the model was
 // asked for, it returns the default: the model is not a secret, so a missing one is never an error.
 func (service *loginService) SavedAgentModel() string {
-	if service.configService != nil {
-		config, err := service.configService.LoadConfig()
-		if err == nil && strings.TrimSpace(config.Model) != "" {
-			return modelOrDefault(config.Model)
-		}
+	config, err := service.configService.LoadConfig()
+	if err == nil && strings.TrimSpace(config.Model) != "" {
+		return modelOrDefault(config.Model)
 	}
 	credentials, err := service.credentialsRepository.FindCredentials()
 	if err != nil {
@@ -199,35 +162,10 @@ func (service *loginService) FixedFramework() (string, bool) {
 	return framework, framework != ""
 }
 
-// findFixedFramework only reads. The project config comes first. With a blank framework there, the signed contract
-// is next (what the stages will compare with), and an old copy in credentials.json only when nothing is signed. The
-// config is never written here: the next stage check or the next login saves the framework.
+// findFixedFramework asks the finder, which only reads (D75).
 func (service *loginService) findFixedFramework() (string, error) {
-	if service.configService == nil {
-		return service.oldCredentialsFramework(), nil
-	}
-	config, err := service.configService.LoadConfig()
-	if err != nil {
-		return "", err
-	}
-	if config.Framework != "" {
-		return config.Framework, nil
-	}
-	if service.signedFramework != nil {
-		if framework, isSigned := service.signedFramework.SignedFramework(); isSigned {
-			return framework, nil
-		}
-	}
-	return service.oldCredentialsFramework(), nil
-}
-
-// oldCredentialsFramework returns the framework copy of an old credentials.json, or "" when there is none.
-func (service *loginService) oldCredentialsFramework() string {
-	credentials, err := service.credentialsRepository.FindCredentials()
-	if err != nil {
-		return ""
-	}
-	return strings.ToLower(strings.TrimSpace(credentials.Framework))
+	finding, err := service.frameworkFinder.FindFramework()
+	return finding.Framework, err
 }
 
 // modelOrDefault returns the model, or the default when it is blank.
