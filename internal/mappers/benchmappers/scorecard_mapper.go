@@ -57,8 +57,8 @@ func toBenchScoreRowDTOs(rows []benchmodels.BenchScoreRow) []benchdtos.BenchScor
 // toBenchScoreRowDTO copies one summary row.
 func toBenchScoreRowDTO(row benchmodels.BenchScoreRow) benchdtos.BenchScoreRowDTO {
 	return benchdtos.BenchScoreRowDTO{Key: row.Key, RequestsPassed: row.RequestsPassed, RequestsTotal: row.RequestsTotal,
-		RunsPassed: row.RunsPassed, RunsTotal: row.RunsTotal, NotRun: row.NotRun, PassRate: row.PassRate,
-		RunsPassRate: row.RunsPassRate, Lowest: row.Lowest, Highest: row.Highest}
+		RequestsNotRun: row.RequestsNotRun, RunsPassed: row.RunsPassed, RunsTotal: row.RunsTotal, NotRun: row.NotRun,
+		PassRate: row.PassRate, RunsPassRate: row.RunsPassRate, Lowest: row.Lowest, Highest: row.Highest}
 }
 
 // toScorecardTaskDTO copies one task row.

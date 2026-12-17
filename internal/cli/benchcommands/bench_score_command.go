@@ -166,6 +166,9 @@ func printBenchScoreGroup(output io.Writer, label string, rows []benchdtos.Bench
 		fmt.Fprintf(output, "%s %s: %.2f (%d/%d requests), %.2f runs (%d/%d), lowest %.2f highest %.2f",
 			label, row.Key, row.PassRate, row.RequestsPassed, row.RequestsTotal, row.RunsPassRate, row.RunsPassed, row.RunsTotal,
 			row.Lowest, row.Highest)
+		if row.RequestsNotRun > 0 {
+			fmt.Fprintf(output, ", %d request(s) not run", row.RequestsNotRun)
+		}
 		if row.NotRun > 0 {
 			fmt.Fprintf(output, ", %d not run", row.NotRun)
 		}

@@ -156,6 +156,35 @@ func waveNineMergedScript(t *testing.T) string {
 	return string(encoded)
 }
 
+// waveNineBenchABScript is the pipeline script for a bench A/B run on arbitrary embedded tasks. It uses the
+// full merged script and replaces the criteria evidence with a letter present in every task request, because
+// scripted intake must sign a task whose request is not waveNineGoal.
+func waveNineBenchABScript(t *testing.T) string {
+	t.Helper()
+
+	var script map[string]any
+	if err := json.Unmarshal([]byte(waveNineMergedScript(t)), &script); err != nil {
+		t.Fatalf("could not decode the bench A/B script: %v", err)
+	}
+	for _, rawEntry := range script["core"].([]any) {
+		entry := rawEntry.(map[string]any)
+		if entry["prompt_contains"] != "Task: draft_criteria." {
+			continue
+		}
+		result, _ := entry["result"].(map[string]any)
+		structuredOutput, _ := result["structured_output"].(map[string]any)
+		criteria, _ := structuredOutput["criteria"].([]any)
+		for _, rawCriterion := range criteria {
+			rawCriterion.(map[string]any)["evidence"] = "e"
+		}
+	}
+	encoded, err := json.Marshal(script)
+	if err != nil {
+		t.Fatalf("could not encode the bench A/B script: %v", err)
+	}
+	return string(encoded)
+}
+
 // waveNineFitDesignSpecsToThePipeline changes the x-posting spec of every design variant so it fits the job-search
 // run: research writes claims C1 to C6, so the rate limit claim C7 becomes C1.
 func waveNineFitDesignSpecsToThePipeline(coreEntries []any) {

@@ -126,9 +126,12 @@ func BuildBenchTaskConfig(task benchmodels.BenchTask, job BenchRunJob) sharedmod
 	return config
 }
 
-// benchCostFromStdout reads the cost of one child run from its last result line, or from model_call events.
+// benchCostFromStdout reads the cost of one child run from its final result line, or from model_call events.
+// A run has one final result; earlier result lines and event costs are not added to it. Any model_call with
+// unknown cost keeps the whole run marked unknown, even when the final result line names a cost.
 func benchCostFromStdout(stdout []byte) (knownUSD float64, unknown bool) {
 	resultFound := false
+	resultUnknown := false
 	eventKnown := 0.0
 	eventUnknown := false
 	for _, line := range splitBenchLines(stdout) {
@@ -142,10 +145,8 @@ func benchCostFromStdout(stdout []byte) (knownUSD float64, unknown bool) {
 		}
 		if decoded.Result != nil {
 			resultFound = true
-			knownUSD += decoded.Result.TotalCostUSD
-			if decoded.Result.TotalUnknownCostTokens > 0 || decoded.Result.HasUnknownCost || decoded.Result.CostIsEstimate && decoded.Result.TotalCostUSD == 0 && decoded.Result.TotalUnknownCostTokens > 0 {
-				unknown = true
-			}
+			knownUSD = decoded.Result.TotalCostUSD
+			resultUnknown = decoded.Result.TotalUnknownCostTokens > 0 || decoded.Result.HasUnknownCost
 			continue
 		}
 		if decoded.Event != nil && decoded.Event.Type == "model_call" {
@@ -164,7 +165,7 @@ func benchCostFromStdout(stdout []byte) (knownUSD float64, unknown bool) {
 		}
 	}
 	if resultFound {
-		return knownUSD, unknown
+		return knownUSD, resultUnknown || eventUnknown
 	}
 	return eventKnown, eventUnknown
 }

@@ -101,20 +101,13 @@ func buildBenchCompareRows(baseline []benchmodels.ScorecardTask, candidate []ben
 // buildOneBenchCompareRow turns both sides' stats into one table row.
 func buildOneBenchCompareRow(name string, before benchMeasureStats, after benchMeasureStats) benchmodels.BenchCompareRow {
 	row := benchmodels.BenchCompareRow{Name: name, Before: benchMeasureStatsText(name, before), After: benchMeasureStatsText(name, after)}
-	if before.notMeasured > 0 || after.notMeasured > 0 {
-		row.Status = benchmodels.ABComparisonNotCompared
-		row.Reason = benchNotMeasuredSideReason(name, before, after)
-		return row
-	}
-	if before.measured == 0 && after.measured == 0 {
-		row.Status = benchmodels.ABComparisonNotCompared
-		row.Reason = name + " has no measured rows on either side"
-		return row
-	}
 	if benchAlwaysMeasure(name) {
 		return compareAlwaysRowStats(row, before, after)
 	}
-	return compareMeasureStats(row, name, before, after)
+	if benchOutcomeMeasure(name) {
+		return compareOutcomeRowStats(row, before, after)
+	}
+	return compareNumericRowStats(row, name, before, after)
 }
 
 // benchNotMeasuredSideReason names the side that was not measured and its reasons.
@@ -137,11 +130,31 @@ func benchAlwaysMeasure(name string) bool {
 	return name == benchmodels.MeasureRightFramework || name == benchmodels.MeasureEveryRequirement || name == benchmodels.MeasureDoneWhileCheckFailed
 }
 
-// compareAlwaysRowStats compares an always row: the candidate must hold (no failures).
+// benchOutcomeMeasure says whether a non-always measure is compared by pass/fail outcomes, not averages.
+func benchOutcomeMeasure(name string) bool {
+	return name == benchmodels.MeasureProductLoads || name == benchmodels.MeasureSignedApprovalKept || name == benchmodels.MeasureFactsUsed
+}
+
+// compareAlwaysRowStats compares an always row: failed rows are reported first, then a missing measurement
+// side is named, and the candidate must hold (no failures).
 func compareAlwaysRowStats(row benchmodels.BenchCompareRow, before benchMeasureStats, after benchMeasureStats) benchmodels.BenchCompareRow {
 	if after.failed > 0 {
 		row.Status = benchmodels.ABComparisonRegressed
 		row.Reason = fmt.Sprintf("%s failed on %d candidate run(s)", row.Name, after.failed)
+		return row
+	}
+	if before.failed > 0 {
+		row.Status = benchmodels.ABComparisonImproved
+		return row
+	}
+	if before.notMeasured > 0 || after.notMeasured > 0 {
+		row.Status = benchmodels.ABComparisonNotCompared
+		row.Reason = benchNotMeasuredSideReason(row.Name, before, after)
+		return row
+	}
+	if before.measured == 0 && after.measured == 0 {
+		row.Status = benchmodels.ABComparisonNotCompared
+		row.Reason = row.Name + " has no measured rows on either side"
 		return row
 	}
 	if after.passed > before.passed {
@@ -157,8 +170,63 @@ func compareAlwaysRowStats(row benchmodels.BenchCompareRow, before benchMeasureS
 	return row
 }
 
-// compareMeasureStats compares a non-always measure by its average value.
-func compareMeasureStats(row benchmodels.BenchCompareRow, name string, before benchMeasureStats, after benchMeasureStats) benchmodels.BenchCompareRow {
+// compareOutcomeRowStats compares pass/fail outcome rows by their failed counts first, so a regression is
+// reported even when the other side has not_measured rows.
+func compareOutcomeRowStats(row benchmodels.BenchCompareRow, before benchMeasureStats, after benchMeasureStats) benchmodels.BenchCompareRow {
+	if after.failed > before.failed {
+		row.Status = benchmodels.ABComparisonRegressed
+		row.Reason = fmt.Sprintf("%s failed on %d run(s) after vs %d before", row.Name, after.failed, before.failed)
+		return row
+	}
+	if before.failed > after.failed {
+		row.Status = benchmodels.ABComparisonImproved
+		return row
+	}
+	if before.failed == 0 && after.failed == 0 && (before.notMeasured > 0 || after.notMeasured > 0) {
+		row.Status = benchmodels.ABComparisonNotCompared
+		row.Reason = benchNotMeasuredSideReason(row.Name, before, after)
+		return row
+	}
+	if before.measured == 0 && after.measured == 0 {
+		row.Status = benchmodels.ABComparisonNotCompared
+		row.Reason = row.Name + " has no measured rows on either side"
+		return row
+	}
+	if after.passed > before.passed {
+		row.Status = benchmodels.ABComparisonImproved
+		return row
+	}
+	if after.passed < before.passed {
+		row.Status = benchmodels.ABComparisonRegressed
+		row.Reason = fmt.Sprintf("%s passed on %d run(s) after vs %d before", row.Name, after.passed, before.passed)
+		return row
+	}
+	row.Status = benchmodels.ABComparisonUnchanged
+	return row
+}
+
+// compareNumericRowStats compares numeric measure rows: more failed rows regress first; otherwise it names a
+// not_measured side (only when no side failed) and then compares the measured averages.
+func compareNumericRowStats(row benchmodels.BenchCompareRow, name string, before benchMeasureStats, after benchMeasureStats) benchmodels.BenchCompareRow {
+	if after.failed > before.failed {
+		row.Status = benchmodels.ABComparisonRegressed
+		row.Reason = fmt.Sprintf("%s failed on %d run(s) after vs %d before", name, after.failed, before.failed)
+		return row
+	}
+	if before.failed > after.failed {
+		row.Status = benchmodels.ABComparisonImproved
+		return row
+	}
+	if before.failed == 0 && after.failed == 0 && (before.notMeasured > 0 || after.notMeasured > 0) {
+		row.Status = benchmodels.ABComparisonNotCompared
+		row.Reason = benchNotMeasuredSideReason(name, before, after)
+		return row
+	}
+	if before.measured == 0 && after.measured == 0 {
+		row.Status = benchmodels.ABComparisonNotCompared
+		row.Reason = name + " has no measured rows on either side"
+		return row
+	}
 	beforeAverage := benchMeasureAverage(before)
 	afterAverage := benchMeasureAverage(after)
 	improvement := afterAverage - beforeAverage

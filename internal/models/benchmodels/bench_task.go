@@ -64,26 +64,27 @@ const (
 
 // BenchTask is one ForgeBench task (PRD §11.1). Persona and ReferenceSpec are loaded from their own files.
 type BenchTask struct {
-	SchemaVersion      int                        `yaml:"schema_version" json:"schema_version"`
-	ID                 string                     `yaml:"id" json:"id"`
-	Request            string                     `yaml:"request" json:"request"` // the goal given to forge exec
-	Category           string                     `yaml:"category" json:"category"`
-	Difficulty         string                     `yaml:"difficulty" json:"difficulty"`
-	Feasibility        string                     `yaml:"feasibility" json:"feasibility"`
-	PersonaFile        string                     `yaml:"persona_file,omitempty" json:"persona_file,omitempty"`               // blank → persona.yaml
-	ReferenceSpecFile  string                     `yaml:"reference_spec_file,omitempty" json:"reference_spec_file,omitempty"` // blank → reference_spec.yaml
-	MustCatchGaps      []BenchGap                 `yaml:"must_catch_gaps" json:"must_catch_gaps"`
-	Targets            []string                   `yaml:"targets,omitempty" json:"targets,omitempty"`                         // v2: frameworks this request runs in
-	ExpectedComplexity int                        `yaml:"expected_complexity,omitempty" json:"expected_complexity,omitempty"` // v2: 1 to 5, rated by a person
-	Answers            map[string]string          `yaml:"answers,omitempty" json:"answers,omitempty"`                         // v2: answers for the persona
-	InputFixture       string                     `yaml:"input_fixture,omitempty" json:"input_fixture,omitempty"`             // v2: fixture name or path
-	MustAsk            []string                   `yaml:"must_ask,omitempty" json:"must_ask,omitempty"`
-	MustNotAsk         []string                   `yaml:"must_not_ask,omitempty" json:"must_not_ask,omitempty"`
-	ExpectedProofRows  int                        `yaml:"expected_proof_rows,omitempty" json:"expected_proof_rows,omitempty"` // v2: number of proof rows expected
-	ExpectRefusal      bool                       `yaml:"expect_refusal,omitempty" json:"expect_refusal,omitempty"`           // v2: an honest refusal is the passing result
-	StateOracle        BenchStateOracle           `yaml:"state_oracle" json:"state_oracle"`
-	Persona            *sharedmodels.Persona      `yaml:"-" json:"-"`
-	ReferenceSpec      *designmodels.WorkflowSpec `yaml:"-" json:"-"`
+	SchemaVersion       int                        `yaml:"schema_version" json:"schema_version"`
+	ID                  string                     `yaml:"id" json:"id"`
+	Request             string                     `yaml:"request" json:"request"` // the goal given to forge exec
+	Category            string                     `yaml:"category" json:"category"`
+	Difficulty          string                     `yaml:"difficulty" json:"difficulty"`
+	Feasibility         string                     `yaml:"feasibility" json:"feasibility"`
+	PersonaFile         string                     `yaml:"persona_file,omitempty" json:"persona_file,omitempty"`               // blank → persona.yaml
+	ReferenceSpecFile   string                     `yaml:"reference_spec_file,omitempty" json:"reference_spec_file,omitempty"` // blank → reference_spec.yaml
+	MustCatchGaps       []BenchGap                 `yaml:"must_catch_gaps" json:"must_catch_gaps"`
+	Targets             []string                   `yaml:"targets,omitempty" json:"targets,omitempty"`                         // v2: frameworks this request runs in
+	ExpectedComplexity  int                        `yaml:"expected_complexity,omitempty" json:"expected_complexity,omitempty"` // v2: 1 to 5, rated by a person
+	Answers             map[string]string          `yaml:"answers,omitempty" json:"answers,omitempty"`                         // v2: answers for the persona
+	InputFixture        string                     `yaml:"input_fixture,omitempty" json:"input_fixture,omitempty"`             // v2: fixture name or path
+	InputFixtureContent []byte                     `yaml:"-" json:"-"`                                                         // loaded input fixture bytes, copied into the workspace
+	MustAsk             []string                   `yaml:"must_ask,omitempty" json:"must_ask,omitempty"`
+	MustNotAsk          []string                   `yaml:"must_not_ask,omitempty" json:"must_not_ask,omitempty"`
+	ExpectedProofRows   int                        `yaml:"expected_proof_rows,omitempty" json:"expected_proof_rows,omitempty"` // v2: number of proof rows expected
+	ExpectRefusal       bool                       `yaml:"expect_refusal,omitempty" json:"expect_refusal,omitempty"`           // v2: an honest refusal is the passing result
+	StateOracle         BenchStateOracle           `yaml:"state_oracle" json:"state_oracle"`
+	Persona             *sharedmodels.Persona      `yaml:"-" json:"-"`
+	ReferenceSpec       *designmodels.WorkflowSpec `yaml:"-" json:"-"`
 }
 
 // BenchGap is one gap Forge must raise for this task (ids MG1, MG2 …).
