@@ -91,6 +91,7 @@
           "session_id": "sess-1",
           "final_text": "Done",
           "stop_reason": "completed",
+          "num_turns": 1,
           "usage": {
             "model": "claude-opus-5-5",
             "input_tokens": 66921,

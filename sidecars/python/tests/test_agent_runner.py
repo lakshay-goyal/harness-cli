@@ -49,6 +49,7 @@ AGENT_RUNNER_COMPLETED_RESULT = {
         "cost_usd": 0.002,
     },
     "stop_reason": "completed",
+    "num_turns": 1,
 }
 
 
