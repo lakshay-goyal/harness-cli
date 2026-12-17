@@ -12,7 +12,6 @@ import tempfile
 from .errors import WorkflowError
 from .files import new_run_id
 from .llm_client import LlmResponse
-from .node_context import RunOptions
 
 _FRAMEWORK_NAMES = {"crewai": "CrewAI", "langgraph": "LangGraph", "agent-sdk": "Agent SDK", "python": "Python", "typescript": "TypeScript", "n8n": "n8n"}
 
@@ -203,15 +202,13 @@ def run_proof(project_directory, orchestrator, case_path):
         }
         return line, 0
     answers = case.get("answers") or {}
-    from .workflow import check_workflow, load_node_bodies, load_workflow, require_prompt_files
-    from .idempotency_store import IdempotencyStore, idempotency_store_path
-    from .tracing import run_trace_path
+    from .workflow import check_workflow, load_workflow, require_prompt_files
+    from .entrypoint import run_once
     from .fixture_runtime import SimulatedEffectGate
 
     workflow = load_workflow(project_directory)
     check_workflow(workflow, framework)
     require_prompt_files(workflow, project_directory)
-    bodies = load_node_bodies(workflow, project_directory)
     environment = case.get("environment") or {}
     state_directory = tempfile.mkdtemp(prefix="forge-proof-")
     sends = []
@@ -234,22 +231,24 @@ def run_proof(project_directory, orchestrator, case_path):
             run_id = spec.get("run_id") or case.get("run_id") or new_run_id(moment)
             run_sends = []
             connectors = _ProofConnectors(answers.get("connectors") or {}, workflow, case.get("sample_stubs") is True)
-            inner_gate = SimulatedEffectGate(workflow, os.path.join(state_directory, "ledger.jsonl"), clock)
-            gate = _ProofEffectGate(inner_gate, run_sends, refusal)
+            proof_environment = dict(environment)
+            proof_environment["FORGE_DIR"] = state_directory
             stub_nodes = case.get("stub_nodes")
-            options = RunOptions(
-                run_id=run_id, clock=clock, state_directory=state_directory, project_directory=project_directory,
-                version=workflow.version, llm=_ProofLlm(model_answers), connectors=connectors,
-                effect_gate=gate,
-                idempotency_store=IdempotencyStore(idempotency_store_path(state_directory), clock),
-                seed_base=run_id, trace_file=run_trace_path(state_directory, run_id), framework=framework,
-                bodies=bodies, environment=environment, sample_stubs=case.get("sample_stubs") is True,
-                stub_nodes=stub_nodes if isinstance(stub_nodes, list) else None,
-                stub_outputs=case.get("stub_outputs") if isinstance(case.get("stub_outputs"), dict) else {},
-                mode="simulate", decide_approval=_approval_decision(answers), fetch_text=_ProofFetcher(answers.get("feeds")),
-            )
+
+            def proof_gate_factory(run_workflow, _connectors, clock, directory):
+                inner_gate = SimulatedEffectGate(run_workflow, os.path.join(directory, "ledger.jsonl"), clock)
+                return _ProofEffectGate(inner_gate, run_sends, refusal)
+
             try:
-                summary = orchestrator.run(workflow, options)
+                summary = run_once(
+                    project_directory, orchestrator, run_id=run_id, environment=proof_environment, clock=clock,
+                    llm_client=_ProofLlm(model_answers), connectors_registry=connectors,
+                    effect_gate_factory=proof_gate_factory,
+                    decide_approval=_approval_decision(answers), fetch_text=_ProofFetcher(answers.get("feeds")),
+                    sample_stubs=case.get("sample_stubs") is True,
+                    stub_nodes=stub_nodes if isinstance(stub_nodes, list) else None,
+                    stub_outputs=case.get("stub_outputs") if isinstance(case.get("stub_outputs"), dict) else {},
+                )
             except Exception as error:  # noqa: BLE001 - a failed product run is reported as an outcome
                 summary = {"status": "failed", "nodes_run": 0, "nodes_skipped": 0, "error_code": "uncaught_error", "message": str(error)}
             sends.extend(run_sends)
@@ -267,7 +266,7 @@ def run_proof(project_directory, orchestrator, case_path):
     finally:
         shutil.rmtree(state_directory, ignore_errors=True)
     last = runs[-1] if runs else {"status": "failed", "nodes_run": 0, "nodes_skipped": 0}
-    status = "succeeded" if runs and all(run.get("status") == "succeeded" for run in runs) else last.get("status")
+    status = "succeeded" if runs and all(run.get("status") == "succeeded" for run in runs) else "failed"
     line = {
         "schema_version": 1, "case_id": case.get("id", ""), "framework": framework, "framework_steps": 0,
         "status": status, "nodes_run": last.get("nodes_run", 0), "nodes_skipped": last.get("nodes_skipped", 0),

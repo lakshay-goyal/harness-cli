@@ -8,7 +8,6 @@ import (
 	"harness_cli/internal/mappers/simulatemappers"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
-	simulate "harness_cli/internal/services/simulate"
 )
 
 type proofServiceFake struct {
@@ -76,6 +75,45 @@ func TestAFailedProofRowFailsTheSimulationAndBlocksThePhase(t *testing.T) {
 	if !strings.Contains(strings.Join(run.Layer.Notes, "|"), "proof sheet failed") {
 		t.Errorf("expected a proof failure note, got %v", run.Layer.Notes)
 	}
+	foundAssertion := false
+	for _, assertion := range run.Assertions {
+		if assertion.ID == "proof_sheet" {
+			foundAssertion = true
+			if assertion.Status != sharedmodels.CheckStatusFail || !strings.Contains(assertion.Message, "checked") {
+				t.Errorf("expected a failed proof_sheet assertion with its message, got %+v", assertion)
+			}
+		}
+	}
+	if !foundAssertion {
+		t.Errorf("expected the failing proof sheet recorded in the run assertions, got %+v", run.Assertions)
+	}
+	if !strings.Contains(err.Error(), "proof sheet") || !strings.Contains(err.Error(), "checked") {
+		t.Errorf("expected the error to name the proof failure, got %v", err)
+	}
+}
+
+// F06: a proof sheet with unrun scenario rows leaves the layer unknown/inconclusive and blocks the phase.
+func TestAnUnrunProofScenarioKeepsTheSimulationInconclusive(t *testing.T) {
+	fixture := newSimulationServiceFixture(t)
+	fixture.specService.spec.Nodes[0].Block = "feed.read"
+	sheet := proofSheetWithRow(verifymodels.ProofStatusNotDone)
+	sheet.Rows[0].Detail = "not done: proof runner failed"
+	fixture.proofService = &proofServiceFake{sheet: sheet}
+
+	run, err := fixture.build().SimulatePhase(context.Background(), simulationDefaultRequest())
+
+	if err == nil {
+		t.Fatal("expected a not-done proof sheet to block the simulation")
+	}
+	if run == nil || run.Layer.Status != sharedmodels.CheckStatusUnknown {
+		t.Fatalf("expected an unknown layer, got %+v", run.Layer)
+	}
+	if len(fixture.phaseService.blockedPhases) != 1 {
+		t.Errorf("expected the simulate phase blocked, got %v", fixture.phaseService.blockedPhases)
+	}
+	if !strings.Contains(strings.Join(run.Layer.Notes, "|"), "proof sheet is not done") {
+		t.Errorf("expected an unrun proof note, got %v", run.Layer.Notes)
+	}
 }
 
 // The proof service runs only when configured and the workflow is built from blocks; otherwise it is skipped.
@@ -88,5 +126,4 @@ func TestProofServiceIsSkippedWithoutBlocks(t *testing.T) {
 	if fixture.proofService.(*proofServiceFake).calls != 0 {
 		t.Errorf("expected no proof run without block nodes, got %d", fixture.proofService.(*proofServiceFake).calls)
 	}
-	_ = simulate.ProofSampleNewsTitle
 }
