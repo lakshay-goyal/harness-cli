@@ -718,14 +718,72 @@ func normalizeScheduleText(text string) string {
 	case strings.HasPrefix(cleaned, "weekdays "):
 		cleaned = "weekday " + strings.TrimPrefix(cleaned, "weekdays ")
 	}
-	cleaned = strings.ReplaceAll(cleaned, "am", "")
-	cleaned = strings.ReplaceAll(cleaned, "pm", "")
-	cleaned = strings.Join(strings.Fields(cleaned), " ")
-	cleaned = addMissingTimeMinutes(cleaned)
-	return cleaned
+	if converted, ok := convert12HourSchedule(cleaned); ok {
+		return converted
+	}
+	return addMissingTimeMinutes(cleaned)
 }
 
-// addMissingTimeMinutes turns "daily 9" into "daily 09:00" after am/pm words are removed.
+var schedule12HourPattern = regexp.MustCompile(`^(daily|weekday) ([0-9]{1,2})(?::([0-9]{2}))? ?(am|pm)$`)
+
+// convert12HourSchedule turns "daily 9pm" or "weekday 12:30am" into a 24-hour cron shorthand.
+func convert12HourSchedule(schedule string) (string, bool) {
+	matches := schedule12HourPattern.FindStringSubmatch(schedule)
+	if matches == nil {
+		return "", false
+	}
+	hour, hourErr := strconv.Atoi(matches[2])
+	minute := 0
+	if matches[3] != "" {
+		parsedMinute, minuteErr := strconv.Atoi(matches[3])
+		if minuteErr != nil {
+			return "", false
+		}
+		minute = parsedMinute
+	}
+	if hourErr != nil || hour < 1 || hour > 12 || minute < 0 || minute > 59 {
+		return "", false
+	}
+	period := strings.ToLower(matches[4])
+	if period == "pm" && hour != 12 {
+		hour += 12
+	}
+	if period == "am" && hour == 12 {
+		hour = 0
+	}
+	return fmt.Sprintf("%s %02d:%02d", matches[1], hour, minute), true
+}
+
+// isScheduleSlot says whether a slot holds a schedule answer that must be stored in canonical form.
+func isScheduleSlot(slot intakemodels.RecipeSlot) bool {
+	return slot.ID == "schedule" || slot.Specific == "schedule"
+}
+
+// normalizeScheduleSlotValue normalizes a valid schedule value; an invalid value stays as typed so it is refused.
+func normalizeScheduleSlotValue(slot intakemodels.RecipeSlot, value string) string {
+	if !isScheduleSlot(slot) || IsBlank(value) {
+		return value
+	}
+	normalized := normalizeScheduleText(value)
+	if _, err := cron.Parse(normalized); err == nil {
+		return normalized
+	}
+	return value
+}
+
+// normalizeScheduleValues normalizes every schedule value in the list.
+func normalizeScheduleValues(slot intakemodels.RecipeSlot, values []string) []string {
+	if !isScheduleSlot(slot) {
+		return values
+	}
+	normalized := make([]string, len(values))
+	for index, value := range values {
+		normalized[index] = normalizeScheduleSlotValue(slot, value)
+	}
+	return normalized
+}
+
+// addMissingTimeMinutes turns "daily 9" into "daily 09:00" when no am/pm was given.
 func addMissingTimeMinutes(schedule string) string {
 	for _, prefix := range []string{"daily ", "weekday "} {
 		if !strings.HasPrefix(schedule, prefix) {

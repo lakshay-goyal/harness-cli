@@ -116,11 +116,11 @@ func TestRunIntakeWithForgetAnswersAsksThoseSlotsAgainAndSavesTheNewAnswer(t *te
 			t.Errorf("slot %q was asked again although its answer is saved", savedAnswer.Slot)
 		}
 	}
-	if intent.Trigger.Every != "every hour" {
-		t.Errorf("trigger = %+v, want the new answer", intent.Trigger)
+	if intent.Trigger.Every != "every 1 hours" {
+		t.Errorf("trigger = %+v, want the new normalized answer", intent.Trigger)
 	}
 	schedule := intakeSavedAnswerOfSlot(t, harness.intakeSavedAnswersOf(t), "schedule")
-	if strings.Join(schedule.Values, ",") != "every hour" {
+	if strings.Join(schedule.Values, ",") != "every 1 hours" {
 		t.Errorf("saved schedule = %+v, want the new answer", schedule)
 	}
 }
@@ -308,11 +308,11 @@ func TestRunIntakeWithAChangedAnswerUsesItWithoutAskingAndKeepsTheOtherAnswers(t
 	if asked := harness.prompter.askedSlots(); len(asked) != 0 {
 		t.Fatalf("asked %v, want nothing: the change is the answer and the goal was only reworded", asked)
 	}
-	if intent.Trigger.Every != "every hour" || intent.Goal != intakeChangedGoal {
-		t.Fatalf("trigger = %q, goal = %q; want the change and the reworded goal", intent.Trigger.Every, intent.Goal)
+	if intent.Trigger.Every != "every 1 hours" || intent.Goal != intakeChangedGoal {
+		t.Fatalf("trigger = %q, goal = %q; want the normalized change and the reworded goal", intent.Trigger.Every, intent.Goal)
 	}
 	saved := intakeSavedAnswerOfSlot(t, harness.intakeSavedAnswersOf(t), "schedule")
-	if saved.Values[0] != "every hour" || saved.Assumed || saved.Goal != intakeChangedGoal {
+	if saved.Values[0] != "every 1 hours" || saved.Assumed || saved.Goal != intakeChangedGoal {
 		t.Fatalf("saved schedule = %+v, want the change saved as the user's answer", saved)
 	}
 	if autonomy := intakeSavedAnswerOfSlot(t, harness.intakeSavedAnswersOf(t), "autonomy"); autonomy.Goal != intakeChangedGoal {
@@ -379,7 +379,7 @@ func TestRunIntakeNeverPrefillsOrRewordsAForgottenSlotFromTheGoal(t *testing.T) 
 	if asked.Default == "daily 09:00" || strings.Contains(asked.Text, "each day") {
 		t.Fatalf("schedule asked as %+v, want the plain question without the goal's old value", asked)
 	}
-	if intent.Trigger.Every != "every hour" {
-		t.Fatalf("trigger = %q, want the new answer", intent.Trigger.Every)
+	if intent.Trigger.Every != "every 1 hours" {
+		t.Fatalf("trigger = %q, want the normalized new answer", intent.Trigger.Every)
 	}
 }

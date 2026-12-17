@@ -61,7 +61,7 @@ func TestRunIntakeAppliesSavedConfigAnswersBeforeAskingAndStillMirrorsAnswers(t 
 			t.Errorf("slot %q was asked %d times, want 0: its value is in config.json", slotID, harness.prompter.askCount(slotID))
 		}
 	}
-	if intent.Trigger.Every != "every hour" || intent.Autonomy != intakemodels.AutonomyDraftOnly || intent.Budget.LLMUSDPerMonth != 15 {
+	if intent.Trigger.Every != "every 1 hours" || intent.Autonomy != intakemodels.AutonomyDraftOnly || intent.Budget.LLMUSDPerMonth != 15 {
 		t.Fatalf("intent = trigger %+v autonomy %q budget %v; want the config values", intent.Trigger, intent.Autonomy, intent.Budget.LLMUSDPerMonth)
 	}
 	config := configProjectOf(t, harness)
