@@ -1,0 +1,70 @@
+version: 1
+id: demo-news-email
+intent: .forge/intent.yaml
+target:
+  framework: typescript
+trigger: { type: schedule, cron: "0 7 * * *", tz: Europe/London }
+schemas:
+  TriggerOut:
+    type: object
+    required: [fired_at]
+    properties:
+      fired_at: { type: string, format: date-time }
+      news: { type: string }
+  Draft:
+    type: object
+    required: [subject, body]
+    properties:
+      subject: { type: string }
+      body: { type: string }
+nodes:
+  - id: trigger
+    kind: trigger
+    out: { schema: TriggerOut }
+  - id: read_news
+    kind: action
+    uses: mcp:news/list
+    effects: read
+    out: { schema: Draft }
+  - id: filter_news
+    kind: check
+    in: { rows: read_news.out }
+    rules: [new_only, no_duplicates]
+    on_fail: route(log_failure)
+  - id: approve
+    kind: human
+    human:
+      when: "always"
+      channel: email
+      timeout: 4h
+      policy: every_run
+  - id: send_email
+    kind: action
+    uses: mcp:email/send
+    effects: external_write
+    in: { body: read_news.out.body }
+    out: { schema: Draft }
+    idempotency_key: sha256(read_news.out.subject)
+    replay: unsafe
+    retry: { "on": ["429", "5xx"], max: 3, backoff: exponential }
+    data_egress: [api.email.com]
+  - id: log_failure
+    kind: action
+    uses: mcp:log/write
+    effects: none
+  - id: record
+    kind: action
+    uses: mcp:sheet/append_row
+    effects: write
+    idempotency_key: sha256(read_news.out.subject)
+    replay: safe
+    retry: { "on": ["429"], max: 1, backoff: exponential }
+edges:
+  - [trigger, read_news]
+  - [read_news, filter_news]
+  - [filter_news, approve]
+  - [filter_news, log_failure]
+  - [approve, send_email]
+  - [send_email, record]
+  - [record, log_failure]
+on_error: { notify: intent.failure_policy }

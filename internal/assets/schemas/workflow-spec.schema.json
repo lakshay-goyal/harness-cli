@@ -226,6 +226,15 @@
         },
         "timeout": {
           "$ref": "#/$defs/duration"
+        },
+        "policy": {
+          "enum": [
+            "every_run",
+            "first_runs"
+          ]
+        },
+        "shows": {
+          "$ref": "#/$defs/stringList"
         }
       }
     },

@@ -35,7 +35,7 @@ func TestWorkflowSpecSchemaMatchesTheModel(t *testing.T) {
 	})
 	assertPropertyNames(t, "trigger", objectAt(t, definitions, "trigger"), []string{"type", "cron", "every", "tz"})
 	assertPropertyNames(t, "retry", objectAt(t, definitions, "retry"), []string{"on", "max", "backoff", "respect_retry_after"})
-	assertPropertyNames(t, "human", objectAt(t, definitions, "human"), []string{"when", "channel", "timeout"})
+	assertPropertyNames(t, "human", objectAt(t, definitions, "human"), []string{"when", "channel", "timeout", "policy", "shows"})
 	assertPropertyNames(t, "verify", objectAt(t, definitions, "verify"), []string{
 		"fixtures", "assert", "eval_set", "rubric", "thresholds", "contract_tests", "mutants", "k",
 	})

@@ -1,0 +1,81 @@
+version: 1
+id: demo-news-email-fixed
+intent: .forge/intent.yaml
+target:
+  framework: typescript
+trigger: { type: schedule, cron: "0 7 * * *", tz: Europe/London }
+schemas:
+  TriggerOut:
+    type: object
+    required: [fired_at]
+    properties:
+      fired_at: { type: string, format: date-time }
+      run_id: { type: string }
+      run_date: { type: string }
+      window_start: { type: string }
+      window_end: { type: string }
+  Draft:
+    type: object
+    required: [subject, body]
+    properties:
+      subject: { type: string }
+      body: { type: string }
+nodes:
+  - id: trigger
+    kind: trigger
+    out: { schema: TriggerOut }
+  - id: read_news
+    kind: action
+    block: feed.read
+    effects: read
+    settings:
+      url: https://news.example.com/rss
+      max_items: 20
+    out: { schema: Draft }
+  - id: filter_news
+    kind: check
+    in: { rows: read_news.out }
+    rules: [new_only, no_duplicates]
+    verify:
+      fixtures: [good_example]
+      mutants: [empty_list]
+  - id: approve
+    kind: human
+    human:
+      when: "always"
+      channel: email
+      timeout: 4h
+      policy: every_run
+      shows: [read_news.out.subject, read_news.out.body]
+  - id: send_email
+    kind: action
+    block: email.send
+    effects: external_write
+    settings:
+      to: news@example.com
+      subject: "{{ read_news.out.subject }}"
+      body: "{{ read_news.out.body }}"
+    idempotency_key: sha256(read_news.out.subject)
+    replay: unsafe
+    retry: { "on": ["429", "5xx"], max: 3, backoff: exponential }
+    data_egress: [api.email.com]
+  - id: log_failure
+    kind: action
+    block: log.write
+    effects: write
+    settings:
+      message: news email failed
+  - id: record
+    kind: action
+    uses: mcp:sheet/append_row
+    effects: write
+    idempotency_key: sha256(read_news.out.subject)
+    replay: safe
+    retry: { "on": ["429"], max: 1, backoff: exponential }
+edges:
+  - [trigger, read_news]
+  - [read_news, filter_news]
+  - [filter_news, approve]
+  - [approve, send_email]
+  - [send_email, record]
+on_error: { notify: intent.failure_policy }

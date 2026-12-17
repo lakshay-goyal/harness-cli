@@ -199,7 +199,7 @@ func TestBindingsRuleWarnsWhenABoundFieldIsOptional(t *testing.T) {
 	bindingsRunCases(t, []bindingsTestCase{
 		{name: "optional link", spec: spec, expected: []designmodels.LintFinding{
 			bindingsFinding(designmodels.LintSeverityWarning, "publish", "nodes[2].in.link",
-				"input link of publish binds draft.out.link, which Draft does not require; publish may receive no value"),
+				"input link of publish binds draft.out.link, which Draft does not require and has no default; publish may receive no value; mark the binding optional with a trailing ? (for example draft.out.link?) or add a default"),
 		}},
 	})
 }
@@ -255,7 +255,7 @@ func TestBindingsRuleWarnsOnceForANestedOptionalPath(t *testing.T) {
 		t.Errorf("expected one warning on draft at nodes[1].in.row, got %+v", finding)
 	}
 	if !strings.HasPrefix(finding.Message, "input row of draft binds read_rows.out.author.name, which ") ||
-		!strings.HasSuffix(finding.Message, " does not require; draft may receive no value") {
+		!strings.Contains(finding.Message, " does not require and has no default; draft may receive no value") {
 		t.Errorf("expected the optional-field warning text, got %q", finding.Message)
 	}
 }
