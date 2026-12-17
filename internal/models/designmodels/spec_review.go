@@ -36,6 +36,8 @@ type SpecReview struct {
 	UnknownCostTokens        int                 `json:"unknown_cost_tokens,omitempty"` // tokens without a known price
 	sharedmodels.CostQuality                     // of CostUSD
 	ReviewedAt               time.Time           `json:"reviewed_at"`
+	OverrideReason           string              `json:"override_reason,omitempty"`
+	OverriddenAt             *time.Time          `json:"overridden_at,omitempty"`
 }
 
 // SpecReviewFinding is one problem the reviewer found.
