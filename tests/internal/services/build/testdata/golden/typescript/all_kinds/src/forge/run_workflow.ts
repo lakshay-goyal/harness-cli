@@ -85,6 +85,7 @@ export async function runWorkflowOnce(workflow: WorkflowModule, options: NodeCon
       continue;
     }
     summary.nodes_run += 1;
+    options.reportNodeStart?.(nodeId);
     const outcome = await runOneNode(workflow, nodeId, options, outputs);
     if (outcome.ok) {
       outputs.set(nodeId, outcome.output);
@@ -94,6 +95,7 @@ export async function runWorkflowOnce(workflow: WorkflowModule, options: NodeCon
     // 3. A node that waits for approval pauses the run; any other error fails it at this node (R35).
     failure = outcome.error;
     markStopped(summary, nodeId, outcome.error);
+    options.reportNodeFailure?.({ nodeId, errorCode: errorCodeOf(outcome.error), message: messageOf(outcome.error) });
     break;
   }
   // 4. Write the final run record, report a failed run to the notify target, then hand runtime errors back to a
