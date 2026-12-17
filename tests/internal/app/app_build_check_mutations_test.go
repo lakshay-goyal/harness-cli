@@ -196,7 +196,7 @@ func TestLintAndBuildAgreeOnChangedDesigns(t *testing.T) {
 					// exactly that one warning naming the step. Every other warning on a spec with a target is a bug.
 					for _, finding := range findings {
 						if finding.Severity == designmodels.LintSeverityWarning && !isD117UnwiredRouteWarning(framework, finding) {
-							t.Errorf("%s: a design with a target must get errors only, except the D117 unwired-route warning for n8n/agent-sdk, got %+v", name, findings)
+							t.Errorf("%s: a design with a target must get errors only, except the D117 unwired-route warning for n8n, got %+v", name, findings)
 							break
 						}
 					}
@@ -214,16 +214,14 @@ func TestLintAndBuildAgreeOnChangedDesigns(t *testing.T) {
 }
 
 // isD117UnwiredRouteWarning reports whether a finding is the exact D117 warning (slice 14a) for a framework whose
-// engine does not wire route(x) yet: only n8n and agent-sdk, only at an on_fail path, and only that warning text.
+// engine does not wire route(x) yet: only n8n, only at an on_fail path, and only that warning text. The Agent SDK
+// warning was removed in slice 22 when its Node engine wired route.
 func isD117UnwiredRouteWarning(framework string, finding designmodels.LintFinding) bool {
 	if finding.RuleID != "L0-17" || finding.Severity != designmodels.LintSeverityWarning || !strings.HasSuffix(finding.Path, ".on_fail") {
 		return false
 	}
 	if framework == intakemodels.FrameworkN8n {
 		return strings.Contains(finding.Message, "on_fail route is not wired in n8n yet")
-	}
-	if framework == intakemodels.FrameworkAgentSDK {
-		return strings.Contains(finding.Message, "on_fail route is not wired in agent-sdk yet")
 	}
 	return false
 }

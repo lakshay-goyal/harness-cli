@@ -151,7 +151,7 @@ func TestSchemaNamesTheTargetNeverAcceptedStayErrorsForAnOldSpec(t *testing.T) {
 	}
 }
 
-func TestAgentSDKOnFailOfTheTriggerIsAWarningForAnOldSpecAndAnErrorForANewOne(t *testing.T) {
+func TestAgentSDKOnFailOfTheTriggerIsAcceptedOnTheEngine(t *testing.T) {
 	target := oneCheckAllTargets(t)[intakemodels.FrameworkAgentSDK]
 	for _, isOld := range []bool{true, false} {
 		t.Run(fmt.Sprintf("old=%v", isOld), func(t *testing.T) {
@@ -159,30 +159,30 @@ func TestAgentSDKOnFailOfTheTriggerIsAWarningForAnOldSpecAndAnErrorForANewOne(t 
 			if !isOld {
 				oldSpecWithTarget(spec, intakemodels.FrameworkAgentSDK)
 			}
-			spec.Nodes[0].OnFail = "tell the owner" // the trigger node
+			spec.Nodes[0].OnFail = "stop"
 
 			problems := target.CheckSpec(spec, agentSDKJobSearchIntent())
 
-			oldSpecExpectOne(t, problems, "nodes[0].on_fail", isOld)
-			_, compileError := target.Compile(spec, agentSDKJobSearchIntent(), storage.NewMemoryFileStore())
-			if isOld && compileError != nil {
-				t.Errorf("an older spec must still build, got %v", compileError)
+			if len(problems) != 0 {
+				t.Errorf("expected stop on the trigger to be accepted, got %+v", problems)
 			}
-			if !isOld && compileError == nil {
-				t.Error("a new spec must be refused by the build")
+			if _, compileError := target.Compile(spec, agentSDKJobSearchIntent(), storage.NewMemoryFileStore()); compileError != nil {
+				t.Errorf("expected the build to accept stop on the trigger, got %v", compileError)
 			}
 		})
 	}
 }
 
-func TestAgentSDKOnFailOfTheAgentStaysAnErrorForAnOldSpec(t *testing.T) {
+func TestAgentSDKOnFailOfTheAgentIsAcceptedOnTheEngine(t *testing.T) {
 	target := oneCheckAllTargets(t)[intakemodels.FrameworkAgentSDK]
 	spec := newAgentSDKJobSearchSpec()
 	spec.Nodes[1].OnFail = "stop"
 
 	problems := target.CheckSpec(spec, agentSDKJobSearchIntent())
 
-	oldSpecExpectOne(t, problems, "nodes[1].on_fail", false)
+	if len(problems) != 0 {
+		t.Errorf("expected stop on the agent to be accepted, got %+v", problems)
+	}
 }
 
 // 012 slice 8 review 2, R01: a node id over the length limit is a warning for an older spec, in the build check and in the
@@ -257,4 +257,5 @@ func TestOnFailWarningSaysTheTextIsIgnored(t *testing.T) {
 	if len(problems) != 1 || !strings.Contains(problems[0].Message, "ignore") {
 		t.Errorf("agent-sdk: expected one warning that says the text is ignored, got %+v", problems)
 	}
+	_ = agentSpec
 }

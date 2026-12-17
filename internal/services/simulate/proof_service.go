@@ -80,6 +80,10 @@ type ProofOutcome struct {
 	Sends          []ProofSend
 	FailureLogs    int
 	Runs           []ProofRunOutcome
+	// AgentProofChecked says the Agent SDK product checked its agent tools and step limit.
+	AgentProofChecked     bool
+	AgentToolsOnlyAllowed bool
+	AgentStoppedAtLimit   bool
 }
 
 // ProofScenario is one fixed scenario of the S06 proof list. The same list is shared by every framework.
@@ -209,13 +213,15 @@ func RunProofScenarios(ctx context.Context, spec *designmodels.WorkflowSpec, int
 	sheet := newProofSheet(framework)
 	byRow := map[string][]proofRowResult{}
 	notDoneReason := ""
+	agentProofChecked := false
+	agentProofPassed := true
 	for _, base := range scenarios {
 		scenario := prepareProofScenario(spec, base)
 		if notDoneReason != "" {
 			addProofRowResult(byRow, scenario.RowID, proofRowResult{detail: notDoneReason})
 			continue
 		}
-		reason, err := runOneProofScenario(ctx, sheet, intent, framework, runner, spec, scenario, byRow)
+		reason, err := runOneProofScenario(ctx, sheet, intent, framework, runner, spec, scenario, byRow, &agentProofChecked, &agentProofPassed)
 		if err != nil {
 			return nil, err
 		}
@@ -224,6 +230,9 @@ func RunProofScenarios(ctx context.Context, spec *designmodels.WorkflowSpec, int
 		}
 	}
 	sheet.Rows = buildProofRows(byRow, notDoneReason)
+	if framework == intakemodels.FrameworkAgentSDK {
+		sheet.Rows = insertAgentSDKProofRow(sheet.Rows, agentProofChecked, agentProofPassed, notDoneReason)
+	}
 	return sheet, nil
 }
 
@@ -257,13 +266,19 @@ func prepareProofScenario(spec *designmodels.WorkflowSpec, base ProofScenario) P
 
 // runOneProofScenario runs and judges one scenario, recording its result. It returns a not-done reason when the
 // framework is missing or the runner could not start.
-func runOneProofScenario(ctx context.Context, sheet *verifymodels.ProofSheet, intent *intakemodels.IntentContract, framework string, runner ProductRunner, spec *designmodels.WorkflowSpec, scenario ProofScenario, byRow map[string][]proofRowResult) (string, error) {
+func runOneProofScenario(ctx context.Context, sheet *verifymodels.ProofSheet, intent *intakemodels.IntentContract, framework string, runner ProductRunner, spec *designmodels.WorkflowSpec, scenario ProofScenario, byRow map[string][]proofRowResult, agentProofChecked *bool, agentProofPassed *bool) (string, error) {
 	outcome, err := runner.RunOnce(ctx, scenario)
 	if err != nil {
 		if ctx.Err() != nil {
 			return "", ctx.Err()
 		}
 		return proofNotDoneText(err.Error()), nil
+	}
+	if outcome.AgentProofChecked {
+		*agentProofChecked = true
+		if !outcome.AgentToolsOnlyAllowed || !outcome.AgentStoppedAtLimit {
+			*agentProofPassed = false
+		}
 	}
 	if outcome.FrameworkSteps > sheet.FrameworkSteps {
 		sheet.FrameworkSteps = outcome.FrameworkSteps
@@ -276,7 +291,11 @@ func runOneProofScenario(ctx context.Context, sheet *verifymodels.ProofSheet, in
 		addProofRowResult(byRow, scenario.RowID, proofRowResult{detail: proofNotDoneText(reason)})
 		return proofNotDoneText(reason), nil
 	}
-	frameworkErr := intake.CheckFrameworkRunProof(intent, intake.FrameworkRunProof{PrintedFramework: outcome.Framework, FrameworkSteps: outcome.FrameworkSteps})
+	proofSteps := outcome.FrameworkSteps
+	if sheet.FrameworkSteps > proofSteps {
+		proofSteps = sheet.FrameworkSteps
+	}
+	frameworkErr := intake.CheckFrameworkRunProof(intent, intake.FrameworkRunProof{PrintedFramework: outcome.Framework, FrameworkSteps: proofSteps})
 	if frameworkErr == nil {
 		passed, detail := judgeProofScenario(spec, scenario, outcome)
 		addProofRowResult(byRow, scenario.RowID, proofRowResult{passed: passed, detail: detail})
@@ -328,6 +347,37 @@ func buildProofRows(byRow map[string][]proofRowResult, notDoneReason string) []v
 		ID: verifymodels.ProofRowRealEmail, Label: verifymodels.ProofRealEmailLabel,
 		Status: verifymodels.ProofStatusNotDone, Detail: verifymodels.ProofRealEmailDetail,
 	})
+}
+
+// insertAgentSDKProofRow adds the Agent SDK extra row: the agent used only its allowed tools and stopped at its
+// limit. It is inserted before the real-email row.
+func insertAgentSDKProofRow(rows []verifymodels.ProofRow, checked bool, passed bool, notDoneReason string) []verifymodels.ProofRow {
+	row := verifymodels.ProofRow{ID: verifymodels.ProofRowAgentSDKTools, Label: verifymodels.ProofAgentSDKToolsLabel}
+	switch {
+	case notDoneReason != "":
+		row.Status = verifymodels.ProofStatusNotDone
+		row.Detail = notDoneReason
+	case !checked:
+		row.Status = verifymodels.ProofStatusNotDone
+		row.Detail = verifymodels.ProofNotDonePrefix + ": not run"
+	case passed:
+		row.Status = verifymodels.ProofStatusPassed
+		row.Detail = "used only allowed tools and stopped at step_cap"
+	default:
+		row.Status = verifymodels.ProofStatusFailed
+		row.Detail = "an agent used a tool outside its allowlist or did not stop at its limit"
+	}
+	inserted := []verifymodels.ProofRow{}
+	for _, existing := range rows {
+		if existing.ID == verifymodels.ProofRowRealEmail {
+			inserted = append(inserted, row)
+		}
+		inserted = append(inserted, existing)
+	}
+	if len(inserted) == len(rows) {
+		inserted = append(inserted, row)
+	}
+	return inserted
 }
 
 // setProofRowFromResults marks a row failed if any of its scenarios failed, else passed with the first detail.
@@ -873,18 +923,21 @@ func parseProofOutcome(stdout string) (ProofOutcome, bool) {
 			continue
 		}
 		var parsed struct {
-			Status         string            `json:"status"`
-			Framework      string            `json:"framework"`
-			FrameworkSteps int               `json:"framework_steps"`
-			NodesRun       int               `json:"nodes_run"`
-			NodesSkipped   int               `json:"nodes_skipped"`
-			FailedNode     string            `json:"failed_node"`
-			ErrorCode      string            `json:"error_code"`
-			Reason         string            `json:"reason"`
-			Sends          []ProofSend       `json:"sends"`
-			FailureLogs    int               `json:"failure_logs"`
-			Outputs        map[string]any    `json:"outputs"`
-			Runs           []ProofRunOutcome `json:"runs"`
+			Status                string            `json:"status"`
+			Framework             string            `json:"framework"`
+			FrameworkSteps        int               `json:"framework_steps"`
+			NodesRun              int               `json:"nodes_run"`
+			NodesSkipped          int               `json:"nodes_skipped"`
+			FailedNode            string            `json:"failed_node"`
+			ErrorCode             string            `json:"error_code"`
+			Reason                string            `json:"reason"`
+			Sends                 []ProofSend       `json:"sends"`
+			FailureLogs           int               `json:"failure_logs"`
+			Outputs               map[string]any    `json:"outputs"`
+			Runs                  []ProofRunOutcome `json:"runs"`
+			AgentProofChecked     bool              `json:"agent_proof_checked"`
+			AgentToolsOnlyAllowed bool              `json:"agent_tools_only_allowed"`
+			AgentStoppedAtLimit   bool              `json:"agent_stopped_at_limit"`
 		}
 		if err := json.Unmarshal([]byte(line), &parsed); err != nil {
 			continue
@@ -894,6 +947,8 @@ func parseProofOutcome(stdout string) (ProofOutcome, bool) {
 			NodesRun: parsed.NodesRun, NodesSkipped: parsed.NodesSkipped, FailedNode: parsed.FailedNode,
 			ErrorCode: parsed.ErrorCode, Reason: parsed.Reason, Sends: parsed.Sends, FailureLogs: parsed.FailureLogs,
 			Outputs: parsed.Outputs, Runs: parsed.Runs,
+			AgentProofChecked: parsed.AgentProofChecked, AgentToolsOnlyAllowed: parsed.AgentToolsOnlyAllowed,
+			AgentStoppedAtLimit: parsed.AgentStoppedAtLimit,
 		}, true
 	}
 	return ProofOutcome{}, false

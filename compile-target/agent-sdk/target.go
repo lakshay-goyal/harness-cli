@@ -2,6 +2,7 @@ package agentsdk
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"strings"
 	"text/template"
@@ -59,11 +60,81 @@ func (target *AgentSDKTarget) Name() string {
 
 // CheckSpec lists every part of the spec this target cannot build, in a fixed order.
 func (target *AgentSDKTarget) CheckSpec(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) []designmodels.SpecValidationProblem {
-	if hasBlockNodes(spec) {
-		parts := append(definitions.FindUnsupportedParts(spec, intent), definitions.BlockProblems(spec, AgentSDKTargetName)...)
-		return definitions.ProblemsOf(parts)
+	if usesSimpleAgentProject(spec, intent) {
+		return definitions.ProblemsOf(simpleAgentUnsupportedParts(spec, intent))
 	}
-	return definitions.ProblemsOf(findUnsupportedParts(spec, intent))
+	return definitions.ProblemsOf(findNodeEngineUnsupportedParts(spec, intent))
+}
+
+// usesSimpleAgentProject reports whether a spec keeps the old single-agent simple case (no blocks and a shape the
+// small project supports). Every other design runs on the shared Node engine.
+func usesSimpleAgentProject(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) bool {
+	if hasBlockNodes(spec) {
+		return false
+	}
+	return definitions.FirstRefusal(findUnsupportedParts(spec, intent)) == nil
+}
+
+// findNodeEngineUnsupportedParts lists every part of a Node engine design this target refuses: the shared spec
+// checks, block support per framework, and the Agent SDK rule that no agent gets a write, send or shell tool.
+func findNodeEngineUnsupportedParts(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) []types.UnsupportedSpecPart {
+	parts := definitions.FindUnsupportedParts(spec, intent)
+	parts = append(parts, definitions.BlockProblems(spec, AgentSDKTargetName)...)
+	if spec == nil {
+		return parts
+	}
+	for nodeIndex, node := range spec.Nodes {
+		if node.Block != "agent.task" {
+			continue
+		}
+		for toolIndex, toolName := range agentTaskToolNames(node.Settings["tools"]) {
+			if !agentToolIsForbidden(toolName) {
+				continue
+			}
+			refusal := builderrors.NewErrBlockSettingsInvalid("agent.task", fmt.Sprintf("tools[%d]", toolIndex),
+				fmt.Sprintf("tool %q writes files or sends messages; an agent never gets a write or send tool", toolName))
+			parts = append(parts, types.UnsupportedSpecPart{Path: definitions.NodePath(nodeIndex) + fmt.Sprintf(".settings.tools[%d]", toolIndex), Refusal: refusal})
+		}
+	}
+	return parts
+}
+
+// agentTaskToolNames reads the tools setting of one agent.task block, in its original order.
+func agentTaskToolNames(raw any) []string {
+	names := []string{}
+	switch typed := raw.(type) {
+	case []any:
+		for _, entry := range typed {
+			if text, isText := entry.(string); isText {
+				names = append(names, text)
+			}
+		}
+	case []string:
+		names = append(names, typed...)
+	}
+	return names
+}
+
+// agentToolIsForbidden reports whether a tool name is a file write, send or shell tool an agent step may not use.
+func agentToolIsForbidden(toolName string) bool {
+	lowered := strings.ToLower(strings.TrimSpace(toolName))
+	compacted := strings.NewReplacer("-", "", "_", "", " ", "").Replace(lowered)
+	switch compacted {
+	case "write", "edit", "notebookedit", "bash", "agent":
+		return true
+	}
+	if strings.HasPrefix(lowered, "mcp:") {
+		operation := strings.ToLower(lowered)
+		if slash := strings.LastIndex(operation, "/"); slash >= 0 {
+			operation = operation[slash+1:]
+		}
+		for _, word := range []string{"send", "write", "post", "create", "update", "delete", "publish", "submit"} {
+			if strings.Contains(operation, word) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // hasBlockNodes reports whether the spec uses at least one block; block designs run on the shared Node engine.
@@ -81,15 +152,11 @@ func hasBlockNodes(spec *designmodels.WorkflowSpec) bool {
 
 // Compile writes the Agent SDK project of a spec into out and says what it wrote.
 func (target *AgentSDKTarget) Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out types.FileStore) (buildmodels.CompileResult, error) {
-	if hasBlockNodes(spec) {
-		blockTarget, err := typescript.NewTargetForFramework(AgentSDKTargetName, assets.TypeScriptTemplateFiles, assets.TypeScriptRuntimeFiles, target.hashSpec)
-		if err != nil {
-			return buildmodels.CompileResult{}, err
-		}
-		return blockTarget.Compile(spec, intent, out)
+	if !usesSimpleAgentProject(spec, intent) {
+		return target.compileNodeEngine(spec, intent, out)
 	}
 	// 1. Refuse what CheckSpec reports, before any write.
-	if err := definitions.FirstRefusal(findUnsupportedParts(spec, intent)); err != nil {
+	if err := definitions.FirstRefusal(simpleAgentUnsupportedParts(spec, intent)); err != nil {
 		return buildmodels.CompileResult{}, err
 	}
 	// 2. The spec's work is one agent node.
@@ -325,4 +392,55 @@ func agentSDKTextListOrEmpty(texts []string) []string {
 		return []string{}
 	}
 	return texts
+}
+
+// compileNodeEngine compiles every non-simple design into the shared Node engine with the Agent SDK step runner.
+func (target *AgentSDKTarget) compileNodeEngine(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out types.FileStore) (buildmodels.CompileResult, error) {
+	if err := definitions.FirstRefusal(findNodeEngineUnsupportedParts(spec, intent)); err != nil {
+		return buildmodels.CompileResult{}, err
+	}
+	extraFiles, err := agentSDKEngineExtraFiles()
+	if err != nil {
+		return buildmodels.CompileResult{}, err
+	}
+	engineTarget, err := typescript.NewTargetForFrameworkWithOverlay(AgentSDKTargetName, assets.TypeScriptTemplateFiles,
+		assets.TypeScriptRuntimeFiles, target.hashSpec, assets.AgentSDKEngineTemplateFiles, assets.AgentSDKEngineProjectDirectory, extraFiles)
+	if err != nil {
+		return buildmodels.CompileResult{}, err
+	}
+	return engineTarget.Compile(spec, intent, out)
+}
+
+// agentSDKEngineExtraFiles returns the old single-agent helper modules copied into the Node engine project, so the
+// Agent SDK step runner keeps its tool guard, options, records and loader in one place.
+func agentSDKEngineExtraFiles() ([]types.RenderedFile, error) {
+	fileNames := []string{"agent_types.ts", "agent_options.ts", "agent_records.ts", "tool_guard.ts", "sdk_loader.ts", "run_agent.ts"}
+	extraFiles := []types.RenderedFile{}
+	for _, fileName := range fileNames {
+		sourcePath := assets.AgentSDKProjectTemplateDirectory + "/src/forge/" + fileName
+		content, err := fs.ReadFile(assets.AgentSDKTemplateFiles, sourcePath)
+		if err != nil {
+			return nil, builderrors.NewErrRenderingTemplate(sourcePath, err)
+		}
+		extraFiles = append(extraFiles, types.RenderedFile{Path: "src/forge/" + fileName, Content: content, Source: sourcePath})
+	}
+	return extraFiles, nil
+}
+
+// simpleAgentUnsupportedParts joins the shared engine checks with the old single-agent checks, keeping each path
+// once, so the simple case reports the same problem one time.
+func simpleAgentUnsupportedParts(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) []types.UnsupportedSpecPart {
+	parts := definitions.FindUnsupportedParts(spec, intent)
+	seenPaths := map[string]bool{}
+	for _, part := range parts {
+		seenPaths[part.Path] = true
+	}
+	for _, part := range findUnsupportedParts(spec, intent) {
+		if seenPaths[part.Path] {
+			continue
+		}
+		seenPaths[part.Path] = true
+		parts = append(parts, part)
+	}
+	return parts
 }

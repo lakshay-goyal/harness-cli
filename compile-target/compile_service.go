@@ -147,17 +147,54 @@ func (service *compileService) Compile(ctx context.Context, targetName string, o
 // checkProjectLoads runs the target's load check, if it has one, and marks the result checked.
 func (service *compileService) checkProjectLoads(ctx context.Context, target types.CompileTarget, outputStore types.FileStore, result buildmodels.CompileResult, nodeVersion string) (buildmodels.CompileResult, error) {
 	if targetNeedsNode(target) {
+		if target.Name() == FrameworkAgentSDK && !resultHasFile(result, "src/workflow.ts") {
+			// The old single-agent project keeps its simple shape and no node load check.
+			return result, nil
+		}
 		if err := service.checkCompiledProject(ctx, outputStore, result); err != nil {
 			return result, err
 		}
 		result.Checked = true
 		result.NodeVersion = nodeVersion
+		if target.Name() == FrameworkAgentSDK {
+			installed, reason := agentSDKPackageInstalled(outputStore)
+			if !installed {
+				result.BuiltNotRun = true
+				result.NotRunReason = reason
+			}
+		}
 		return result, nil
 	}
 	if intake.IsPythonFamilyFramework(target.Name()) {
 		return service.checkPythonProjectRuns(ctx, outputStore, result)
 	}
 	return result, nil
+}
+
+// FrameworkAgentSDK is the compile target name of the Claude Agent SDK engine project.
+const FrameworkAgentSDK = "agent-sdk"
+
+// agentSDKPackageInstalled reports whether the product's own node_modules holds the Agent SDK package.
+func agentSDKPackageInstalled(outputStore types.FileStore) (bool, string) {
+	packagePath := "node_modules/@anthropic-ai/claude-agent-sdk/package.json"
+	installed, err := outputStore.FileExists(packagePath)
+	if err != nil {
+		return false, "the Agent SDK package could not be checked: " + err.Error()
+	}
+	if !installed {
+		return false, "its packages are not installed: " + packagePath + " is missing; npm ci in exports/agent-sdk installs them after a recorded yes"
+	}
+	return true, ""
+}
+
+// resultHasFile reports whether a compile result lists a path.
+func resultHasFile(result buildmodels.CompileResult, wanted string) bool {
+	for _, filePath := range result.Files {
+		if filePath == wanted {
+			return true
+		}
+	}
+	return false
 }
 
 // checkPythonProjectRuns runs the load check with the product's own Python when the product is ready. Else it runs with
@@ -225,8 +262,9 @@ func (service *compileService) CheckSpecForFramework(framework string, spec *des
 	}
 	// 2. The build checks the spec rules before any target runs.
 	problems := appendNewProblems(service.findSpecRuleProblems(spec), frameworkTarget.CheckSpec(spec, intent))
-	if frameworkTarget.Name() == buildmodels.CompileTargetTypeScript || frameworkTarget.Name() == intakemodels.FrameworkPython {
-		// TypeScript and plain Python are built directly, without a TypeScript intermediate.
+	if frameworkTarget.Name() == buildmodels.CompileTargetTypeScript || frameworkTarget.Name() == intakemodels.FrameworkPython ||
+		frameworkTarget.Name() == FrameworkAgentSDK {
+		// TypeScript, plain Python and the Agent SDK are built directly, without a TypeScript intermediate.
 		return problems, nil
 	}
 	// 3. Until slices 19 to 22 make the other frameworks direct, they keep today's TypeScript-first path, so a
@@ -336,9 +374,10 @@ func (service *compileService) findTarget(targetName string) (types.CompileTarge
 
 // outputStoreFor returns the project store for "", else a store rooted at the --out folder.
 func (service *compileService) outputStoreFor(target types.CompileTarget, outDirectory string) types.FileStore {
-	if outDirectory == "" && intake.IsPythonFamilyFramework(target.Name()) {
-		// A Python project has its own README.md and requirements.txt: written into the project root, they would
-		// replace the user's files. Without --out it goes where `forge build` exports it (review F06).
+	if outDirectory == "" && (intake.IsPythonFamilyFramework(target.Name()) || target.Name() == FrameworkAgentSDK) {
+		// A Python project has its own README.md and requirements.txt, and the Agent SDK product is an export:
+		// written into the project root, they would replace the user's files. Without --out it goes where
+		// `forge build` exports it.
 		exportDirectory := filepath.Join(service.projectFileStore.RootDirectory(), filepath.FromSlash(ExportDirectoryOf(target.Name())))
 		return service.openOutputStore(exportDirectory)
 	}

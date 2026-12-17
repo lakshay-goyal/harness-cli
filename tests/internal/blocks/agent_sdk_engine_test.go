@@ -1,0 +1,216 @@
+package blocks_test
+
+import (
+	"encoding/json"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	agentsdk "harness_cli/compile-target/agent-sdk"
+	"harness_cli/internal/assets"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/storage"
+)
+
+// agentEngineSpec returns a design with one agent.task step with a listed tool and a step cap.
+func agentEngineSpec(stepCap int) *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
+		Version: 1, ID: "agent-task", Intent: ".forge/intent.yaml",
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual},
+		Nodes: []designmodels.SpecNode{
+			{ID: "start", Kind: designmodels.NodeKindTrigger},
+			{ID: "research", Kind: designmodels.NodeKindAgent, Block: "agent.task", DataEgress: []string{"allowed.example.com"},
+				Settings: map[string]any{"prompt": "Find news.", "tools": []any{"web_search"}, "step_cap": stepCap, "model": "tier:fast"}},
+		},
+		Edges: [][2]string{{"start", "research"}},
+	}
+}
+
+// agentEngineCompile compiles a spec and installs a scripted @anthropic-ai/claude-agent-sdk package.
+func agentEngineCompile(t *testing.T, spec *designmodels.WorkflowSpec, sdkScript string) string {
+	t.Helper()
+	project := t.TempDir()
+	target, err := agentsdk.NewTarget(assets.AgentSDKTemplateFiles, blockTestHashSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := target.Compile(spec, intentForFramework("agent-sdk"), storage.NewLocalFileStore(project)); err != nil {
+		t.Fatalf("compile: %v", err)
+	}
+	pkgFolder := filepath.Join(project, "node_modules", "@anthropic-ai", "claude-agent-sdk")
+	if err := os.MkdirAll(pkgFolder, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkgFolder, "package.json"), []byte(`{"name":"@anthropic-ai/claude-agent-sdk","version":"0.3.332","type":"module","main":"index.mjs"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkgFolder, "index.mjs"), []byte(sdkScript), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return project
+}
+
+// agentEngineRunScript runs the compiled workflow once in simulate mode and prints the trace span JSON.
+const agentEngineRunScript = `import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { runWorkflowOnce } from "./src/forge/run_workflow.ts";
+import { workflow } from "./src/workflow.ts";
+import { EffectGate } from "./src/runtime/effect_gate.ts";
+import { IdempotencyStore, idempotencyStorePath } from "./src/runtime/idempotency_store.ts";
+import { VirtualClock } from "./src/runtime/clock.ts";
+import { runTracePath, readTrace } from "./src/runtime/tracing.ts";
+import { createFixtureLlmClient } from "./src/runtime/llm_client.ts";
+const stateDirectory = join(process.cwd(), "state");
+const runId = "run-20270104T090000-000001";
+const clock = new VirtualClock(new Date("2027-01-04T09:00:00Z"));
+const now = () => clock.now();
+const summary = await runWorkflowOnce(workflow, {
+  runId, mode: "simulate", clock, stateDirectory, projectDirectory: process.cwd(), version: workflow.version,
+  llm: createFixtureLlmClient([]), connectors: { get: async () => { throw new Error("no connector"); } },
+  effectGate: new EffectGate({ mode: "simulate", now, ledgerPath: join(stateDirectory, "ledger.jsonl") }),
+  idempotencyStore: new IdempotencyStore(idempotencyStorePath(stateDirectory), now),
+  seedBase: runId, traceFile: runTracePath(stateDirectory, runId),
+});
+const trace = readTrace(runTracePath(stateDirectory, runId));
+console.log(JSON.stringify({ summary, span: trace.find((s) => s.node_id === "research") }));
+`
+
+func runAgentEngineScript(t *testing.T, project string) map[string]any {
+	t.Helper()
+	node := typeScriptNodeCommandForBlocks(t)
+	scriptPath := filepath.Join(project, "engine_run.ts")
+	if err := os.WriteFile(scriptPath, []byte(agentEngineRunScript), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	credentials := filepath.Join(project, "state", "credentials.json")
+	if err := os.MkdirAll(filepath.Dir(credentials), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(credentials, []byte(`{"schema_version":1,"openrouter_api_key":"sk-test-key"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), node, "engine_run.ts")
+	cmd.Dir = project
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("engine run: %v\n%s", err, out)
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	var result map[string]any
+	if err := jsonUnmarshalLast(lines, &result); err != nil {
+		t.Fatalf("output not JSON: %v\n%s", err, out)
+	}
+	return result
+}
+
+func jsonUnmarshalLast(lines []string, target any) error {
+	return json.Unmarshal([]byte(lines[len(lines)-1]), target)
+}
+
+func typeScriptNodeCommandForBlocks(t *testing.T) string {
+	t.Helper()
+	command := os.Getenv("FORGE_NODE_COMMAND")
+	if command == "" {
+		command = "node"
+	}
+	if err := exec.CommandContext(t.Context(), command, "--version").Run(); err != nil {
+		t.Skip("node >= 22.18 not available")
+	}
+	return command
+}
+
+// T2/T3: the Node engine calls the Agent SDK step runner for agent.task with the listed tools mapped, invokes
+// the SDK, and the step span records its model calls with cost_source unknown.
+func TestAgentTaskStepRunsTheAgentSdkAndRecordsSpanModelCalls(t *testing.T) {
+	const sdk = `import { writeFileSync } from "node:fs";
+export async function* query({ options }) {
+  writeFileSync("sdk-options.json", JSON.stringify({ tools: options.tools, allowedTools: options.allowedTools, maxTurns: options.maxTurns }));
+  yield { type: "system", subtype: "init", session_id: "s1" };
+  yield { type: "result", subtype: "success", is_error: false, session_id: "s1", result: "Found news",
+    usage: { input_tokens: 20, output_tokens: 5, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+    modelUsage: { "qwen/qwen4-35b-a3b": { inputTokens: 20, outputTokens: 5, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, webSearchRequests: 0 } } };
+}`
+	project := agentEngineCompile(t, agentEngineSpec(1), sdk)
+	result := runAgentEngineScript(t, project)
+	summary, _ := result["summary"].(map[string]any)
+	if summary["status"] != "succeeded" {
+		t.Fatalf("expected succeeded, got %v", result)
+	}
+	rawOptions, err := os.ReadFile(filepath.Join(project, "sdk-options.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var options map[string]any
+	if err := json.Unmarshal(rawOptions, &options); err != nil {
+		t.Fatal(err)
+	}
+	allowed, _ := options["allowedTools"].([]any)
+	if len(allowed) != 1 || allowed[0] != "WebSearch" {
+		t.Errorf("expected allowedTools [WebSearch], got %v", options)
+	}
+	if options["maxTurns"] != float64(2) {
+		t.Errorf("expected maxTurns step_cap+1 = 2, got %v", options["maxTurns"])
+	}
+	span, _ := result["span"].(map[string]any)
+	if span["cost_source"] != "unknown" || span["tokens"] != float64(25) {
+		t.Errorf("expected cost_source unknown and 25 tokens in span, got %v", span)
+	}
+	calls, _ := span["model_calls"].([]any)
+	if len(calls) == 0 {
+		t.Errorf("expected model_calls in the span, got %v", span)
+	}
+}
+
+// T3: the guard denies a tool outside the allowlist and stops at the step cap through the engine step.
+func TestAgentTaskGuardDeniesUnallowedAndStopsAtStepCap(t *testing.T) {
+	script := `import { writeFileSync } from "node:fs";
+export async function* query({ options }) {
+  const hook = options.hooks.PreToolUse[0].hooks[0];
+  const first = await hook({ tool_name: "WebSearch", tool_input: {}, tool_use_id: "t1" });
+  const outside = await hook({ tool_name: "Write", tool_input: { file_path: "x" }, tool_use_id: "t2" });
+  const second = await hook({ tool_name: "WebSearch", tool_input: {}, tool_use_id: "t3" });
+  writeFileSync("guard-decisions.json", JSON.stringify({ first, outside, second, aborted: options.abortController.signal.aborted }));
+  yield { type: "system", subtype: "init", session_id: "s1" };
+  if (options.abortController.signal.aborted) {
+    throw new Error("aborted by guard");
+  }
+  yield { type: "result", subtype: "success", is_error: false, session_id: "s1", result: "ok" };
+}`
+	project := agentEngineCompile(t, agentEngineSpec(1), script)
+	result := runAgentEngineScript(t, project)
+	summary, _ := result["summary"].(map[string]any)
+	if summary["status"] != "failed" || summary["failed_node"] != "research" {
+		t.Fatalf("expected the step to stop at the step cap, got %v", result)
+	}
+	raw, err := os.ReadFile(filepath.Join(project, "guard-decisions.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decisions map[string]any
+	if err := json.Unmarshal(raw, &decisions); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := decisions["first"].(map[string]any)
+	outside, _ := decisions["outside"].(map[string]any)
+	second, _ := decisions["second"].(map[string]any)
+	if stringOf(first["hookSpecificOutput"], "permissionDecision") != "allow" {
+		t.Errorf("expected WebSearch allowed, got %v", first)
+	}
+	if !strings.Contains(stringOf(outside["hookSpecificOutput"], "permissionDecisionReason"), "allowlist") {
+		t.Errorf("expected Write denied by allowlist, got %v", outside)
+	}
+	if !strings.Contains(stringOf(second["hookSpecificOutput"], "permissionDecisionReason"), "step cap 1") {
+		t.Errorf("expected second WebSearch denied by step cap, got %v", second)
+	}
+	if decisions["aborted"] != true {
+		t.Errorf("expected the guard to abort the SDK, got %v", decisions)
+	}
+}
+
+func stringOf(value any, key string) string {
+	object, _ := value.(map[string]any)
+	text, _ := object[key].(string)
+	return text
+}

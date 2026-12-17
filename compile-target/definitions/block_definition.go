@@ -98,6 +98,15 @@ func addBlockNodeOptionalFields(definition map[string]any, node designmodels.Spe
 	if len(node.Covers) > 0 {
 		definition["covers"] = node.Covers
 	}
+	if node.StepCap > 0 {
+		definition["step_cap"] = node.StepCap
+	}
+	if len(node.Tools) > 0 {
+		definition["tools"] = node.Tools
+	}
+	if len(node.DataEgress) > 0 {
+		definition["data_egress"] = node.DataEgress
+	}
 }
 
 // addBlockNodeTimeout adds the timeout in milliseconds when the node sets one.
