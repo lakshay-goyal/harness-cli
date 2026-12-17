@@ -71,10 +71,11 @@ the tokens of those answers. Helper calls of the SDK (page reading) are not stre
 `session_models` only. A host leaves the key out when no answer named a cost, and for calls made with the user's own provider key. A call
 with a cost of 0 counts only when every call of the run has a cost of 0: next to paid calls the 0 is a missing number.
 `usage.helper_calls` is a list of {generation_id, model}: the calls the SDK made on its own. A host finds them with a
-receiver on 127.0.0.1 that runs for one `agent.run`. The SDK's child process sends its OpenTelemetry log events there
-(`CLAUDE_CODE_ENABLE_TELEMETRY` and `OTEL_*`, set for the child only). The host keeps the `request_id` and `model` of
-every `api_request` event whose `query_source` is not `sdk`, and drops everything else. It starts no receiver when the
-user has set one of these variables or a proxy. Forge then reads the cost of each id from OpenRouter.
+receiver on 127.0.0.1, with a free port and a secret path, that runs for one `agent.run`. The SDK's child process sends
+its OpenTelemetry log events there (only the log variables are set, and for the child only). The host keeps the
+`request_id` and `model` of every `api_request` event whose `query_source` is not `sdk`, each id once, and drops
+everything else; an export above 4 MiB is refused. It starts no receiver when the user has set `OTEL_*`,
+`CLAUDE_CODE_ENABLE_TELEMETRY` or a proxy. Forge then reads the cost of each id from OpenRouter.
 `usage.over_budget_tokens` is set when a finished answer passed the token budget with its last numbers. The answer is
 kept, because it is already paid. A run that still wants to call a tool or the model is stopped with -32004.
 A run that ends early (budget, abort, SDK failure) has no result message; its `usage` then holds the tokens the host

@@ -24,9 +24,10 @@ def telemetry_body(api_requests: list[dict]) -> str:
 
 def post_telemetry(environment: dict, body: str) -> int:
     """Posts a body to the receiver and returns the HTTP status."""
-    connection = http.client.HTTPConnection(urlsplit(environment["OTEL_EXPORTER_OTLP_ENDPOINT"]).netloc, timeout=5)
+    address = urlsplit(environment["OTEL_EXPORTER_OTLP_LOGS_ENDPOINT"])
+    connection = http.client.HTTPConnection(address.netloc, timeout=5)
     try:
-        connection.request("POST", "/v1/logs", body, {"Content-Type": "application/json"})
+        connection.request("POST", address.path, body, {"Content-Type": "application/json"})
         return connection.getresponse().status
     finally:
         connection.close()

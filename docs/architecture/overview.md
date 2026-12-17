@@ -161,12 +161,16 @@ saved with `forge login` in `<FORGE_DIR>/credentials.json` ([ADR 0008](../decisi
 ## How a cost is worked out
 
 OpenRouter names the real cost of a call in its answer. Forge uses that cost, and a list price only for the tokens no
-answer named a cost for. There is one lookup and one pricer (feature 012, slice 1).
+answer named a cost for. There is one lookup, one price calculation (`CostService.PriceUsage`)
+and one pricer (feature 012, slices 1 and 1b).
 
 ```
-sidecar usage (session_models = totals of the whole session, per model; reported_cost = what the answers named)
+sidecar usage (session_models = totals of the whole session, per model; reported_cost = what the answers named;
+               helper_calls = ids of the calls the SDK made on its own, such as reading a page)
   → SidecarCoreAdapter → RunUsagePricer: run tokens = session totals − totals saved with the resumed session
-  → run cost = reported cost + list price of the other tokens × (reported cost / its list price, same model)
+  → GenerationCostReader: the real cost of every helper call, from OpenRouter's record of that id
+  → run cost = reported cost + costs of the helper calls
+               + list price of the other tokens × (reported cost / its list price, same model)
                + one fee per web search of a model that has other tokens
   → ModelPriceService: OpenRouter list, then the Claude list inside Forge
   → Usage{cost_usd, cost_source, session_cost_usd, session_cost_source} → run_finished event → build cost in state.json
@@ -174,12 +178,18 @@ sidecar usage (session_models = totals of the whole session, per model; reported
 
 - **The SDK's `total_cost_usd` is not used.** It has Claude prices only and adds up over a resumed session.
 - **Real or estimate.** `openrouter_cost` is a run whose every token has a real cost. `openrouter_list_price` and
-  `claude_list_price` are estimates, for example when the SDK's page reading helper ran: its calls carry no cost. Every
+  `claude_list_price` are estimates, for example when the cost of a helper call could not be read. Every
   sum with one estimate in it is shown with "(estimate)".
-- **A page read can be estimated too low**, mostly by up to about 6 percent, once by 39.5 percent: the helper call can
-  go to a dearer provider than the main loop, and nothing Forge reads today says so (D49, D52).
+- **A page read and a web search have a real cost too** (D50). The Agent SDK makes these calls on its own and shows them
+  only in its telemetry. For one run, the sidecar is the receiver of that telemetry: a small server on 127.0.0.1 with a
+  free port and a secret path. It keeps the generation id and the model of each helper call, and drops everything else.
+  Forge then asks `GET /v1/generation?id=…`, at the address of the chat calls, what each one cost.
+- **This waits at most 15 seconds**, and only after a run with helper calls: OpenRouter's record appears 6 to 11 seconds
+  late. The run stays an estimate, with its mark, when a record does not come in time or OpenRouter refuses, when the
+  user has telemetry or a proxy of their own (it is never redirected), and when the main answers name no cost. Such an
+  estimate was mostly up to 6 percent too low, once 39.5 percent (D49).
 - **A web search has a fee** on top of its tokens: the fee of the price list, or 0.007 USD for a model that uses
-  OpenRouter's own search (D46). It is an estimate.
+  OpenRouter's own search (D46). This fee is an estimate. A real cost contains the fee already.
 - **The session has its own source**, the weakest one of its runs. One unknown run makes the session total unknown; a
   later run still has its own cost (D47).
 - **A cost of 0** is "not reported", unless the model's list price is 0.

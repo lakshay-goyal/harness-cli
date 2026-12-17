@@ -40,3 +40,4 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 1 · 41374a03 fixes R01, R02 and the minors; last re-check started
 - 2026-12-17 · coordinator · slice 4 · third attempt 5db92bf1: one finder for the framework (D75); its agent reports the full e2e package passed (199 passed, 1 skipped) and a 140-cell matrix; last re-check started
 - 2026-12-17 · coordinator · slice 1 · re-check of 41374a03: code right, three test rows and one printed line missing, being added; then the gate
+- 2026-12-17 · slice 1b · S08-076, S08-003 and S08-007 done on feature/012-slice-01-step-2-telemetry; five live page reads (2 TypeScript host, 3 Python host) cost 0.003557510 USD by Forge and by OpenRouter's record, difference 0; review not started

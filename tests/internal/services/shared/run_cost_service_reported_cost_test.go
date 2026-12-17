@@ -39,7 +39,7 @@ func TestPriceRunUsesTheReportedCost(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			priced := newTestRunCostService(qwenListPrice()).PriceRun(testCase.usage, testCase.saved)
+			priced := newTestRunCostService(t, qwenListPrice()).PriceRun(testCase.usage, testCase.saved)
 
 			requireCostClose(t, "run cost", testCase.expectedRunUSD, priced.CostUSD)
 			requireCostClose(t, "session cost", testCase.expectedSession, priced.SessionCostUSD)
@@ -52,7 +52,7 @@ func TestPriceRunUsesTheReportedCost(t *testing.T) {
 
 // D51: a cost the provider named needs no list price, but the rest of the run does.
 func TestPriceRunWithAReportedCostForAModelWithoutAListPrice(t *testing.T) {
-	service := newTestRunCostService()
+	service := newTestRunCostService(t)
 
 	complete := service.PriceRun(types.Usage{SessionModels: []types.SessionModelUsage{qwenTokens(100, 0)}, ReportedCost: qwenReportedCost(100, 0, 0.5)}, nil)
 	partial := service.PriceRun(types.Usage{SessionModels: []types.SessionModelUsage{qwenTokens(150, 0)}, ReportedCost: qwenReportedCost(100, 0, 0.5)}, nil)
@@ -68,7 +68,7 @@ func TestPriceRunCountsHelperTokensOfAnUnknownCost(t *testing.T) {
 	usage := types.Usage{Model: "qwen/qwen4-35b-a3b", InputTokens: 100, SessionModels: []types.SessionModelUsage{qwenTokens(400, 50), {Model: "mystery/helper", InputTokens: 30, CacheReadTokens: 20}}}
 	savedRecord := &types.SessionRecord{SessionID: "earlier", SessionModels: []types.SessionModelUsage{qwenTokens(200, 0)}}
 
-	priced := newTestRunCostService(qwenListPrice()).PriceRun(usage, savedRecord)
+	priced := newTestRunCostService(t, qwenListPrice()).PriceRun(usage, savedRecord)
 
 	if priced.CostSource != types.CostSourceUnknown || priced.UnknownCostTokens != 300 {
 		t.Errorf("expected unknown for 300 tokens, got %q for %d", priced.CostSource, priced.UnknownCostTokens)

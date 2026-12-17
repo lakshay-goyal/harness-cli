@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -29,15 +30,30 @@ type generationAnswer struct {
 // generationServer answers the records in order and repeats the last answer. It keeps every request it got.
 type generationServer struct {
 	answers  []generationAnswer
+	mutex    sync.Mutex // a request that was given up can still be running when the test reads the list
 	requests []*http.Request
+}
+
+// keepRequest adds one request and returns how many came before it.
+func (server *generationServer) keepRequest(request *http.Request) int {
+	server.mutex.Lock()
+	defer server.mutex.Unlock()
+	server.requests = append(server.requests, request)
+	return len(server.requests) - 1
+}
+
+// requestsSoFar returns the requests the server got.
+func (server *generationServer) requestsSoFar() []*http.Request {
+	server.mutex.Lock()
+	defer server.mutex.Unlock()
+	return server.requests
 }
 
 // newGenerationReader starts the server and returns a reader that waits at most 300 ms and asks every 10 ms.
 func newGenerationReader(t *testing.T, server *generationServer, apiKey types.OpenRouterAPIKeySource) types.GenerationCostReader {
 	t.Helper()
 	testServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
-		answer := server.answers[min(len(server.requests), len(server.answers)-1)]
-		server.requests = append(server.requests, request)
+		answer := server.answers[min(server.keepRequest(request), len(server.answers)-1)]
 		if answer.status == http.StatusFound {
 			writer.Header().Set("Location", "/elsewhere")
 		}
@@ -63,7 +79,7 @@ func TestReadGenerationCostsReturnsTheRecordedCost(t *testing.T) {
 	if !reflect.DeepEqual(costs, expected) {
 		t.Errorf("expected %+v, got %+v", expected, costs)
 	}
-	request := server.requests[0]
+	request := server.requestsSoFar()[0]
 	if request.URL.Path != "/v1/generation" || request.URL.Query().Get("id") != "gen-1" || request.Header.Get("Authorization") != "Bearer "+generationTestKey {
 		t.Errorf("unexpected request %s with header %q", request.URL, request.Header.Get("Authorization"))
 	}
@@ -79,8 +95,8 @@ func TestReadGenerationCostsWaitsForALateRecord(t *testing.T) {
 
 	costs := reader.ReadGenerationCosts(context.Background(), oneHelperCall)
 
-	if len(costs) != 1 || len(server.requests) != 3 {
-		t.Errorf("expected one cost after 3 requests, got %+v after %d", costs, len(server.requests))
+	if len(costs) != 1 || len(server.requestsSoFar()) != 3 {
+		t.Errorf("expected one cost after 3 requests, got %+v after %d", costs, len(server.requestsSoFar()))
 	}
 }
 
@@ -122,7 +138,7 @@ func TestReadGenerationCostsWithoutAUsableRecordReturnsNothing(t *testing.T) {
 			if len(costs) != 0 {
 				t.Errorf("expected no cost, got %+v", costs)
 			}
-			if requests := len(server.requests); requests != testCase.expectedRequests && (testCase.expectedRequests != -1 || requests < 2) {
+			if requests := len(server.requestsSoFar()); requests != testCase.expectedRequests && (testCase.expectedRequests != -1 || requests < 2) {
 				t.Errorf("expected %d requests, got %d", testCase.expectedRequests, requests)
 			}
 		})
@@ -132,9 +148,8 @@ func TestReadGenerationCostsWithoutAUsableRecordReturnsNothing(t *testing.T) {
 // V02: the wait ends as soon as the user stops Forge, and the costs found so far are kept.
 func TestReadGenerationCostsStopsWaitingOnAnAbort(t *testing.T) {
 	server := &generationServer{answers: []generationAnswer{{http.StatusOK, searchRecordBody}, {http.StatusNotFound, `{}`}}}
-	testServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
-		answer := server.answers[min(len(server.requests), 1)]
-		server.requests = append(server.requests, nil)
+	testServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		answer := server.answers[min(server.keepRequest(request), 1)]
 		writer.WriteHeader(answer.status)
 		_, _ = writer.Write([]byte(answer.body))
 	}))
@@ -149,7 +164,7 @@ func TestReadGenerationCostsStopsWaitingOnAnAbort(t *testing.T) {
 	if waited := time.Since(startedAt); waited > 5*time.Second {
 		t.Errorf("expected the wait to stop at once, it took %s", waited)
 	}
-	if len(costs) != 1 || len(server.requests) != 2 {
-		t.Errorf("expected the first cost and no request for the third call, got %+v after %d requests", costs, len(server.requests))
+	if len(costs) != 1 || len(server.requestsSoFar()) != 2 {
+		t.Errorf("expected the first cost and no request for the third call, got %+v after %d requests", costs, len(server.requestsSoFar()))
 	}
 }

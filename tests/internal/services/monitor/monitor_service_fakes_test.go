@@ -389,7 +389,8 @@ func (harness *monitorTestHarness) addFailedRun(index int, errorCode string) {
 }
 
 // dependencies returns real repositories on the harness store plus the fakes.
-func (harness *monitorTestHarness) dependencies() types.MonitorDependencies {
+func (harness *monitorTestHarness) dependencies(t *testing.T) types.MonitorDependencies {
+	t.Helper()
 	return types.MonitorDependencies{
 		DeploymentRepository:        deployrepositories.NewDeploymentRepository(harness.store),
 		RunRepository:               harness.runRepository,
@@ -401,7 +402,7 @@ func (harness *monitorTestHarness) dependencies() types.MonitorDependencies {
 		SecretScanner:               shared.NewSecretScanner(),
 		Clock:                       harness.clock,
 		SpecRepository:              designrepositories.NewSpecRepository(harness.store),
-		ModelPrices:                 harness.modelPrices,
+		CostService:                 testutil.NewCostServiceWithPrices(t, harness.modelPrices),
 		Logger:                      testutil.DiscardLogger(),
 	}
 }
@@ -414,7 +415,7 @@ func monitorTestSettings() types.MonitorSettings {
 // service builds the real monitor service with the default thresholds.
 func (harness *monitorTestHarness) service(t *testing.T) types.MonitorService {
 	t.Helper()
-	return monitorBuildService(t, harness.dependencies())
+	return monitorBuildService(t, harness.dependencies(t))
 }
 
 // monitorBuildService builds the real monitor service with the given dependencies and the default thresholds.

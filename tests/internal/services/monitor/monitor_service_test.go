@@ -704,7 +704,7 @@ func TestCheckMonitorsJudgesSampledOutputsInIsolation(t *testing.T) {
 		}
 		harness.runRepository.spanErrorsByRunID[monitorTestRunID(5)] = testutil.ErrDiskFull
 		var logBuffer bytes.Buffer
-		dependencies := harness.dependencies()
+		dependencies := harness.dependencies(t)
 		dependencies.Logger = slog.New(slog.NewTextHandler(&logBuffer, nil))
 
 		report, err := monitorBuildService(t, dependencies).CheckMonitors(context.Background())
@@ -1085,8 +1085,8 @@ func monitorDependenciesWithout(dependencies types.MonitorDependencies, dependen
 		dependencies.SecretScanner = nil
 	case "SpecRepository":
 		dependencies.SpecRepository = nil
-	case "ModelPrices":
-		dependencies.ModelPrices = nil
+	case "CostService":
+		dependencies.CostService = nil
 	case "Clock":
 		dependencies.Clock = nil
 	case "Logger":
@@ -1123,10 +1123,10 @@ func monitorThresholdsWith(settingName string, value float64) types.MonitorThres
 // is ErrMonitorMisconfigured naming it; range edges and zero settings are accepted; the defaults are the D04 values.
 func TestNewMonitorServiceRejectsMissingDependenciesAndBadThresholds(t *testing.T) {
 	dependencyNames := []string{"DeploymentRepository", "RunRepository", "IntentRepository", "ReportRepository", "AlertRepository",
-		"RegressionFixtureRepository", "JudgeAdapter", "SecretScanner", "SpecRepository", "ModelPrices", "Clock", "Logger"}
+		"RegressionFixtureRepository", "JudgeAdapter", "SecretScanner", "SpecRepository", "CostService", "Clock", "Logger"}
 	for _, dependencyName := range dependencyNames {
 		t.Run("nil "+dependencyName, func(t *testing.T) {
-			dependencies := monitorDependenciesWithout(newMonitorTestHarness(t).dependencies(), dependencyName)
+			dependencies := monitorDependenciesWithout(newMonitorTestHarness(t).dependencies(t), dependencyName)
 
 			monitorService, err := monitor.NewMonitorService(dependencies, monitorTestSettings(), monitor.DefaultMonitorThresholds())
 
@@ -1161,7 +1161,7 @@ func TestNewMonitorServiceRejectsMissingDependenciesAndBadThresholds(t *testing.
 	}
 	for _, testCase := range badThresholds {
 		t.Run("bad "+testCase.setting, func(t *testing.T) {
-			monitorService, err := monitor.NewMonitorService(newMonitorTestHarness(t).dependencies(), monitorTestSettings(), monitorThresholdsWith(testCase.setting, testCase.value))
+			monitorService, err := monitor.NewMonitorService(newMonitorTestHarness(t).dependencies(t), monitorTestSettings(), monitorThresholdsWith(testCase.setting, testCase.value))
 
 			monitorRequireMisconfigured(t, monitorService, err, testCase.setting)
 		})
@@ -1181,7 +1181,7 @@ func TestNewMonitorServiceRejectsMissingDependenciesAndBadThresholds(t *testing.
 	}
 	for _, testCase := range edgeThresholds {
 		t.Run("edge "+testCase.setting, func(t *testing.T) {
-			_, err := monitor.NewMonitorService(newMonitorTestHarness(t).dependencies(), monitorTestSettings(), monitorThresholdsWith(testCase.setting, testCase.value))
+			_, err := monitor.NewMonitorService(newMonitorTestHarness(t).dependencies(t), monitorTestSettings(), monitorThresholdsWith(testCase.setting, testCase.value))
 
 			if err != nil {
 				t.Errorf("expected %s = %v to be accepted, got %v", testCase.setting, testCase.value, err)
@@ -1190,7 +1190,7 @@ func TestNewMonitorServiceRejectsMissingDependenciesAndBadThresholds(t *testing.
 	}
 
 	t.Run("zero settings are accepted", func(t *testing.T) {
-		_, err := monitor.NewMonitorService(newMonitorTestHarness(t).dependencies(), types.MonitorSettings{}, monitor.DefaultMonitorThresholds())
+		_, err := monitor.NewMonitorService(newMonitorTestHarness(t).dependencies(t), types.MonitorSettings{}, monitor.DefaultMonitorThresholds())
 
 		if err != nil {
 			t.Errorf("expected a zero RunTimeout and empty JudgeModel to be accepted (latency is unknown at run time), got %v", err)
@@ -1310,7 +1310,7 @@ func TestCheckMonitorsLogsChecksButNoProductionText(t *testing.T) {
 	}
 	harness.addSucceededRuns(3, 20)
 	var logBuffer bytes.Buffer
-	dependencies := harness.dependencies()
+	dependencies := harness.dependencies(t)
 	dependencies.Logger = slog.New(slog.NewTextHandler(&logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	_, err := monitorBuildService(t, dependencies).CheckMonitors(context.Background())
