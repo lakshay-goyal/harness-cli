@@ -6,6 +6,8 @@ import (
 
 	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/apperrors/agenterrors"
+	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -20,6 +22,11 @@ const ToolResultCutNotice = "\n… (cut; read the rest with read_project_file us
 type agentTool struct {
 	definition types.ToolDefinition
 	handler    types.ToolHandler
+}
+
+// stageToolNames lists the tools that start or finish a stage after the contract was signed.
+func stageToolNames() []string {
+	return []string{"run_research", "decide_gaps", "run_design", "run_build", "run_verify", "run_simulation", "collect_acceptance"}
 }
 
 // Toolbox holds every tool of the agent, in the order the model sees them.
@@ -93,6 +100,9 @@ func (toolbox *Toolbox) Run(ctx context.Context, call types.ToolCall, prompter t
 	if len(arguments) == 0 {
 		arguments = json.RawMessage("{}")
 	}
+	if err := toolbox.checkFrameworkBeforeStage(ctx, call.Name, prompter); err != nil {
+		return errorToolResult(err)
+	}
 	output, err := tool.handler(ctx, arguments, prompter)
 	if toolbox.dependencies.PhaseRuns != nil {
 		toolbox.dependencies.PhaseRuns.EndRun(ctx, err)
@@ -102,6 +112,20 @@ func (toolbox *Toolbox) Run(ctx context.Context, call types.ToolCall, prompter t
 		return errorToolResult(err)
 	}
 	return types.ToolResult{Text: encodeToolOutput(output)}
+}
+
+// checkFrameworkBeforeStage asks the person before a stage works for another framework than the one config.json names
+// now. Tools that only read or talk are not checked.
+func (toolbox *Toolbox) checkFrameworkBeforeStage(ctx context.Context, toolName string, prompter types.Prompter) error {
+	if !shared.IsOneOf(toolName, stageToolNames()) {
+		return nil
+	}
+	return toolbox.checkFramework(ctx, prompter)
+}
+
+// checkFramework asks the person when config.json names another framework than the signed contract.
+func (toolbox *Toolbox) checkFramework(ctx context.Context, prompter types.Prompter) error {
+	return intake.CheckFramework(ctx, toolbox.dependencies.FrameworkChangeService, prompter)
 }
 
 // findTool returns the tool with this name.

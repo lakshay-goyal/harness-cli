@@ -3,18 +3,27 @@ package intake
 import (
 	"strings"
 
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
+
+// answersFileFrameworkNotUsed follows the framework line of an --answers file run.
+const answersFileFrameworkNotUsed = ". A framework in the answers file is not used."
 
 // applyConfigAnswers fills every open intake slot whose answer is already in .forge/config.json. It runs before
 // saved answers and before any question, so the framework chosen at login and any other saved configuration are
-// never asked again. A slot the user forgot or changed is skipped. An --answers file run ignores the config, so
-// the file alone decides.
+// never asked again. A slot the user forgot or changed is skipped. An --answers file run takes only the framework
+// from the config: the file decides everything else.
 func (service *intakeService) applyConfigAnswers(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, request requests.IntakeRequest, progress *intakeProgress) error {
-	if service.dependencies.Config == nil || request.AnswersFlagGiven {
+	if service.dependencies.Config == nil {
 		return nil
+	}
+	if request.AnswersFlagGiven {
+		return service.applyConfigFramework(intent, progress)
 	}
 	for pass := 0; pass <= len(KnownFrameworks())+maxIntakeQuestions; pass++ {
 		appliedCount, err := service.applyConfigAnswersOnce(intent, recipe, progress)
@@ -26,6 +35,19 @@ func (service *intakeService) applyConfigAnswers(intent *intakemodels.IntentCont
 		}
 	}
 	return nil
+}
+
+// applyConfigFramework fills the framework slot of an --answers file run with the saved framework, and says so: a
+// framework in the file is not used. With no saved framework the file's answer is the first choice.
+func (service *intakeService) applyConfigFramework(intent *intakemodels.IntentContract, progress *intakeProgress) error {
+	finding, err := service.findFramework()
+	if err != nil || finding.Framework == "" {
+		return err
+	}
+	upsertAssumption(intent, intakemodels.FrameworkSlot, finding.Framework, false)
+	notice := shared.FrameworkLoginLine(finding.Framework) + answersFileFrameworkNotUsed
+	service.logger.Warn(notice)
+	return service.emitIntakeEvent(eventadapters.EventTypeAssistantText, types.AssistantTextData{Text: notice, Notice: true}, progress)
 }
 
 // applyConfigAnswersOnce writes every config answer that fits a slot still open, and returns how many it wrote.
@@ -59,6 +81,11 @@ func (service *intakeService) applyConfigAnswersOnce(intent *intakemodels.Intent
 		appliedCount++
 	}
 	return appliedCount, nil
+}
+
+// findFramework asks the finder for the framework: config.json, the signed contract, an old copy (D75).
+func (service *intakeService) findFramework() (types.FrameworkFinding, error) {
+	return NewFrameworkFinder(service.dependencies.Config, service.dependencies.IntentService, nil).FindFramework()
 }
 
 // normalizeConfigSlotValues matches option values without care for letter case, so a hand-edited "Python" fits

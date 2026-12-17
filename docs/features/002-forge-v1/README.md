@@ -28,7 +28,7 @@ Every flag below comes from `forge <command> --help`. Exit codes follow the shar
 | Command | Result | Flags |
 |---|---|---|
 | `forge init <name>` | Creates `.forge/state.json` (schema version 3) in the `intake` phase | `--goal` |
-| `forge status` | Prints name, goal, phase, build cost and a phase table (status, attempts, gate, latest decision) | `--json` |
+| `forge status` | Prints name, goal, phase, build cost and a phase table (status, attempts, gate, latest decision); a `Stopped:` line when the last run did not start | `--json` |
 | `forge version` | Prints version, commit and build date | — |
 | `forge intent show` · `validate` · `sign` | Prints, checks or signs the Intent Contract (`intent.yaml`); `sign` re-runs the use policy and records `intent_signed` | `show --json` · `sign --signed-by` |
 | `forge spec show` · `validate` · `schema` | Prints, checks or describes the Workflow Spec (`spec.yaml`) | `show --file --json` · `validate --file` |

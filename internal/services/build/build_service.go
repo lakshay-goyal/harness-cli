@@ -111,7 +111,7 @@ func (service *buildService) Build(ctx context.Context) (buildmodels.BuildResult
 		return buildmodels.BuildResult{}, buildCancelledWhenContextEnded(ctx, err)
 	}
 	run.specHash = compileResult.SpecHash
-	result := newBuildResult(run.spec, compileResult)
+	result := newBuildResult(run, compileResult)
 	// 6. Generate every node's L1 tests.
 	testFiles, err := service.testGenerationService.GenerateNodeTests(run.spec, service.projectFileStore)
 	if err != nil {
@@ -216,13 +216,14 @@ func (service *buildService) loadBuildRun() (*buildRun, error) {
 }
 
 // newBuildResult is the result after the compile step: every node listed in spec order, not started yet.
-func newBuildResult(spec *designmodels.WorkflowSpec, compileResult buildmodels.CompileResult) buildmodels.BuildResult {
+func newBuildResult(run *buildRun, compileResult buildmodels.CompileResult) buildmodels.BuildResult {
 	nodeRecords := []buildmodels.NodeBuildRecord{}
-	for _, node := range spec.Nodes {
+	for _, node := range run.spec.Nodes {
 		nodeRecords = append(nodeRecords, buildmodels.NodeBuildRecord{NodeID: node.ID, Kind: node.Kind, Action: buildmodels.NodeBuildNotStarted})
 	}
 	return buildmodels.BuildResult{
-		Workflow:       spec.ID,
+		Workflow:       run.spec.ID,
+		Target:         run.intent.Target,
 		SpecHash:       compileResult.SpecHash,
 		Nodes:          nodeRecords,
 		TemplatedFiles: compileResult.TemplatedFiles,

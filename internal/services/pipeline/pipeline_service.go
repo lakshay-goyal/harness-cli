@@ -18,6 +18,8 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/deploy"
+	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/simulate"
 	"harness_cli/internal/types"
 )
@@ -100,34 +102,40 @@ func (service *pipelineService) RunPipeline(ctx context.Context, request pipelin
 		return pipelinemodels.PipelineResult{}, err
 	}
 
-	// 3. Read the project. Only forge new may start in a folder without one (forge resume exits 3).
+	// 3. When the user edited the framework after signing, ask before any phase works for the wrong one. A yes makes
+	//    the later phases stale, so this comes before the plan. forge new has no signed contract yet.
+	if err := service.checkFrameworkBeforeRun(ctx, run); err != nil {
+		return service.endPipelineRun(run, err)
+	}
+
+	// 4. Read the project. Only forge new may start in a folder without one (forge resume exits 3).
 	state, projectMissing, err := service.readStateAtStart(run)
 	if err != nil {
 		return service.endPipelineRun(run, err)
 	}
 
-	// 4. forge new refuses a project that already started (exit 4): the user wants forge resume.
+	// 5. forge new refuses a project that already started (exit 4): the user wants forge resume.
 	if err := guardPipelineNotStarted(run.request.Mode, state); err != nil {
 		return service.endPipelineRun(run, err)
 	}
 
-	// 5. Plan the phases to walk: from intake for forge new, from the first phase not passed for forge resume,
+	// 6. Plan the phases to walk: from intake for forge new, from the first phase not passed for forge resume,
 	// and only research for forge research.
 	plan := service.planPipelineRun(run, state, projectMissing)
 
-	// 6. forge new in an empty folder creates the project first (never after Ctrl-C).
+	// 7. forge new in an empty folder creates the project first (never after Ctrl-C).
 	if err := service.createProjectWhenMissing(ctx, run, plan); err != nil {
 		return service.endPipelineRun(run, err)
 	}
 
-	// 7. Run each phase in order. A step that fails, pauses or blocks ends the run with its error.
+	// 8. Run each phase in order. A step that fails, pauses or blocks ends the run with its error.
 	for _, phase := range plan.phases {
 		if err := service.runPipelineStep(ctx, run, phase); err != nil {
 			return service.endPipelineRun(run, err)
 		}
 	}
 
-	// 8. Report how the run ended and the next command to type: deploying is the user's choice.
+	// 9. Report how the run ended and the next command to type: deploying is the user's choice.
 	service.emitPipelineFinished(run, plan)
 	return run.result, nil
 }
@@ -143,6 +151,14 @@ func (service *pipelineService) startPipelineRun(request pipelinemodels.Pipeline
 	run := &pipelineRun{request: request, prompter: prompter, sink: sink, goal: request.Goal}
 	run.result = pipelinemodels.PipelineResult{RunID: runID, Mode: request.Mode, StartedAt: startedAt, Steps: []pipelinemodels.PipelineStepData{}}
 	return run, nil
+}
+
+// checkFrameworkBeforeRun compares the framework in config.json with the signed contract and asks the run's prompter.
+func (service *pipelineService) checkFrameworkBeforeRun(ctx context.Context, run *pipelineRun) error {
+	if run.request.Mode == pipelinemodels.PipelineModeNew {
+		return nil
+	}
+	return intake.CheckFramework(ctx, service.dependencies.FrameworkChangeService, run.prompter)
 }
 
 // readStateAtStart loads state.json and reports whether the project is missing. Only forge new may start without
@@ -335,8 +351,9 @@ func (service *pipelineService) runIntakeStep(ctx context.Context, run *pipeline
 	if err != nil {
 		return err
 	}
+	signRequest := requests.SignIntentRequest{SignedBy: requests.DefaultSignerName, Prompter: run.prompter}
 	if intent.Signature == nil {
-		approved, err := service.askToSignIntent(intent, run.prompter)
+		shownFramework, approved, err := service.askToSignIntent(intent, run.prompter)
 		if err != nil {
 			return err
 		}
@@ -344,8 +361,12 @@ func (service *pipelineService) runIntakeStep(ctx context.Context, run *pipeline
 			// Not signing leaves intake running; the post-step check turns that into a pause.
 			return nil
 		}
+		// The yes covers the framework the question named, but only a person's yes counts (D89, F1).
+		if intake.AsksPerson(run.prompter) {
+			signRequest.ConfirmedFramework = shownFramework
+		}
 	}
-	_, err = service.dependencies.IntakeService.SignIntent(ctx, requests.SignIntentRequest{SignedBy: requests.DefaultSignerName})
+	_, err = service.dependencies.IntakeService.SignIntent(ctx, signRequest)
 	return err
 }
 
@@ -368,13 +389,20 @@ func (service *pipelineService) loadOrInterviewIntent(ctx context.Context, run *
 	return service.dependencies.IntakeService.RunIntake(ctx, intakeRequest, run.prompter)
 }
 
-// askToSignIntent asks the sign question (default no) and reports whether the answer was exactly yes.
-func (service *pipelineService) askToSignIntent(intent *intakemodels.IntentContract, prompter types.Prompter) (bool, error) {
-	answer, err := prompter.Ask(pipelineSignQuestion(intent))
+// askToSignIntent asks the sign question (default no). It returns the framework the question named, and whether the
+// answer was exactly yes.
+func (service *pipelineService) askToSignIntent(intent *intakemodels.IntentContract, prompter types.Prompter) (string, bool, error) {
+	question := pipelineSignQuestion(intent)
+	framework, isFromLogin, err := intake.FrameworkToSign(service.dependencies.FrameworkChangeService, intent)
 	if err != nil {
-		return false, err
+		return "", false, err
 	}
-	return pipelineSignAnswerIsYes(answer), nil
+	question.Why = shared.FrameworkSignLine(framework, isFromLogin) + " · " + question.Why
+	answer, err := prompter.Ask(question)
+	if err != nil {
+		return "", false, err
+	}
+	return framework, pipelineSignAnswerIsYes(answer), nil
 }
 
 // pipelineSignQuestion builds the one confirm question the pipeline asks itself (§4.5).
