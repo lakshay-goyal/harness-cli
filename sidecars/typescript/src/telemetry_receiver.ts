@@ -21,8 +21,10 @@ const mainLoopSource = "sdk";
 const generationIdPattern = /^gen-[A-Za-z0-9-]+$/;
 
 // TelemetryReceiver is a running receiver. hasUnreadableCalls is true after a helper call, or an export that can hold one,
-// that could not be read: its cost is missing (D103). environment holds the variables for the SDK's child process only.
-export type TelemetryReceiver = { helperCalls: HelperCall[]; hasUnreadableCalls: boolean; environment: Record<string, string>; close: () => void };
+// that could not be read: its cost is missing (D103). openExportCount is how many exports of this run are being read right
+// now; close() treats those as unreadable, because it does not wait for them. environment holds the variables for the SDK's
+// child process only.
+export type TelemetryReceiver = { helperCalls: HelperCall[]; hasUnreadableCalls: boolean; openExportCount: number; environment: Record<string, string>; close: () => void };
 
 // startTelemetryReceiver starts a receiver on a free port, with a secret path, so an export of another run or another
 // program is never counted here. It gives null when the user or an administrator has telemetry or a proxy
@@ -34,10 +36,13 @@ export async function startTelemetryReceiver(userEnvironment: Record<string, str
   const logsPath = `/${randomUUID()}/v1/logs`;
   const server = createServer((request, response) => void answerExport(request, response, logsPath, receiver));
   const close = (): void => {
+    if (receiver.openExportCount > 0) {
+      receiver.hasUnreadableCalls = true;
+    }
     server.close();
     server.closeAllConnections();
   };
-  const receiver: TelemetryReceiver = { helperCalls: [], hasUnreadableCalls: false, environment: {}, close };
+  const receiver: TelemetryReceiver = { helperCalls: [], hasUnreadableCalls: false, openExportCount: 0, environment: {}, close };
   const isListening = await listenOnFreePort(server);
   if (!isListening) {
     return null;
@@ -67,20 +72,35 @@ function telemetryEnvironment(logsAddress: string): Record<string, string> {
   };
 }
 
-// answerExport reads one export of this run, keeps its helper calls and drops the rest.
+// answerExport answers one request. An export of this run counts as open until its helper calls are kept, so close() never
+// misses a call that is read but not kept yet.
 async function answerExport(request: IncomingMessage, response: ServerResponse, logsPath: string, receiver: TelemetryReceiver): Promise<void> {
-  const body = await readBody(request);
-  let status = 200;
-  if (request.method !== "POST") {
-    status = 501;
-  } else if (request.url !== logsPath) {
-    status = 404;
-  } else if (body === null) {
-    status = 413;
-    receiver.hasUnreadableCalls = true;
-  } else {
-    keepHelperCalls(receiver, body);
+  if (request.method !== "POST" || request.url !== logsPath) {
+    await readBody(request);
+    answer(response, request.method !== "POST" ? 501 : 404);
+    return;
   }
+  receiver.openExportCount += 1;
+  try {
+    answer(response, await keepExport(request, receiver));
+  } finally {
+    receiver.openExportCount -= 1;
+  }
+}
+
+// keepExport reads an export of this run, keeps its helper calls and gives the status of the answer.
+async function keepExport(request: IncomingMessage, receiver: TelemetryReceiver): Promise<number> {
+  const body = await readBody(request);
+  if (body === null) {
+    receiver.hasUnreadableCalls = true;
+    return 413;
+  }
+  keepHelperCalls(receiver, body);
+  return 200;
+}
+
+// answer sends an empty answer.
+function answer(response: ServerResponse, status: number): void {
   response.writeHead(status, { "Content-Type": "application/json" });
   response.end("{}");
 }

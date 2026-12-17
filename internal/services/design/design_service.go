@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
@@ -337,8 +338,8 @@ func (service *DesignServiceImpl) DiffVariants(leftLetter string, rightLetter st
 // ---------------------------------------------------------------------------
 // Helpers of ProposeVariants, in the order it calls them.
 
-// blockDesign blocks the design phase with the error's code and returns the original error.
-// A failing BlockPhase is logged; the caller still gets the first error (R17).
+// blockDesign blocks (or, after a cancel, cancels) the design phase with the error's code and returns the original
+// error. A failing BlockPhase is logged; the caller still gets the first error (R17).
 func (service *DesignServiceImpl) blockDesign(runIdentifier string, originalError error) error {
 	errorCode := designErrorCode(originalError)
 	reason := "design run failed: " + errorCode
@@ -346,7 +347,11 @@ func (service *DesignServiceImpl) blockDesign(runIdentifier string, originalErro
 		reason = "design run " + runIdentifier + " failed: " + errorCode
 	}
 	service.logger.Error("design run failed", "run_id", runIdentifier, "error_code", errorCode)
-	if blockError := service.phaseService.BlockPhase(sharedmodels.PhaseDesign, reason); blockError != nil {
+	stopPhase := service.phaseService.BlockPhase
+	if errors.Is(originalError, context.Canceled) {
+		stopPhase = service.phaseService.CancelPhase
+	}
+	if blockError := stopPhase(sharedmodels.PhaseDesign, reason); blockError != nil {
 		service.logger.Error("blocking the design phase failed", "run_id", runIdentifier, "error_code", designErrorCode(blockError))
 	}
 	return originalError
@@ -586,6 +591,7 @@ func (service *DesignServiceImpl) repairLintErrors(ctx context.Context, run desi
 		return lintedProposal{}, err
 	}
 	request := service.buildAgentRequest(run, run.runIdentifier+"-"+letter+"-lint-repair", repairPrompt, linted.accepted.sessionIdentifier, assets.VariantProposalSchemaJSON)
+	eventadapters.EmitRepair(service.eventSink, request.RunID, repairCause(letter, lintProblems), linted.accepted.attempts)
 	result, err := service.coreAdapter.Run(ctx, request, service.eventSink)
 	if err != nil {
 		return lintedProposal{}, err
@@ -601,6 +607,11 @@ func (service *DesignServiceImpl) repairLintErrors(ctx context.Context, run desi
 		unknownCostTokens: linted.accepted.unknownCostTokens + shared.UnknownCostTokensOf(result.Usage),
 		costQuality:       shared.MergeCostQuality(linted.accepted.costQuality, shared.CostQualityOf(result.Usage)), schemaNote: schemaNote}
 	return service.saveAndLintProposal(run, letter, repaired)
+}
+
+// repairCause says which variant the architect repairs and names its first problem.
+func repairCause(letter string, problems []string) string {
+	return "variant " + letter + ": " + problems[0]
 }
 
 // lintErrorProblems turns each lint error finding into one "<rule id> <path>: <message>" line for the repair prompt.
@@ -660,6 +671,9 @@ func (service *DesignServiceImpl) proposeVariant(ctx context.Context, run design
 	costQuality := sharedmodels.CostQuality{}
 	problems := []string{}
 	for attempt := 1; attempt <= proposalAttempts; attempt++ {
+		if attempt > 1 {
+			eventadapters.EmitRepair(service.eventSink, request.RunID, repairCause(letter, problems), attempt-1)
+		}
 		result, err := service.coreAdapter.Run(ctx, request, service.eventSink)
 		if err != nil {
 			return acceptedProposal{}, err

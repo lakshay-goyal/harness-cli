@@ -9,7 +9,7 @@ const eventMapperTruncationSuffix = "…[truncated]";
 
 // eventMapperEvent builds the ForgeEvent the mapper should produce.
 function eventMapperEvent(type: string, data: Record<string, unknown>): Record<string, unknown> {
-  return { at: fixedTimeText, run_id: eventMapperRunId, type, data, schema_version: 1 };
+  return { at: fixedTimeText, run_id: eventMapperRunId, type, data, schema_version: 2 };
 }
 
 // eventMapperAssistant builds an assistant message with the given content blocks.

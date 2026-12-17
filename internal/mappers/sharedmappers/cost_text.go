@@ -1,6 +1,9 @@
 package sharedmappers
 
-import "fmt"
+import (
+	"fmt"
+	"strconv"
+)
 
 // EstimateSuffix marks a cost that comes from a price list.
 const EstimateSuffix = " (estimate)"
@@ -58,4 +61,45 @@ func UnknownCostText(unknownCostTokens int) string {
 // LegacyCostText writes a cost an older Forge recorded. It belongs on its own line, never in a sum with new costs.
 func LegacyCostText(legacyCostUSD float64) string {
 	return DollarText(legacyCostUSD) + " (recorded by an older Forge with Claude prices; not exact, not in the total)"
+}
+
+// CodexUsageText writes the calls of the Codex judge on a line of their own, "Codex: 14 calls, 230,000 tokens, no price".
+// It is "" without a call.
+func CodexUsageText(calls int, tokens int) string {
+	if calls <= 0 {
+		return ""
+	}
+	callWord := "calls"
+	if calls == 1 {
+		callWord = "call"
+	}
+	return fmt.Sprintf("Codex: %d %s, %s tokens, no price", calls, callWord, withThousandsSeparators(tokens))
+}
+
+// CostWithCodexText writes a cost and the Codex calls next to it. Codex has no price, so the calls alone are never
+// "$0.00":
+//
+//	"$0.42"
+//	"$0.42 + Codex: 14 calls, 230,000 tokens, no price"
+//	"Codex: 14 calls, 230,000 tokens, no price"
+func CostWithCodexText(parts CostParts, codexCalls int, codexTokens int) string {
+	if codexCalls <= 0 {
+		return CostText(parts)
+	}
+	hasOtherCost := parts.KnownUSD > 0 || parts.HasUnknown || parts.UnknownTokens > 0
+	if !hasOtherCost {
+		return CodexUsageText(codexCalls, codexTokens)
+	}
+	return CostText(parts) + " + " + CodexUsageText(codexCalls, codexTokens)
+}
+
+// withThousandsSeparators writes 230000 as "230,000".
+func withThousandsSeparators(number int) string {
+	digits := strconv.Itoa(number)
+	text := ""
+	for len(digits) > 3 {
+		text = "," + digits[len(digits)-3:] + text
+		digits = digits[:len(digits)-3]
+	}
+	return digits + text
 }

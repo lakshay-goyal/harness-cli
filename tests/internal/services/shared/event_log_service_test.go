@@ -325,7 +325,7 @@ func TestEmitStampsTimeVersionAndAppendsOneLine(t *testing.T) {
 	})
 }
 
-// T48 (R15, edge case E37): a schema_version set by the caller is overwritten with 1.
+// T48 (R15, edge case E37): a schema_version set by the caller is overwritten with the current one (2 since feature 012).
 func TestEmitOverwritesACallerSchemaVersion(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	service := newTestEventLogService(fileStore, &testutil.RecordingBuildCostRecorder{}, shared.NewPassThroughEventRedactor())
@@ -338,8 +338,8 @@ func TestEmitOverwritesACallerSchemaVersion(t *testing.T) {
 		t.Fatalf("expected no error, got %v", err)
 	}
 	storedLines := readEventLogLines(t, fileStore)
-	if len(storedLines) != 1 || decodeEventLine(t, storedLines[0]).SchemaVersion != 1 {
-		t.Errorf("expected one line with schema_version 1, got %v", storedLines)
+	if len(storedLines) != 1 || decodeEventLine(t, storedLines[0]).SchemaVersion != 2 {
+		t.Errorf("expected one line with schema_version 2, got %v", storedLines)
 	}
 }
 

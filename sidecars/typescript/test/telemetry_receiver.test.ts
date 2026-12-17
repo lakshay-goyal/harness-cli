@@ -1,7 +1,9 @@
 import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
-import { Server } from "node:net";
+import { once } from "node:events";
+import { connect, Server } from "node:net";
+import type { Socket } from "node:net";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
@@ -108,6 +110,80 @@ test("the receiver notes that it could not read a helper call", async (t) => {
       assert.equal(receiver.hasUnreadableCalls, expected);
     });
   }
+});
+
+// sendHalfAnExport sends the head of an export and only part of the body it promises, and keeps the connection open.
+async function sendHalfAnExport(environment: Record<string, string>): Promise<Socket> {
+  const address = new URL(environment.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT);
+  const connection = connect({ host: address.hostname, port: Number(address.port) });
+  await once(connection, "connect");
+  connection.write(`POST ${address.pathname} HTTP/1.1\r\nHost: ${address.host}\r\nContent-Length: 1000\r\n\r\n{`);
+  return connection;
+}
+
+// waitUntilReading waits until the receiver has begun to read an export, so a test never closes it too early.
+async function waitUntilReading(receiver: { openExportCount: number }): Promise<void> {
+  for (let attempt = 0; attempt < 250 && receiver.openExportCount === 0; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.ok(receiver.openExportCount > 0, "the receiver did not begin to read");
+}
+
+// D98 (F08): close() does not wait for a half-read export, so it must count as unreadable at once. This also covers an
+// export that stalls halfway: the host has no time limit of its own, so only close() can end it.
+test("closing the receiver notes an export that is still open, also one that stalls", async () => {
+  const receiver = await startReceiver();
+  assert.ok(receiver !== null);
+
+  const connection = await sendHalfAnExport(receiver.environment);
+  await waitUntilReading(receiver);
+  receiver.close();
+  const noted = receiver.hasUnreadableCalls;
+  connection.destroy();
+
+  assert.equal(noted, true);
+});
+
+test("the receiver notes an export that is reset halfway and keeps the same export when it comes again", async () => {
+  const receiver = await startReceiver();
+  assert.ok(receiver !== null);
+
+  const connection = await sendHalfAnExport(receiver.environment);
+  await waitUntilReading(receiver);
+  connection.resetAndDestroy();
+  for (let attempt = 0; attempt < 250 && receiver.openExportCount > 0; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  const notedBeforeClose = receiver.hasUnreadableCalls;
+  assert.equal(await postTelemetry(receiver.environment, telemetryBody([pageRead])), 200);
+  receiver.close();
+
+  assert.equal(notedBeforeClose, true);
+  assert.equal(receiver.helperCalls.length, 1);
+});
+
+// F08: close() between reading an export and keeping its calls must still see it as open.
+test("an export stays open until its helper calls are kept", async () => {
+  const receiver = await startReceiver();
+  assert.ok(receiver !== null);
+  const openCounts: number[] = [];
+  receiver.helperCalls.push = () => openCounts.push(receiver.openExportCount);
+
+  await postTelemetry(receiver.environment, telemetryBody([pageRead]));
+  receiver.close();
+
+  assert.deepEqual(openCounts, [1]);
+});
+
+test("closing the receiver after a finished export notes nothing", async () => {
+  const receiver = await startReceiver();
+  assert.ok(receiver !== null);
+
+  assert.equal(await postTelemetry(receiver.environment, telemetryBody([pageRead])), 200);
+  receiver.close();
+
+  assert.equal(receiver.hasUnreadableCalls, false);
+  assert.equal(receiver.openExportCount, 0);
 });
 
 test("the receiver drops an export that is too large and keeps listening", async () => {

@@ -17,11 +17,13 @@ const coreJudgeSystemPrompt = "You are Forge's judge. You have no tools and no h
 type coreJudgeAdapter struct {
 	core         types.CoreAdapter
 	judgeProfile sharedmodels.AgentProfile
+	sink         types.EventSink
 }
 
-// NewCoreJudgeAdapter returns a judge that asks the agent core in a fresh context with no tools.
-func NewCoreJudgeAdapter(core types.CoreAdapter, judgeProfile sharedmodels.AgentProfile) types.JudgeAdapter {
-	return &coreJudgeAdapter{core: core, judgeProfile: judgeProfile}
+// NewCoreJudgeAdapter returns a judge that asks the agent core in a fresh context with no tools. The events of its
+// runs go to sink, so the log has them and the cost of the judge is counted.
+func NewCoreJudgeAdapter(core types.CoreAdapter, judgeProfile sharedmodels.AgentProfile, sink types.EventSink) types.JudgeAdapter {
+	return &coreJudgeAdapter{core: core, judgeProfile: judgeProfile, sink: sink}
 }
 
 // Judge asks the core for one verdict.
@@ -43,7 +45,7 @@ func (adapter *coreJudgeAdapter) Judge(ctx context.Context, request types.JudgeR
 	defer removeJudgeFolder(folder)
 
 	// 3. Run the core once, with no tools and no resumed session.
-	runResult, err := adapter.core.Run(ctx, adapter.buildRunRequest(request, prompt, folder), discardEventSink{})
+	runResult, err := adapter.core.Run(ctx, adapter.buildRunRequest(request, prompt, folder), adapter.sink)
 	if err != nil {
 		return types.JudgeResult{}, err
 	}
@@ -89,13 +91,5 @@ func guardCoreVerdict(runResult types.AgentRunResult) error {
 	if !eventadapters.IsJSONObject(runResult.StructuredOutputJSON) {
 		return verifyerrors.NewErrJudgeVerdictInvalid(coreJudgeName, "the run gave no structured output that is a JSON object")
 	}
-	return nil
-}
-
-// discardEventSink drops every event: JudgeAdapter.Judge has no sink, so the usage travels in JudgeResult.
-type discardEventSink struct{}
-
-// Emit drops the event.
-func (sink discardEventSink) Emit(event types.Event) error {
 	return nil
 }
