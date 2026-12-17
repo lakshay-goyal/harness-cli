@@ -373,7 +373,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S04-046 | S04 part B step 4 | Set a 3-minute limit for the whole check step; unchecked facts stay unverified and the user is told how many | 13 | TODO | |
 | S04-047 | S04 part B step 4 | Update DecideClaimStatus and its tests | 13 | TODO | |
 | S04-048 | S04 part B step 4 | Facts from unverified sources must never pass as verified | 13 | TODO | |
-| S04-049 | S04 part B step 4 | With S10 read_page, Go copies the quote itself so old-style checking applies only to deep research and old pages | 13 | TODO | |
+| S04-049 | S04 part B step 4 | With S10 read_page, Go copies the quote itself so old-style checking applies only to deep research and old pages | 28 | TODO | |
 | S04-050 | S04 part B step 5 | Emit events directly from each worker through a small serialising sink (one goroutine writes) instead of the buffer | 13 | TODO | |
 | S04-051 | S04 part B step 5 | Add research_progress and judge_call events in the S08 format | 13 | TODO | |
 | S04-052 | S04 part B step 6 | Save answers in ~/.forge/cache/research/<target>-<version>/<question-hash>.json with source, quote and date | 29 | TODO | |
