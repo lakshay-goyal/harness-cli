@@ -460,3 +460,18 @@ func TestFileToolsHideTheStartOfAnEnvValueInForgeRecords(t *testing.T) {
 		})
 	}
 }
+
+// Review N01 (D72): a record shows a connector named like the start of a value, as it is.
+func TestFileToolsKeepAConnectorNameThatLooksLikeTheStartOfAnEnvValue(t *testing.T) {
+	projectDirectory := t.TempDir()
+	writeProjectFiles(t, projectDirectory, map[string]string{".forge/sim/run-1/ledger.jsonl": `{"connector":"github","operation":"create_issue"}` + "\n"})
+	secretService := &fileToolsFakeSecretService{secretValues: []string{"github_pat_abc123XYZ789"}}
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), SecretEnvFileService: secretService, Logger: testutil.DiscardLogger()},
+		types.ToolboxSettings{ProjectDirectory: projectDirectory})
+
+	text, err := callFileTool(t, toolbox.ReadProjectFile, `{"path":".forge/sim/run-1/ledger.jsonl"}`)
+
+	if err != nil || !strings.Contains(text, `"connector":"github"`) {
+		t.Errorf("expected the connector github to stay, got %q (%v)", text, err)
+	}
+}

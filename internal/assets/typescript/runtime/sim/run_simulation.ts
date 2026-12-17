@@ -654,8 +654,9 @@ function addAttemptNotes(failure: FailureDetails | undefined, notes: AttemptNote
   }
   const details: FailureDetails = { ...failure, waitedForApproval: notes.approvalTimedOut, fault };
   if (fault !== undefined && failure.reason !== "unresolved" && !failure.message.includes(fault.message)) {
-    // A step that wrapped the injected error (cause) hides its text; Forge checks that text, so it is added.
-    details.message = `${failure.message} (caused by: ${fault.message})`;
+    // A step that wrapped the injected error (cause) hides its text; Forge checks that text, so it is added in front.
+    // The step's own cut message stays last, so the end of a cut text is still the end of the message.
+    details.message = `${fault.message}; wrapped by: ${failure.message}`;
   }
   if (notes.nodeFailure === undefined) {
     return details;

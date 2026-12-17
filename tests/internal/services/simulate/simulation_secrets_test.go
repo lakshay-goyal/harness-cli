@@ -206,3 +206,27 @@ func TestSimulateHidesTheStartOfASecretValueThatAWorkflowTextWasCutAt(t *testing
 		t.Errorf("expected the start hidden in the error, got %v", err)
 	}
 }
+
+// Review N01 (D72): names are complete text. A step named like the start of a value keeps its name on the screen, in the
+// assertion's NodeID and in the failure the fix loop reads.
+func TestSimulateKeepsAStepNameThatLooksLikeTheStartOfASecretValue(t *testing.T) {
+	fixture := honestFailedFixture(t, func(int) honestFailureCause {
+		return honestFailureCause{step: "read_sheets", code: "http_401", text: "no access"}
+	})
+	fixture.secretService = &simulationFakeSecretService{environment: buildmodels.SecretEnvironment{
+		Variables: []string{"SHEETS_KEY=read_sheets_key_Ab12"}, SecretValues: []string{"read_sheets_key_Ab12"},
+	}}
+
+	run, err := fixture.build().SimulatePhase(context.Background(), simulationDefaultRequest())
+
+	if err == nil || run == nil || !strings.Contains(err.Error(), "step `read_sheets`") {
+		t.Fatalf("expected the step name on screen, got %v", err)
+	}
+	assertion := simulationFindAssertion(t, run, verifymodels.AssertionRunsSucceed)
+	if assertion.NodeID != "read_sheets" {
+		t.Errorf("expected the assertion's NodeID read_sheets, got %q", assertion.NodeID)
+	}
+	if run.Layer.Simulation == nil || len(run.Layer.Simulation.Failures) == 0 || run.Layer.Simulation.Failures[0].NodeID != "read_sheets" {
+		t.Errorf("expected the fix loop to find step read_sheets, got %+v", run.Layer.Simulation)
+	}
+}

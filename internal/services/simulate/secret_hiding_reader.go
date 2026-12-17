@@ -43,12 +43,13 @@ func (reader *secretHidingReader) FindOutputs(runID string) (*verifymodels.Simul
 	return outputs, nil
 }
 
-// hideSecretsInLedgerEntry hides .env values in every text of one recorded write.
+// hideSecretsInLedgerEntry hides .env values in every text of one recorded write. Its names and key are complete, so
+// only whole values go; the payload can have been cut, so starts go too.
 func hideSecretsInLedgerEntry(entry *verifymodels.LedgerEntry, secretTexts []string) {
-	entry.NodeID = build.HideSecrets(entry.NodeID, secretTexts)
-	entry.Connector = build.HideSecrets(entry.Connector, secretTexts)
-	entry.Operation = build.HideSecrets(entry.Operation, secretTexts)
-	entry.IdempotencyKey = build.HideSecrets(entry.IdempotencyKey, secretTexts)
+	entry.NodeID = build.RedactSecretValues(entry.NodeID, secretTexts)
+	entry.Connector = build.RedactSecretValues(entry.Connector, secretTexts)
+	entry.Operation = build.RedactSecretValues(entry.Operation, secretTexts)
+	entry.IdempotencyKey = build.RedactSecretValues(entry.IdempotencyKey, secretTexts)
 	entry.Payload = hideSecretsInRawJSON(entry.Payload, secretTexts)
 }
 
