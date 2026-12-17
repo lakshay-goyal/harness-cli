@@ -87,7 +87,7 @@ func TestTerminalPrompterPausesTheCommandHeartbeat(t *testing.T) {
 
 	readEnd, writeEnd := io.Pipe()
 	defer readEnd.Close()
-	prompter := sharedcommands.NewTerminalPrompterWithContext(ctx, readEnd, output)
+	prompter := sharedcommands.NewTerminalPrompter(ctx, readEnd, output)
 	done := make(chan error, 1)
 	go func() {
 		_, err := prompter.Ask(sharedmodels.Question{ID: "name", Text: "Name?", Kind: sharedmodels.QuestionKindFreeText})

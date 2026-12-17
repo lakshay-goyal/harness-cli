@@ -596,7 +596,7 @@ func addEventLogService(application *App, builtRepositories RepositorySet) error
 		return sharederrors.NewErrBuildingApplication(eventRunIDPart, err)
 	}
 	application.EventRunID = eventRunID
-	eventLogService := shared.NewEventLogServiceWithTexts(builtRepositories.eventRepository,
+	eventLogService := shared.NewEventLogService(builtRepositories.eventRepository,
 		builtRepositories.sessionRepository, application.buildCostRecorder, scannerEventRedactor{scanner: application.SecretScanner},
 		builtRepositories.eventTextRepository, application.Logger, application.CurrentTime)
 	// Every later service writes through the observed log, so the agent's TUI can show their progress (ADR 0009).

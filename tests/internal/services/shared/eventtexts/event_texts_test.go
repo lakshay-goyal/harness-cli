@@ -21,7 +21,7 @@ import (
 
 // Feature 012, slice 2b, row T7 (S08-027, S08-028, S08-075). This package lives on its own because it needs names that
 // do not exist yet:
-//   - shared.NewEventLogServiceWithTexts: NewEventLogService plus a types.EventTextRepository before the logger
+//   - shared.NewEventLogService takes a types.EventTextRepository before the logger
 //   - sharedrepositories.NewEventTextRepository and types.EventTextRepository (SaveEventText)
 //   - shared.MaxFullTextBytes: the largest full text Forge saves
 // The sidecar sends the full text as "full_text" in the data of an assistant_text or tool_result event, next to the
@@ -59,7 +59,7 @@ func (store *recordingStore) WriteFile(relativePath string, data []byte) error {
 
 // newService builds the real event log service with the text repository on the store.
 func newService(fileStore types.FileStore, redactor types.EventRedactor) types.EventLogService {
-	return shared.NewEventLogServiceWithTexts(
+	return shared.NewEventLogService(
 		sharedrepositories.NewEventRepository(fileStore),
 		sharedrepositories.NewSessionRepository(fileStore),
 		&testutil.RecordingBuildCostRecorder{},

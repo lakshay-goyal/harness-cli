@@ -86,7 +86,7 @@ func watchTicks(ctx context.Context, heartbeat types.Heartbeat, ticks <-chan tim
 func StartCommandHeartbeat(ctx context.Context, clock func() time.Time, observer types.ObservedEventLogService, output io.Writer) (context.Context, func()) {
 	heartbeat := shared.NewHeartbeat(clock)
 	heartbeat.Start("working")
-	heartbeatContext := context.WithValue(ctx, commandHeartbeatKey{}, heartbeat)
+	heartbeatContext := WithCommandHeartbeat(ctx, heartbeat)
 	observer.SetListener(func(event types.Event) { heartbeat.NoteEvent(event) })
 	printer := &HeartbeatPrinter{Heartbeat: heartbeat, Output: output}
 	stopWatching := WatchHeartbeat(ctx, heartbeat, nil, printer.Print)
@@ -95,6 +95,12 @@ func StartCommandHeartbeat(ctx context.Context, clock func() time.Time, observer
 		heartbeat.Stop()
 		observer.SetListener(nil)
 	}
+}
+
+// WithCommandHeartbeat returns a context that carries heartbeat, so a TerminalPrompter created on it pauses the
+// heartbeat while it waits for the user.
+func WithCommandHeartbeat(ctx context.Context, heartbeat types.Heartbeat) context.Context {
+	return context.WithValue(ctx, commandHeartbeatKey{}, heartbeat)
 }
 
 // markCommandWaiting pauses or resumes the command heartbeat carried by ctx.

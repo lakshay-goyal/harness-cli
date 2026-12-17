@@ -60,9 +60,9 @@ func (service *eventLogService) prepareLongTextData(event types.Event) (json.Raw
 	}
 	delete(fields, "full_text")
 	delete(fields, "text_hash")
-	delete(fields, "text_too_long")
-	var fullText string
-	if json.Unmarshal(rawFullText, &fullText) != nil {
+	normalizeTextTooLong(fields)
+	var fullText *string
+	if json.Unmarshal(rawFullText, &fullText) != nil || fullText == nil {
 		encodedData, err := json.Marshal(fields)
 		if err != nil {
 			return nil, false
@@ -70,7 +70,7 @@ func (service *eventLogService) prepareLongTextData(event types.Event) (json.Raw
 		return encodedData, true
 	}
 
-	cleanedFullText := service.redactor.RedactText(fullText)
+	cleanedFullText := service.redactor.RedactText(*fullText)
 	cutText, _ := json.Marshal(cutEventText(cleanedFullText))
 	fields["text"] = cutText
 	if len(cleanedFullText) > MaxFullTextBytes {
@@ -91,8 +91,8 @@ func (service *eventLogService) prepareLongTextData(event types.Event) (json.Raw
 	return encodedData, true
 }
 
-// deleteUntrustedTextKeys removes a sidecar-supplied text_hash and malformed full_text/text_too_long fields. The
-// boolean text_too_long: true marker is trusted, because a sidecar sends it when a full text was above the limit.
+// deleteUntrustedTextKeys removes a sidecar-supplied text_hash and malformed full_text fields. The boolean
+// text_too_long: true marker is trusted, because a sidecar sends it when a full text was above the limit.
 func deleteUntrustedTextKeys(fields map[string]json.RawMessage) bool {
 	removed := false
 	for _, key := range []string{"text_hash", "full_text"} {
@@ -101,11 +101,23 @@ func deleteUntrustedTextKeys(fields map[string]json.RawMessage) bool {
 			removed = true
 		}
 	}
-	if rawTooLong, found := fields["text_too_long"]; found && strings.TrimSpace(string(rawTooLong)) != "true" {
-		delete(fields, "text_too_long")
+	if normalizeTextTooLong(fields) {
 		removed = true
 	}
 	return removed
+}
+
+// normalizeTextTooLong keeps text_too_long only when it is the boolean true the protocol names.
+func normalizeTextTooLong(fields map[string]json.RawMessage) bool {
+	rawTooLong, found := fields["text_too_long"]
+	if !found {
+		return false
+	}
+	if strings.TrimSpace(string(rawTooLong)) == "true" {
+		return false
+	}
+	delete(fields, "text_too_long")
+	return true
 }
 
 // eventTextForRedaction returns event data whose sidecar cut text is replaced by the cut of the cleaned full text.
@@ -124,12 +136,10 @@ func eventTextForRedaction(redactor types.EventRedactor, event types.Event) []by
 	}
 	delete(fields, "full_text")
 	delete(fields, "text_hash")
-	if rawTooLong, found := fields["text_too_long"]; found && strings.TrimSpace(string(rawTooLong)) != "true" {
-		delete(fields, "text_too_long")
-	}
-	var fullText string
-	if json.Unmarshal(rawFullText, &fullText) == nil {
-		cutText, _ := json.Marshal(cutEventText(redactor.RedactText(fullText)))
+	normalizeTextTooLong(fields)
+	var fullText *string
+	if json.Unmarshal(rawFullText, &fullText) == nil && fullText != nil {
+		cutText, _ := json.Marshal(cutEventText(redactor.RedactText(*fullText)))
 		fields["text"] = cutText
 	}
 	encoded, err := json.Marshal(fields)
@@ -140,16 +150,17 @@ func eventTextForRedaction(redactor types.EventRedactor, event types.Event) []by
 }
 
 // removeNonSavedText drops thinking text and the raw full_text field from event data before it is stored or shown.
-// It changes nothing when none of those fields is present, so every other event data stays byte for byte.
+// It decodes the JSON first, so an escaped key such as "think\u0069ng" is found, and it returns the original bytes
+// when no decoded key matches, so every other event data stays byte for byte.
 func removeNonSavedText(data []byte) []byte {
-	if !hasAnyTextKey(data) {
-		return data
-	}
 	var decoded any
 	if err := json.Unmarshal(data, &decoded); err != nil {
 		return data
 	}
-	cleaned := removeTextKeys(decoded)
+	cleaned, changed := removeTextKeys(decoded)
+	if !changed {
+		return data
+	}
 	encoded, err := json.Marshal(cleaned)
 	if err != nil {
 		return data
@@ -157,31 +168,36 @@ func removeNonSavedText(data []byte) []byte {
 	return encoded
 }
 
-// hasAnyTextKey reports whether data may hold a thinking or full_text field.
-func hasAnyTextKey(data []byte) bool {
-	text := string(data)
-	return strings.Contains(text, `"thinking"`) || strings.Contains(text, `"thinking_text"`) ||
-		strings.Contains(text, `"reasoning"`) || strings.Contains(text, `"full_text"`)
-}
-
-// removeTextKeys removes every thinking text key and the full_text key from a decoded JSON value.
-func removeTextKeys(value any) any {
+// removeTextKeys removes every thinking text key and the full_text key from a decoded JSON value. The second
+// result says whether a key was removed.
+func removeTextKeys(value any) (any, bool) {
 	switch typed := value.(type) {
 	case map[string]any:
+		changed := false
 		for key, child := range typed {
 			if key == "thinking" || key == "thinking_text" || key == "reasoning" || key == "full_text" {
 				delete(typed, key)
+				changed = true
 				continue
 			}
-			typed[key] = removeTextKeys(child)
+			cleaned, childChanged := removeTextKeys(child)
+			if childChanged {
+				typed[key] = cleaned
+				changed = true
+			}
 		}
-		return typed
+		return typed, changed
 	case []any:
+		changed := false
 		for index, child := range typed {
-			typed[index] = removeTextKeys(child)
+			cleaned, childChanged := removeTextKeys(child)
+			if childChanged {
+				typed[index] = cleaned
+				changed = true
+			}
 		}
-		return typed
+		return typed, changed
 	default:
-		return value
+		return value, false
 	}
 }

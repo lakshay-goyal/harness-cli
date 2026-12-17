@@ -76,7 +76,7 @@ func buildIntakeRequest(command *cobra.Command, goal string, answersPath string,
 // chooseIntakePrompter returns the answer-file prompter for --answers (its errors unchanged), else the terminal prompter.
 func chooseIntakePrompter(command *cobra.Command, request requests.IntakeRequest) (types.Prompter, error) {
 	if !request.AnswersFlagGiven {
-		return sharedcommands.NewTerminalPrompterWithContext(command.Context(), command.InOrStdin(), command.OutOrStdout()), nil
+		return sharedcommands.NewTerminalPrompter(command.Context(), command.InOrStdin(), command.OutOrStdout()), nil
 	}
 	answerFilePrompter, err := prompteradapters.NewAnswerFilePrompter(request.AnswersPath)
 	if err != nil {

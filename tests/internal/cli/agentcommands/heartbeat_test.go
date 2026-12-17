@@ -3,6 +3,7 @@ package agentcommands_test
 import (
 	"bytes"
 	"context"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -12,6 +13,7 @@ import (
 
 	"harness_cli/internal/adapters/eventadapters"
 	agentcommands "harness_cli/internal/cli/agentcommands"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
@@ -200,5 +202,86 @@ func TestPrintModePrintsAHeartbeatAfterFifteenSilentSeconds(t *testing.T) {
 	}
 	if !strings.Contains(output.String(), "done") {
 		t.Errorf("expected the answer in the output, got %q", output.String())
+	}
+}
+
+// R-5: phase_started derives a fresh label from the phase, and phase_finished clears the phase and label.
+func TestStatusLineResetsLabelOnPhaseStartAndClearsOnPhaseFinished(t *testing.T) {
+	clock := newHeartbeatTestClock()
+	model := newHeartbeatScreen(t, clock, &fakeAgentService{})
+	typeText(model, "go")
+	model.Route(types.AgentEventMessage{Event: heartbeatEvent(t, eventadapters.EventTypeProgress, types.ProgressData{Label: "old work", Done: 1, Total: 1})})
+	if !strings.Contains(model.View(), "old work") {
+		t.Fatalf("expected the old progress label, got %q", model.View())
+	}
+
+	model.Route(types.AgentEventMessage{Event: heartbeatEvent(t, eventadapters.EventTypePhaseStarted, types.PhaseStartedData{Phase: "research"})})
+	startedView := model.View()
+	if strings.Contains(startedView, "old work") || !strings.Contains(startedView, "Research") || !strings.Contains(startedView, "research (") {
+		t.Errorf("expected the label reset to the started phase, got %q", startedView)
+	}
+
+	model.Route(types.AgentEventMessage{Event: heartbeatEvent(t, eventadapters.EventTypePhaseFinished, types.PhaseFinishedData{Phase: "research", Result: eventadapters.PhaseResultPassed})})
+	finishedView := model.View()
+	if strings.Contains(finishedView, "Research") || !strings.Contains(finishedView, "Forge") || !strings.Contains(finishedView, "working (0 s)") {
+		t.Errorf("expected the phase and label cleared after the end, got %q", finishedView)
+	}
+}
+
+// waitingPrintAgent asks one terminal question before it finishes.
+type waitingPrintAgent struct {
+	printModeAgent
+}
+
+func (agentService *waitingPrintAgent) RunTurn(_ context.Context, _ *types.Session, _ string, prompter types.Prompter, observer types.Observer) error {
+	_, err := prompter.Ask(sharedmodels.Question{ID: "name", Text: "Your name?", Kind: sharedmodels.QuestionKindFreeText})
+	return err
+}
+
+// R-7: `forge -p` pauses its heartbeat while the terminal prompter waits for an answer.
+func TestPrintModePausesTheHeartbeatWhileThePrompterWaits(t *testing.T) {
+	clock := newHeartbeatTestClock()
+	ticks := make(chan time.Time, 4)
+	events := shared.NewObservedEventLogService(discardEventLog{}, shared.NewPassThroughEventRedactor())
+	agentService := &waitingPrintAgent{}
+	agentService.events = events
+	rootCommand := &cobra.Command{Use: "forge"}
+	agentcommands.AttachSession(rootCommand, types.SessionServices{
+		AgentService: agentService, LoginService: &fakeLoginService{savedKey: "k"}, EventObserver: events,
+		Model: "claude-opus-5-5", ProjectDirectory: "/project", CurrentTime: clock.current, HeartbeatTicks: ticks,
+	})
+	inputRead, inputWrite, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer inputRead.Close()
+	defer inputWrite.Close()
+	output := newNotifyingWriter()
+	rootCommand.SetArgs([]string{"-p", "ask me"})
+	rootCommand.SetIn(inputRead)
+	rootCommand.SetOut(output)
+	rootCommand.SetErr(&bytes.Buffer{})
+	rootCommand.SilenceErrors, rootCommand.SilenceUsage = true, true
+	done := make(chan error, 1)
+	go func() { done <- rootCommand.Execute() }()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for !strings.Contains(output.String(), "Your name?") && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if !strings.Contains(output.String(), "Your name?") {
+		t.Fatalf("expected the question in the output, got %q", output.String())
+	}
+	clock.advance(30 * time.Second)
+	ticks <- clock.current()
+	time.Sleep(50 * time.Millisecond)
+	if strings.Contains(output.String(), shared.HeartbeatPhrase) {
+		t.Fatalf("expected no heartbeat while waiting for the answer, got %q", output.String())
+	}
+	if _, err := inputWrite.Write([]byte("Alice\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatalf("expected -p to finish, got %v", err)
 	}
 }
