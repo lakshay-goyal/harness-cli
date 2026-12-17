@@ -26,7 +26,8 @@ type PythonCheckSettings struct {
 	EnvironmentChecker ProductEnvironmentChecker
 }
 
-// FrameworkVersions is internal/assets/frameworks/versions.json: one entry per framework, plus the mcp package.
+// FrameworkVersions is internal/assets/frameworks/versions.json: one entry per framework, the mcp package and the
+// two helper SDK pins (agent-sdk for the TypeScript helper, agent-sdk-python for the Python helper).
 type FrameworkVersions struct {
 	SchemaVersion int                         `json:"schema_version"`
 	Frameworks    map[string]FrameworkVersion `json:"frameworks"`

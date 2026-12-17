@@ -85,10 +85,48 @@ def test_load_agent_sdk_reports_the_reason_and_is_the_only_sdk_import(monkeypatc
     assert isinstance(load, AgentSdkLoad)
     assert load.agent_sdk is None
     assert "claude_agent_sdk" in load.reason
+    assert load.code == "sdk_not_installed"
     for source_file in sorted(PACKAGE_FOLDER.glob("*.py")):
         if source_file.name == "sdk_loader.py":
             continue
         assert SDK_IMPORT_PATTERN.search(source_file.read_text(encoding="utf-8")) is None, source_file.name
+
+
+def test_load_agent_sdk_reports_sdk_incomplete_when_the_import_breaks(monkeypatch):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def broken_import(name, *args, **kwargs):
+        if name == "claude_agent_sdk":
+            raise ImportError("claude_agent_sdk is incomplete")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", broken_import)
+
+    load = load_agent_sdk()
+
+    assert load.agent_sdk is None
+    assert load.code == "sdk_incomplete"
+
+
+def test_load_agent_sdk_reports_sdk_incomplete_for_a_missing_transitive_dependency(monkeypatch):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def broken_import(name, *args, **kwargs):
+        if name == "claude_agent_sdk":
+            error = ModuleNotFoundError("No module named 'some_transitive_dependency'", name="some_transitive_dependency")
+            raise error
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", broken_import)
+
+    load = load_agent_sdk()
+
+    assert load.agent_sdk is None
+    assert load.code == "sdk_incomplete"
 
 
 # A stub of the claude_agent_sdk classes the bridge reads (same field names as the real SDK), so the bridge is

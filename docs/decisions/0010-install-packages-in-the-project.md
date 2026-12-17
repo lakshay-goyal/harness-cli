@@ -20,7 +20,10 @@ Later parts of the same feature need packages too: the Agent SDK export, and the
   and a lock file: the helper of the agent core and the Agent SDK export. Forge never writes to the system Python or to
   global npm packages, and never uses `sudo`, `--user` or `--break-system-packages`.
 - **One yes.** Nothing is installed or downloaded without a yes of the user, recorded in `.forge/config.json`. The
-  install question is asked once per framework for a folder Forge made, and that yes is reused. Forge writes
+  setup check (S11) uses the same rule for the AI helper: `forge login` offers the repair after the check, runs
+  `npm ci` in the real helper folder of the running copy (the pinned `package-lock.json`) only after a yes, and
+  never runs it in `forge -p`. Without a writable folder or `npm`, it prints the command. The check reports ready
+  only after hello announces `agent.run`. The install question is asked once per framework for a folder Forge made, and that yes is reused. Forge writes
   `.venv/forge-made.txt` into every environment folder it made or may empty; a folder without Forge's own mark (its
   owner mark or its ready mark) is never emptied on an earlier yes: Forge asks again, says the folder is emptied first
   with everything in it, and without a person refuses (`python_environment_not_made_by_forge`, exit 7). Without a
