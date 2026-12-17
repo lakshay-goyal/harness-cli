@@ -119,13 +119,13 @@ func TestN8nDirectBuildWritesFourFilesDirectlyWithNoTypeScriptBuild(t *testing.T
 		t.Errorf("n8n direct build must not run the legacy framework export, got %d calls", fixture.exportService.calls)
 	}
 	for _, path := range []string{
-		"exports/n8n/workflow.json", "exports/n8n/workflow.mock.json", "exports/n8n/forge_workflow.json", "exports/n8n/compile-report.json",
+		"exports/n8n/workflow.json", "exports/n8n/workflow.mock.json", "exports/n8n/forge_workflow.json", "exports/n8n/compile-report.json", "exports/n8n/SETUP.md",
 	} {
 		if exists, _ := fixture.projectStore.FileExists(path); !exists {
 			t.Errorf("expected direct output %s", path)
 		}
 	}
-	for _, legacy := range []string{"n8n/workflow.json", "src/main.ts", "exports/n8n/n8n/workflow.json"} {
+	for _, legacy := range []string{"n8n/workflow.json", "src/main.ts", "exports/n8n/n8n/workflow.json", "SETUP.md"} {
 		if exists, _ := fixture.projectStore.FileExists(legacy); exists {
 			t.Errorf("n8n direct build must not write %s", legacy)
 		}
@@ -138,7 +138,7 @@ func TestN8nDirectBuildWritesFourFilesDirectlyWithNoTypeScriptBuild(t *testing.T
 	if err := json.Unmarshal(labelText, &label); err != nil || label.Framework != "n8n" || label.SpecHash != nodeBodyTestSpecHash {
 		t.Errorf("expected n8n label with spec hash, got %s (%v)", labelText, err)
 	}
-	if result.Export.Framework != "n8n" || !result.Export.Exported || result.Export.Directory != "exports/n8n" || result.Export.Files != 4 || result.Export.Checked || result.Export.TestStatus != "" || result.Export.TestedFolder != "" {
+	if result.Export.Framework != "n8n" || !result.Export.Exported || result.Export.Directory != "exports/n8n" || result.Export.Files != 5 || result.Export.Checked || result.Export.TestStatus != "" || result.Export.TestedFolder != "" {
 		t.Errorf("unexpected n8n export result %+v", result.Export)
 	}
 	if result.TestStatus != "" || result.TestedFolder != "" || !result.GateApproved {

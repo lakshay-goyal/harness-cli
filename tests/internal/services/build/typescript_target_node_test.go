@@ -82,7 +82,7 @@ func TestCompiledProjectLoadsAndPassesItsTestsWithRealNode(t *testing.T) {
 	checkOutput, checkErrors, checkExitCode := typeScriptNodeRun(t, nodeCommand, projectFolder, "src/main.ts", "--check")
 	testOutput, testErrors, testExitCode := typeScriptNodeRun(t, nodeCommand, projectFolder, "--test", "tests/**/*.test.ts")
 
-	expectedCheckLine := `{"ok":true,"nodes":11,"spec_hash":"` + typeScriptTargetTestHash + `"}`
+	expectedCheckLine := `{"ok":true,"nodes":11,"spec_hash":"` + typeScriptTargetTestHash + `","framework":"typescript","framework_available":true}`
 	firstLine, _, _ := strings.Cut(checkOutput, "\n")
 	if checkExitCode != 0 || strings.TrimSuffix(firstLine, "\r") != expectedCheckLine {
 		t.Errorf("expected --check to exit 0 and print %s, got exit %d\nstdout:\n%s\nstderr:\n%s", expectedCheckLine, checkExitCode, checkOutput, checkErrors)

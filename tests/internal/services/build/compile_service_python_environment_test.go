@@ -145,8 +145,8 @@ func TestCompilePythonResultIsNotRunWhenTheEnvironmentIsNotReady(t *testing.T) {
 
 			result, err := compileService.Compile(context.Background(), "crewai", "/project/exports/crewai")
 
-			if err != nil || !result.BuiltNotRun || result.NotRunReason != "pydantic is not installed" {
-				t.Errorf("result = %+v, err = %v; want built, not run with the reason", result, err)
+			if err != nil || !result.BuiltNotRun || result.Checked || result.NotRunReason != "not checked: pydantic is not installed" {
+				t.Errorf("result = %+v, err = %v; want not checked built-not-run with the prefixed reason", result, err)
 			}
 			if len(runner.requests) != 1 || runner.requests[0].Command[0] != "python3" {
 				t.Errorf("ran %v, want only the configured python", runner.requests)

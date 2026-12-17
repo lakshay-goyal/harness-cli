@@ -98,18 +98,33 @@ func parseNodeVersion(versionText string) ([3]int, bool) {
 	return version, true
 }
 
-// EvaluateCompileCheck passes only when node exited 0 and its first stdout line is exactly
-// {"ok":true,"nodes":<n>,"spec_hash":"<hash>"}; later lines are ignored.
-func EvaluateCompileCheck(result types.NodeRunResult, nodeCount int, specHash string) error {
+// EvaluateCompileCheck passes only when node exited 0 and its first stdout line is the check line for this target;
+// the current product prints {"ok":true,"nodes":<n>,"spec_hash":"<hash>","framework":"<name>","framework_available":true},
+// where <name> must be the expected framework, and the older contract {"ok":true,"nodes":<n>,"spec_hash":"<hash>"}
+// stays accepted. Later lines are ignored.
+func EvaluateCompileCheck(result types.NodeRunResult, nodeCount int, specHash string, framework string) error {
 	if result.ExitCode != 0 {
 		return builderrors.NewErrCompileCheckFailed(result.ExitCode, NodeFailureLine(string(result.Stderr)))
 	}
 	firstLine, _, _ := strings.Cut(string(result.Stdout), "\n")
 	firstLine = strings.TrimSuffix(firstLine, "\r")
-	if firstLine == expectedCheckLine(nodeCount, specHash) {
+	if firstLine == expectedCheckLine(nodeCount, specHash) || isExtendedCheckLine(firstLine, nodeCount, specHash, framework) {
 		return nil
 	}
 	return builderrors.NewErrCompileCheckFailed(result.ExitCode, FirstCharactersOfCheckOutput(unexpectedCheckLineStart+firstLine))
+}
+
+// extendedCheckLinePattern matches the current Node check line in its fixed key order with a known framework name.
+var extendedCheckLinePattern = regexp.MustCompile(`^\{"ok":true,"nodes":[0-9]+,"spec_hash":"[0-9a-f]{64}","framework":"(typescript|agent-sdk)","framework_available":true\}$`)
+
+// isExtendedCheckLine reports whether firstLine is the current extended check line for this node count, hash and
+// target framework. A line naming another framework is refused.
+func isExtendedCheckLine(firstLine string, nodeCount int, specHash string, framework string) bool {
+	if !extendedCheckLinePattern.MatchString(firstLine) {
+		return false
+	}
+	expected := `{"ok":true,"nodes":` + strconv.Itoa(nodeCount) + `,"spec_hash":` + shared.JSONText(specHash) + `,"framework":"` + framework + `","framework_available":true}`
+	return firstLine == expected
 }
 
 // pythonCheckLine is the first stdout line of `python3 main.py --check`.
@@ -129,6 +144,7 @@ const pythonCheckOK = "ok"
 const (
 	environmentNotCheckedReason  = "nobody checked its Python environment"
 	pinnedFrameworkNotSeenReason = "main.py --check did not find the pinned framework version"
+	notCheckedReasonPrefix       = "not checked: "
 )
 
 // evaluatePythonCheck accepts exit 0 with a first line that names this framework, node count and spec hash. It returns

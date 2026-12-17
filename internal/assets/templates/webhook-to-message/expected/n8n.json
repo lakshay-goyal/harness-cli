@@ -1,0 +1,28 @@
+{
+  "framework": "n8n",
+  "folder": "exports/n8n",
+  "start_command": "import workflow.json",
+  "entry_file": "workflow.json",
+  "switch_on": "activate",
+  "accounts": [
+    "Gmail",
+    "n8n"
+  ],
+  "steps": [
+    {
+      "id": "start",
+      "kind": "trigger",
+      "block": "trigger.webhook"
+    },
+    {
+      "id": "set_message",
+      "kind": "transform",
+      "block": "fields.set"
+    },
+    {
+      "id": "send_message",
+      "kind": "action",
+      "block": "email.send"
+    }
+  ]
+}

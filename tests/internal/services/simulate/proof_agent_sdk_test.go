@@ -152,11 +152,11 @@ func realAgentSDKNodeModulesOrSkip(t *testing.T) string {
 	t.Helper()
 	modules := strings.TrimSpace(os.Getenv("FORGE_REAL_AGENT_SDK_NODE_MODULES"))
 	if modules == "" {
-		t.Skip("FORGE_REAL_AGENT_SDK_NODE_MODULES is not set; real @anthropic-ai/claude-agent-sdk package is not installed")
+		t.Skip("not checked: FORGE_REAL_AGENT_SDK_NODE_MODULES is not set; real @anthropic-ai/claude-agent-sdk package is not installed")
 	}
 	content, err := os.ReadFile(filepath.Join(modules, "@anthropic-ai", "claude-agent-sdk", "package.json"))
 	if err != nil {
-		t.Skipf("real package is missing in %s: %v", modules, err)
+		t.Skipf("not checked: real package is missing in %s: %v", modules, err)
 	}
 	var manifest struct {
 		Name    string `json:"name"`
@@ -164,10 +164,10 @@ func realAgentSDKNodeModulesOrSkip(t *testing.T) string {
 		Main    string `json:"main"`
 	}
 	if err := json.Unmarshal(content, &manifest); err != nil || manifest.Name != "@anthropic-ai/claude-agent-sdk" || manifest.Main != "sdk.mjs" {
-		t.Skipf("%s holds a scripted stand-in, not the real @anthropic-ai/claude-agent-sdk package", modules)
+		t.Skipf("not checked: %s holds a scripted stand-in, not the real @anthropic-ai/claude-agent-sdk package", modules)
 	}
 	if manifest.Version != "0.3.332" {
-		t.Skipf("%s holds Agent SDK %s, not the pinned 0.3.332", modules, manifest.Version)
+		t.Skipf("not checked: %s holds Agent SDK %s, not the pinned 0.3.332", modules, manifest.Version)
 	}
 	arch := runtime.GOARCH
 	if arch == "amd64" {
@@ -179,7 +179,7 @@ func realAgentSDKNodeModulesOrSkip(t *testing.T) string {
 		binaryName = "claude.exe"
 	}
 	if _, err := os.Stat(filepath.Join(nativeDir, binaryName)); err != nil {
-		t.Skipf("native CLI binary package %s is missing in %s: %v", filepath.Base(nativeDir), modules, err)
+		t.Skipf("not checked: native CLI binary package %s is missing in %s: %v", filepath.Base(nativeDir), modules, err)
 	}
 	return modules
 }

@@ -47,7 +47,7 @@ const exitWaitingApproval = 3;
 async function main(commandArguments: string[]): Promise<number> {
   const mode = commandArguments[0];
   if (mode === "--check") {
-    process.stdout.write(`${JSON.stringify(checkWorkflow(workflow))}\n`);
+    process.stdout.write(`${JSON.stringify(checkWorkflow(workflow, productFramework()))}\n`);
     return exitSucceeded;
   }
   if (mode === "--run-once") {
@@ -170,6 +170,7 @@ async function runProof(commandArguments: string[]): Promise<number> {
   const sampleStubs = proofCase.sample_stubs === true;
   const stubNodes = Array.isArray(proofCase.stub_nodes) ? new Set<string>(proofCase.stub_nodes.map((id: unknown) => String(id))) : undefined;
   const answers = (proofCase.answers ?? {}) as Record<string, any>;
+  const standInServer = typeof proofCase.stand_in_server === "string" ? proofCase.stand_in_server.trim().replace(/\/+$/, "") : "";
   const stateDirectory = mkdtempSync(join(tmpdir(), "forge-proof-"));
   try {
     const framework = productFramework();
@@ -198,8 +199,8 @@ async function runProof(commandArguments: string[]): Promise<number> {
         stateDirectory,
         projectDirectory,
         version: workflow.version,
-        llm: proofLlm(answers.models ?? {}),
-        connectors: proofConnectors(workflow, answers.connectors ?? {}, sampleStubs),
+        llm: proofLlm(answers.models ?? {}, standInServer),
+        connectors: proofConnectors(workflow, answers.connectors ?? {}, sampleStubs, standInServer),
         effectGate: new ProofEffectGate({
           stateDirectory,
           now,
@@ -212,7 +213,7 @@ async function runProof(commandArguments: string[]): Promise<number> {
         seedBase: runId,
         traceFile: join(stateDirectory, "runs", runId, "trace.jsonl"),
         decideApproval: proofApproval(answers),
-        fetchText: proofFetch(answers.feeds ?? {}),
+        fetchText: proofFetch(answers.feeds ?? {}, standInServer),
       });
       if (summary.status !== "succeeded") {
         agentProofHook?.failRun?.();
@@ -339,9 +340,16 @@ function proofApproval(answers: Record<string, any>): (question: { nodeId: strin
   };
 }
 
-// proofFetch answers feed/HTTP reads from the case's fixtures, never from the network.
-function proofFetch(feeds: Record<string, any>) {
+// proofFetch answers feed/HTTP reads from the case's fixtures, or from the local stand-in server when one is set.
+function proofFetch(feeds: Record<string, any>, standInServer = "") {
   return async (url: string): Promise<any> => {
+    if (standInServer !== "") {
+      const response = await fetch(`${standInServer}/feed?url=${encodeURIComponent(url)}`);
+      if (!response.ok) {
+        throw new Error(`stand-in feed server answered ${response.status}`);
+      }
+      return response.json();
+    }
     const response = feeds[url] ?? feeds["*"];
     if (response === undefined) {
       throw new Error(`no proof fixture for ${url}`);
@@ -519,7 +527,7 @@ function fieldSample(schema: any, moment: Date, key: string): unknown {
 }
 
 // proofLlm answers model calls from the case's recorded answers, in call order.
-function proofLlm(models: Record<string, any[]>): LlmClient {
+function proofLlm(models: Record<string, any[]>, standInServer = ""): LlmClient {
   const answers: any[] = [];
   for (const nodeId of Object.keys(models).sort()) {
     const group = models[nodeId];
@@ -529,7 +537,18 @@ function proofLlm(models: Record<string, any[]>): LlmClient {
   }
   let index = 0;
   return {
-    complete: async (): Promise<LlmResponse> => {
+    complete: async (request: LlmRequest): Promise<LlmResponse> => {
+      if (standInServer !== "") {
+        const response = await fetch(`${standInServer}/model`, {
+          method: "POST", headers: { "content-type": "application/json" },
+          body: JSON.stringify({ prompt: request.prompt, model: request.model ?? null, output_schema: request.outputSchema ?? null }),
+        });
+        if (!response.ok) {
+          throw new Error(`stand-in model server answered ${response.status}`);
+        }
+        const returns = await response.json() as Record<string, any>;
+        return { text: String(returns.text ?? ""), json: returns.json ?? null, model: "proof-model", stopReason: "end_turn", inputTokens: 0, outputTokens: 0 };
+      }
       if (answers.length === 0) {
         return { text: "", json: null, model: "proof-model", stopReason: "end_turn", inputTokens: 0, outputTokens: 0 };
       }
@@ -554,7 +573,7 @@ function proofLlm(models: Record<string, any[]>): LlmClient {
 }
 
 // proofConnectors answers connector calls from the case's recorded answers, or sample outputs in stub mode.
-function proofConnectors(sourceWorkflow: typeof workflow, connectorAnswers: Record<string, any[]>, sampleStubs: boolean) {
+function proofConnectors(sourceWorkflow: typeof workflow, connectorAnswers: Record<string, any[]>, sampleStubs: boolean, standInServer = "") {
   const positions = new Map<string, number>();
   const sampleByOperation = new Map<string, unknown>();
   for (const node of Object.values(sourceWorkflow.nodes)) {
@@ -584,7 +603,17 @@ function proofConnectors(sourceWorkflow: typeof workflow, connectorAnswers: Reco
   return {
     get: async (name: string) => ({
       name,
-      call: async (operation: string) => {
+      call: async (operation: string, input?: unknown) => {
+        if (standInServer !== "") {
+          const response = await fetch(`${standInServer}/connector/${encodeURIComponent(name)}/${encodeURIComponent(operation)}`, {
+            method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ input }),
+          });
+          if (!response.ok) {
+            throw new Error(`stand-in connector server answered ${response.status}`);
+          }
+          const body = await response.json() as Record<string, any>;
+          return body.returns ?? body;
+        }
         const answers = findAnswers(name, operation);
         if (answers !== undefined) {
           const answer = take(`${name}.${operation}`, answers);

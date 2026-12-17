@@ -132,7 +132,7 @@ func (target *n8nTarget) Compile(spec *designmodels.WorkflowSpec, intent *intake
 	mockWorkflow := addN8nPinData(workflow, spec, mappedNodes)
 	label := n8nProductLabel{SchemaVersion: currentN8nLabelVersion, Framework: target.Name(), SpecID: spec.ID, SpecHash: specHash}
 	// 6. Write them.
-	if err := writeN8nFiles(out, label, report, workflow, mockWorkflow); err != nil {
+	if err := writeN8nFiles(out, label, report, workflow, mockWorkflow, spec); err != nil {
 		return buildmodels.CompileResult{}, err
 	}
 	// 7. Say what was written.
@@ -804,11 +804,11 @@ type n8nProductLabel struct {
 // writeN8nFiles encodes the files and writes them one by one, the label last: a product that was only half
 // written then carries no new label. A failed write names its path.
 func writeN8nFiles(out types.FileStore, label n8nProductLabel, report buildmodels.N8nCompileReport,
-	workflow buildmodels.N8nWorkflow, mockWorkflow buildmodels.N8nWorkflow) error {
+	workflow buildmodels.N8nWorkflow, mockWorkflow buildmodels.N8nWorkflow, spec *designmodels.WorkflowSpec) error {
 	files := []struct {
 		path  string
 		value any
-	}{{N8nReportPath, report}, {N8nWorkflowPath, workflow}, {N8nMockWorkflowPath, mockWorkflow}, {N8nLabelPath, label}}
+	}{{N8nReportPath, report}, {N8nWorkflowPath, workflow}, {N8nMockWorkflowPath, mockWorkflow}}
 	for _, file := range files {
 		content, err := json.MarshalIndent(file.value, "", "  ")
 		if err != nil {
@@ -818,6 +818,20 @@ func writeN8nFiles(out types.FileStore, label n8nProductLabel, report buildmodel
 			return builderrors.NewErrWritingCompiledProject(file.path, err)
 		}
 	}
+	setupGuide, err := definitions.SetupGuideFor(spec, buildmodels.CompileTargetN8n)
+	if err != nil {
+		return err
+	}
+	if err := out.WriteFile(definitions.SetupGuideFile, []byte(setupGuide)); err != nil {
+		return builderrors.NewErrWritingCompiledProject(definitions.SetupGuideFile, err)
+	}
+	labelContent, err := json.MarshalIndent(label, "", "  ")
+	if err != nil {
+		return builderrors.NewErrWritingCompiledProject(N8nLabelPath, err)
+	}
+	if err := out.WriteFile(N8nLabelPath, append(labelContent, '\n')); err != nil {
+		return builderrors.NewErrWritingCompiledProject(N8nLabelPath, err)
+	}
 	return nil
 }
 
@@ -826,8 +840,8 @@ func buildN8nCompileResult(spec *designmodels.WorkflowSpec, specHash string, out
 	return buildmodels.CompileResult{
 		Target:         buildmodels.CompileTargetN8n,
 		OutDirectory:   outDirectory,
-		Files:          []string{N8nReportPath, N8nLabelPath, N8nWorkflowPath, N8nMockWorkflowPath},
-		TemplatedFiles: 4,
+		Files:          []string{definitions.SetupGuideFile, N8nReportPath, N8nLabelPath, N8nWorkflowPath, N8nMockWorkflowPath},
+		TemplatedFiles: 5,
 		LLMFiles:       0,
 		LLMOwnedFiles:  []string{},
 		KeptFiles:      []string{},
