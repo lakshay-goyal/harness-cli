@@ -164,7 +164,7 @@ func (service *claimRecheckService) logRecheckFailure(err error) error {
 func (service *claimRecheckService) loadRecheckInputs() ([]researchmodels.Claim, *designmodels.WorkflowSpec, error) {
 	claims, err := service.dependencies.ResearchRepository.FindClaims()
 	if err != nil {
-		return nil, nil, researcherrors.NewErrLoadingResearch(researchrepositories.ResearchClaimsFile, err)
+		return nil, nil, researcherrors.NewErrLoadingResearch(researchrepositories.ClaimsLocation(service.dependencies.ResearchRepository), err)
 	}
 	spec, err := service.loadLiveSpec()
 	if err != nil {
@@ -548,7 +548,7 @@ func (service *claimRecheckService) saveRecheckedClaims(claims []researchmodels.
 		updatedClaims[oneResult.position] = oneResult.claimToStore
 	}
 	if err := service.dependencies.ResearchRepository.ReplaceClaims(updatedClaims); err != nil {
-		return researcherrors.NewErrSavingResearch(researchrepositories.ResearchClaimsFile, err)
+		return researcherrors.NewErrSavingResearch(researchrepositories.ClaimsLocation(service.dependencies.ResearchRepository), err)
 	}
 	return nil
 }

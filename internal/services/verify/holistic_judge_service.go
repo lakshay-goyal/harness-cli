@@ -222,7 +222,7 @@ func (service *holisticJudgeService) findHolisticGapList() (*researchmodels.GapL
 	if errors.As(err, &corruptError) || errors.As(err, &versionError) {
 		return nil, err
 	}
-	return nil, service.logHolisticFailure("loading research/gaps.json failed", researcherrors.NewErrLoadingResearch(researchrepositories.ResearchGapsFile, err))
+	return nil, service.logHolisticFailure("loading research/gaps.json failed", researcherrors.NewErrLoadingResearch(researchrepositories.GapsLocation(service.researchRepository), err))
 }
 
 // findHolisticSimulationOutputs reads the simulation through S44's reader (R05, R06, D13).

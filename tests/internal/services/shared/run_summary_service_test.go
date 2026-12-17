@@ -247,3 +247,44 @@ func TestRunSummaryRedactsSecrets(t *testing.T) {
 		t.Fatalf("summary holds the secret: %s", data)
 	}
 }
+
+// M1: a shared run folder holds both the model_call of a judge/helper call and its core run_finished event; the
+// summary counts that usage and cost once, while a separate builder run is still counted.
+func TestRunSummaryDoesNotDoubleCountModelCallAndRunFinishedOfTheSameCall(t *testing.T) {
+	store := storage.NewMemoryFileStore()
+	eventRepository := sharedrepositories.NewEventRepository(store)
+	judgeCost := 0.2
+	judgeUsage := types.Usage{Model: "m", InputTokens: 100, OutputTokens: 50, CacheReadTokens: 7, CacheWriteTokens: 8, CostUSD: judgeCost, CostSource: types.CostSourceOpenRouterCost}
+	builderCost := 0.5
+	events := []types.Event{
+		summaryTestEvent(t, "run-shared", 1, 0, eventadapters.EventTypeRunFinished, types.RunFinishedData{
+			ProfileName: "judge", SessionID: "sess-judge", StopReason: "completed", Usage: judgeUsage, RunCostUSD: &judgeCost,
+		}),
+		summaryTestEvent(t, "run-shared", 2, 1000, eventadapters.EventTypeModelCall, types.ModelCallData{
+			Role: "quote_verifier", Provider: eventadapters.ModelProviderCore, Model: "m", InputTokens: 100, OutputTokens: 50,
+			Result: eventadapters.ModelCallResultOK, CostUSD: &judgeCost, CostSource: types.CostSourceOpenRouterCost,
+		}),
+		summaryTestEvent(t, "run-shared", 3, 2000, eventadapters.EventTypeRunFinished, types.RunFinishedData{
+			ProfileName: "builder", SessionID: "sess-builder", StopReason: "completed",
+			Usage:      types.Usage{Model: "m", InputTokens: 200, OutputTokens: 100, CacheReadTokens: 5, CostUSD: builderCost, CostSource: types.CostSourceOpenRouterCost},
+			RunCostUSD: &builderCost,
+		}),
+	}
+	for _, event := range events {
+		if err := eventRepository.AppendEvent(event); err != nil {
+			t.Fatalf("append event: %v", err)
+		}
+	}
+	service := shared.NewRunSummaryService(types.RunSummaryDependencies{
+		SummaryRepository: sharedrepositories.NewRunSummaryRepository(store),
+		EventRepository:   eventRepository,
+	})
+	summary, err := service.WriteRunSummary("run-shared", nil)
+	if err != nil {
+		t.Fatalf("WriteRunSummary: %v", err)
+	}
+	if summary.Tokens.Input != 300 || summary.Tokens.Output != 150 || summary.Tokens.Cached != 20 ||
+		summary.CostUSD == nil || *summary.CostUSD != 0.7 || summary.CostSource != types.CostSourceOpenRouterCost {
+		t.Fatalf("summary = %+v, want judge call counted once plus builder run", summary)
+	}
+}

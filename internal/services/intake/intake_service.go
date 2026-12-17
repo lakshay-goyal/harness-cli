@@ -183,6 +183,10 @@ func (service *intakeService) finishIntakeRun(ctx context.Context, intent *intak
 	if err := service.saveIntakeDraft(ctx, intent); err != nil {
 		return nil, err
 	}
+	// 13. The accepted criteria now have their rubric files.
+	if err := service.ensureCriterionRubrics(intent); err != nil {
+		return nil, err
+	}
 	// 14. Report what still stops the draft from being signed.
 	return service.finishIntakeDraft(intent, start.recipe, progress)
 }
@@ -1553,11 +1557,8 @@ func (service *intakeService) saveIntakeDraft(ctx context.Context, intent *intak
 	return service.saveIntent(intent)
 }
 
-// saveIntent creates a rubric for every accepted judge criterion, then writes intent.yaml.
+// saveIntent writes intent.yaml and logs a failure.
 func (service *intakeService) saveIntent(intent *intakemodels.IntentContract) error {
-	if err := service.ensureCriterionRubrics(intent); err != nil {
-		return err
-	}
 	if err := service.dependencies.IntentRepository.SaveIntent(intent); err != nil {
 		service.logger.Error("saving intent failed", "error", err)
 		return intakeerrors.NewErrSavingIntent(err)
@@ -1642,6 +1643,9 @@ func (service *intakeService) SignIntent(ctx context.Context, request requests.S
 // place that does these three steps, for a first signing and for a signing again.
 func (service *intakeService) signSaveAndPassGate(intent *intakemodels.IntentContract, signedBy string, contentHash string) error {
 	intent.Signature = &intakemodels.IntentSignature{SignedBy: signedBy, SignedAt: service.currentTime().UTC(), ContentHash: contentHash}
+	if err := service.ensureCriterionRubrics(intent); err != nil {
+		return err
+	}
 	if err := service.saveIntent(intent); err != nil {
 		return err
 	}

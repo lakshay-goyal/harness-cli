@@ -243,6 +243,7 @@ func NewApplication(appConfig types.Config, forgeFileStore types.FileStore, proj
 	}
 	application.EventRunID = eventRunID
 	builtRepositories := NewRepositorySet(forgeFileStore, projectFileStore, eventRunID)
+	builtRepositories.runProofRepository = verifyrepositories.NewRunProofRepository(forgeFileStore, scannerEventRedactor{scanner: application.SecretScanner})
 	if err := addProjectServices(application, builtRepositories); err != nil {
 		return nil, err
 	}

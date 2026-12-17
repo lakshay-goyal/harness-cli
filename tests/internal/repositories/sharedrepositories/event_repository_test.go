@@ -86,6 +86,7 @@ func TestEventRepositoryRejectsACorruptLineWithItsNumber(t *testing.T) {
 		{name: "schema_version 3 on line 1", fileContent: strings.Replace(validEventLine, `"schema_version":1`, `"schema_version":3`, 1) + "\n", expectedLineNumber: 1},
 		{name: "line 1 is not an object", fileContent: `[1]` + "\n", expectedLineNumber: 1},
 		{name: "line 1 has no schema_version (E61)", fileContent: `{"run_id":"run-1","type":"usage","data":{}}` + "\n", expectedLineNumber: 1},
+		{name: "line 1 has a field of the wrong type (n2)", fileContent: `{"at":"2026-11-28T09:00:00Z","run_id":"run-1","type":"usage","data":{},"schema_version":1,"seq":"not-a-number"}` + "\n", expectedLineNumber: 1},
 		{name: "a file of only a newline is a blank line 1 (E59)", fileContent: "\n", expectedLineNumber: 1},
 		{name: "two newlines at the end are a blank line (E59)", fileContent: validEventLine + "\n\n", expectedLineNumber: 2},
 	}
@@ -160,5 +161,43 @@ func TestEventRepositoryReadsLinesLongerThanSixtyFourKilobytes(t *testing.T) {
 	}
 	if len(listedEvents) != 1 || len(listedEvents[0].Data) != longEventDataBytes {
 		t.Errorf("expected one event with %d bytes of data, got %d events", longEventDataBytes, len(listedEvents))
+	}
+}
+
+// indexWriteFailingStore fails every write of runs/index.jsonl.
+type indexWriteFailingStore struct {
+	*storage.MemoryFileStore
+	err error
+}
+
+func (store *indexWriteFailingStore) WriteFile(relativePath string, data []byte) error {
+	if strings.HasSuffix(relativePath, "index.jsonl") {
+		return store.err
+	}
+	return store.MemoryFileStore.WriteFile(relativePath, data)
+}
+
+func (store *indexWriteFailingStore) AppendFile(relativePath string, data []byte) error {
+	if strings.HasSuffix(relativePath, "index.jsonl") {
+		return store.err
+	}
+	return store.MemoryFileStore.AppendFile(relativePath, data)
+}
+
+// m5: a failed run index write is a typed save error, not ignored.
+func TestEventRepositoryAppendReturnsSavingEventWhenIndexWriteFails(t *testing.T) {
+	cause := errors.New("disk full")
+	store := &indexWriteFailingStore{MemoryFileStore: storage.NewMemoryFileStore(), err: cause}
+	repository := sharedrepositories.NewEventRepository(store)
+	event := types.Event{At: time.Date(2026, 11, 28, 9, 0, 0, 0, time.UTC), RunID: "run-1", Type: eventadapters.EventTypeAssistantText, Data: []byte(`{"text":"hi"}`), SchemaVersion: 1}
+
+	err := repository.AppendEvent(event)
+
+	var savingError *sharederrors.ErrSavingEvent
+	if !errors.As(err, &savingError) {
+		t.Fatalf("expected ErrSavingEvent, got %v", err)
+	}
+	if !errors.Is(err, cause) {
+		t.Errorf("expected the cause to be kept, got %v", err)
 	}
 }

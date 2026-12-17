@@ -42,6 +42,34 @@ func NewResearchRepository(fileStore types.FileStore, runID ...string) types.Res
 	return &researchRepository{fileStore: fileStore, runID: firstRunID(runID)}
 }
 
+// RunWorkLocation returns the actual path of a work file in this repository's run folder.
+func (repository *researchRepository) RunWorkLocation(relativePath string) string {
+	return sharedrepositories.RunWorkPath(repository.runID, relativePath)
+}
+
+// ClaimsLocation returns the run path of claims.jsonl for this repository; fakes without a run id keep the default.
+func ClaimsLocation(repository types.ResearchRepository) string {
+	return researchWorkLocation(repository, "research/claims.jsonl", ResearchClaimsFile)
+}
+
+// ReferenceLocation returns the run path of reference.json for this repository.
+func ReferenceLocation(repository types.ResearchRepository) string {
+	return researchWorkLocation(repository, "research/reference.json", ResearchReferenceFile)
+}
+
+// GapsLocation returns the run path of gaps.json for this repository.
+func GapsLocation(repository types.ResearchRepository) string {
+	return researchWorkLocation(repository, "research/gaps.json", ResearchGapsFile)
+}
+
+// researchWorkLocation asks a real repository for its run path; fakes without one get the default path.
+func researchWorkLocation(repository types.ResearchRepository, relativePath string, defaultPath string) string {
+	if locator, ok := repository.(interface{ RunWorkLocation(string) string }); ok {
+		return locator.RunWorkLocation(relativePath)
+	}
+	return defaultPath
+}
+
 // firstRunID returns the first given run id, normalised.
 func firstRunID(runIDs []string) string {
 	if len(runIDs) > 0 {

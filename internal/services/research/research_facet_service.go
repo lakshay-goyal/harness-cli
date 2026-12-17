@@ -284,7 +284,7 @@ func (service *researchFacetService) ResetFacets() error {
 	}
 	// 2. Replace claims.jsonl with an empty file.
 	if err := service.researchRepository.ReplaceClaims([]researchmodels.Claim{}); err != nil {
-		return service.logResearchFailure(researcherrors.NewErrSavingResearch(researchrepositories.ResearchClaimsFile, err))
+		return service.logResearchFailure(researcherrors.NewErrSavingResearch(researchrepositories.ClaimsLocation(service.researchRepository), err))
 	}
 	service.logger.Info("research facets reset")
 	return nil
@@ -1092,13 +1092,13 @@ func (service *researchFacetService) findAllClaims() ([]researchmodels.Claim, er
 	if errors.As(err, &corruptError) || errors.As(err, &versionError) {
 		return nil, err
 	}
-	return nil, researcherrors.NewErrLoadingResearch(researchrepositories.ResearchClaimsFile, err)
+	return nil, researcherrors.NewErrLoadingResearch(researchrepositories.ClaimsLocation(service.researchRepository), err)
 }
 
 // appendClaims appends claims to claims.jsonl with one call, turning a failure into ErrSavingResearch.
 func (service *researchFacetService) appendClaims(claims []researchmodels.Claim) error {
 	if err := service.researchRepository.AppendClaims(claims); err != nil {
-		return researcherrors.NewErrSavingResearch(researchrepositories.ResearchClaimsFile, err)
+		return researcherrors.NewErrSavingResearch(researchrepositories.ClaimsLocation(service.researchRepository), err)
 	}
 	return nil
 }

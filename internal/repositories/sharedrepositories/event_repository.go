@@ -62,8 +62,10 @@ func (repository *eventRepository) AppendEvent(event types.Event) error {
 	if !IsSafeRunID(storageRunID) {
 		return &fs.PathError{Op: "append event", Path: storageRunID, Err: fs.ErrInvalid}
 	}
-	// The index only speeds up discovery; ListRunIDs still finds the log by listing runs/.
-	_ = RegisterRunID(repository.baseFileStore, storageRunID)
+	// The index lets readers see this run in recorded order; ListRunIDs merges it with the folders under runs/.
+	if err := RegisterRunID(repository.baseFileStore, storageRunID); err != nil {
+		return sharederrors.NewErrSavingEvent(err)
+	}
 	eventPath := runEventLogFile(storageRunID)
 	var line bytes.Buffer
 	lineCanStart, err := repository.fileStore.EndsWithLineBreak(eventPath)
