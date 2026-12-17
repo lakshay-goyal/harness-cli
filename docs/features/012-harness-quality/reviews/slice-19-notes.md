@@ -42,10 +42,13 @@
   instead of URL fragments, and the failure-log dataTable is replaced by its Code stand-in in the container.
   `FindEmptySettings` reports empty lists; condition list values are encoded as JSON strings; non-email approval
   channels are refused; the n8n build export line says the import check has not run (no contradictory `tested`).
-- S02-037: shared block cases are checked by the n8n writer test: the optional container check runs the product
-  test copy, not each shared `cases.json` case, and its report says `SharedBlockCases: not checked: ...` with that
-  reason. S02-107: real n8n import/run commands with the pinned image were not verified here because
-  `n8nio/n8n:2.50.14` is not available locally; the real container tests skip with `not checked: ...`.
+- S02-037: the n8n writer test checks every shared block case, and the optional container check executes each
+  positive shared `cases.json` case once in the pinned `--network none` container, reporting
+  `SharedBlockCases: passed: <count> ...`, `failed: <reason>` or `not checked: <reason>`; shared-case test copies
+  replace `httpRequest` with an offline Code stand-in (`forge_offline_http`) while normal product test copies keep
+  the real `httpRequest`. S02-107: real n8n import/run commands with the pinned image were not verified here
+  because `n8nio/n8n:2.50.14` is not available locally; the real container tests skip with `not checked: ...` and
+  the `--network none` container runner contract is covered with a fake docker process runner.
 - Skipped/not checked: `TestN8nPinnedContainerImportCheck` uses the real pinned image `n8nio/n8n:2.50.14`; on this
   machine it skipped with `not checked: the pinned n8n image n8nio/n8n:2.50.14 is not available locally` (docker is
   installed, the image is not). No real email or network was used.
@@ -77,3 +80,10 @@
   validates workflow.mock.json as well as workflow.json. (R10) execute output parser accepts multi-line JSON and log
   lines; real n8n output format remains unverified (S02-107). (R11) app reads pinned n8n image version from
   versions.json and fails startup loudly if missing. (R12) list.limit uses converted settings consistently.
+
+- Re-validation fixes (slice 19): shared-case test copies replace `httpRequest` with an offline Code stand-in
+  (`forge_offline_http`) for the `--network none` container while normal product test copies keep the real
+  `httpRequest`; a failed shared block case is never discarded when a later shared case's container call errors or
+  turns unavailable (the earlier failures return `ErrN8nImportFailed` first); the simulate note for passed levels
+  with shared block cases not checked reports the `SharedBlockCases` reason instead of "did not pass"; the
+  list.limit writer test asserts `keep == "lastItems"` for the shared `from_end` case and `"firstItems"` otherwise.
