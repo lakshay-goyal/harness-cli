@@ -94,7 +94,15 @@ func (service *FakeLoginService) SavedFramework() string {
 	return intakemodels.FrameworkTypeScript
 }
 
+// FixedFramework says no framework is fixed yet, like a project before its first login.
+func (service *FakeLoginService) FixedFramework() (string, bool) {
+	return "", false
+}
+
 // SavedOpenRouterAPIKey returns the fake's key or its error.
 func (service *FakeLoginService) SavedOpenRouterAPIKey() (string, error) {
 	return service.APIKey, service.Err
 }
+
+// FrameworkSettledAtSigning is false: this fake has no contract.
+func (service *FakeLoginService) FrameworkSettledAtSigning() bool { return false }

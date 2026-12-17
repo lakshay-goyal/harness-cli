@@ -26,7 +26,7 @@ func TestWorkflowSpecSchemaMatchesTheModel(t *testing.T) {
 	}
 	definitions := objectAt(t, schemaDocument, "$defs")
 	assertPropertyNames(t, "top level", schemaDocument, []string{
-		"version", "id", "intent", "trigger", "schemas", "secrets", "nodes", "edges", "on_error",
+		"version", "id", "intent", "target", "trigger", "schemas", "secrets", "nodes", "edges", "on_error",
 	})
 	nodeDefinition := objectAt(t, definitions, "node")
 	assertPropertyNames(t, "node", nodeDefinition, []string{

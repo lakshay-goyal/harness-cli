@@ -168,6 +168,7 @@ func (service *simulationService) runSimulation(ctx context.Context, request req
 	harnessResult, runError := harness.result, harness.runError
 	// 7. Judge what the harness did and wrote: layer status, assertions and timeline.
 	run := service.newSimulationRun(request, runID, window, faultPlanPath)
+	run.Target = intent.Target
 	assertionInputs := simulationAssertionInputs{spec: spec, intent: intent, window: window, notifyConnector: findNotifyConnector(spec, intent), secretValues: harness.secretValues, explicitWindow: request.ExplicitWindow, plannedFires: expectedPlannedFires(spec.Trigger, window)}
 	service.judgeHarnessRun(run, harnessResult, runError, assertionInputs)
 	// 8. Save the run (result.json, then latest.json) and log how it went.
@@ -617,7 +618,7 @@ func describeSummaryProblem(summary verifymodels.SimulationSummary, exitCode int
 func buildSimulationProblemLayer(run *verifymodels.SimulationRun, status sharedmodels.CheckStatus, note string) verifymodels.LayerResult {
 	return verifymodels.LayerResult{
 		Status:     status,
-		Simulation: &verifymodels.SimulationResult{RunID: run.RunID, Window: run.Window},
+		Simulation: &verifymodels.SimulationResult{RunID: run.RunID, Window: run.Window, Target: run.Target},
 		Notes:      []string{simulationSettingsNote(run), note},
 	}
 }
@@ -643,7 +644,7 @@ func buildAssertionLayer(run *verifymodels.SimulationRun, outputs *verifymodels.
 	return verifymodels.LayerResult{
 		Status: shared.CombineCheckStatuses(statuses),
 		Simulation: &verifymodels.SimulationResult{
-			RunID: run.RunID, Window: run.Window, Failures: failures,
+			RunID: run.RunID, Window: run.Window, Target: run.Target, Failures: failures,
 			Ledger: buildSimulationMetrics(outputs, inputs.notifyConnector, inputs.window),
 		},
 		Criteria: criteria,
