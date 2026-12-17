@@ -94,26 +94,30 @@ func (service *eventLogService) Emit(event types.Event) error {
 	if event.Type != eventadapters.EventTypeRunFinished {
 		return nil
 	}
+	return service.recordFinishedRun(event.RunID, finishedRun)
+}
 
+// recordFinishedRun saves the session record of a finished run and adds the run's new cost to the build cost.
+func (service *eventLogService) recordFinishedRun(runID string, finishedRun types.RunFinishedData) error {
 	if finishedRun.Usage.OverBudgetTokens > 0 {
-		service.logger.Warn("a finished run used more tokens than its budget", "run_id", event.RunID, "over_budget_tokens", finishedRun.Usage.OverBudgetTokens)
+		service.logger.Warn("a finished run used more tokens than its budget", "run_id", runID, "over_budget_tokens", finishedRun.Usage.OverBudgetTokens)
 	}
 
-	// 5. Load the session's own record and the record of the session it resumed (if any).
+	// 1. Load the session's own record and the record of the session it resumed (if any).
 	ownRecord, resumedRecord, err := service.findFinishedRunRecords(finishedRun)
 	if err != nil {
 		return err
 	}
 
-	// 6. Work out the new cost before the record is overwritten, then save the record.
+	// 2. Work out the new cost before the record is overwritten, then save the record.
 	costIncrement := computeCostIncrement(finishedRun.Usage, resumedRecord)
-	sessionRecord := service.updatedSessionRecord(ownRecord, resumedRecord, event.RunID, finishedRun)
+	sessionRecord := service.updatedSessionRecord(ownRecord, resumedRecord, runID, finishedRun)
 	if err := service.sessionRepository.SaveSession(sessionRecord); err != nil {
 		service.logger.Error("saving a session record failed", "session_id", finishedRun.SessionID, "error", err)
 		return sharederrors.NewErrSavingSession(finishedRun.SessionID, err)
 	}
 
-	// 7. Add the run's new cost to the build cost (an estimate, never billing data), or its tokens when it has no price.
+	// 3. Add the run's new cost to the build cost (an estimate, never billing data), or its tokens when it has no price.
 	if finishedRun.Usage.CostSource == types.CostSourceUnknown {
 		return service.addUnknownCostTokens(UnknownCostTokensOf(finishedRun.Usage))
 	}
