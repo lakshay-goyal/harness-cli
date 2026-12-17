@@ -23,6 +23,7 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -277,6 +278,8 @@ func (service *frameworkExportService) runPortOnce(ctx context.Context, run *por
 	runResult, runError := service.coreAdapter.Run(ctx, service.portRequest(run, runID, prompt, node), service.eventSink)
 	export.BuilderRuns++
 	export.CostUSD += runResult.Usage.CostUSD
+	export.UnknownCostTokens += shared.UnknownCostTokensOf(runResult.Usage)
+	export.CostQuality = shared.MergeCostQuality(export.CostQuality, shared.CostQualityOf(runResult.Usage))
 	if err := guardBuilderRunFinished(ctx, node.ID, runResult, runError); err != nil {
 		service.logger.Error("the port run stopped", "node_id", node.ID, "run_id", runID, "stop_reason", runResult.StopReason, "error", err)
 		return buildmodels.PythonBodyOutput{}, "", err

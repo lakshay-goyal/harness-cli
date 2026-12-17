@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // CurrentUpdateRecordSchemaVersion is the format of updates/current/update.json.
@@ -87,37 +88,39 @@ type ShadowComparison struct {
 
 // UpdateRecord is updates/current/update.json (and updates/history/<id>.json when finished).
 type UpdateRecord struct {
-	SchemaVersion          int                        `json:"schema_version"`
-	UpdateID               string                     `json:"update_id"`
-	Status                 string                     `json:"status"`
-	Mode                   string                     `json:"mode"` // change | reinstall
-	Change                 string                     `json:"change"`
-	Trigger                UpdateTrigger              `json:"trigger"`
-	ChangedClaims          []string                   `json:"changed_claims,omitempty"`
-	LiveVersion            string                     `json:"live_version"`
-	LiveSpecHash           string                     `json:"live_spec_hash"`
-	DeployTarget           string                     `json:"deploy_target"`
-	LiveFramework          string                     `json:"live_framework,omitempty"`   // of deployment.json when the update started; a restore deploys it again
-	LivePythonPath         string                     `json:"live_python_path,omitempty"` // the same for the python of a Python product
-	CandidateSpecHash      string                     `json:"candidate_spec_hash,omitempty"`
-	CandidateVersion       string                     `json:"candidate_version,omitempty"`
-	Plan                   *designmodels.ReverifyPlan `json:"plan,omitempty"` // S52, after the forge.lock and regression nodes are added
-	ScopedNodeIDs          []string                   `json:"scoped_node_ids,omitempty"`
-	ReportPath             string                     `json:"report_path,omitempty"` // candidate FORGE_DIR-relative report path
-	RegressionsRun         int                        `json:"regressions_run"`
-	RegressionsPassed      int                        `json:"regressions_passed"`
-	FailedRegressionRunIDs []string                   `json:"failed_regression_run_ids,omitempty"`
-	Shadow                 *ShadowComparison          `json:"shadow,omitempty"`
-	CanaryRunsRequired     int                        `json:"canary_runs_required,omitempty"`
-	ArchitectCostUSD       float64                    `json:"architect_cost_usd"`
-	Baseline               UpdateWorkspace            `json:"baseline"`
-	Candidate              UpdateWorkspace            `json:"candidate"`
-	Cause                  string                     `json:"cause,omitempty"`
-	Reasons                []string                   `json:"reasons,omitempty"`
-	ErrorCode              string                     `json:"error_code,omitempty"`
-	StartedAt              time.Time                  `json:"started_at"`
-	UpdatedAt              time.Time                  `json:"updated_at"`
-	FinishedAt             *time.Time                 `json:"finished_at,omitempty"`
+	SchemaVersion              int                        `json:"schema_version"`
+	UpdateID                   string                     `json:"update_id"`
+	Status                     string                     `json:"status"`
+	Mode                       string                     `json:"mode"` // change | reinstall
+	Change                     string                     `json:"change"`
+	Trigger                    UpdateTrigger              `json:"trigger"`
+	ChangedClaims              []string                   `json:"changed_claims,omitempty"`
+	LiveVersion                string                     `json:"live_version"`
+	LiveSpecHash               string                     `json:"live_spec_hash"`
+	DeployTarget               string                     `json:"deploy_target"`
+	LiveFramework              string                     `json:"live_framework,omitempty"`   // of deployment.json when the update started; a restore deploys it again
+	LivePythonPath             string                     `json:"live_python_path,omitempty"` // the same for the python of a Python product
+	CandidateSpecHash          string                     `json:"candidate_spec_hash,omitempty"`
+	CandidateVersion           string                     `json:"candidate_version,omitempty"`
+	Plan                       *designmodels.ReverifyPlan `json:"plan,omitempty"` // S52, after the forge.lock and regression nodes are added
+	ScopedNodeIDs              []string                   `json:"scoped_node_ids,omitempty"`
+	ReportPath                 string                     `json:"report_path,omitempty"` // candidate FORGE_DIR-relative report path
+	RegressionsRun             int                        `json:"regressions_run"`
+	RegressionsPassed          int                        `json:"regressions_passed"`
+	FailedRegressionRunIDs     []string                   `json:"failed_regression_run_ids,omitempty"`
+	Shadow                     *ShadowComparison          `json:"shadow,omitempty"`
+	CanaryRunsRequired         int                        `json:"canary_runs_required,omitempty"`
+	ArchitectCostUSD           float64                    `json:"architect_cost_usd"`
+	ArchitectUnknownCostTokens int                        `json:"architect_unknown_cost_tokens,omitempty"` // tokens without a known price
+	sharedmodels.CostQuality                              // of ArchitectCostUSD
+	Baseline                   UpdateWorkspace            `json:"baseline"`
+	Candidate                  UpdateWorkspace            `json:"candidate"`
+	Cause                      string                     `json:"cause,omitempty"`
+	Reasons                    []string                   `json:"reasons,omitempty"`
+	ErrorCode                  string                     `json:"error_code,omitempty"`
+	StartedAt                  time.Time                  `json:"started_at"`
+	UpdatedAt                  time.Time                  `json:"updated_at"`
+	FinishedAt                 *time.Time                 `json:"finished_at,omitempty"`
 }
 
 // UpdateResult is what UpdateService returns to the command (never saved).

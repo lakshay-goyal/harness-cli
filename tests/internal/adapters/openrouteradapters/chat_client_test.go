@@ -170,3 +170,27 @@ func TestStreamChatNeverSendsTheKeyOverPlainHTTPToAnotherComputer(t *testing.T) 
 		t.Fatalf("StreamChat() error = %v, key read = %v; want a refusal before the key is read", err, keyRead)
 	}
 }
+
+// 012 slice 1, T6: a usage without a cost has an unknown price, and a reported cost of 0 is really free.
+func TestStreamChatKeepsAMissingCostApartFromAFreeCall(t *testing.T) {
+	testCases := []struct {
+		name            string
+		usageJSON       string
+		expectedUnknown int
+	}{
+		{name: "no cost", usageJSON: `{"prompt_tokens":12,"completion_tokens":3}`, expectedUnknown: 15},
+		{name: "a free model", usageJSON: `{"prompt_tokens":12,"completion_tokens":3,"cost":0}`, expectedUnknown: 0},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			client := startStreamingServer(t, &streamingServer{events: []string{
+				`data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}],"usage":` + testCase.usageJSON + `}`, "data: [DONE]"}})
+
+			response, err := client.StreamChat(context.Background(), types.ChatRequest{Model: "m"}, func(types.ChatDelta) {})
+
+			if err != nil || response.Usage.UnknownCostTokens != testCase.expectedUnknown || response.Usage.CostUSD != 0 {
+				t.Errorf("expected %d tokens without a price, got %+v (%v)", testCase.expectedUnknown, response.Usage, err)
+			}
+		})
+	}
+}

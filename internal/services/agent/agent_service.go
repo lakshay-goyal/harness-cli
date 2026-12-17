@@ -92,16 +92,41 @@ func (service *AgentServiceImpl) RunTurn(ctx context.Context, session *types.Ses
 	session.TurnCount++
 	session.Messages = append(session.Messages, types.ChatMessage{Role: openrouteradapters.ChatRoleUser, Content: userPrompt})
 
-	// 3. Run the agent loop until it answers.
+	// 3. The first turn of a session downloads the model price list when it is old.
+	if session.TurnCount == 1 {
+		service.refreshOldModelPrices(ctx)
+	}
+
+	// 4. Run the agent loop until it answers.
 	record := &types.TurnRecord{}
 	err := service.runAgentLoop(ctx, session, prompter, observer, record)
 
-	// 4. Save the turn as an episode: the prompt, the tools used and how it ended.
+	// 5. Save the turn as an episode: the prompt, the tools used and how it ended.
 	service.dependencies.Memory.RecordEpisode(agentmodels.Episode{
 		SessionID: session.ID, Kind: agentmodels.EpisodeKindTurn, Prompt: userPrompt,
 		ToolsUsed: record.ToolsUsed, Outcome: turnOutcome(record.FinalAnswer, err),
 	})
 	return err
+}
+
+// refreshOldModelPrices downloads the model price list when it is older than a week. A failure is only a warning: the
+// old list stays in use.
+func (service *AgentServiceImpl) refreshOldModelPrices(ctx context.Context) {
+	if service.dependencies.ModelPrices == nil {
+		return
+	}
+	if err := service.dependencies.ModelPrices.RefreshModelPricesIfStale(ctx); err != nil {
+		service.dependencies.Logger.Warn("refreshing the model price list failed; the old list stays in use", "error", err)
+	}
+}
+
+// addCallToSessionUsage adds one model call to the session's totals.
+func addCallToSessionUsage(session *types.Session, callUsage types.ChatUsage) {
+	session.Usage.PromptTokens += callUsage.PromptTokens
+	session.Usage.CompletionTokens += callUsage.CompletionTokens
+	session.Usage.CostUSD += callUsage.CostUSD
+	session.Usage.UnknownCostTokens += callUsage.UnknownCostTokens
+	session.Usage.HasUnknownCost = session.Usage.HasUnknownCost || callUsage.CostIsUnknown
 }
 
 // configuredPrompter wraps the prompter so every stage question and answer is recorded in .forge/config.json.
@@ -175,9 +200,7 @@ func (service *AgentServiceImpl) callModel(ctx context.Context, session *types.S
 	if err != nil {
 		return types.ChatResponse{}, service.modelCallError(ctx, session.Model, err)
 	}
-	session.Usage.PromptTokens += response.Usage.PromptTokens
-	session.Usage.CompletionTokens += response.Usage.CompletionTokens
-	session.Usage.CostUSD += response.Usage.CostUSD
+	addCallToSessionUsage(session, response.Usage)
 	session.LastPromptTokens = response.Usage.PromptTokens
 	observer.ModelCallFinished(session)
 	return response, nil

@@ -44,7 +44,8 @@ func runForgeBinary(t *testing.T, workingDirectory string, arguments ...string) 
 
 	command := exec.CommandContext(t.Context(), forgeBinaryPath, arguments...)
 	command.Dir = workingDirectory
-	command.Env = withInternalCommands(append(os.Environ(), "FORGE_DIR="+filepath.Join(workingDirectory, ".forge")))
+	environment := append(os.Environ(), "FORGE_DIR="+filepath.Join(workingDirectory, ".forge"))
+	command.Env = withInternalCommands(append(environment, offlinePriceEnvironment(workingDirectory)...))
 
 	var standardOutput, errorOutput bytes.Buffer
 	command.Stdout = &standardOutput

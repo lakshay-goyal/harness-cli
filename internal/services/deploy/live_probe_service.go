@@ -166,10 +166,12 @@ func (service *liveProbeService) probeRunRequest(runID string, plan liveProbePla
 	}
 }
 
-// redactProbeResult hides the filled .env values in what node printed, before the report is read and saved.
+// redactProbeResult hides the filled .env values in what node printed, before the report is read and saved. Stdout is
+// the report: one complete JSON line that is parsed next, so only whole values go (a connector named "github" must stay
+// whole beside the value "github_pat_…"). Stderr is free text that may be cut, so starts are hidden too.
 func redactProbeResult(result types.NodeRunResult, secretValues []string) types.NodeRunResult {
 	result.Stdout = []byte(build.RedactSecretValues(string(result.Stdout), secretValues))
-	result.Stderr = []byte(build.RedactSecretValues(string(result.Stderr), secretValues))
+	result.Stderr = []byte(build.HideSecrets(string(result.Stderr), secretValues))
 	return result
 }
 

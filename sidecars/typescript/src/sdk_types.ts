@@ -37,6 +37,8 @@ export type SdkResultMessage = SdkMessage & {
   structured_output?: unknown;
   total_cost_usd?: unknown;
   usage?: SdkTokenUsage;
+  // modelUsage maps a model id to its totals over the whole session.
+  modelUsage?: unknown;
 };
 
 // PreToolUseHookInput is what the SDK passes to a PreToolUse hook.
@@ -79,6 +81,7 @@ export type QueryOptions = {
   permissionMode: "default";
   settingSources: string[];
   persistSession: boolean;
+  includePartialMessages: boolean;
   hooks: { PreToolUse: { hooks: PreToolUseHook[]; timeout: number; onFailure: "block" }[] };
   canUseTool: CanUseTool;
   stderr: (data: string) => void;

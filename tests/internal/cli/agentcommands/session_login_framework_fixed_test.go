@@ -90,3 +90,32 @@ func TestLaterLoginBoxDoesNotAskTheFrameworkAndPrintsTheMessage(t *testing.T) {
 		}
 	}
 }
+
+// FrameworkSettledAtSigning is false: this fake has no contract.
+func (service *fakeLoginService) FrameworkSettledAtSigning() bool { return false }
+
+// FrameworkSettledAtSigning is false: this fake has no contract.
+func (service *fixedFrameworkLoginService) FrameworkSettledAtSigning() bool { return false }
+
+// settledAtSigningLoginService is a login service whose contract settles the framework at signing.
+type settledAtSigningLoginService struct{ fakeLoginService }
+
+func (service *settledAtSigningLoginService) FrameworkSettledAtSigning() bool { return true }
+
+// F2, D89: when the contract settles the framework, /login asks no framework and saves none.
+func TestLoginBoxDoesNotAskTheFrameworkWhenTheContractSettlesIt(t *testing.T) {
+	loginService := &settledAtSigningLoginService{}
+	model, _ := newTestScreenForFixedLogin(loginService)
+
+	typeText(model, "/login")
+	typeText(model, "sk-or-v1-0123456789abcdef")
+	command := model.Route(tea.KeyMsg{Type: tea.KeyEnter})
+	if command == nil {
+		t.Fatal("Enter on the model step did not save the login: the framework box was opened")
+	}
+	model.Route(command())
+
+	if len(loginService.loginFrameworks) != 1 || loginService.loginFrameworks[0] != "" {
+		t.Errorf("login frameworks = %v, want one login with no framework", loginService.loginFrameworks)
+	}
+}

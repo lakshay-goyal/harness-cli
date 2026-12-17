@@ -135,9 +135,15 @@ func (phase *buildServiceFakePhaseService) BlockPhase(projectPhase sharedmodels.
 }
 
 // AddBuildCost records the cost; the build service must never call it (D07).
-func (phase *buildServiceFakePhaseService) AddBuildCost(costUSD float64) error {
+func (phase *buildServiceFakePhaseService) AddBuildCost(costUSD float64, isEstimate bool) error {
 	phase.callLog.add("AddBuildCost")
 	phase.addedBuildCosts = append(phase.addedBuildCosts, costUSD)
+	return nil
+}
+
+// AddUnknownCostTokens is the same for tokens without a known price.
+func (phase *buildServiceFakePhaseService) AddUnknownCostTokens(tokens int) error {
+	phase.callLog.add("AddUnknownCostTokens")
 	return nil
 }
 
@@ -327,6 +333,7 @@ type buildServiceCoreAnswer struct {
 	stopReason       string
 	err              error
 	costUSD          float64
+	costSource       string
 	cancelFirst      bool // cancel the build context before answering
 }
 
@@ -337,6 +344,7 @@ type buildServiceFakeCoreAdapter struct {
 	callLog        *buildServiceCallLog
 	answersByNode  map[string][]buildServiceCoreAnswer
 	defaultCosts   map[string]float64
+	costSource     string // the cost source of every default answer; "" is a usage without a source
 	kindsByNode    map[string]string
 	cancel         context.CancelFunc
 	requests       []types.AgentRunRequest
@@ -361,7 +369,7 @@ func (core *buildServiceFakeCoreAdapter) Run(ctx context.Context, request types.
 	result := types.AgentRunResult{
 		SessionID:            "session-" + nodeID,
 		StructuredOutputJSON: answer.structuredOutput,
-		Usage:                types.Usage{Model: "claude-opus-5-5", CostUSD: answer.costUSD},
+		Usage:                types.Usage{Model: "claude-opus-5-5", CostUSD: answer.costUSD, CostSource: answer.costSource},
 		StopReason:           answer.stopReason,
 		NumTurns:             3,
 	}
@@ -379,6 +387,7 @@ func (core *buildServiceFakeCoreAdapter) nextAnswer(nodeID string) buildServiceC
 		structuredOutput: buildServiceValidAnswer(core.t, nodeID, core.kindsByNode[nodeID]),
 		stopReason:       coreadapters.StopReasonCompleted,
 		costUSD:          core.defaultCosts[nodeID],
+		costSource:       core.costSource,
 	}
 }
 

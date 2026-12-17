@@ -71,7 +71,7 @@ func (finder *frameworkFinder) readContract(finding *types.FrameworkFinding) {
 		return
 	}
 	finding.Signed = strings.ToLower(strings.TrimSpace(rawFrameworkOf(intent)))
-	finding.SignatureFits = contractSignatureFits(finder.intentService, intent)
+	finding.SignatureFits, _ = contractSignatureFits(finder.intentService, intent) // a hash error means: does not fit
 }
 
 // findOldCopy returns the first old copy: preferences, answers, then credentials.json.
@@ -90,11 +90,11 @@ func (finder *frameworkFinder) findOldCopy(config *sharedmodels.ProjectConfig) s
 }
 
 // contractSignatureFits reports whether the contract is signed and its content is still what was signed. A contract
-// from before the target existed has the same hash as on the day it was signed.
-func contractSignatureFits(intentService types.IntentService, intent *intakemodels.IntentContract) bool {
+// from before the target existed has the same hash as on the day it was signed. The one function that says it.
+func contractSignatureFits(intentService types.IntentService, intent *intakemodels.IntentContract) (bool, error) {
 	if intent.Signature == nil {
-		return false
+		return false, nil
 	}
 	contentHash, err := intentService.IntentHash(intentWithoutSignature(intent))
-	return err == nil && contentHash == intent.Signature.ContentHash
+	return err == nil && contentHash == intent.Signature.ContentHash, err
 }

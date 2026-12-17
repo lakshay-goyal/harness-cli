@@ -14,6 +14,7 @@ import (
 	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/agenterrors"
+	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/testutil"
 )
 
@@ -351,5 +352,126 @@ func TestGrepProjectStopsAfterTheFileCapAndSaysSo(t *testing.T) {
 	}
 	if !strings.Contains(output, "no matches") || !strings.Contains(output, "only the first 3 files were searched") {
 		t.Errorf("grep_project output = %q, want no matches plus the file cap note", output)
+	}
+}
+
+// fileToolsFakeSecretService returns fixed .env values or an error.
+type fileToolsFakeSecretService struct {
+	types.SecretEnvFileService
+	secretValues []string
+	err          error
+}
+
+// SecretEnvironment returns the fixed values or error.
+func (service *fileToolsFakeSecretService) SecretEnvironment() (buildmodels.SecretEnvironment, error) {
+	return buildmodels.SecretEnvironment{SecretValues: service.secretValues}, service.err
+}
+
+// newForgeRecordToolbox is a toolbox over a project whose simulation ledger holds .env values.
+func newForgeRecordToolbox(t *testing.T, secretService types.SecretEnvFileService) *agent.Toolbox {
+	t.Helper()
+	projectDirectory := t.TempDir()
+	writeProjectFiles(t, projectDirectory, map[string]string{
+		".forge/sim/run-1/ledger.jsonl": `{"payload":"hunter22 posted quote\"d"}` + "\n",
+		"src/mode.ts":                   "export const mode = 'hunter22';\n",
+	})
+	return agent.NewToolbox(types.ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), SecretEnvFileService: secretService, Logger: testutil.DiscardLogger()},
+		types.ToolboxSettings{ProjectDirectory: projectDirectory})
+}
+
+// Feature 012 slice 3: Forge's own records can hold .env values a workflow wrote in a simulation, and whatever these
+// tools return goes into the model's prompt.
+func TestFileToolsHideEnvValuesInForgeRecords(t *testing.T) {
+	toolbox := newForgeRecordToolbox(t, &fileToolsFakeSecretService{secretValues: []string{"hunter22", `quote"d`}})
+	testCases := []struct {
+		name      string
+		handler   types.ToolHandler
+		arguments string
+	}{
+		{name: "read the file", handler: toolbox.ReadProjectFile, arguments: `{"path":".forge/sim/run-1/ledger.jsonl"}`},
+		{name: "read a window", handler: toolbox.ReadProjectFile, arguments: `{"path":".forge/sim/run-1/ledger.jsonl","offset":1,"limit":1}`},
+		{name: "search the project", handler: toolbox.GrepProject, arguments: `{"pattern":"posted"}`},
+		{name: "search the folder", handler: toolbox.GrepProject, arguments: `{"pattern":"posted","path":".forge/sim"}`},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			output, err := callFileTool(t, testCase.handler, testCase.arguments)
+
+			if err != nil || !strings.Contains(output, "[REDACTED] posted [REDACTED]") {
+				t.Errorf("expected the .env values hidden, got %q (%v)", output, err)
+			}
+		})
+	}
+}
+
+// A search for the value itself finds nothing in the records, so it cannot be guessed piece by piece.
+func TestGrepProjectDoesNotMatchAHiddenEnvValue(t *testing.T) {
+	toolbox := newForgeRecordToolbox(t, &fileToolsFakeSecretService{secretValues: []string{"hunter22"}})
+
+	output, err := callFileTool(t, toolbox.GrepProject, `{"pattern":"hunter","path":".forge"}`)
+
+	if err != nil || output != "no matches" {
+		t.Errorf("expected no match, got %q (%v)", output, err)
+	}
+}
+
+// The user's own code is shown as it is: a .env value can be an ordinary word there. Records are refused when .env
+// cannot be read, because then nothing could be hidden.
+func TestFileToolsShowCodeAsItIsAndRefuseRecordsWithoutTheEnvValues(t *testing.T) {
+	toolbox := newForgeRecordToolbox(t, &fileToolsFakeSecretService{secretValues: []string{"hunter22"}})
+	code, codeErr := callFileTool(t, toolbox.ReadProjectFile, `{"path":"src/mode.ts"}`)
+	if codeErr != nil || !strings.Contains(code, "hunter22") {
+		t.Errorf("expected the code unchanged, got %q (%v)", code, codeErr)
+	}
+
+	envError := errors.New("cannot read .env")
+	brokenToolbox := newForgeRecordToolbox(t, &fileToolsFakeSecretService{err: envError})
+	_, readErr := callFileTool(t, brokenToolbox.ReadProjectFile, `{"path":".forge/sim/run-1/ledger.jsonl"}`)
+	_, grepErr := callFileTool(t, brokenToolbox.GrepProject, `{"pattern":"posted"}`)
+	if !errors.Is(readErr, envError) || !errors.Is(grepErr, envError) {
+		t.Errorf("expected both tools to return the .env error, got %v and %v", readErr, grepErr)
+	}
+}
+
+// Review R01: a record that holds only the start of a value (a text the harness cut) is hidden too, by both tools.
+func TestFileToolsHideTheStartOfAnEnvValueInForgeRecords(t *testing.T) {
+	projectDirectory := t.TempDir()
+	writeProjectFiles(t, projectDirectory, map[string]string{
+		".forge/sim/run-1/ledger.jsonl": `{"payload":"posted sk-live-51Habcdef"}` + "\n",
+	})
+	secretService := &fileToolsFakeSecretService{secretValues: []string{"live", "sk-live-51Habcdefghijkl"}}
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), SecretEnvFileService: secretService, Logger: testutil.DiscardLogger()},
+		types.ToolboxSettings{ProjectDirectory: projectDirectory})
+	testCases := []struct {
+		name      string
+		handler   types.ToolHandler
+		arguments string
+	}{
+		{name: "read the file", handler: toolbox.ReadProjectFile, arguments: `{"path":".forge/sim/run-1/ledger.jsonl"}`},
+		{name: "search the project", handler: toolbox.GrepProject, arguments: `{"pattern":"posted"}`},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			text, err := callFileTool(t, testCase.handler, testCase.arguments)
+
+			if err != nil || strings.Contains(text, "sk-") || strings.Contains(text, "51H") || !strings.Contains(text, "posted [REDACTED]") {
+				t.Errorf("expected the start of the value hidden, got %q (%v)", text, err)
+			}
+		})
+	}
+}
+
+// Review N01 (D72): a record shows a connector named like the start of a value, as it is.
+func TestFileToolsKeepAConnectorNameThatLooksLikeTheStartOfAnEnvValue(t *testing.T) {
+	projectDirectory := t.TempDir()
+	writeProjectFiles(t, projectDirectory, map[string]string{".forge/sim/run-1/ledger.jsonl": `{"connector":"github","operation":"create_issue"}` + "\n"})
+	secretService := &fileToolsFakeSecretService{secretValues: []string{"github_pat_abc123XYZ789"}}
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), SecretEnvFileService: secretService, Logger: testutil.DiscardLogger()},
+		types.ToolboxSettings{ProjectDirectory: projectDirectory})
+
+	text, err := callFileTool(t, toolbox.ReadProjectFile, `{"path":".forge/sim/run-1/ledger.jsonl"}`)
+
+	if err != nil || !strings.Contains(text, `"connector":"github"`) {
+		t.Errorf("expected the connector github to stay, got %q (%v)", text, err)
 	}
 }

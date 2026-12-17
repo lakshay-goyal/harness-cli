@@ -137,11 +137,17 @@ func TestRunIntakeFromAnAnswersFileSavesItsFrameworkWhenNoneIsSavedYet(t *testin
 	intent, err := harness.runIntake(request)
 
 	requireNoError(t, err, "RunIntake")
-	if intent.Target == nil || intent.Target.Framework != "langgraph" {
-		t.Errorf("target = %+v, want langgraph, the file's first choice", intent.Target)
+	// D75, D89: the draft holds the file's answer but no target, and intake writes no framework; signing does both.
+	if answer, found := intake.FindAssumption(intent, "framework"); intent.Target != nil || !found || answer.Value != "langgraph" {
+		t.Errorf("draft: target = %+v, slot answer = %+v, want no target and langgraph as the answer", intent.Target, answer)
 	}
-	if config := configProjectOf(t, harness); config.Framework != "langgraph" {
-		t.Errorf("config framework = %q, want the first choice saved", config.Framework)
+	if exists, _ := harness.memoryStore.FileExists("config.json"); exists && configProjectOf(t, harness).Framework != "" {
+		t.Errorf("config framework = %q, want nothing saved by the interview", configProjectOf(t, harness).Framework)
+	}
+	signed, err := harness.signIntent()
+	requireNoError(t, err, "SignIntent")
+	if signed.Target == nil || signed.Target.Framework != "langgraph" || configProjectOf(t, harness).Framework != "langgraph" {
+		t.Errorf("after signing: target = %+v, config framework = %q, want langgraph, the file's first choice, saved", signed.Target, configProjectOf(t, harness).Framework)
 	}
 }
 

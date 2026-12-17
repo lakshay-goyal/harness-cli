@@ -3,6 +3,7 @@
 // own key from `forge login` (ADR 0008). The SDK is loaded only by a dynamic import(), and only in live mode.
 import { ConnectorError, LlmConfigurationError, LlmOutputError, LlmRequestError, MalformedResponseError, TimeoutError } from "./errors.ts";
 import { openRouterBaseUrl, readSavedOpenRouterApiKey, toOpenRouterModel } from "./openrouter.ts";
+import type { ModelCall } from "./tracing.ts";
 import type { ReadTextFile } from "./openrouter.ts";
 import { parseRetryAfterSeconds } from "./retry.ts";
 
@@ -244,6 +245,43 @@ function parseJsonObject(text: string | undefined): unknown {
 // Builds the error for an answer that cannot be used.
 function malformedResponse(reason: string): MalformedResponseError {
   return new MalformedResponseError({ connector: anthropicConnectorName, operation: anthropicOperationName, reason });
+}
+
+/** A client that counts the model calls of one node and their tokens, so the node's span can report them. */
+export interface CountingLlmClient extends LlmClient {
+  calls: number;
+  tokens: number;
+  modelCalls: ModelCall[]; // the same tokens, one entry per model
+}
+
+/** Passes every request on to the client and counts it. A call is counted before it runs: a failed call may cost money. */
+export function createCountingLlmClient(client: LlmClient): CountingLlmClient {
+  const countingClient: CountingLlmClient = {
+    calls: 0,
+    tokens: 0,
+    modelCalls: [],
+    complete: async (request: LlmRequest): Promise<LlmResponse> => {
+      countingClient.calls += 1;
+      const modelCall = modelCallOf(countingClient.modelCalls, request.model ?? defaultLlmModel);
+      const response = await client.complete(request);
+      countingClient.tokens += response.inputTokens + response.outputTokens;
+      modelCall.input_tokens += response.inputTokens;
+      modelCall.output_tokens += response.outputTokens;
+      return response;
+    },
+  };
+  return countingClient;
+}
+
+// Returns the entry of the model, and adds an empty one on the model's first call.
+function modelCallOf(modelCalls: ModelCall[], model: string): ModelCall {
+  const knownCall = modelCalls.find((modelCall) => modelCall.model === model);
+  if (knownCall !== undefined) {
+    return knownCall;
+  }
+  const newCall: ModelCall = { model, input_tokens: 0, output_tokens: 0 };
+  modelCalls.push(newCall);
+  return newCall;
 }
 
 /** A client that records every request. */

@@ -51,7 +51,11 @@ func simulationPhaseOutcome(run *verifymodels.SimulationRun) (string, error) {
 		return "", nil
 	case sharedmodels.CheckStatusFail:
 		failedCount := countFailedLedgerAssertions(run.Assertions)
-		return fmt.Sprintf("L3 simulation failed: %d assertion(s)", failedCount), simulateerrors.NewErrSimulationFailed(run.RunID, failedCount)
+		blockReason := fmt.Sprintf("L3 simulation failed: %d assertion(s)", failedCount)
+		if failedRunsMessage := findFailedRunsMessage(run.Assertions); failedRunsMessage != "" {
+			return blockReason + ". " + failedRunsMessage, simulateerrors.NewErrSimulationRunsFailed(run.RunID, failedCount, failedRunsMessage)
+		}
+		return blockReason, simulateerrors.NewErrSimulationFailed(run.RunID, failedCount)
 	case sharedmodels.CheckStatusErrorInfra:
 		return "", simulateerrors.NewErrSimulationInfrastructure(run.RunID, reason)
 	default:
@@ -65,6 +69,16 @@ func firstSimulationExplainingNote(notes []string) string {
 		return "no reason was recorded"
 	}
 	return notes[1]
+}
+
+// findFailedRunsMessage is the message of a failed runs_succeed check, or "" when that check passed.
+func findFailedRunsMessage(assertions []verifymodels.LedgerAssertionResult) string {
+	for _, assertion := range assertions {
+		if assertion.ID == verifymodels.AssertionRunsSucceed && assertion.Status == sharedmodels.CheckStatusFail {
+			return assertion.Message
+		}
+	}
+	return ""
 }
 
 // countFailedLedgerAssertions counts the assertions whose status is fail.
