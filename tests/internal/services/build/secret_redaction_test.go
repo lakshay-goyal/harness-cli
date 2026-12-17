@@ -140,3 +140,18 @@ func TestHideSecretsKeepsAStartOfLowerCaseLettersOnly(t *testing.T) {
 		})
 	}
 }
+
+// D79: up to 12 lower-case letters are an ordinary word; 13 or more in a row are hidden.
+func TestHideSecretsKeepsAWordOfTwelveLetterAndHidesThirteen(t *testing.T) {
+	secretTexts := build.SecretTextsInJSON([]string{"abcdefghijklmnopqrstuvwx"})
+
+	twelve := build.HideSecrets("password abcdefghijkl", secretTexts)
+	thirteen := build.HideSecrets("password abcdefghijklm", secretTexts)
+
+	if twelve != "password abcdefghijkl" {
+		t.Errorf("expected 12 letters to stay, got %q", twelve)
+	}
+	if thirteen != "password [REDACTED]" {
+		t.Errorf("expected 13 letters hidden, got %q", thirteen)
+	}
+}
