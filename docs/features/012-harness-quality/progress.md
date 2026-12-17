@@ -105,3 +105,4 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 5 · implementation done at be68e279; 8 older tests and 31 lint findings in test files left for a decision, settled in D120; its agent finishes them
 - 2026-12-17 · coordinator · slice 2a · second review at 48f5b70a: 0 blockers, 0 majors, 3 minors, moved to slice 2b (D121); make verify still running. Slice 2b started on top of it
 - 2026-12-17 · coordinator · all · stopped at the owner's request; agents and the make verify of slice 2a stopped; unfinished work saved as wip commits on slices 2b, 5, 6 and 14a; handoff for opencode in opencode-handoff.md
+- 2026-12-17 · coordinator · slice 2a · merged: make verify exit 0 at 48f5b70a (e2e 1337 s under parallel load with E2E_TIMEOUT=45m, coverage 95.8 percent, 0 lint issues; 7 TypeScript sidecar cases NOT RUN without the SDK as in baseline); 13 ledger rows DONE (S08-010,014,015,016,018,019,020,024,025,026,030,071,089)
