@@ -3,6 +3,7 @@ package build
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -15,9 +16,12 @@ import (
 	"harness_cli/internal/types"
 )
 
-// runWholeWorkflowSample runs the whole workflow once with sample data through the product program's test mode:
-// before the builder (schema stubs) and again after the builder (real parts). A failure names the stage.
-func (service *buildService) runWholeWorkflowSample(ctx context.Context, run *buildRun, productFramework string, stage string, sampleStubs bool) error {
+// proofSampleNewsTitle is the sample headline the whole-workflow sample data gives every feed.
+const proofSampleNewsTitle = "Proof News: AI agents ship"
+
+// runWholeWorkflowSample runs the whole workflow once with sample data through the product program's test mode.
+// stubNodes lists the steps the product stubs with example outputs; every other step runs for real.
+func (service *buildService) runWholeWorkflowSample(ctx context.Context, run *buildRun, productFramework string, stage string, stubNodes []string) error {
 	program, err := shared.ProductProgramFor(&sharedmodels.ProductTarget{Framework: productFramework})
 	if err != nil {
 		return err
@@ -26,7 +30,7 @@ func (service *buildService) runWholeWorkflowSample(ctx context.Context, run *bu
 	if runner == nil {
 		return nil
 	}
-	casePath, caseDirectory, err := writeBuildSampleCase(run.spec, stage, sampleStubs)
+	casePath, caseDirectory, err := writeBuildSampleCase(run.spec, stage, stubNodes)
 	if caseDirectory != "" {
 		defer os.RemoveAll(caseDirectory)
 	}
@@ -47,13 +51,13 @@ func (service *buildService) runWholeWorkflowSample(ctx context.Context, run *bu
 
 // writeBuildSampleCase writes the whole-workflow sample case of one stage to a fresh temp folder. The returned
 // directory is non-empty whenever it was created, so the caller removes it on error too.
-func writeBuildSampleCase(spec *designmodels.WorkflowSpec, stage string, sampleStubs bool) (string, string, error) {
+func writeBuildSampleCase(spec *designmodels.WorkflowSpec, stage string, stubNodes []string) (string, string, error) {
 	caseDirectory, err := os.MkdirTemp("", "forge-build-sample-")
 	if err != nil {
 		return "", "", builderrors.NewErrPreparingBuild(err)
 	}
 	casePath := filepath.Join(caseDirectory, "case-"+stage+".json")
-	sampleCase, err := buildSampleCase(spec, stage, sampleStubs)
+	sampleCase, err := buildSampleCase(spec, stage, stubNodes)
 	if err != nil {
 		return "", caseDirectory, builderrors.NewErrPreparingBuild(err)
 	}
@@ -79,11 +83,43 @@ func sampleRunResult(ctx context.Context, runner types.NodeRunner, request types
 	if result.ExitCode == 0 {
 		return nil
 	}
+	step, code := failedProofStep(string(result.Stdout))
 	detail := strings.TrimSpace(string(result.Stderr))
 	if detail == "" {
 		detail = strings.TrimSpace(string(result.Stdout))
 	}
+	if step != "" {
+		prefix := "step " + step + ": "
+		if code != "" {
+			prefix = "step " + step + " (" + code + "): "
+		}
+		if !strings.Contains(detail, step) {
+			detail = prefix + detail
+		}
+	}
+	if detail == "" {
+		detail = "the workflow sample run failed"
+	}
 	return builderrors.NewErrBuildPreflightFailed(stage, detail)
+}
+
+// failedProofStep reads failed_node and error_code from the last JSON line the proof driver printed.
+func failedProofStep(stdout string) (string, string) {
+	lines := strings.Split(strings.TrimSpace(stdout), "\n")
+	for index := len(lines) - 1; index >= 0; index-- {
+		line := strings.TrimSpace(lines[index])
+		if !strings.HasPrefix(line, "{") {
+			continue
+		}
+		var parsed struct {
+			FailedNode string `json:"failed_node"`
+			ErrorCode  string `json:"error_code"`
+		}
+		if json.Unmarshal([]byte(line), &parsed) == nil {
+			return parsed.FailedNode, parsed.ErrorCode
+		}
+	}
+	return "", ""
 }
 
 // runnerForProgram picks the program runner for the product's runtime family.
@@ -95,11 +131,18 @@ func (service *buildService) runnerForProgram(program shared.ProductProgram) typ
 }
 
 // buildSampleCase builds the shared proof case JSON of one whole-workflow sample run.
-func buildSampleCase(spec *designmodels.WorkflowSpec, stage string, sampleStubs bool) (map[string]any, error) {
+func buildSampleCase(spec *designmodels.WorkflowSpec, stage string, stubNodes []string) (map[string]any, error) {
 	connectors := map[string]any{}
 	modelAnswers := []any{}
+	stubOutputs := map[string]any{}
+	stubs := map[string]bool{}
+	for _, nodeID := range stubNodes {
+		stubs[nodeID] = true
+	}
+	catalogue, catalogueErr := definitions.DefaultBlockCatalogue()
 	for _, node := range spec.Nodes {
-		sample := sampleOutputForNode(spec, node)
+		sample := sampleOutputForNode(spec, node, catalogue, catalogueErr)
+		stubOutputs[node.ID] = sample
 		if node.Kind == designmodels.NodeKindAction && node.Uses != "" {
 			connector, operation, ok := definitions.SplitUses(node.Uses)
 			if ok {
@@ -114,26 +157,108 @@ func buildSampleCase(spec *designmodels.WorkflowSpec, stage string, sampleStubs 
 			modelAnswers = append(modelAnswers, map[string]any{"returns": map[string]any{"text": string(text), "json": sample}})
 		}
 	}
+	stubList := []string{}
+	for _, node := range spec.Nodes {
+		if stubs[node.ID] {
+			stubList = append(stubList, node.ID)
+		}
+	}
 	return map[string]any{
 		"schema_version": 1,
 		"id":             "build-sample-" + stage,
-		"sample_stubs":   sampleStubs,
+		"sample_stubs":   len(stubList) == len(spec.Nodes),
+		"stub_nodes":     stubList,
+		"stub_outputs":   stubOutputs,
 		"now":            "2027-01-04T09:00:00Z",
-		"answers":        map[string]any{"connectors": connectors, "models": map[string]any{"*": modelAnswers}},
-		"expect":         map[string]any{statusKey: "succeeded"},
+		"answers": map[string]any{
+			"connectors": connectors,
+			"models":     map[string]any{"*": modelAnswers},
+			"feeds": map[string]any{"*": map[string]any{
+				"status": 200, "headers": map[string]any{"content-type": "application/rss+xml"},
+				"body": proofSampleFeedXML(),
+			}},
+		},
+		"expect": map[string]any{statusKey: "succeeded"},
 	}, nil
 }
 
-// sampleOutputForNode builds a schema-shaped sample output for one spec node.
-func sampleOutputForNode(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) any {
+// proofSampleFeedXML is the sample RSS feed a real feed.read step reads in a whole-workflow sample run.
+func proofSampleFeedXML() string {
+	return `<?xml version="1.0"?><rss version="2.0"><channel><item><title>` + proofSampleNewsTitle +
+		`</title><link>https://example.com/news/1</link><pubDate>Mon, 04 Jan 2027 09:00:00 GMT</pubDate></item></channel></rss>`
+}
+
+// sampleOutputForNode builds a schema-shaped sample output for one spec node, using a block's example output
+// when the step is a known block.
+func sampleOutputForNode(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, catalogue definitions.BlockCatalogue, catalogueErr error) any {
+	if node.Block != "" && catalogueErr == nil {
+		if definition, found := catalogue.Definition(node.Block); found && len(definition.ExampleOut) > 0 {
+			example := cloneJSONValue(definition.ExampleOut)
+			if node.Kind == designmodels.NodeKindBranch {
+				return branchExampleForNode(spec, node, example)
+			}
+			return example
+		}
+	}
 	if node.Kind == designmodels.NodeKindCheck {
 		return map[string]any{"passed": true, "failures": []any{}}
+	}
+	if node.Kind == designmodels.NodeKindBranch {
+		return map[string]any{"take": directSuccessorsOf(spec, node.ID)}
+	}
+	if node.Kind == designmodels.NodeKindMap {
+		return map[string]any{"items": []any{}}
+	}
+	if node.Kind == designmodels.NodeKindStore {
+		return map[string]any{"key": "sample", "seen": false}
 	}
 	schema, found := spec.Schemas[node.Out.Schema]
 	if node.Out.Schema == "" || !found {
 		return map[string]any{"simulated": true}
 	}
 	return sampleValueOfSchema(schema, node.ID)
+}
+
+// branchExampleForNode keeps a block's branch example when it names real successors, else takes every successor.
+func branchExampleForNode(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, example any) any {
+	successors := directSuccessorsOf(spec, node.ID)
+	object, isObject := example.(map[string]any)
+	if isObject {
+		if take, ok := object["take"].([]any); ok && len(take) > 0 {
+			valid := true
+			for _, entry := range take {
+				if !containsString(successors, fmt.Sprint(entry)) {
+					valid = false
+				}
+			}
+			if valid {
+				return object
+			}
+		}
+		return map[string]any{"passed": object["passed"], "take": successors}
+	}
+	return map[string]any{"take": successors}
+}
+
+// containsString reports whether list holds wanted.
+func containsString(list []string, wanted string) bool {
+	for _, entry := range list {
+		if entry == wanted {
+			return true
+		}
+	}
+	return false
+}
+
+// directSuccessorsOf lists the nodes an edge leaves nodeID for, in spec edge order.
+func directSuccessorsOf(spec *designmodels.WorkflowSpec, nodeID string) []string {
+	successors := []string{}
+	for _, edge := range spec.Edges {
+		if edge[0] == nodeID {
+			successors = append(successors, edge[1])
+		}
+	}
+	return successors
 }
 
 // sampleValueOfSchema fills one value from a JSON Schema subset.
@@ -176,4 +301,24 @@ func sampleStringOfSchema(schema designmodels.JSONSchemaSubset, key string) stri
 		return "person@example.com"
 	}
 	return "sample-" + key
+}
+
+// allNodeIDs returns every step id in spec order.
+func allNodeIDs(spec *designmodels.WorkflowSpec) []string {
+	ids := make([]string, 0, len(spec.Nodes))
+	for _, node := range spec.Nodes {
+		ids = append(ids, node.ID)
+	}
+	return ids
+}
+
+// stubNodesNotFinished lists the step ids whose real body is not in place yet.
+func stubNodesNotFinished(spec *designmodels.WorkflowSpec, finished map[string]bool) []string {
+	ids := []string{}
+	for _, node := range spec.Nodes {
+		if !finished[node.ID] {
+			ids = append(ids, node.ID)
+		}
+	}
+	return ids
 }

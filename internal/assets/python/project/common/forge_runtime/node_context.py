@@ -37,6 +37,10 @@ class RunOptions:
     mode: str = "live"
     decide_approval: object = None
     sample_stubs: bool = False
+    stub_nodes: object = None
+    stub_outputs: object = None
+    fetch_text: object = None
+    resolve_host: object = None
 
 
 @dataclasses.dataclass
@@ -63,6 +67,8 @@ class NodeContext:
     approvers: list = dataclasses.field(default_factory=list)
     environment: dict = dataclasses.field(default_factory=dict)
     decide_approval: object = None
+    fetch_text: object = None
+    resolve_host: object = None
 
 
 def create_node_context(options, node_id, outputs, surroundings=None):
@@ -89,4 +95,6 @@ def create_node_context(options, node_id, outputs, surroundings=None):
         approvers=surroundings.get("approvers", []),
         environment=dict(getattr(options, "environment", {}) or {}),
         decide_approval=options.decide_approval,
+        fetch_text=getattr(options, "fetch_text", None),
+        resolve_host=getattr(options, "resolve_host", None),
     )

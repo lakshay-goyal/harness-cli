@@ -191,7 +191,7 @@ func (service *buildService) buildTypeScript(ctx context.Context, run *buildRun)
 	run.specHash = compileResult.SpecHash
 	result := newBuildResult(run, compileResult)
 	// 3. Run the whole workflow once with sample data before the builder writes any body (S06 part 3).
-	if err := service.runWholeWorkflowSample(ctx, run, buildmodels.CompileTargetTypeScript, "preflight", true); err != nil {
+	if err := service.runWholeWorkflowSample(ctx, run, buildmodels.CompileTargetTypeScript, "preflight", allNodeIDs(run.spec)); err != nil {
 		return result, err
 	}
 	// 4. Generate every node's L1 tests; a check node's model call waits until its earlier bodies exist.
@@ -200,15 +200,16 @@ func (service *buildService) buildTypeScript(ctx context.Context, run *buildRun)
 		return result, err
 	}
 	result.TestFiles = testFiles
-	// 5. Build and test each node in spec order; stop at the first node that does not pass.
-	if err := service.buildEveryNode(ctx, run, &result); err != nil {
+	// 5. Build and test each node in spec order; after each finished step run the whole workflow with that step real
+	//    and the remaining steps stubbed (S06 part 3). Stop at the first node that does not pass.
+	finished := map[string]bool{}
+	if err := service.buildEveryNode(ctx, run, &result, func(node designmodels.SpecNode) error {
+		finished[node.ID] = true
+		return service.runWholeWorkflowSample(ctx, run, buildmodels.CompileTargetTypeScript, "after-"+node.ID, stubNodesNotFinished(run.spec, finished))
+	}); err != nil {
 		return result, err
 	}
-	// 6. Run the whole workflow again with the real parts in place (S06 part 3).
-	if err := service.runWholeWorkflowSample(ctx, run, buildmodels.CompileTargetTypeScript, "after-build", false); err != nil {
-		return result, err
-	}
-	// 7. Compile again, so the load check runs with the bodies the builder wrote, then export the verified build to
+	// 6. Compile again, so the load check runs with the bodies the builder wrote, then export the verified build to
 	//    the framework the user picked in intake (nothing to do for typescript).
 	if err := service.compileAgainAndExport(ctx, run, &result); err != nil {
 		return result, buildCancelledWhenContextEnded(ctx, err)
@@ -347,8 +348,9 @@ type checkExampleRefresher interface {
 	RefreshCheckExamples(ctx context.Context, spec *designmodels.WorkflowSpec, out types.FileStore, nodeID string) error
 }
 
-// buildEveryNode builds the nodes in spec order and stops at the first one that does not pass.
-func (service *buildService) buildEveryNode(ctx context.Context, run *buildRun, result *buildmodels.BuildResult) error {
+// buildEveryNode builds the nodes in spec order and stops at the first one that does not pass. afterNode runs after
+// each finished step so the strategy can run the whole workflow again with that step in place.
+func (service *buildService) buildEveryNode(ctx context.Context, run *buildRun, result *buildmodels.BuildResult, afterNode func(designmodels.SpecNode) error) error {
 	for index, node := range run.spec.Nodes {
 		// A cancel between nodes stops before the next node's work starts.
 		if ctx.Err() != nil {
@@ -357,6 +359,12 @@ func (service *buildService) buildEveryNode(ctx context.Context, run *buildRun, 
 		if nodeError := service.buildOneNode(ctx, run, node, &result.Nodes[index]); nodeError != nil {
 			result.FailedNodeID = node.ID
 			return nodeError
+		}
+		if afterNode != nil {
+			if sampleError := afterNode(node); sampleError != nil {
+				result.FailedNodeID = node.ID
+				return sampleError
+			}
 		}
 		service.emitBuildProgress(index+1, len(run.spec.Nodes))
 	}
