@@ -69,39 +69,49 @@ func TestEachDetectorFailsAndNamesTheConditionThatIsChanged(t *testing.T) {
 	}
 	mutations := []mutation{
 		{"typescript: another forge.target", "typescript", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.editJSON(t, "package.json", func(d map[string]any) { d["forge"].(map[string]any)["target"] = "python" })
 		}, []string{"forge.target"}},
 		{"typescript: no src/main.ts", "typescript", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			if err := p.store.DeleteFile("src/main.ts"); err != nil {
 				t.Fatal(err)
 			}
 		}, []string{"src/main.ts"}},
 		{"typescript: the Agent SDK dependency", "typescript", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.editJSON(t, "package.json", func(d map[string]any) {
 				d["dependencies"].(map[string]any)["@anthropic-ai/claude-agent-sdk"] = "0.3.332"
 			})
 		}, []string{"agent"}},
 		{"python: another label in forge_workflow.json", "python", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.editJSON(t, p.filePath("forge_workflow.json"), func(d map[string]any) { d["framework"] = "crewai" })
 		}, []string{"forge_workflow.json"}},
 		{"python: another FRAMEWORK in orchestrator.py", "python", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.replaceInFile(t, p.filePath("orchestrator.py"), `FRAMEWORK = "python"`, `FRAMEWORK = "crewai"`)
 		}, []string{"orchestrator.py"}},
 		{"python: requirements name crewai", "python", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.replaceInFile(t, p.filePath("requirements.txt"), "mcp>=1.0", "mcp>=1.0\ncrewai>=0.80")
 		}, []string{"requirements"}},
 		{"crewai: requirements without crewai, comment stays", "crewai", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			if err := p.store.WriteFile(p.filePath("requirements.txt"), []byte("# crewai\nmcp>=1.0\n")); err != nil {
 				t.Fatal(err)
 			}
 		}, []string{"requirements", "crewai"}},
 		{"crewai: another label in forge_workflow.json", "crewai", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.editJSON(t, p.filePath("forge_workflow.json"), func(d map[string]any) { d["framework"] = "python" })
 		}, []string{"forge_workflow.json"}},
 		{"crewai: another FRAMEWORK in orchestrator.py", "crewai", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.replaceInFile(t, p.filePath("orchestrator.py"), `FRAMEWORK = "crewai"`, `FRAMEWORK = "python"`)
 		}, []string{"orchestrator.py"}},
 		{"crewai: no AI step", "crewai", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.editJSON(t, p.filePath("forge_workflow.json"), func(d map[string]any) {
 				kept := []any{}
 				for _, node := range d["nodes"].([]any) {
@@ -114,41 +124,51 @@ func TestEachDetectorFailsAndNamesTheConditionThatIsChanged(t *testing.T) {
 			})
 		}, []string{"ai step"}},
 		{"langgraph: requirements without langgraph", "langgraph", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			if err := p.store.WriteFile(p.filePath("requirements.txt"), []byte("# langgraph\nmcp>=1.0\n")); err != nil {
 				t.Fatal(err)
 			}
 		}, []string{"requirements", "langgraph"}},
 		{"langgraph: another label in forge_workflow.json", "langgraph", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.editJSON(t, p.filePath("forge_workflow.json"), func(d map[string]any) { d["framework"] = "crewai" })
 		}, []string{"forge_workflow.json"}},
 		{"langgraph: the design's edges are gone", "langgraph", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.editJSON(t, p.filePath("forge_workflow.json"), func(d map[string]any) { delete(d, "edges") })
 		}, []string{"edges"}},
 		{"n8n: no nodes", "n8n", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.editJSON(t, p.n8nWorkflowFile(t), func(d map[string]any) { delete(d, "nodes") })
 		}, []string{"nodes"}},
 		{"n8n: no connections", "n8n", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.editJSON(t, p.n8nWorkflowFile(t), func(d map[string]any) { delete(d, "connections") })
 		}, []string{"connections"}},
 		{"n8n: a node type that is not in the catalogue", "n8n", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.editJSON(t, p.n8nWorkflowFile(t), func(d map[string]any) {
 				d["nodes"].([]any)[0].(map[string]any)["type"] = "n8n-nodes-base.doesNotExist"
 			})
 		}, []string{"catalog", "n8n-nodes-base.doesNotExist"}},
 		{"n8n: a src folder", "n8n", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			if err := p.store.WriteFile("exports/n8n/src/main.ts", []byte("console.log(1)\n")); err != nil {
 				t.Fatal(err)
 			}
 		}, []string{"src"}},
 		{"agent-sdk: another forge.target", "agent-sdk", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.editJSON(t, p.filePath("package.json"), func(d map[string]any) { d["forge"].(map[string]any)["target"] = "typescript" })
 		}, []string{"forge.target"}},
 		{"agent-sdk: no SDK dependency", "agent-sdk", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.editJSON(t, p.filePath("package.json"), func(d map[string]any) {
 				delete(d["dependencies"].(map[string]any), "@anthropic-ai/claude-agent-sdk")
 			})
 		}, []string{"dependenc"}},
 		{"agent-sdk: no step uses the SDK", "agent-sdk", func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			if err := p.store.DeleteFile(p.filePath("src/agent.ts")); err != nil {
 				t.Fatal(err)
 			}
@@ -194,15 +214,19 @@ func TestAProductWithAnotherSpecHashFailsForEveryFramework(t *testing.T) {
 func TestAMissingLabelOrHashIsReportedAsMissingEvidence(t *testing.T) {
 	removals := map[string]func(t *testing.T, product *frameworkProduct){
 		"typescript hash": func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.editJSON(t, "package.json", func(d map[string]any) { delete(d["forge"].(map[string]any), "spec_hash") })
 		},
 		"agent-sdk hash": func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.editJSON(t, p.filePath("package.json"), func(d map[string]any) { delete(d["forge"].(map[string]any), "spec_hash") })
 		},
 		"crewai hash": func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.editJSON(t, p.filePath("forge_workflow.json"), func(d map[string]any) { delete(d, "spec_hash") })
 		},
 		"python label": func(t *testing.T, p *frameworkProduct) {
+			t.Helper()
 			p.editJSON(t, p.filePath("forge_workflow.json"), func(d map[string]any) { delete(d, "framework") })
 		},
 	}
