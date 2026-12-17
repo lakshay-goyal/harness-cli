@@ -54,13 +54,17 @@ func endOfOutput(result types.ProcessResult) string {
 
 // pythonEnvironmentQuestion is the one question before anything is installed. Its default is no.
 func pythonEnvironmentQuestion(run productEnvironmentRun) sharedmodels.Question {
+	why := pythonEnvironmentQuestionWhy + strings.Join(run.packages, ", ")
+	if len(run.packages) == 0 {
+		why = pythonEnvironmentQuestionNoPackages
+	}
 	return sharedmodels.Question{
 		ID: pythonEnvironmentQuestionPrefix + run.framework,
 		Text: pythonEnvironmentQuestionStart + run.framework + pythonEnvironmentQuestionMiddle +
 			compiletarget.PythonEnvironmentDirectoryOf(run.framework) + pythonEnvironmentQuestionEnd,
 		Kind:    sharedmodels.QuestionKindConfirm,
 		Default: sharedmodels.ConfirmAnswerNo,
-		Why:     pythonEnvironmentQuestionWhy + strings.Join(run.pinnedPackages, ", "),
+		Why:     why,
 	}
 }
 
@@ -71,15 +75,40 @@ func readyMarkPathOf(framework string) string {
 
 // readyMarkText lists the installed packages, so new pins in a later Forge make the environment again.
 func readyMarkText(run productEnvironmentRun) string {
-	return strings.Join(run.pinnedPackages, "\n") + "\n"
+	return strings.Join(run.packages, "\n") + "\n"
 }
 
-// containsText reports whether a list holds exactly this text.
-func containsText(texts []string, wanted string) bool {
-	for _, text := range texts {
-		if text == wanted {
-			return true
-		}
+// whyStartFailed is "" when the short start ended well. Else it says why in words, with the last line the program said.
+func whyStartFailed(programPath string, version pythonVersion, result types.ProcessResult, runError error) string {
+	if errors.Is(runError, context.DeadlineExceeded) {
+		return "its packages did not load within " + pythonEnvironmentStartTimeout.String()
 	}
-	return false
+	if runError != nil || version.text == "" {
+		return programPath + " does not start"
+	}
+	if result.ExitCode == 0 {
+		return ""
+	}
+	lastLine := compiletarget.LastNonBlankLine(string(result.Stderr))
+	if result.ExitCode == pythonStartNotReadyExitCode && lastLine != "" {
+		return lastLine
+	}
+	return "its packages do not load: " + strings.Join(strings.Fields(endOfOutput(result)), " ")
+}
+
+// notAllowedError says that the install needs a yes and how to give it.
+func notAllowedError(run productEnvironmentRun) error {
+	return builderrors.NewErrPythonInstallNotAllowed(run.framework, compiletarget.PythonEnvironmentDirectoryOf(run.framework),
+		pythonEnvironmentQuestionPrefix+run.framework)
+}
+
+// missingPythonWithoutYes is the finder's error with both ways out: install Python, or let Forge do it with uv.
+func missingPythonWithoutYes(missingPythonError error, run productEnvironmentRun) error {
+	var missingError *sharederrors.ErrFrameworkRuntimeMissing
+	if !errors.As(missingPythonError, &missingError) {
+		return missingPythonError
+	}
+	waysOut := missingError.InstallCommand + ", or let Forge download it into uv's own folder: add " +
+		builderrors.RecordedYesText(pythonEnvironmentQuestionPrefix+run.framework) + " and start again"
+	return sharederrors.NewErrFrameworkRuntimeMissing(missingError.Framework, missingError.Reason, waysOut)
 }

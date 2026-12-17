@@ -31,24 +31,52 @@ func (e *ErrPythonEnvironmentFailed) ExitCode() int {
 }
 func (e *ErrPythonEnvironmentFailed) ErrorCode() string { return "python_environment_failed" }
 
-// ErrBuiltNotRun means everything was written and loads, but the product never ran, because nobody allowed Forge to
-// install its framework. The build stays open: no gate is approved until a later build finds the framework.
-type ErrBuiltNotRun struct {
+// ErrPythonInstallNotAllowed means the product's Python packages must be installed, and nobody said yes to that.
+// Nothing was installed or changed.
+type ErrPythonInstallNotAllowed struct {
 	Framework            string
 	EnvironmentDirectory string // for example exports/crewai/.venv
 	QuestionID           string // the install question, as config.json records it
 }
 
+// NewErrPythonInstallNotAllowed creates an ErrPythonInstallNotAllowed.
+func NewErrPythonInstallNotAllowed(framework string, environmentDirectory string, questionID string) error {
+	return &ErrPythonInstallNotAllowed{Framework: framework, EnvironmentDirectory: environmentDirectory, QuestionID: questionID}
+}
+
+func (e *ErrPythonInstallNotAllowed) Error() string {
+	return fmt.Sprintf("the Python packages of %s must be installed into %s, and nobody said yes to that, so nothing was changed. "+
+		"Start the same command again in a terminal and answer yes, or without a person to ask add %s and start it again",
+		e.Framework, e.EnvironmentDirectory, RecordedYesText(e.QuestionID))
+}
+
+func (e *ErrPythonInstallNotAllowed) ExitCode() int     { return sharederrors.ExitCodeBlocked }
+func (e *ErrPythonInstallNotAllowed) ErrorCode() string { return "python_install_not_allowed" }
+
+// RecordedYesText is the exact way to record a yes to one question without a person to ask.
+func RecordedYesText(questionID string) string {
+	return fmt.Sprintf(`{"id":%q,"values":["yes"]} to "decisions" in .forge/config.json`, questionID)
+}
+
+// ErrBuiltNotRun means everything was written and loads, but the product cannot run yet. The build stays open: no gate
+// is approved until a later build finds the product ready.
+type ErrBuiltNotRun struct {
+	Framework            string
+	EnvironmentDirectory string // for example exports/crewai/.venv
+	QuestionID           string // the install question, as config.json records it
+	Reason               string // what is missing, for example "the install in exports/crewai/.venv never finished"
+}
+
 // NewErrBuiltNotRun creates an ErrBuiltNotRun.
-func NewErrBuiltNotRun(framework string, environmentDirectory string, questionID string) error {
-	return &ErrBuiltNotRun{Framework: framework, EnvironmentDirectory: environmentDirectory, QuestionID: questionID}
+func NewErrBuiltNotRun(framework string, environmentDirectory string, questionID string, reason string) error {
+	return &ErrBuiltNotRun{Framework: framework, EnvironmentDirectory: environmentDirectory, QuestionID: questionID, Reason: reason}
 }
 
 func (e *ErrBuiltNotRun) Error() string {
-	return fmt.Sprintf("built, not run: the %s version it needs is not installed in %s, so the build is not finished. "+
-		"To allow the install, build again and answer yes, or without a person to ask add "+
-		`{"id":"%s","values":["yes"]} to "decisions" in .forge/config.json and build again; finished parts are not paid for twice`,
-		e.Framework, e.EnvironmentDirectory, e.QuestionID)
+	return fmt.Sprintf("built, not run: the %s product cannot run yet (%s), so the build is not finished. "+
+		"To allow the install into %s, build again and answer yes, or without a person to ask add "+
+		"%s and build again; finished parts are not paid for twice",
+		e.Framework, printableCompileText(e.Reason), e.EnvironmentDirectory, RecordedYesText(e.QuestionID))
 }
 
 func (e *ErrBuiltNotRun) ExitCode() int     { return sharederrors.ExitCodeBlocked }

@@ -43,6 +43,13 @@ func pythonSignedCrewAIProject(t *testing.T) (string, []string) {
 func pythonSignedCrewAIProjectWithScript(t *testing.T, scriptJSON string) (string, []string) {
 	t.Helper()
 
+	return pythonSignedProjectWithScript(t, "crewai", scriptJSON)
+}
+
+// pythonSignedProjectWithScript is the same project for any framework that runs on Python.
+func pythonSignedProjectWithScript(t *testing.T, framework string, scriptJSON string) (string, []string) {
+	t.Helper()
+
 	workingDirectory := t.TempDir()
 	waveFiveSeedSignedXPostingProject(t, workingDirectory)
 	environment := waveFiveWriteScript(t, workingDirectory, scriptJSON)
@@ -50,8 +57,8 @@ func pythonSignedCrewAIProjectWithScript(t *testing.T, scriptJSON string) (strin
 	intentRepository := intakerepositories.NewIntentRepository(forgeFileStore)
 	intentService := intake.NewIntentService(intentRepository, testutil.DiscardLogger())
 	intent := testutil.NewXPostingIntent()
-	intent.Target = &sharedmodels.ProductTarget{Framework: "crewai", Hosting: sharedmodels.HostingThisComputer}
-	intent.Assumptions = append(intent.Assumptions, intakemodels.Assumption{Slot: intakemodels.FrameworkSlot, Value: "crewai"})
+	intent.Target = &sharedmodels.ProductTarget{Framework: framework, Hosting: sharedmodels.HostingThisComputer}
+	intent.Assumptions = append(intent.Assumptions, intakemodels.Assumption{Slot: intakemodels.FrameworkSlot, Value: framework})
 	contentHash, err := intentService.IntentHash(intent)
 	if err != nil {
 		t.Fatalf("could not hash the intent: %v", err)
@@ -60,7 +67,7 @@ func pythonSignedCrewAIProjectWithScript(t *testing.T, scriptJSON string) (strin
 	if err := intentRepository.SaveIntent(intent); err != nil {
 		t.Fatalf("could not save the intent: %v", err)
 	}
-	frameworkWriteConfig(t, workingDirectory, "crewai")
+	frameworkWriteConfig(t, workingDirectory, framework)
 	return workingDirectory, environment
 }
 
@@ -94,9 +101,9 @@ func pythonBuildScript(t *testing.T) string {
 	return string(encoded)
 }
 
-// pythonFakeInstaller puts a python3.12 on a new PATH folder that makes a "virtual environment" without a network:
-// its python sees an empty crewai package with the pinned version. It runs on the computer's real python3, but answers
-// the pip commands itself: the real python3 may have no pip, and no test may install into it.
+// pythonFakeInstaller puts a python3.12 on a new PATH folder that makes a "virtual environment" without a network: its
+// `pip install` copies empty crewai and mcp packages with the pinned versions into .venv/packages, where a test can break
+// them. Its python runs on the computer's real python3 and says that it is 3.12.4.
 func pythonFakeInstaller(t *testing.T) string {
 	t.Helper()
 
@@ -113,6 +120,9 @@ func pythonFakeInstaller(t *testing.T) string {
 		"crewai/__init__.py":                "",
 		"crewai-1.15.52.dist-info/METADATA": "Metadata-Version: 2.1\nName: crewai\nVersion: 1.15.52\n",
 		"mcp-1.30.0.dist-info/METADATA":     "Metadata-Version: 2.1\nName: mcp\nVersion: 1.30.0\n",
+		"mcp/__init__.py":                   "",
+		"mcp/client/__init__.py":            "",
+		"mcp/client/stdio.py":               "",
 	} {
 		fullPath := filepath.Join(packages, path)
 		if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
@@ -123,15 +133,18 @@ func pythonFakeInstaller(t *testing.T) string {
 		}
 	}
 	fakeBin := t.TempDir()
-	environmentPython := pythonFakeProgram(t, t.TempDir(), "environment-python", `case "$1 $2" in
-"--version "*) echo "Python 3.12.4" ;;
-"-m pip") if [ "$3" = "freeze" ]; then echo "crewai==1.15.52"; echo "mcp==1.30.0"; fi ;;
-*) PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="`+packages+`" exec "`+realPython+`" "$@" ;;
+	environmentPython := pythonFakeProgram(t, t.TempDir(), "environment-python", `packages="${0%/*}/../packages"
+export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$packages"
+case "$1" in
+"--version") echo "Python 3.12.4" ;;
+"-m") /bin/cp -R "`+packages+`" "$packages" ;;
+"-I") shift; "`+realPython+`" "$@" >/dev/null; exitCode=$?; echo "Python 3.12.4"; exit $exitCode ;;
+*) exec "`+realPython+`" "$@" ;;
 esac`)
 	pythonFakeProgram(t, fakeBin, "python3.12", `if [ "$1" = "--version" ]; then echo "Python 3.12.4"; exit 0; fi
 if [ "$1" = "-m" ] && [ "$2" = "venv" ]; then
 for last in "$@"; do :; done
-/bin/mkdir -p "$last/bin" && /bin/cp "`+environmentPython+`" "$last/bin/python"; exit 0
+/bin/rm -rf "$last"; /bin/mkdir -p "$last/bin" && /bin/cp "`+environmentPython+`" "$last/bin/python"; exit 0
 fi
 exit 1`)
 	for name, target := range map[string]string{"python3": realPython, "node": nodeProgram} {
@@ -240,5 +253,69 @@ func TestBuildForCrewAIWithoutTheYesStaysOpenAndTheSecondBuildPaysNothing(t *tes
 	}
 	if !waveSixGateIsApproved(t, workingDirectory, environment, "build_compiled") {
 		t.Errorf("want build_compiled approved after the second build")
+	}
+	if !strings.Contains(errorOutput, "Installing the Python packages of crewai into exports/crewai/.venv: about 570 MB") {
+		t.Errorf("stderr = %s; want the size said before the install", errorOutput)
+	}
+	pythonRequireHonestRebuilds(t, workingDirectory, environment)
+}
+
+// pythonRequireHonestRebuilds builds the finished product again with a broken environment and nobody's yes (V02, V03),
+// with a FORGE_PYTHON_COMMAND that does not fit (V05), and with a recorded yes (V08).
+func pythonRequireHonestRebuilds(t *testing.T, workingDirectory string, environment []string) {
+	t.Helper()
+
+	environmentDirectory := filepath.Join(workingDirectory, "exports", "crewai", ".venv")
+	pythonWriteConfig(t, workingDirectory, `{"schema_version":1,"framework":"crewai","answers":[],"decisions":[]}`)
+	for _, broken := range []struct{ path, wantReason string }{
+		{path: filepath.Join("packages", "mcp"), wantReason: "mcp cannot be imported"},
+		{path: "forge-ready.txt", wantReason: "never finished"},
+	} {
+		if err := os.RemoveAll(filepath.Join(environmentDirectory, broken.path)); err != nil {
+			t.Fatal(err)
+		}
+		output, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "build")
+		if exitCode != 7 || !strings.Contains(errorOutput, broken.wantReason) || strings.Contains(output, "load check passed") {
+			t.Errorf("without %s: exit = %d, stdout = %s, stderr = %s; want 7 and %q", broken.path, exitCode, output, errorOutput, broken.wantReason)
+		}
+		if waveSixGateIsApproved(t, workingDirectory, environment, "build_compiled") {
+			t.Errorf("without %s: the gate must be open", broken.path)
+		}
+	}
+
+	pythonWriteConfig(t, workingDirectory, pythonYesConfig)
+	forcedPython := pythonFakeProgram(t, t.TempDir(), "python3.15", `echo "Python 3.15.0"`)
+	_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, append(environment, "FORGE_PYTHON_COMMAND="+forcedPython), "build")
+	if exitCode != 9 || !strings.Contains(errorOutput, "FORGE_PYTHON_COMMAND") {
+		t.Errorf("exit = %d, stderr = %s; want 9 and FORGE_PYTHON_COMMAND named", exitCode, errorOutput)
+	}
+
+	output, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "build")
+	if exitCode != 0 || !strings.Contains(output, "load check passed") {
+		t.Errorf("exit = %d, stdout = %s, stderr = %s; want the packages installed again", exitCode, output, errorOutput)
+	}
+}
+
+// V04: plain Python whose workflow uses a connector needs the MCP client, so its build follows the same rule: without a
+// yes it is built, not run, and the gate stays open.
+func TestBuildForPlainPythonWithPackagesWithoutTheYesStaysOpen(t *testing.T) {
+	waveSixRequireNode(t)
+	fakeBin := pythonFakeInstaller(t)
+	workingDirectory, environment := pythonSignedProjectWithScript(t, "python", pythonBuildScript(t))
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "gaps")
+	gapsAnswers := waveFiveWriteAnswers(t, workingDirectory, "gaps_answers.json", waveFiveGapsAdoptAnswers)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "gaps", "decide", "--answers", gapsAnswers)
+	designAnswers := waveFiveWriteAnswers(t, workingDirectory, "design_answers.json", waveFiveDesignPickBAnswers)
+	waveFiveRunExpecting(t, workingDirectory, environment, 0, "design", "--answers", designAnswers)
+	waveSixWriteFixtures(t, workingDirectory)
+	environment = append(environment, "PATH="+fakeBin)
+
+	output, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "build")
+
+	if exitCode != 7 || !strings.Contains(errorOutput, `{"id":"python_environment.python","values":["yes"]}`) || strings.Contains(output, "load check passed") {
+		t.Fatalf("exit = %d, stdout = %s, stderr = %s; want 7 and how to allow the install", exitCode, output, errorOutput)
+	}
+	if waveSixGateIsApproved(t, workingDirectory, environment, "build_compiled") {
+		t.Errorf("the gate must stay open")
 	}
 }

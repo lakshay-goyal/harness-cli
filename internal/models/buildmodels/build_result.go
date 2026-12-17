@@ -61,15 +61,16 @@ type NodeBodyOutput struct {
 // FrameworkExport is what the build made for the framework the user picked in intake (D1671). Forge always builds,
 // verifies and simulates its TypeScript project; any other framework is also exported to Directory.
 type FrameworkExport struct {
-	Framework   string   `json:"framework"`
-	Exported    bool     `json:"exported"`            // false for typescript, which needs no export
-	Directory   string   `json:"directory,omitempty"` // relative to the project, e.g. exports/python
-	Files       int      `json:"files"`
-	Checked     bool     `json:"checked"`                 // the export's own load check passed
-	BuiltNotRun bool     `json:"built_not_run,omitempty"` // it loads, but its framework is not installed at the pinned version
-	PortedNodes []string `json:"ported_nodes,omitempty"`  // bodies ported from TypeScript, in this build or an earlier one, in spec order
-	BuilderRuns int      `json:"builder_runs"`
-	CostUSD     float64  `json:"cost_usd"`
+	Framework    string   `json:"framework"`
+	Exported     bool     `json:"exported"`            // false for typescript, which needs no export
+	Directory    string   `json:"directory,omitempty"` // relative to the project, e.g. exports/python
+	Files        int      `json:"files"`
+	Checked      bool     `json:"checked"`                  // the export's own load check passed
+	BuiltNotRun  bool     `json:"built_not_run,omitempty"`  // it loads, but it cannot run yet
+	NotRunReason string   `json:"not_run_reason,omitempty"` // why, for example "pydantic is not installed"
+	PortedNodes  []string `json:"ported_nodes,omitempty"`   // bodies ported from TypeScript, in this build or an earlier one, in spec order
+	BuilderRuns  int      `json:"builder_runs"`
+	CostUSD      float64  `json:"cost_usd"`
 }
 
 // PythonBodyOutput is the builder's strict JSON answer when it ports a body (internal/assets/schemas/python_body.schema.json).

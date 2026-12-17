@@ -1,0 +1,177 @@
+package monitor_test
+
+import (
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+
+	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/types"
+)
+
+const updateTestPythonPath = "/project/exports/crewai/.venv/bin/python"
+
+// newPythonUpdateTestKit is a kit whose live version is a CrewAI product with its own Python.
+func newPythonUpdateTestKit(t *testing.T) *updateTestKit {
+	t.Helper()
+
+	kit := newUpdateTestKit(t)
+	updateTestSetDeployedPython(t, kit, "crewai", updateTestPythonPath)
+	kit.forgeStore.resetTracking()
+	return kit
+}
+
+// updateTestSetDeployedPython writes the framework and the python into deployment.json.
+func updateTestSetDeployedPython(t *testing.T, kit *updateTestKit, framework string, pythonPath string) {
+	t.Helper()
+
+	deployment, err := kit.dependencies.DeploymentRepository.FindDeployment()
+	if err != nil {
+		t.Fatal(err)
+	}
+	deployment.Framework, deployment.PythonPath = framework, pythonPath
+	if err := kit.dependencies.DeploymentRepository.SaveDeployment(deployment); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// V01, D76: every way back deploys the version that ran before with the Python it was deployed with, asks nobody, installs
+// nothing, and passes on the warning that this Python cannot run it.
+func TestEveryWayBackUsesTheOldPythonAndPassesTheWarningOn(t *testing.T) {
+	wantRestore := []types.RestoreDeploymentRequest{{Target: deploymodels.DeployTargetLocalCron, Framework: "crewai", PythonPath: updateTestPythonPath}}
+
+	t.Run("--abort during the canary", func(t *testing.T) {
+		kit := newPythonUpdateTestKit(t)
+		kit.runUpdateToCanary(t)
+		updateTestSetDeployedPython(t, kit, "crewai", "/somewhere/else/python") // the candidate's Python does not count
+		kit.deployService.restoreWarning = "its .venv is gone"
+		kit.environment.AllowError = errors.New("nobody said yes")
+		repairsBefore := len(kit.environment.RepairPrompters)
+
+		result, err := kit.service(t).AbortUpdate(kit.ctx)
+
+		if err != nil || result.Status != monitormodels.UpdateStatusAborted || result.Warning != "its .venv is gone" {
+			t.Errorf("result = %+v, err = %v; want it aborted with the warning", result, err)
+		}
+		if !reflect.DeepEqual(kit.deployService.restoreRequests, wantRestore) {
+			t.Errorf("restored %+v, want %+v", kit.deployService.restoreRequests, wantRestore)
+		}
+		if len(kit.environment.RepairPrompters) != repairsBefore || len(kit.environment.AllowFrameworks) != 1 {
+			t.Error("the way back installed packages or asked for a yes")
+		}
+	})
+
+	t.Run("after a failed install", func(t *testing.T) {
+		kit := newPythonUpdateTestKit(t)
+		kit.deployService.restoreWarning = "its .venv is gone"
+		kit.deployService.deployErrors = []error{errors.New("crontab locked")}
+
+		_, err := kit.runUpdate(t, types.UpdateRequest{Change: "Post twice a day"})
+
+		if err == nil || !strings.Contains(err.Error(), "crontab locked") || !strings.Contains(err.Error(), "its .venv is gone") {
+			t.Errorf("err = %v, want the install error and the warning", err)
+		}
+		if !reflect.DeepEqual(kit.deployService.restoreRequests, wantRestore) {
+			t.Errorf("restored %+v, want %+v", kit.deployService.restoreRequests, wantRestore)
+		}
+	})
+}
+
+// V06, D87: an update of a Python product asks for the yes before anything else: without one no architect is paid, no
+// record is written and live stays up.
+func TestUpdateAsksForTheInstallBeforeAnythingIsTouched(t *testing.T) {
+	kit := newPythonUpdateTestKit(t)
+	notAllowed := errors.New("stand-in for ErrPythonInstallNotAllowed")
+	kit.environment.AllowError = notAllowed
+
+	_, err := kit.runUpdate(t, types.UpdateRequest{Change: "Post twice a day"})
+
+	if !errors.Is(err, notAllowed) {
+		t.Errorf("err = %v, want the error about the missing yes", err)
+	}
+	if len(kit.environment.AllowPrompters) != 1 || kit.environment.AllowPrompters[0] != types.Prompter(kit.prompter) || len(kit.core.requests) != 0 {
+		t.Errorf("asked with %v after %d model calls, want the terminal asked before the first one", kit.environment.AllowPrompters, len(kit.core.requests))
+	}
+	updateTestRequireDeploymentStatus(t, kit, deploymodels.DeploymentStatusLive)
+	kit.assertNothingWritten(t)
+}
+
+// A TypeScript product has no Python packages, so nobody is asked.
+func TestUpdateOfATypeScriptProductAsksNothingAboutPython(t *testing.T) {
+	kit := newUpdateTestKit(t)
+	kit.runUpdateToCanary(t)
+
+	if len(kit.environment.AllowFrameworks) != 0 || len(kit.environment.RepairPrompters) != 0 {
+		t.Errorf("asked for %v, repaired %d times; want neither", kit.environment.AllowFrameworks, len(kit.environment.RepairPrompters))
+	}
+}
+
+// The environment is repaired while the old version still runs, so an install that fails never takes live down.
+func TestUpdateRepairsTheEnvironmentBeforeTheUndeploy(t *testing.T) {
+	kit := newPythonUpdateTestKit(t)
+	before := kit.liveSnapshot(t)
+	repairError := errors.New("no space left")
+	kit.environment.RepairError = repairError
+
+	_, err := kit.runUpdate(t, types.UpdateRequest{Change: "Post twice a day"})
+
+	if !errors.Is(err, repairError) || kit.deployService.undeployCalls != 0 {
+		t.Errorf("err = %v after %d undeploys, want the install error and live untouched", err, kit.deployService.undeployCalls)
+	}
+	kit.assertLiveUnchanged(t, before)
+}
+
+// V01: forge update --reinstall is the one repair command. With the version already deployed it only installs the Python
+// packages again, also during the very first canary, and deploys again only when the Python moved.
+func TestReinstallRepairsTheDeployedVersionsPython(t *testing.T) {
+	for _, testCase := range []struct {
+		name          string
+		isFirstCanary bool
+		repairedPath  string
+		wantRestores  int
+	}{
+		{name: "same Python", repairedPath: updateTestPythonPath},
+		{name: "another Python", repairedPath: "/moved/project/.venv/bin/python", wantRestores: 1},
+		{name: "first canary", isFirstCanary: true, repairedPath: updateTestPythonPath},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			kit := newPythonUpdateTestKit(t)
+			if testCase.isFirstCanary {
+				updateTestDelete(t, kit.forgeStore, "versions/live.json")
+			}
+			kit.environment.Checked = types.ProductEnvironment{Status: types.ProductEnvironmentNotAllowed, Reason: "its .venv is gone"}
+			kit.environment.Repaired = types.ProductEnvironment{Status: types.ProductEnvironmentReady, PythonPath: testCase.repairedPath}
+
+			result, err := kit.service(t).ReinstallLiveVersion(kit.ctx, kit.prompter)
+
+			if err != nil || result.Status != monitormodels.UpdateStatusRepaired {
+				t.Fatalf("result = %+v, err = %v; want repaired", result, err)
+			}
+			if len(kit.environment.RepairPrompters) != 1 || kit.environment.RepairPrompters[0] != types.Prompter(kit.prompter) {
+				t.Errorf("repaired with %v, want the terminal asked once", kit.environment.RepairPrompters)
+			}
+			if kit.deployService.undeployCalls != testCase.wantRestores || len(kit.deployService.restoreRequests) != testCase.wantRestores {
+				t.Fatalf("calls = %v, want %d new deploys", kit.callOrder, testCase.wantRestores)
+			}
+			if testCase.wantRestores == 1 && kit.deployService.restoreRequests[0].PythonPath != testCase.repairedPath {
+				t.Errorf("deployed with %+v, want %s", kit.deployService.restoreRequests[0], testCase.repairedPath)
+			}
+		})
+	}
+}
+
+// With a ready Python and no live version there is nothing to repair, and the old answer stays.
+func TestReinstallDuringTheFirstCanaryWithAReadyPythonSaysNoLiveVersion(t *testing.T) {
+	kit := newPythonUpdateTestKit(t)
+	updateTestDelete(t, kit.forgeStore, "versions/live.json")
+
+	_, err := kit.service(t).ReinstallLiveVersion(kit.ctx, kit.prompter)
+
+	var noLiveVersion *deployerrors.ErrNoLiveVersion
+	if !errors.As(err, &noLiveVersion) || len(kit.environment.RepairPrompters) != 0 {
+		t.Errorf("err = %v after %d repairs, want ErrNoLiveVersion", err, len(kit.environment.RepairPrompters))
+	}
+}

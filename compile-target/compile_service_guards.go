@@ -125,6 +125,12 @@ type pythonCheckLine struct {
 // pythonCheckOK is the check field of a project that loaded.
 const pythonCheckOK = "ok"
 
+// Reasons of a Python product that was built, not run, when the environment itself gave none.
+const (
+	environmentNotCheckedReason  = "nobody checked its Python environment"
+	pinnedFrameworkNotSeenReason = "main.py --check did not find the pinned framework version"
+)
+
 // evaluatePythonCheck accepts exit 0 with a first line that names this framework, node count and spec hash. It returns
 // whether the framework is installed at the pinned version. When it is not, the project still loads: it was built,
 // but it has not run.

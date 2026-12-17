@@ -19,6 +19,8 @@ type frameworkVersionEntry struct {
 	Version     string `json:"version"`
 	PythonMin   string `json:"python_min"`
 	PythonBelow string `json:"python_below"`
+	Module      string `json:"module"`
+	Megabytes   int    `json:"install_megabytes"`
 }
 
 // frameworkVersionsFile is versions.json.
@@ -68,6 +70,9 @@ func TestFrameworkVersionsFileHasAnEntryForEveryPythonFramework(t *testing.T) {
 		entry, found := versions.Frameworks[framework]
 		if !found || entry.Package != framework || entry.Version == "" || entry.PythonMin != "3.11" || entry.PythonBelow != "3.14" {
 			t.Errorf("%s entry = %+v (found %v), want its package, a pinned version and Python 3.11 to below 3.14", framework, entry, found)
+		}
+		if entry.Module == "" || entry.Megabytes <= 0 { // the short real start imports it; the install line names the size
+			t.Errorf("%s entry = %+v, want its module and its install size", framework, entry)
 		}
 		if strings.ContainsAny(entry.Version, "<>=~^*") {
 			t.Errorf("%s version %q must be one exact version", framework, entry.Version)

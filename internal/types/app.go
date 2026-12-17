@@ -17,6 +17,9 @@ type AgentAdapters struct {
 	CredentialsDirectory string
 	// ForgeIndexService is the live project's, so candidate prompts read the live FORGE.md (D91).
 	ForgeIndexService ForgeIndexService
+	// InstallNoticeSink shows the progress of a long install; a candidate uses the live one, so the person sees it. nil
+	// means the application's own event log.
+	InstallNoticeSink EventSink
 }
 
 // CandidateServicesFactory builds CandidateServices for a workspace. Wiring implements it (S68): a candidate App over

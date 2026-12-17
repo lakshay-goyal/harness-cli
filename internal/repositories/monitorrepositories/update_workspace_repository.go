@@ -58,6 +58,7 @@ const (
 	updateSpecFileName       = "spec.yaml"
 	updateLockFileName       = "forge.lock"
 	updatePromptsDirectory   = "prompts"
+	updateExportsDirectory   = "exports"
 	updatePromptsPrefix      = "prompts/"
 	updateHistoryFileSuffix  = ".json"
 	updateRecordSchemaReason = "schema_version is missing"
@@ -374,7 +375,24 @@ func (repository *updateWorkspaceRepository) DeleteWorkspace(workspace monitormo
 			return err
 		}
 	}
-	return repository.sweepWorkspace(workspace)
+	if err := repository.sweepWorkspace(workspace); err != nil {
+		return err
+	}
+	return repository.deleteExports(workspace)
+}
+
+// deleteExports removes the exports/ folder of a workspace. The build of a Python product puts a whole environment in
+// it, with files no list names. A store that cannot remove folders keeps them.
+func (repository *updateWorkspaceRepository) deleteExports(workspace monitormodels.UpdateWorkspace) error {
+	exportsDirectory := path.Join(workspace.ProjectDirectory, updateExportsDirectory)
+	if err := checkInsideUpdateWorkspaces([]string{exportsDirectory}); err != nil {
+		return err
+	}
+	folderStore, canDeleteFolders := repository.forgeFileStore.(types.FolderDeletingStore)
+	if !canDeleteFolders {
+		return nil
+	}
+	return folderStore.DeleteFolder(exportsDirectory)
 }
 
 // checkInsideUpdateWorkspaces refuses any path that is not written in clean form under updates/current/.

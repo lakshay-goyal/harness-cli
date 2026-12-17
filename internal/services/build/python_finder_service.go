@@ -79,6 +79,20 @@ func (finder *pythonFinder) FindPythonFor(ctx context.Context, framework string)
 	return types.FoundPython{}, finder.runtimeMissing(framework, allowedRange)
 }
 
+// CheckForcedPython checks only FORGE_PYTHON_COMMAND, also when the project has a working environment: the person named
+// one Python, and Forge never replaces it silently (D86).
+func (finder *pythonFinder) CheckForcedPython(ctx context.Context, framework string) error {
+	if finder.dependencies.ForcedCommand == "" {
+		return nil
+	}
+	allowedRange, err := pythonRangeOf(framework)
+	if err != nil {
+		return err
+	}
+	_, err = finder.checkForcedCommand(ctx, framework, allowedRange)
+	return err
+}
+
 // checkForcedCommand accepts FORGE_PYTHON_COMMAND when its version fits.
 func (finder *pythonFinder) checkForcedCommand(ctx context.Context, framework string, allowedRange pythonRange) (types.FoundPython, error) {
 	command := finder.dependencies.ForcedCommand

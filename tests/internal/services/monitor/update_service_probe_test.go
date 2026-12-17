@@ -215,7 +215,7 @@ func TestUpdateWithoutProbeCheckKeepsStageSequence(t *testing.T) {
 		kit.seedRolledBackVersion(t, "")
 		recorder := liveProbeRecordStatuses(kit)
 
-		result, err := kit.service(t).ReinstallLiveVersion(kit.ctx)
+		result, err := kit.service(t).ReinstallLiveVersion(kit.ctx, kit.prompter)
 
 		if err != nil || result.Status != monitormodels.UpdateStatusReinstalled {
 			t.Fatalf("expected a reinstall, got %+v and %v", result, err)

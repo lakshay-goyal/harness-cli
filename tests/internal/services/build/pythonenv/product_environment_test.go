@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
@@ -19,9 +20,15 @@ import (
 
 // fakePythonFinder is a types.PythonFinder with a fixed answer.
 type fakePythonFinder struct {
-	Found types.FoundPython
-	Err   error
-	Asked []string
+	Found     types.FoundPython
+	Err       error
+	ForcedErr error
+	Asked     []string
+}
+
+// CheckForcedPython returns the fixed answer about FORGE_PYTHON_COMMAND.
+func (finder *fakePythonFinder) CheckForcedPython(ctx context.Context, framework string) error {
+	return finder.ForcedErr
 }
 
 // FindPythonFor records the framework and returns the fixed answer.
@@ -30,16 +37,20 @@ func (finder *fakePythonFinder) FindPythonFor(ctx context.Context, framework str
 	return finder.Found, finder.Err
 }
 
-// environmentFixture is a project with a fake computer: it plays `venv`, `install` and `--version` of the new
+// environmentFixture is a project with a fake computer: it plays `venv`, `install` and the short start of the new
 // environment's python, and nothing else. Nothing is ever started for real.
 type environmentFixture struct {
-	runner         *testutil.FakeProcessRunner
-	finder         *fakePythonFinder
-	projectStore   *storage.MemoryFileStore
-	forgeStore     *storage.MemoryFileStore
-	failInstall    bool
-	brokenVersion  bool // the environment's python exists but `--version` fails
-	createdCounter int
+	runner        *testutil.FakeProcessRunner
+	finder        *fakePythonFinder
+	projectStore  *storage.MemoryFileStore
+	forgeStore    *storage.MemoryFileStore
+	failInstall   bool
+	brokenVersion bool   // the environment's python exists but does not start
+	startProblem  string // what the short start says about a package; "" = every package loads
+	noticeSink    types.EventSink
+
+	progressInterval time.Duration // 0 = the real one
+	createdCounter   int
 }
 
 const environmentTestPythonRelativePath = "exports/crewai/.venv/bin/python"
@@ -72,44 +83,50 @@ func createsEnvironment(command []string) bool {
 	return false
 }
 
+// isShortStart reports whether a command is the short real start of an environment: `python -I -c <script> …`.
+func isShortStart(command []string) bool {
+	return len(command) > 3 && command[1] == "-I" && command[2] == "-c"
+}
+
+// installsPackages reports whether a command installs something. It looks for the whole word, because the script of the
+// short start may contain it.
+func installsPackages(command []string) bool {
+	for _, word := range command {
+		if word == "install" {
+			return true
+		}
+	}
+	return false
+}
+
+// answerShortStart plays the embedded start script of the environment's python.
+func (fixture *environmentFixture) answerShortStart() *testutil.FakeAnswer {
+	if fixture.brokenVersion {
+		return &testutil.FakeAnswer{Result: types.ProcessResult{ExitCode: 1, Stderr: []byte("bad interpreter")}}
+	}
+	if fixture.startProblem != "" {
+		return &testutil.FakeAnswer{Result: types.ProcessResult{ExitCode: 3, Stdout: []byte("Python 3.12.4\n"), Stderr: []byte(fixture.startProblem + "\n")}}
+	}
+	return &testutil.FakeAnswer{Result: types.ProcessResult{Stdout: []byte("Python 3.12.4\n")}}
+}
+
 // answer plays the three kinds of command the service may start.
 func (fixture *environmentFixture) answer(request types.ProcessRequest) *testutil.FakeAnswer {
-	line := strings.Join(request.Command, " ")
+	if isShortStart(request.Command) {
+		return fixture.answerShortStart()
+	}
 	if createsEnvironment(request.Command) {
 		fixture.createdCounter++
 		_ = fixture.projectStore.WriteFile(environmentTestPythonRelativePath, []byte("#!python\n"))
 		return &testutil.FakeAnswer{}
 	}
-	if strings.Contains(line, "install") {
+	if installsPackages(request.Command) {
 		if fixture.failInstall {
 			return &testutil.FakeAnswer{Result: types.ProcessResult{ExitCode: 1, Stderr: []byte("ERROR: no matching distribution")}}
 		}
 		return &testutil.FakeAnswer{}
 	}
-	if strings.HasSuffix(line, "--version") && strings.HasSuffix(filepath.ToSlash(request.Command[0]), "/.venv/bin/python") {
-		if fixture.brokenVersion {
-			return &testutil.FakeAnswer{Result: types.ProcessResult{ExitCode: 1, Stderr: []byte("bad interpreter")}}
-		}
-		return &testutil.FakeAnswer{Result: types.ProcessResult{Stdout: []byte("Python 3.12.4\n")}}
-	}
-	if strings.Contains(line, "freeze") || strings.Contains(line, "list") {
-		return &testutil.FakeAnswer{Result: types.ProcessResult{Stdout: []byte(fixture.installedPackages())}}
-	}
 	return &testutil.FakeAnswer{}
-}
-
-// installedPackages is what a freeze prints after the pinned packages went in: every pin, in `name==version` form,
-// taken from the arguments of the install command that ran.
-func (fixture *environmentFixture) installedPackages() string {
-	pins := []string{}
-	for _, request := range fixture.runner.Requests {
-		for _, argument := range request.Command {
-			if strings.Contains(argument, "==") {
-				pins = append(pins, argument)
-			}
-		}
-	}
-	return strings.Join(pins, "\n") + "\n"
 }
 
 // service builds the real service on the fixture.
@@ -120,6 +137,10 @@ func (fixture *environmentFixture) service() types.ProductEnvironmentService {
 		ProcessRunner: fixture.runner,
 		ProjectStore:  fixture.projectStore,
 		Config:        configService,
+		EventSink:     fixture.noticeSink,
+		CurrentTime:   testutil.FixedClock(),
+
+		ProgressInterval: fixture.progressInterval,
 	})
 }
 
@@ -127,7 +148,7 @@ func (fixture *environmentFixture) service() types.ProductEnvironmentService {
 func (fixture *environmentFixture) installCommands() []types.ProcessRequest {
 	commands := []types.ProcessRequest{}
 	for _, request := range fixture.runner.Requests {
-		if strings.Contains(strings.Join(request.Command, " "), "install") {
+		if installsPackages(request.Command) {
 			commands = append(commands, request)
 		}
 	}
@@ -139,7 +160,7 @@ func (fixture *environmentFixture) requireNothingChanged(t *testing.T) {
 	t.Helper()
 
 	for _, request := range fixture.runner.Requests {
-		if line := strings.Join(request.Command, " "); createsEnvironment(request.Command) || strings.Contains(line, "install") {
+		if line := strings.Join(request.Command, " "); createsEnvironment(request.Command) || installsPackages(request.Command) {
 			t.Errorf("expected no environment change, but ran %q", line)
 		}
 	}
@@ -215,7 +236,7 @@ func TestPrepareProductEnvironmentTwiceAsksOnceAndReusesTheEnvironment(t *testin
 		t.Errorf("second = %+v, want a reused ready environment", second)
 	}
 	for _, request := range fixture.runner.Requests[commandsBefore:] {
-		if line := strings.Join(request.Command, " "); createsEnvironment(request.Command) || strings.Contains(line, "install") {
+		if line := strings.Join(request.Command, " "); createsEnvironment(request.Command) || installsPackages(request.Command) {
 			t.Errorf("expected no create or install on the second build, ran %q", line)
 		}
 	}
@@ -246,8 +267,8 @@ func TestPrepareProductEnvironmentAfterANoInstallsNothing(t *testing.T) {
 
 	environment, err := fixture.service().PrepareProductEnvironment(context.Background(), "crewai", prompter)
 
-	if err != nil || environment.Status != types.ProductEnvironmentNotInstalled {
-		t.Errorf("environment = %+v, err = %v; want not installed and no error", environment, err)
+	if err != nil || environment.Status != types.ProductEnvironmentNotAllowed {
+		t.Errorf("environment = %+v, err = %v; want not allowed and no error", environment, err)
 	}
 	fixture.requireNothingChanged(t)
 }
@@ -258,8 +279,8 @@ func TestPrepareProductEnvironmentHeadlessWithoutARecordedYesInstallsNothing(t *
 
 	environment, err := fixture.service().PrepareProductEnvironment(context.Background(), "crewai", nil)
 
-	if err != nil || environment.Status != types.ProductEnvironmentNotInstalled {
-		t.Errorf("environment = %+v, err = %v; want not installed and no error", environment, err)
+	if err != nil || environment.Status != types.ProductEnvironmentNotAllowed {
+		t.Errorf("environment = %+v, err = %v; want not allowed and no error", environment, err)
 	}
 	fixture.requireNothingChanged(t)
 }
