@@ -128,7 +128,10 @@ func (service *compileService) Compile(ctx context.Context, targetName string, o
 	if err != nil {
 		return service.compileFailed(target.Name(), explainMissedRefusal(target, spec, intent, err))
 	}
-	result.Warnings = service.warningTexts(spec, intent)
+	result.Warnings, err = service.warningTexts(spec, intent)
+	if err != nil {
+		return service.compileFailed(target.Name(), err)
+	}
 	// 7. The project must load: `node src/main.ts --check` for TypeScript, `python3 main.py --check` for the
 	//    python family; the other targets have no load check.
 	result, err = service.checkProjectLoads(ctx, target, outputStore, result, nodeVersion)
@@ -233,15 +236,15 @@ func explainMissedRefusal(target types.CompileTarget, spec *designmodels.Workflo
 }
 
 // warningTexts returns "<path>: <message>" for every warning of the build check for the framework of the intent. It is the
-// same check lint runs, so build, lint, verify and update show the same warnings. An unreadable framework gives none.
-func (service *compileService) warningTexts(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) []string {
+// same check lint runs, so build, lint, verify and update show the same warnings.
+func (service *compileService) warningTexts(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) ([]string, error) {
 	framework, err := intake.FrameworkOf(intent)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	problems, err := service.CheckSpecForFramework(framework, spec, intent)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	warnings := []string{}
 	for _, problem := range problems {
@@ -249,7 +252,7 @@ func (service *compileService) warningTexts(spec *designmodels.WorkflowSpec, int
 			warnings = append(warnings, problem.Path+": "+problem.Message)
 		}
 	}
-	return warnings
+	return warnings, nil
 }
 
 // countErrorProblems counts the problems that are not warnings: a warning is not a refusal the check reported.
