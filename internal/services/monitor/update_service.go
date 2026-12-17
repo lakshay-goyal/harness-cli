@@ -15,6 +15,8 @@ import (
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
@@ -86,6 +88,7 @@ const (
 // Other fixed values of the update flow.
 const (
 	updateAcceptQuestionID        = "update_accept"
+	liveForgeDirectory            = "" // the live Forge folder itself, not one of the workspaces in it
 	updateFallbackErrorCode       = "internal_error"
 	updateLockFindingPath         = "forge.lock"
 	updateMissingConnectorVersion = "none"
@@ -146,6 +149,7 @@ func firstMissingUpdateDependency(dependencies types.UpdateDependencies) string 
 		{"CoreAdapter", dependencies.CoreAdapter == nil},
 		{"EventSink", dependencies.EventSink == nil},
 		{"WorkspaceRepository", dependencies.WorkspaceRepository == nil},
+		{"StateLock", dependencies.StateLock == nil},
 		{"CandidateFactory", dependencies.CandidateFactory == nil},
 		{"ShadowRunService", dependencies.ShadowRunService == nil},
 		{shared.DependencyNameLogger, dependencies.Logger == nil},
@@ -1285,7 +1289,7 @@ func (service *UpdateServiceImpl) installCandidate(ctx context.Context, run *upd
 		return nil, service.failUpdate(run.record, monitorerrors.NewErrUpdateInstallFailed(updateStepUndeploy, err))
 	}
 	candidateNodeIDs, liveNodeIDs := specNodeIDs(run.candidateSpec), specNodeIDs(run.liveSpec)
-	if err := service.Dependencies.WorkspaceRepository.InstallIntoLive(run.record.Candidate, candidateNodeIDs, liveNodeIDs, run.record.ReportPath); err != nil {
+	if err := service.installWorkspace(run.record.Candidate, candidateNodeIDs, liveNodeIDs, run.record.ReportPath); err != nil {
 		return nil, service.recoverLive(installContext, run, updateStepInstall, err)
 	}
 	if recordNewVersion {
@@ -1298,6 +1302,39 @@ func (service *UpdateServiceImpl) installCandidate(ctx context.Context, run *upd
 		return nil, service.recoverLive(installContext, run, updateStepDeploy, err)
 	}
 	return deployment, nil
+}
+
+// installWorkspace copies a workspace into the live folders. The workspace has an old copy of state.json, and other
+// commands counted since then, so the live costs are put into that copy first. The lock is held all the time, so no
+// count can come in between.
+func (service *UpdateServiceImpl) installWorkspace(source monitormodels.UpdateWorkspace, sourceNodeIDs []string, otherNodeIDs []string, reportPath string) error {
+	return shared.ChangeStateUnderLock(service.Dependencies.StateLock, service.Dependencies.Logger, func() error {
+		if err := service.takeLiveCosts(source); err != nil {
+			return err
+		}
+		return service.Dependencies.WorkspaceRepository.InstallIntoLive(source, sourceNodeIDs, otherNodeIDs, reportPath)
+	})
+}
+
+// takeLiveCosts writes the costs and calls of the live state.json into the one of the workspace. The phases and the gates
+// of the workspace stay, because they belong to the version that it installs. A live file that is missing or broken has
+// no costs to keep, and must not stop the way back to the version that ran before.
+func (service *UpdateServiceImpl) takeLiveCosts(workspace monitormodels.UpdateWorkspace) error {
+	liveState, err := service.Dependencies.WorkspaceRepository.FindState(liveForgeDirectory)
+	var liveStateCorrupt *sharederrors.ErrProjectStateCorrupt
+	if errors.Is(err, fs.ErrNotExist) || errors.As(err, &liveStateCorrupt) {
+		service.Dependencies.Logger.Warn("the live costs are lost, because state.json cannot be read", "error", err)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	workspaceState, err := service.Dependencies.WorkspaceRepository.FindState(workspace.ForgeDirectory)
+	if err != nil {
+		return err
+	}
+	stateToInstall := sharedmappers.ToStateWithCostsOf(*workspaceState, *liveState)
+	return service.Dependencies.WorkspaceRepository.SaveState(workspace.ForgeDirectory, &stateToInstall)
 }
 
 // guardFrameworkIsSigned refuses an update when config.json names another framework than the signed contract. Nobody
@@ -1333,7 +1370,7 @@ func (service *UpdateServiceImpl) recoverLive(ctx context.Context, run *updateRu
 // restoreBaseline mirrors the baseline into the live folders (deleting the candidate's extra node folders) and
 // deploys it again with the framework it ran on. Any failure leaves the update recovery_failed (R29).
 func (service *UpdateServiceImpl) restoreBaseline(ctx context.Context, record *monitormodels.UpdateRecord, baselineNodeIDs []string, candidateNodeIDs []string) error {
-	if err := service.Dependencies.WorkspaceRepository.InstallIntoLive(record.Baseline, baselineNodeIDs, candidateNodeIDs, ""); err != nil {
+	if err := service.installWorkspace(record.Baseline, baselineNodeIDs, candidateNodeIDs, ""); err != nil {
 		return service.markRecoveryFailed(record, updateStepRestore, err)
 	}
 	if _, err := service.Dependencies.DeployService.RestoreDeployment(ctx, record.DeployTarget, record.LiveFramework); err != nil {
