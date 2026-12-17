@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/researcherrors"
@@ -303,7 +304,7 @@ func (toolbox *Toolbox) RunResearch(ctx context.Context, arguments json.RawMessa
 	}
 
 	// 4. Run the facets not finished yet (none when all are done, so a retry costs no researcher call).
-	if _, err := toolbox.dependencies.ResearchFacetService.RunFacets(ctx, intent); err != nil {
+	if _, err := toolbox.dependencies.ResearchFacetService.RunFacets(shared.WithPersonRequest(ctx, prompteradapters.AsksPerson(prompter)), intent); err != nil {
 		return nil, agenterrors.NewErrResearchStepFailed(false, 0, researchStepFacets, RetryFacetsAdvice, err)
 	}
 

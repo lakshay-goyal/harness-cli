@@ -23,7 +23,6 @@ import (
 // The classifier run's fixed settings (spec S24 §4.2, Q02, Q08).
 const (
 	policyClassifierProfileName = "interviewer"
-	policyClassifierMaxTurns    = 1
 	policyClassifierTokenBudget = 2000
 	policyClassifierTimeout     = 60 * time.Second
 	maxClassifierReasons        = 3
@@ -393,7 +392,7 @@ func NewPolicyRunID(now time.Time) (string, error) {
 
 // buildClassifierRequest is the one-turn, no-tool call on the helper model with the strict verdict schema.
 func (service *usePolicyService) buildClassifierRequest(runID string, ruleSet *sharedmodels.UsePolicyRuleSet, goal string) types.AgentRunRequest {
-	return types.AgentRunRequest{
+	request := types.AgentRunRequest{
 		RunID:            runID,
 		ProfileName:      policyClassifierProfileName,
 		SystemPrompt:     buildClassifierSystemPrompt(ruleSet),
@@ -401,11 +400,16 @@ func (service *usePolicyService) buildClassifierRequest(runID string, ruleSet *s
 		Model:            service.settings.HelperModel,
 		AllowedTools:     []string{},
 		WriteAllowlist:   []string{},
-		MaxTurns:         policyClassifierMaxTurns,
 		TokenBudget:      policyClassifierTokenBudget,
 		OutputSchemaJSON: service.settings.VerdictSchemaJSON,
 		WorkingDirectory: service.settings.WorkingDirectory,
 	}
+	defaults := DefaultProfileLimits(sharedmodels.ProfileInterviewer)
+	profile := sharedmodels.AgentProfile{Name: sharedmodels.ProfileInterviewer, MaxTurns: defaults.MaxTurns,
+		MaxToolCalls: defaults.MaxToolCalls, MaxWebCalls: defaults.MaxWebCalls,
+		MaxToolCallsSet: true, MaxWebCallsSet: true}
+	ApplyTaskPolicy(&request, TaskPolicyOptions{Task: TaskQuestions, Role: sharedmodels.ProfileInterviewer, Profile: profile})
+	return request
 }
 
 // buildClassifierSystemPrompt states the permitted scope first, then each category and domain from

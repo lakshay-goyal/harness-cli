@@ -426,19 +426,21 @@ func (service *buildService) newBuildRunID() (string, error) {
 
 // builderRequest is the §4.4 request: read-only tools, the node's own paths, the node_body schema, a fresh session.
 func (service *buildService) builderRequest(run *buildRun, runID string, prompt string, allowedPaths []string) types.AgentRunRequest {
-	return types.AgentRunRequest{
+	request := types.AgentRunRequest{
 		RunID:            runID,
 		ProfileName:      sharedmodels.ProfileBuilder,
 		SystemPrompt:     run.systemPrompt,
 		Prompt:           prompt,
 		Model:            run.profile.Model,
-		AllowedTools:     ReadOnlyBuilderTools(run.profile.AllowedTools),
 		WriteAllowlist:   allowedPaths,
-		MaxTurns:         run.profile.MaxTurns,
 		TokenBudget:      run.profile.TokenBudget,
 		OutputSchemaJSON: assets.NodeBodySchemaJSON,
 		WorkingDirectory: service.settings.ProjectDirectory,
 	}
+	shared.ApplyTaskPolicy(&request, shared.TaskPolicyOptions{
+		Task: shared.TaskBuilderNewStep, Role: sharedmodels.ProfileBuilder, Profile: *run.profile,
+	})
+	return request
 }
 
 // testNode runs the L1 tests of a node whose kind has them, and stops the build when they do not pass.

@@ -794,7 +794,7 @@ func addRecipeService(application *App, builtRepositories RepositorySet) {
 func addAgentAdapters(application *App, builtRepositories RepositorySet, sharedAdapters *types.AgentAdapters) {
 	if sharedAdapters != nil {
 		application.ProcessRunner = sharedAdapters.ProcessRunner
-		application.CoreAdapter = sharedAdapters.CoreAdapter
+		application.CoreAdapter = shared.NewToolLimitCoreAdapter(sharedAdapters.CoreAdapter)
 		application.JudgeAdapter = sharedAdapters.JudgeAdapter
 		return
 	}
@@ -828,8 +828,12 @@ func newCoreAdapter(application *App, builtRepositories RepositorySet) (types.Cl
 		application.LoginService.SavedOpenRouterAPIKey, openrouteradapters.GenerationCostRetryInterval, openrouteradapters.GenerationCostRequestLimit)
 	runUsagePricer := shared.NewRunUsagePricer(shared.NewRunCostService(application.CostService),
 		builtRepositories.sessionRepository, generationCostReader, application.EventLogService, application.Logger, application.CurrentTime)
-	return adapters.NewPricedCoreAdapterFromConfig(coreConfig, sidecarConfig, application.ToolGateService,
+	coreAdapter, err := adapters.NewPricedCoreAdapterFromConfig(coreConfig, sidecarConfig, application.ToolGateService,
 		application.LoginService.SavedOpenRouterAPIKey, runUsagePricer, application.Logger)
+	if err != nil {
+		return nil, err
+	}
+	return shared.NewToolLimitCoreAdapter(coreAdapter), nil
 }
 
 // newJudgeAdapter reads the judge settings and builds the judge named by FORGE_JUDGE.

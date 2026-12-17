@@ -157,11 +157,14 @@ func TestAnalyzeGapsSendsOnlyVerifiedClaimsAsDataWithNoTools(t *testing.T) {
 	if request.ProfileName != sharedmodels.ProfileResearcher || request.SystemPrompt != gapTestSystemPrompt {
 		t.Errorf("unexpected profile %q or system prompt %q", request.ProfileName, request.SystemPrompt)
 	}
-	if request.Model != gapTestProfileModel || request.MaxTurns != gapTestProfileMaxTurns || request.TokenBudget != gapTestProfileBudget {
+	if request.Model != gapTestProfileModel || request.MaxTurns != 7 || request.TokenBudget != gapTestProfileBudget {
 		t.Errorf("expected model, turns and budget from the profile, got %+v", request)
 	}
 	if request.AllowedTools == nil || len(request.AllowedTools) != 0 || request.WriteAllowlist == nil || len(request.WriteAllowlist) != 0 {
 		t.Errorf("expected empty, non-nil tool lists, got %#v and %#v", request.AllowedTools, request.WriteAllowlist)
+	}
+	if request.ToolBudget == nil {
+		t.Errorf("expected a tool budget on the gap request")
 	}
 	if !bytes.Equal(request.OutputSchemaJSON, assets.ReferenceAndGapsSchemaJSON) {
 		t.Errorf("expected the reference_and_gaps schema bytes as the output schema")
