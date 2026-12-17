@@ -29,7 +29,7 @@ const (
 // Field names a verdict and a finding may have.
 var (
 	specReviewVerdictFieldNames = []string{"findings"}
-	specReviewFindingFieldNames = []string{"severity", "node", "problem", "fix"}
+	specReviewFindingFieldNames = []string{"severity", "node", "problem", "fix", "evidence"}
 )
 
 // ParseSpecReviewVerdict checks a verdict against the strict shape and returns the findings in model order.
@@ -118,7 +118,16 @@ func parseSpecReviewFinding(rawFinding json.RawMessage, position int, nodeIdenti
 		}
 		texts[fieldName] = text
 	}
-	finding := designmodels.SpecReviewFinding{Severity: texts["severity"], Node: texts["node"], Problem: texts["problem"], Fix: texts["fix"]}
+	evidence := ""
+	if rawEvidence, hasEvidence := fields["evidence"]; hasEvidence {
+		if !specReviewStartsWith(rawEvidence, '"') || json.Unmarshal(rawEvidence, &evidence) != nil {
+			return designmodels.SpecReviewFinding{}, designerrors.NewErrSpecReviewVerdictInvalid(label + ".evidence must be a string")
+		}
+		if err := checkSpecReviewTextLength(label+".evidence", evidence); err != nil {
+			return designmodels.SpecReviewFinding{}, err
+		}
+	}
+	finding := designmodels.SpecReviewFinding{Severity: texts["severity"], Node: texts["node"], Problem: texts["problem"], Fix: texts["fix"], Evidence: evidence}
 	if err := checkSpecReviewFindingRules(finding, label, nodeIdentifiers); err != nil {
 		return designmodels.SpecReviewFinding{}, err
 	}

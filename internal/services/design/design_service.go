@@ -88,7 +88,7 @@ const (
 	contextPromptChangeLine    = "Apply change_request to the design and keep every other requirement, quoted data unchanged."
 	variantPromptReturnLine    = "Return exactly one proposal through the output schema: \"variant\" is \"%s\", \"style\" is \"%s\", and \"spec\" is a complete workflow spec that passes every lint rule listed in the design context."
 	repairPromptRejectedLine   = "Your proposal for variant %s was rejected. The problems are listed as data below. Return a corrected proposal through the output schema."
-	lintRepairPromptLine       = "Your proposal for variant %s failed these lint rules. The errors are listed as data below. Return the whole corrected proposal through the output schema."
+	lintRepairPromptLine       = "Your proposal for variant %s failed these lint rules. The errors are listed as data below. Return a small patch {\"changes\":[...]} with set, remove, add_node, remove_node, add_edge or remove_edge through the output schema."
 	simplestStyleLine          = "Make this variant the simplest that works. Keep the fewest moving parts."
 	cheapestStyleLine          = "Make this variant the cheapest to run."
 	carefulStyleLine           = "Make this variant the most careful with errors."
@@ -891,10 +891,11 @@ func (service *DesignServiceImpl) proposeAndSaveVariant(ctx context.Context, run
 	return designmodels.DesignVariant{Record: record, Spec: spec, Lint: lint, Review: review, Score: score, SchemaNote: accepted.schemaNote}, nil
 }
 
-// saveAndLintProposal saves an accepted proposal's spec, hashes it and lints it. The target is copied from the signed
-// intent over whatever the architect wrote: a model never sets it.
+// saveAndLintProposal saves an accepted proposal's spec, hashes it and lints it. The target and a missing approval
+// policy are copied from the signed intent over whatever the architect wrote: a model never sets them.
 func (service *DesignServiceImpl) saveAndLintProposal(run designRun, letter string, accepted acceptedProposal) (lintedProposal, error) {
 	accepted.proposal.Spec.Target = run.inputs.Intent.Target
+	applyDefaultApprovalPolicy(accepted.proposal.Spec, run.inputs.Intent)
 	specPath, specHash, err := service.saveVariantSpec(letter, accepted.proposal.Spec)
 	if err != nil {
 		return lintedProposal{}, err
@@ -906,36 +907,125 @@ func (service *DesignServiceImpl) saveAndLintProposal(run designRun, letter stri
 	return lintedProposal{accepted: accepted, specPath: specPath, specHash: specHash, lint: lint}, nil
 }
 
-// repairLintErrors asks the architect once, in the proposal's session, to fix the lint errors. A repaired proposal
+// repairLintErrors asks the architect to repair the lint errors, up to two patch rounds. A repaired proposal
 // that passes the proposal checks is saved and linted again; otherwise the first proposal and its lint stay.
 func (service *DesignServiceImpl) repairLintErrors(ctx context.Context, run designRun, letter string, linted lintedProposal) (lintedProposal, error) {
-	lintProblems := lintErrorProblems(linted.lint)
-	if linted.lint.Passed || len(lintProblems) == 0 {
-		return linted, nil
+	current := linted
+	for round := 1; round <= 2; round++ {
+		lintProblems := lintErrorProblems(current.lint)
+		if current.lint.Passed || len(lintProblems) == 0 {
+			return current, nil
+		}
+		repairPrompt, err := buildLintRepairPrompt(letter, lintProblems, run.framework)
+		if err != nil {
+			return lintedProposal{}, err
+		}
+		lintRepairCard := service.designTaskCard(run, "plan_design: repair the lint errors of variant "+letter)
+		request := service.buildAgentRequest(run, run.runIdentifier+"-"+letter+"-lint-repair", shared.PrependTaskCard(lintRepairCard, repairPrompt), current.accepted.sessionIdentifier, assets.SpecPatchSchemaJSON)
+		eventadapters.EmitRepair(service.eventSink, request.RunID, repairCause(letter, lintProblems), current.accepted.attempts)
+		result, err := shared.RunModelCall(ctx, service.coreAdapter, request, types.ModelRoleDesignRepair,
+			shared.ThinkingTaskPlanDesign, service.eventSink, service.clock, service.phaseService, service.logger)
+		if err != nil {
+			return lintedProposal{}, err
+		}
+		if isPatchStructuredOutput(result.StructuredOutputJSON) {
+			patchedSpec, problems := service.checkPatchResponse(run, current.accepted.proposal.Spec, result.StructuredOutputJSON)
+			if len(problems) > 0 {
+				service.logger.Warn("design patch repair rejected", "run_id", run.runIdentifier, "letter", letter, "problems", len(problems))
+				return current, nil
+			}
+			repaired := acceptedProposal{proposal: current.accepted.proposal, sessionIdentifier: sessionToResume(result, request),
+				attempts: current.accepted.attempts + 1, costUSD: current.accepted.costUSD + result.Usage.CostUSD,
+				unknownCostTokens: current.accepted.unknownCostTokens + shared.UnknownCostTokensOf(result.Usage),
+				costQuality:       shared.MergeCostQuality(current.accepted.costQuality, shared.CostQualityOf(result.Usage)), schemaNote: current.accepted.schemaNote}
+			repaired.proposal.Spec = patchedSpec
+			saved, err := service.saveAndLintProposal(run, letter, repaired)
+			if err != nil {
+				return lintedProposal{}, err
+			}
+			if saved.lint.Passed || round == 2 {
+				return saved, nil
+			}
+			current = saved
+			continue
+		}
+		style := variantStyleForLetter(letter)
+		proposal, schemaNote, problems := service.checkProposal(result, letter, style)
+		if len(problems) > 0 {
+			service.logger.Warn("design lint repair rejected", "run_id", run.runIdentifier, "letter", letter, "problems", len(problems))
+			return current, nil
+		}
+		repaired := acceptedProposal{proposal: proposal, sessionIdentifier: sessionToResume(result, request),
+			attempts: current.accepted.attempts + 1, costUSD: current.accepted.costUSD + result.Usage.CostUSD,
+			unknownCostTokens: current.accepted.unknownCostTokens + shared.UnknownCostTokensOf(result.Usage),
+			costQuality:       shared.MergeCostQuality(current.accepted.costQuality, shared.CostQualityOf(result.Usage)), schemaNote: schemaNote}
+		return service.saveAndLintProposal(run, letter, repaired)
 	}
-	repairPrompt, err := buildLintRepairPrompt(letter, lintProblems, run.framework)
+	return current, nil
+}
+
+// isPatchStructuredOutput reports whether a structured answer is a patch object with a changes list.
+func isPatchStructuredOutput(raw json.RawMessage) bool {
+	fields := map[string]json.RawMessage{}
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return false
+	}
+	_, found := fields["changes"]
+	return found
+}
+
+// checkPatchResponse parses and applies a patch to a copy, then runs every check including registered lint rules
+// (with L0-17). It returns problem texts without saving when anything fails.
+func (service *DesignServiceImpl) checkPatchResponse(run designRun, original *designmodels.WorkflowSpec, raw json.RawMessage) (*designmodels.WorkflowSpec, []string) {
+	patch, err := ParseSpecPatch(raw)
 	if err != nil {
-		return lintedProposal{}, err
+		return nil, []string{err.Error()}
 	}
-	lintRepairCard := service.designTaskCard(run, "plan_design: repair the lint errors of variant "+letter)
-	request := service.buildAgentRequest(run, run.runIdentifier+"-"+letter+"-lint-repair", shared.PrependTaskCard(lintRepairCard, repairPrompt), linted.accepted.sessionIdentifier, assets.VariantProposalSchemaJSON)
-	eventadapters.EmitRepair(service.eventSink, request.RunID, repairCause(letter, lintProblems), linted.accepted.attempts)
-	result, err := shared.RunModelCall(ctx, service.coreAdapter, request, types.ModelRoleDesignRepair,
-		shared.ThinkingTaskPlanDesign, service.eventSink, service.clock, service.phaseService, service.logger)
+	patched, err := ApplySpecPatch(original, patch)
 	if err != nil {
-		return lintedProposal{}, err
+		return nil, []string{err.Error()}
 	}
-	style := variantStyleForLetter(letter)
-	proposal, schemaNote, problems := service.checkProposal(result, letter, style)
+	normalized, _, nameProblems := NormalizeSchemaNames(patched)
+	if len(nameProblems) > 0 {
+		return nil, proposalSpecProblemTexts(nameProblems)
+	}
+	applyDefaultApprovalPolicy(normalized, run.inputs.Intent)
+	problems := proposalSpecProblemTexts(service.specService.CheckSpec(normalized))
+	input := types.LintInput{Spec: normalized, Intent: run.inputs.Intent, Claims: run.inputs.Claims, Now: service.clock(),
+		CostKnown: true, ProjectedMonthlyCostUSD: 0, TestIndex: map[string][]string{}}
+	for _, rule := range service.lintRules {
+		for _, finding := range rule.Check(input) {
+			if finding.Severity == designmodels.LintSeverityError {
+				problems = append(problems, finding.RuleID+" "+finding.Path+": "+finding.Message)
+			}
+		}
+	}
 	if len(problems) > 0 {
-		service.logger.Warn("design lint repair rejected", "run_id", run.runIdentifier, "letter", letter, "problems", len(problems))
-		return linted, nil
+		return nil, problems
 	}
-	repaired := acceptedProposal{proposal: proposal, sessionIdentifier: sessionToResume(result, request),
-		attempts: linted.accepted.attempts + 1, costUSD: linted.accepted.costUSD + result.Usage.CostUSD,
-		unknownCostTokens: linted.accepted.unknownCostTokens + shared.UnknownCostTokensOf(result.Usage),
-		costQuality:       shared.MergeCostQuality(linted.accepted.costQuality, shared.CostQualityOf(result.Usage)), schemaNote: schemaNote}
-	return service.saveAndLintProposal(run, letter, repaired)
+	return normalized, nil
+}
+
+// applyDefaultApprovalPolicy fills a missing human gate policy from the signed autonomy level.
+func applyDefaultApprovalPolicy(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) {
+	if spec == nil || intent == nil {
+		return
+	}
+	defaultPolicy := ""
+	switch intent.Autonomy {
+	case intakemodels.AutonomyDraftOnly, intakemodels.AutonomyApproveEach:
+		defaultPolicy = designmodels.HumanGatePolicyEveryRun
+	case intakemodels.AutonomyApproveFirstRuns, intakemodels.AutonomyAutomatic:
+		defaultPolicy = designmodels.HumanGatePolicyFirstRuns
+	}
+	if defaultPolicy == "" {
+		return
+	}
+	for index := range spec.Nodes {
+		if spec.Nodes[index].Kind == designmodels.NodeKindHuman && spec.Nodes[index].Human != nil && spec.Nodes[index].Human.Policy == "" {
+			spec.Nodes[index].Human.Policy = defaultPolicy
+		}
+	}
 }
 
 // repairCause says which variant the architect repairs and names its first problem.
@@ -1183,17 +1273,42 @@ func checkProposalText(proposal designmodels.VariantProposal) []string {
 	return problems
 }
 
-// checkTextField checks a length of 1 to maximumRunes runes after trimming, and that no control character is in it.
+// checkTextField checks that text is not blank and holds no control character. A text over its rune limit is
+// shortened at a sentence end in Go instead of being sent back to the model.
 func checkTextField(fieldName string, value string, maximumRunes int) []string {
 	problems := []string{}
 	runeCount := utf8.RuneCountInString(strings.TrimSpace(value))
-	if runeCount < 1 || runeCount > maximumRunes {
+	if runeCount < 1 {
 		problems = append(problems, fmt.Sprintf("%s must be 1 to %d characters", fieldName, maximumRunes))
 	}
 	if containsControlCharacter(value) {
 		problems = append(problems, fieldName+" contains a control character")
 	}
 	return problems
+}
+
+// ShortenTextAtSentence cuts text to at most maximumRunes at the last sentence end inside the limit, or at a word
+// boundary, or at the rune limit when there is no boundary. It is pure and never calls a model.
+func ShortenTextAtSentence(text string, maximumRunes int) string {
+	runes := []rune(strings.TrimSpace(text))
+	if len(runes) <= maximumRunes {
+		return string(runes)
+	}
+	limit := runes[:maximumRunes]
+	for index := len(limit) - 1; index >= 0; index-- {
+		switch limit[index] {
+		case '.', '!', '?':
+			if index+1 == len(limit) || limit[index+1] == ' ' || limit[index+1] == '\n' || limit[index+1] == '\t' {
+				return strings.TrimSpace(string(limit[:index+1]))
+			}
+		}
+	}
+	for index := len(limit) - 1; index > 0; index-- {
+		if limit[index] == ' ' || limit[index] == '\n' || limit[index] == '\t' {
+			return strings.TrimSpace(string(limit[:index]))
+		}
+	}
+	return string(limit)
 }
 
 // containsControlCharacter reports whether text holds a tab, a newline, an escape or any other control character.

@@ -88,6 +88,7 @@ func (service *specReviewService) ReviewSpec(ctx context.Context, specPath strin
 	if err != nil {
 		return designmodels.SpecReview{}, err
 	}
+	findings = dropFindingsWithInventedEvidence(findings, spec)
 	// 6. Order the findings, decide the verdict by code and build the record.
 	orderedFindings := orderSpecReviewFindings(findings)
 	review := service.buildReviewRecord(specPath, specHash, request, judgeResult, orderedFindings)
@@ -241,6 +242,40 @@ func buildSpecReviewMaterials(specPath string, specHash string, spec *designmode
 		return nil, err
 	}
 	return json.RawMessage(strings.TrimSpace(buffer.String())), nil
+}
+
+// dropFindingsWithInventedEvidence removes every finding whose evidence text is not found in the spec.
+func dropFindingsWithInventedEvidence(findings []designmodels.SpecReviewFinding, spec *designmodels.WorkflowSpec) []designmodels.SpecReviewFinding {
+	specJSON, err := json.Marshal(spec)
+	if err != nil {
+		return findings
+	}
+	searchable := normalizeEvidenceText(string(specJSON))
+	kept := []designmodels.SpecReviewFinding{}
+	for _, finding := range findings {
+		if strings.TrimSpace(finding.Evidence) != "" {
+			evidence := normalizeEvidenceText(finding.Evidence)
+			evidence = strings.TrimPrefix(evidence, "-")
+			if evidence != "" && !strings.Contains(searchable, evidence) {
+				continue
+			}
+		}
+		kept = append(kept, finding)
+	}
+	return kept
+}
+
+// normalizeEvidenceText removes formatting characters so an exact YAML line can be matched in JSON text.
+func normalizeEvidenceText(text string) string {
+	var builder strings.Builder
+	for _, character := range text {
+		switch character {
+		case ' ', '\t', '\r', '\n', '"', '\\', '\'':
+			continue
+		}
+		builder.WriteRune(character)
+	}
+	return builder.String()
 }
 
 // nodeIdentifiersOf returns the node ids in spec order; never nil.

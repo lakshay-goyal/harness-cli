@@ -14,6 +14,7 @@ import (
 
 func LintInputWithBlockFor(framework string, block string) types.LintInput {
 	spec := testutil.LintLinearSpec()
+	spec.Target = &sharedmodels.ProductTarget{Framework: framework}
 	spec.Nodes[1].Block = block
 	if spec.Nodes[1].Kind != "" {
 		spec.Nodes[1].Kind = designmodels.NodeKindTransform
