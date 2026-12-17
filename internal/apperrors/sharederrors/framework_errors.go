@@ -133,6 +133,27 @@ func (e *ErrFrameworkCheckMissing) Error() string {
 func (e *ErrFrameworkCheckMissing) ExitCode() int     { return ExitCodeInternalError }
 func (e *ErrFrameworkCheckMissing) ErrorCode() string { return "framework_check_missing" }
 
+// ErrTargetEditedByHand means the contract names a target that is not the framework chosen for this project. Signing
+// would replace it without asking, so Forge stops and nothing is signed or changed (D75).
+type ErrTargetEditedByHand struct {
+	Target string
+	Chosen string
+}
+
+// NewErrTargetEditedByHand creates an ErrTargetEditedByHand.
+func NewErrTargetEditedByHand(target string, chosen string) error {
+	return &ErrTargetEditedByHand{Target: target, Chosen: chosen}
+}
+
+func (e *ErrTargetEditedByHand) Error() string {
+	return fmt.Sprintf(".forge/intent.yaml names the target %q, but this project's framework is %q; nothing was signed. "+
+		"Take the target line out of .forge/intent.yaml to sign for %s, or set \"framework\" in .forge/config.json to %s first",
+		e.Target, e.Chosen, e.Chosen, e.Target)
+}
+
+func (e *ErrTargetEditedByHand) ExitCode() int     { return ExitCodeCheckFailed }
+func (e *ErrTargetEditedByHand) ErrorCode() string { return frameworkMismatchCode }
+
 // ErrSpecTargetMismatch means .forge/spec.yaml names another target than the signed intent.yaml, usually after a hand
 // edit. A nil target means the file names none.
 type ErrSpecTargetMismatch struct {

@@ -481,14 +481,16 @@ func addProjectServices(application *App, builtRepositories RepositorySet) error
 		application.Logger)
 	// The git runner has its own stateless process runner: App.ProcessRunner is built later (D63).
 	gitRunner := processadapters.NewGitRunner(processadapters.NewProcessRunner())
-	signedFramework := intake.NewSignedFrameworkSource(builtRepositories.intentRepository)
-	application.ConfigService = shared.NewProjectConfigServiceWithSignedContract(builtRepositories.projectConfigRepository,
-		signedFramework, application.Logger, application.CurrentTime)
+	application.ConfigService = shared.NewProjectConfigService(builtRepositories.projectConfigRepository,
+		application.Logger, application.CurrentTime)
+	application.IntentService = intake.NewIntentService(builtRepositories.intentRepository, application.Logger)
+	frameworkFinder := intake.NewFrameworkFinder(application.ConfigService, application.IntentService,
+		builtRepositories.credentialsRepository)
 	application.ProjectService = shared.NewProjectServiceWithConfig(builtRepositories.projectRepository,
 		application.ForgeIndexService, application.ConfigService, gitRunner, projectDirectory, application.Logger, application.CurrentTime)
-	application.LoginService = shared.NewLoginServiceWithSignedContract(builtRepositories.credentialsRepository,
+	application.LoginService = shared.NewLoginService(builtRepositories.credentialsRepository,
 		openrouteradapters.NewKeyChecker(config.LoadAgentConfig().APIBaseURL), application.ConfigService,
-		signedFramework, application.Logger)
+		frameworkFinder, application.Logger)
 	application.PhaseService = shared.NewPhaseService(builtRepositories.projectRepository,
 		builtRepositories.auditRepository, application.Logger, application.CurrentTime)
 	return nil
@@ -532,7 +534,6 @@ func wrapPhaseServiceToGrowForgeIndex(application *App, sharedAdapters *types.Ag
 
 // addContractServices builds the intent and spec services.
 func addContractServices(application *App, builtRepositories RepositorySet) {
-	application.IntentService = intake.NewIntentService(builtRepositories.intentRepository, application.Logger)
 	application.SpecService = design.NewSpecService(builtRepositories.specRepository, application.Logger)
 	application.SecretEnvFileService = build.NewSecretEnvFileService(application.SpecService,
 		buildrepositories.NewSecretEnvFileRepository(storage.AsSecretFileStore(application.ProjectFileStore)),
