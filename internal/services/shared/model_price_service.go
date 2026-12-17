@@ -20,6 +20,9 @@ const modelPricesMaxAge = 7 * 24 * time.Hour
 // models is probably a broken answer, so it never replaces a good one.
 const modelPricesMinimumShare = 0.5
 
+// modelPricesShrinkCheckMaxAge is how old the saved list may be for the "much smaller" check to apply (D81).
+const modelPricesShrinkCheckMaxAge = 30 * 24 * time.Hour
+
 // errEmptyModelPriceList is the cause when the download returned no prices at all.
 var errEmptyModelPriceList = errors.New("the downloaded price list is empty")
 
@@ -104,7 +107,7 @@ func (service *modelPriceService) RefreshModelPrices(ctx context.Context) error 
 	if len(prices) == 0 {
 		return sharederrors.NewErrRefreshingModelPrices(errEmptyModelPriceList)
 	}
-	if float64(len(prices)) < float64(len(service.openRouterList.Models))*modelPricesMinimumShare {
+	if service.savedListIsRecent() && float64(len(prices)) < float64(len(service.openRouterList.Models))*modelPricesMinimumShare {
 		return sharederrors.NewErrRefreshingModelPrices(errModelPriceListTooSmall)
 	}
 	newList := types.ModelPriceList{FetchedAt: service.currentTime().UTC(), Models: prices}
@@ -113,6 +116,13 @@ func (service *modelPriceService) RefreshModelPrices(ctx context.Context) error 
 	}
 	service.openRouterList = newList
 	return nil
+}
+
+// savedListIsRecent reports whether the saved list is at most 30 days old (D81). An older list, or one dated in the
+// future, is no reason to refuse a new list.
+func (service *modelPriceService) savedListIsRecent() bool {
+	listAge := service.currentTime().Sub(service.openRouterList.FetchedAt)
+	return listAge >= 0 && listAge <= modelPricesShrinkCheckMaxAge
 }
 
 // RefreshModelPricesIfStale downloads the list when there is none or the saved one is older than 7 days.

@@ -30,3 +30,16 @@ func TestPriceRunKnowsTheSessionCostForAnOlderRecordWithOneRun(t *testing.T) {
 
 	requireCostClose(t, "session cost", 12, priced.SessionCostUSD)
 }
+
+// M2: the run is unknown too, because the totals of the earlier runs cannot be taken off. Its tokens stay visible.
+func TestPriceRunSaysTheRunCostIsUnknownForAnOlderRecordWithSeveralRuns(t *testing.T) {
+	service := newTestRunCostService(opusListPrice())
+	olderRecord := &types.SessionRecord{SessionID: "old", RunCount: 3, Usage: types.Usage{Model: "claude-opus-5-5", InputTokens: 1000000}}
+	usage := types.Usage{Model: "claude-opus-5-5", InputTokens: 1, SessionModels: []types.SessionModelUsage{{Model: "claude-opus-5-5", InputTokens: 3000000}}}
+
+	priced := service.PriceRun(usage, olderRecord)
+
+	if priced.CostSource != types.CostSourceUnknown || priced.CostUSD != 0 || priced.UnknownCostTokens != 2000000 {
+		t.Errorf("expected an unknown run cost with 2000000 tokens, got %v from %q with %d tokens", priced.CostUSD, priced.CostSource, priced.UnknownCostTokens)
+	}
+}
