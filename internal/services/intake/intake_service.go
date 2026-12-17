@@ -62,7 +62,7 @@ const (
 // The task rules of each interviewer call, one paragraph each (spec S29 §4.5).
 const (
 	intakeRulesProposeQuestions = "In `prefills`, give a value only for an open slot that the goal states outright, and copy the exact words of the goal into `evidence`. Never pre-fill framework, autonomy, irreversible_actions, owner_timezone, budget or failure_notify. If a source answer must be specific, an input prefills only a URL, feed, search phrase or a named system plus what to read. In `questions`, rewrite each open slot's question so a non-technical person understands it at once: plain everyday words, no jargon, at most 25 words, fitted to this goal, then a short example of a good answer (\"For example: ...\"); keep the meaning. For a follow-up you may give 2 to 4 short `options`."
-	intakeRulesListQuotes       = "List what the user asked for, one ask per line, with an exact quote copied from the goal or an answer. Good example: ask \"email a daily digest\", quote \"email me a digest every day\". Bad example: ask \"send updates\", quote \"high quality updates\" (the words are not in the request). Use only these source names: R1, R2 and later answers. If a value cannot be known, return \"unknown\": \"reason\"."
+	intakeRulesListQuotes       = "List what the user asked for, one ask per line, with an exact quote copied from the goal or an answer. Good example: ask \"email a daily digest\", quote \"email me a digest every day\". Bad example: ask \"send updates\", quote \"high quality updates\" (the words are not in the request). If a value cannot be known, return \"unknown\": \"reason\"."
 	intakeRulesDraftCriteria    = "Write one check per quote, 1 to 8 criteria. Each quote from the quotes block gets its own check; do not merge two quotes into one check and do not invent a check with no quote. Each one must be checkable: `deterministic` with a number or a yes/no fact, `simulated-clock` for time and schedule behaviour, or `judge` with a `rubric` path such as `rubrics/tone.md`. Return `evidence` as the exact words from the request or an answer. Good example: text \"At most 1 digest is sent per day\", check deterministic, evidence \"email me a digest every day\". Bad example: text \"At most 2 actions per run\", evidence \"email me a digest every day\" (the number 2 is not the user's). Do not use vague words such as \"good\", \"high quality\" or \"engaging\". Use only these check names: deterministic, judge, simulated-clock. If a value cannot be known, return \"unknown\": \"reason\"."
 	intakeRulesRewriteCriteria  = "Rewrite each criterion so the reason no longer applies. Keep its id, its intent and its evidence. Use only these check names: deterministic, judge, simulated-clock. If a value cannot be known, return \"unknown\": \"reason\"."
 )
@@ -1320,6 +1320,10 @@ func (service *intakeService) draftCriteria(ctx context.Context, intent *intakem
 	if err != nil || !isUsable {
 		return err
 	}
+	if proposal.Unknown != nil {
+		service.logger.Info("criteria draft returned unknown; keeping no new criteria", "task", intakeTaskDraftCriteria)
+		return nil
+	}
 	userCriteria, forgeCriteria := service.collectDraftCriteria(intent, proposal.Criteria)
 	keptForge, err := service.chooseForgeCriteria(forgeCriteria, prompter, progress)
 	if err != nil {
@@ -1396,11 +1400,18 @@ func (service *intakeService) listCriteriaQuotes(ctx context.Context, intent *in
 		return nil, err
 	}
 	var proposal intakeQuotesProposal
-	if !decodeIntakeStructuredOutput(structuredOutput, &proposal) || proposal.Quotes == nil {
+	if !decodeIntakeStructuredOutput(structuredOutput, &proposal) {
 		service.warnInterviewerCallSkipped(intakeTaskListQuotes, intakeSkipUndecodable)
 		return nil, nil
 	}
 	if proposal.Unknown != nil && strings.TrimSpace(*proposal.Unknown) == "" {
+		service.warnInterviewerCallSkipped(intakeTaskListQuotes, intakeSkipUndecodable)
+		return nil, nil
+	}
+	if proposal.Unknown != nil && proposal.Quotes == nil {
+		return []intakeQuote{}, nil
+	}
+	if proposal.Quotes == nil {
 		service.warnInterviewerCallSkipped(intakeTaskListQuotes, intakeSkipUndecodable)
 		return nil, nil
 	}
@@ -1424,8 +1435,10 @@ func (service *intakeService) keepSourcedQuotes(intent *intakemodels.IntentContr
 		}{id: fmt.Sprintf("R%d", len(sources)+1), text: assumption.Value})
 	}
 	knownIDs := map[string]bool{}
+	sourceTextByID := map[string]string{}
 	for _, source := range sources {
 		knownIDs[source.id] = true
+		sourceTextByID[source.id] = source.text
 	}
 	catalog := shared.AnswerSourceCatalog{RequirementIDs: knownIDs}
 	kept := []intakeQuote{}
@@ -1438,7 +1451,7 @@ func (service *intakeService) keepSourcedQuotes(intent *intakemodels.IntentContr
 				break
 			}
 		}
-		if sourceID == "" {
+		if sourceID == "" || !quoteAskComesFrom(quote.Ask, quote.Quote, sourceTextByID[sourceID]) {
 			dropped++
 			continue
 		}
@@ -1455,6 +1468,30 @@ func (service *intakeService) keepSourcedQuotes(intent *intakemodels.IntentContr
 		service.logger.Warn("unsourced quotes dropped", "count", dropped)
 	}
 	return kept
+}
+
+// quoteAskComesFrom reports whether most significant words of ask come from the quote or the source.
+func quoteAskComesFrom(ask string, quote string, source string) bool {
+	wordsOf := func(text string) map[string]bool {
+		words := map[string]bool{}
+		for _, word := range strings.Fields(strings.ToLower(text)) {
+			words[strings.Trim(word, ".,;:!?\"'()")] = true
+		}
+		return words
+	}
+	known := wordsOf(quote + " " + source)
+	total, matched := 0, 0
+	for _, word := range strings.Fields(strings.ToLower(ask)) {
+		word = strings.Trim(word, ".,;:!?\"'()")
+		if len(word) <= 2 || word == "the" || word == "and" || word == "for" || word == "with" {
+			continue
+		}
+		total++
+		if known[word] {
+			matched++
+		}
+	}
+	return total > 0 && matched*2 >= total
 }
 
 // quoteWordsComeFrom reports whether every word of quote occurs in source, ignoring case and spacing.
@@ -1539,6 +1576,10 @@ func (service *intakeService) rewriteUntestableCriteria(ctx context.Context, int
 		proposal, isUsable, err := service.requestCriteria(ctx, intent, intakeTaskRewriteCriteria, data, intakeRulesRewriteCriteria, assets.CriterionRewriteSchemaJSON, progress)
 		if err != nil || !isUsable {
 			return err
+		}
+		if proposal.Unknown != nil {
+			service.logger.Info("criteria rewrite returned unknown; stopping rewrite rounds", "task", intakeTaskRewriteCriteria)
+			return nil
 		}
 		service.replaceRewrittenCriteria(intent, untestableCriteria, proposal.Criteria)
 	}

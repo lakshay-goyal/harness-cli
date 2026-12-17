@@ -334,3 +334,24 @@ func TestSlice27FixPlanUnknownOnlyIsShapeValid(t *testing.T) {
 		t.Errorf("unknown = %q", plan.Unknown)
 	}
 }
+
+// Final major/minor: CheckCodePlan uses real autonomy, skips approval requirement only, and rejects nil intent typed.
+func TestSlice27FinalCheckCodePlanApprovalAndNilIntent(t *testing.T) {
+	intent := slice27ApprovalIntent(intakemodels.AutonomyApproveEach)
+	plan := designmodels.DesignPlan{
+		Plan: []designmodels.DesignPlanStep{
+			{Step: "implement", Serves: []string{"R1", "R2", "R3"}, Because: "writes the one function"},
+			{Step: "approval.ask", Serves: []string{"R3"}, Because: "a person approves each email"},
+		},
+		Conflicts: []designmodels.DesignPlanConflict{},
+		Missing:   []string{},
+	}
+	if _, err := design.CheckCodePlan(plan, intent); err != nil {
+		t.Fatalf("expected good custom-code plan with approval intent accepted, got %v", err)
+	}
+	_, nilErr := design.CheckCodePlan(plan, nil)
+	var missing *designerrors.ErrPlanMissingIntent
+	if !errors.As(nilErr, &missing) {
+		t.Fatalf("expected typed ErrPlanMissingIntent for nil intent, got %v", nilErr)
+	}
+}

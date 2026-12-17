@@ -2,7 +2,10 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "additionalProperties": false,
-  "required": ["quotes"],
+  "anyOf": [
+    {"required": ["unknown"]},
+    {"required": ["quotes"]}
+  ],
   "properties": {
     "unknown": {"type": "string", "maxLength": 300},
     "quotes": {"type": "array", "minItems": 0, "maxItems": 8, "items": {"type": "object", "additionalProperties": false,
