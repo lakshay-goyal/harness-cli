@@ -43,3 +43,35 @@ func TestRunFacetsKeepsTheCostMarksInTheRecordAndTheLog(t *testing.T) {
 		}
 	}
 }
+
+// M6: the summary line "research facets finished" keeps the marks of the facets next to its dollars.
+func TestRunFacetsSummaryLineKeepsTheCostMarks(t *testing.T) {
+	fixture := newResearchFacetTestFixture()
+	for _, facet := range researchFacetTestOrder() {
+		fixture.core.answers[facet] = facetFakeAnswer{structuredOutput: researchFacetValidOutput(facet, 1), costUSD: 0.1, costSource: types.CostSourceOpenRouterCost}
+	}
+	unknownFacet := researchFacetTestOrder()[0]
+	fixture.core.answers[unknownFacet] = facetFakeAnswer{structuredOutput: researchFacetValidOutput(unknownFacet, 1), costSource: types.CostSourceUnknown}
+	estimateFacet := researchFacetTestOrder()[1]
+	fixture.core.answers[estimateFacet] = facetFakeAnswer{structuredOutput: researchFacetValidOutput(estimateFacet, 1), costUSD: 0.1, costSource: types.CostSourceClaudeListPrice}
+
+	if _, err := fixture.runFacets(); err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	found := false
+	for _, line := range researchFacetLogLines(t, fixture.logBuffer) {
+		if line["msg"] != "research facets finished" {
+			continue
+		}
+		found = true
+		hasUnknownCost, _ := line["has_unknown_cost"].(bool)
+		costIsEstimate, _ := line["cost_is_estimate"].(bool)
+		if !hasUnknownCost || !costIsEstimate {
+			t.Errorf("expected both marks on the summary line, got %v", line)
+		}
+	}
+	if !found {
+		t.Error("expected a summary line")
+	}
+}
