@@ -194,3 +194,32 @@ func TestStreamChatKeepsAMissingCostApartFromAFreeCall(t *testing.T) {
 		})
 	}
 }
+
+// NIT: provider reasoning tokens, top-level or nested, are mapped to thinking_tokens; absent stays unknown.
+func TestStreamChatMapsReportedReasoningTokens(t *testing.T) {
+	for _, testCase := range []struct {
+		name  string
+		usage string
+		want  int
+		known bool
+	}{
+		{"nested completion_tokens_details", `{"prompt_tokens":10,"completion_tokens":20,"cost":0.01,"completion_tokens_details":{"reasoning_tokens":7}}`, 7, true},
+		{"top-level reasoning_tokens", `{"prompt_tokens":10,"completion_tokens":20,"cost":0.01,"reasoning_tokens":9}`, 9, true},
+		{"not reported", `{"prompt_tokens":10,"completion_tokens":20,"cost":0.01}`, 0, false},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			server := &streamingServer{events: []string{
+				`data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}],"usage":` + testCase.usage + `}`,
+				"data: [DONE]",
+			}}
+			client := startStreamingServer(t, server)
+			response, err := client.StreamChat(context.Background(), types.ChatRequest{Model: "m"}, func(types.ChatDelta) {})
+			if err != nil {
+				t.Fatalf("StreamChat error: %v", err)
+			}
+			if response.Usage.ThinkingTokens != testCase.want || response.Usage.ThinkingTokensKnown != testCase.known {
+				t.Errorf("thinking tokens = %d known=%v, want %d known=%v", response.Usage.ThinkingTokens, response.Usage.ThinkingTokensKnown, testCase.want, testCase.known)
+			}
+		})
+	}
+}

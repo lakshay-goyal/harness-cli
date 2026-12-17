@@ -6,6 +6,8 @@ import (
 	"sort"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/types"
 )
@@ -85,7 +87,19 @@ func decodeProfile(data []byte, name string, source string) (*sharedmodels.Agent
 		return nil, &ProfileDecodeError{Source: ProfileSourceText(source, name), Cause: err}
 	}
 	profile.Source = source
+	markProfileLimitPresence(data, &profile)
 	return &profile, nil
+}
+
+// markProfileLimitPresence records whether the profile file named the optional limit fields, so an explicit
+// zero is told apart from a missing field.
+func markProfileLimitPresence(data []byte, profile *sharedmodels.AgentProfile) {
+	var fields map[string]any
+	if err := yaml.Unmarshal(data, &fields); err != nil {
+		return
+	}
+	_, profile.MaxToolCallsSet = fields["max_tool_calls"]
+	_, profile.MaxWebCallsSet = fields["max_web_calls"]
 }
 
 // ListProfiles loads the seven profiles in name order.

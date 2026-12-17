@@ -71,6 +71,7 @@ class HostUnderTest:
 def build_test_host(
     agent_sdk=None,
     sdk_reason: str = "",
+    sdk_code: str = "",
     gate_timeout_seconds: float = 2.0,
     shutdown_wait_seconds: float = 0.5,
 ) -> HostUnderTest:
@@ -94,7 +95,7 @@ def build_test_host(
         created_services.append(services)
         return services
 
-    host = SidecarHost(services_factory, AgentSdkLoad(agent_sdk, sdk_reason), writer, logger)
+    host = SidecarHost(services_factory, AgentSdkLoad(agent_sdk, sdk_reason, sdk_code), writer, logger)
     return HostUnderTest(host, writer, log, created_services)
 
 

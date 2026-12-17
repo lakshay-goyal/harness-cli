@@ -162,6 +162,8 @@ class SidecarHost:
             "sdk_version": agent_sdk.version if agent_sdk is not None else "",
             "capabilities": announced_methods(self.agent_sdk_loaded()),
         }
+        if agent_sdk is None:
+            hello_result["unavailable"] = {"code": self.sdk_load.code or "sdk_not_installed"}
         self.hello_answered = True
         await self.send_frame(result_frame(request_id, hello_result))
 

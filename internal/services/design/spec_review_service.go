@@ -26,6 +26,7 @@ type specReviewService struct {
 	specService    types.SpecService
 	profileService types.ProfileService
 	judgeAdapter   types.JudgeAdapter
+	promptContext  types.JudgePromptContext
 	logger         *slog.Logger
 	currentTime    func() time.Time
 }
@@ -38,11 +39,17 @@ func NewSpecReviewService(
 	judgeAdapter types.JudgeAdapter,
 	logger *slog.Logger,
 	currentTime func() time.Time,
+	contexts ...types.JudgePromptContext,
 ) types.SpecReviewService {
+	var promptContext types.JudgePromptContext
+	if len(contexts) > 0 {
+		promptContext = contexts[0]
+	}
 	return &specReviewService{
 		specService:    specService,
 		profileService: profileService,
 		judgeAdapter:   judgeAdapter,
+		promptContext:  promptContext,
 		logger:         logger,
 		currentTime:    currentTime,
 	}
@@ -81,6 +88,7 @@ func (service *specReviewService) ReviewSpec(ctx context.Context, specPath strin
 	if err != nil {
 		return designmodels.SpecReview{}, err
 	}
+	findings = dropFindingsWithInventedEvidence(findings, spec)
 	// 6. Order the findings, decide the verdict by code and build the record.
 	orderedFindings := orderSpecReviewFindings(findings)
 	review := service.buildReviewRecord(specPath, specHash, request, judgeResult, orderedFindings)
@@ -100,13 +108,19 @@ func (service *specReviewService) buildJudgeRequest(specPath string, specHash st
 	if err != nil {
 		return types.JudgeRequest{}, service.failUpstreamWithMessage("could not make a run id: " + err.Error())
 	}
+	card, level := shared.JudgeCallPrompt(service.promptContext, shared.ThinkingTaskReviewDesign,
+		"review_design: check the workflow spec and return review findings", "Review the workflow spec in the materials.",
+		"rewriting the spec, changing requirements or adding features", "a part of the spec that breaks a requirement",
+		"JSON with the review findings")
 	return types.JudgeRequest{
 		RunID:            runIdentifier,
-		RubricText:       assets.SpecReviewRubric,
+		RubricText:       reviewRubricFor(spec),
 		MaterialsJSON:    materials,
 		OutputSchemaJSON: assets.SpecReviewSchemaJSON,
 		Model:            model,
 		Role:             types.ModelRoleSpecReview,
+		TaskCard:         card,
+		ThinkingLevel:    level,
 	}, nil
 }
 
@@ -192,6 +206,15 @@ func (service *specReviewService) logReview(review designmodels.SpecReview) {
 	)
 }
 
+// reviewRubricFor puts the product line above the fixed spec review rubric, for the spec's framework.
+func reviewRubricFor(spec *designmodels.WorkflowSpec) string {
+	framework := "typescript"
+	if spec != nil && spec.Target != nil && strings.TrimSpace(spec.Target.Framework) != "" {
+		framework = strings.TrimSpace(spec.Target.Framework)
+	}
+	return shared.ProductLine(framework) + "\n" + assets.SpecReviewRubric
+}
+
 // newRunIdentifier makes "run-<UTC yyyymmddThhmmss>-<6 hex>".
 func (service *specReviewService) newRunIdentifier() (string, error) {
 	randomBytes := make([]byte, 3)
@@ -219,6 +242,41 @@ func buildSpecReviewMaterials(specPath string, specHash string, spec *designmode
 		return nil, err
 	}
 	return json.RawMessage(strings.TrimSpace(buffer.String())), nil
+}
+
+// dropFindingsWithInventedEvidence removes every finding whose evidence text is not found in the spec.
+func dropFindingsWithInventedEvidence(findings []designmodels.SpecReviewFinding, spec *designmodels.WorkflowSpec) []designmodels.SpecReviewFinding {
+	specJSON, err := json.Marshal(spec)
+	if err != nil {
+		return findings
+	}
+	searchable := normalizeEvidenceText(string(specJSON))
+	kept := []designmodels.SpecReviewFinding{}
+	for _, finding := range findings {
+		if strings.TrimSpace(finding.Evidence) == "" {
+			continue
+		}
+		evidence := normalizeEvidenceText(finding.Evidence)
+		evidence = strings.TrimPrefix(evidence, "-")
+		if evidence == "" || !strings.Contains(searchable, evidence) {
+			continue
+		}
+		kept = append(kept, finding)
+	}
+	return kept
+}
+
+// normalizeEvidenceText removes formatting characters so an exact YAML line can be matched in JSON text.
+func normalizeEvidenceText(text string) string {
+	var builder strings.Builder
+	for _, character := range text {
+		switch character {
+		case ' ', '\t', '\r', '\n', '"', '\\', '\'':
+			continue
+		}
+		builder.WriteRune(character)
+	}
+	return builder.String()
 }
 
 // nodeIdentifiersOf returns the node ids in spec order; never nil.

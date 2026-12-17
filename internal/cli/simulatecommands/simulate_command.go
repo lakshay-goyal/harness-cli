@@ -98,6 +98,7 @@ func printSimulationText(output io.Writer, simulationDTO simulatedtos.Simulation
 	printSimulationCounts(output, simulationDTO.Metrics)
 	printSimulationTimeline(output, simulationDTO)
 	printSimulationAssertions(output, simulationDTO.Assertions)
+	printProofSheet(output, simulationDTO.Proof)
 	for _, note := range simulationNotesAfterSettings(simulationDTO.Notes) {
 		fmt.Fprintf(output, "Note: %s\n", note)
 	}
@@ -159,6 +160,52 @@ func printSimulationAssertions(output io.Writer, assertions []simulatedtos.Simul
 			fmt.Fprintf(output, "    %s\n", assertion.Message)
 		}
 	}
+}
+
+// printProofSheet prints the S06 proof sheet: header, one line per row, and the notes.
+func printProofSheet(output io.Writer, proof *simulatedtos.ProofSheetDTO) {
+	if proof == nil {
+		return
+	}
+	fmt.Fprintln(output, "Proof sheet:")
+	fmt.Fprintf(output, "  %s\n", proof.Header)
+	width := 0
+	for _, row := range proof.Rows {
+		if len(row.Label) > width {
+			width = len(row.Label)
+		}
+	}
+	for _, row := range proof.Rows {
+		fmt.Fprintf(output, "  %-*s  %s\n", width, row.Label, proofRowText(row))
+	}
+	for _, note := range proof.Notes {
+		fmt.Fprintf(output, "  Note: %s\n", note)
+	}
+}
+
+// proofRowText is "passed (detail)", "failed: detail" or the not-done text, which never says passed.
+func proofRowText(row simulatedtos.ProofRowDTO) string {
+	status := row.Status
+	if status == "" {
+		status = "not_done"
+	}
+	if status == "not_done" {
+		if row.Detail != "" {
+			return row.Detail
+		}
+		return "not done"
+	}
+	word := status
+	if status == "failed" {
+		word = "failed"
+	}
+	if row.Detail == "" {
+		return word
+	}
+	if status == "passed" {
+		return word + " (" + row.Detail + ")"
+	}
+	return word + ": " + row.Detail
 }
 
 // simulationNotesAfterSettings returns the notes after the first one, which only repeats zone, seed and faults.

@@ -40,7 +40,7 @@ func NewRootCommand(application *app.App) *cobra.Command {
 		SilenceUsage:  true,
 	}
 
-	rootCommand.AddCommand(sharedcommands.NewLoginCommand(application.LoginService)) // ADR 0008
+	rootCommand.AddCommand(sharedcommands.NewLoginCommand(application.LoginService, application.SetupCheckService)) // ADR 0008
 	if config.InternalCommandsEnabled() {
 		registerInternalCommands(rootCommand, application)
 	}
@@ -53,9 +53,10 @@ func NewRootCommand(application *app.App) *cobra.Command {
 	rootCommand.CompletionOptions.DisableDefaultCmd = true
 	agentcommands.AttachSession(rootCommand, types.SessionServices{
 		AgentService: application.AgentService, LoginService: application.LoginService,
-		EventObserver: application.EventObserver, Model: application.AgentModel,
-		ProjectDirectory: application.AbsoluteProjectDirectory,
-		MemoryService:    application.AgentMemoryService, ReflectOnExit: application.AgentReflectOnExit,
+		SetupCheckService: application.SetupCheckService,
+		EventObserver:     application.EventObserver, Model: application.AgentModel,
+		ProjectDirectory: application.AbsoluteProjectDirectory, PhaseService: application.PhaseService,
+		MemoryService: application.AgentMemoryService, ReflectOnExit: application.AgentReflectOnExit,
 		CurrentTime: application.CurrentTime,
 	})
 	return rootCommand
@@ -95,7 +96,7 @@ func registerInternalCommands(rootCommand *cobra.Command, application *app.App) 
 		simulatecommands.NewSimulateCommand(application.SimulationService),
 		buildcommands.NewBuildCommand(application.BuildService),
 		verifycommands.NewAcceptCommand(application.AcceptanceService),
-		monitorcommands.NewReportCommand(application.ReportRenderService),
+		monitorcommands.NewReportCommand(application.ReportCommandRenderService),
 		deploycommands.NewUndeployCommand(application.DeployService),
 		monitorcommands.NewLogsCommand(application.RunQueryService),
 		deploycommands.NewApprovalsCommand(application.ApprovalService),

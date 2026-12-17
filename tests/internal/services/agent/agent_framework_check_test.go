@@ -344,3 +344,39 @@ func TestSignIntentMakesNoLoginClaimWithoutAConfigFramework(t *testing.T) {
 		t.Errorf("questions = %+v, want a framework line without the login claim", prompter.questions)
 	}
 }
+
+// nonPersonSignPrompter answers like an answer file and never asks a person.
+type nonPersonSignPrompter struct {
+	answer    string
+	questions []sharedmodels.Question
+}
+
+// Ask records the question and returns the scripted value.
+func (prompter *nonPersonSignPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
+	prompter.questions = append(prompter.questions, question)
+	return sharedmodels.Answer{QuestionID: question.ID, Values: []string{prompter.answer}}, nil
+}
+
+// F4: use 4 from a non-person prompter never changes the saved difficulty or signs the draft.
+func TestSignIntentUseFourFromANonPersonChangesNothing(t *testing.T) {
+	phaseService := newAgentPhaseServiceWithNumber(t, 2)
+	intakeService := &signRecordingIntakeService{}
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{
+		FrameworkChangeService: &testutil.FakeFrameworkChangeService{SignFramework: "python"},
+		IntentService:          &frameworkSignIntentService{},
+		IntakeService:          intakeService,
+		PhaseService:           phaseService,
+		Logger:                 testutil.DiscardLogger(),
+	}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+	prompter := &nonPersonSignPrompter{answer: "use 4"}
+
+	result := toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: "sign_intent"}, prompter)
+
+	if result.IsError || intakeService.signCount != 0 || len(prompter.questions) != 1 {
+		t.Fatalf("result = %+v, signs = %d, questions = %d; want unsigned", result, intakeService.signCount, len(prompter.questions))
+	}
+	state, err := phaseService.CurrentState()
+	if err != nil || state == nil || state.Difficulty == nil || state.Difficulty.Number != 2 {
+		t.Errorf("difficulty changed by a non-person answer: %+v, %v", state, err)
+	}
+}

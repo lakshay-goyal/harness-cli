@@ -191,3 +191,26 @@ func (store *MemoryFileStore) DeleteFolder(relativeDirectory string) error {
 	}
 	return nil
 }
+
+// ListAllFiles returns every saved file below relativeDirectory, recursively, in byte order.
+func (store *MemoryFileStore) ListAllFiles(relativeDirectory string) ([]string, error) {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+	directory := cleanPath(relativeDirectory)
+	if _, isFile := store.files[directory]; isFile {
+		return nil, ErrNotDirectory
+	}
+	prefix := folderPrefix(directory)
+	files := []string{}
+	for key := range store.files {
+		if !strings.HasPrefix(key, prefix) {
+			continue
+		}
+		if IsTemporaryFileName(path.Base(key)) {
+			continue
+		}
+		files = append(files, key)
+	}
+	sort.Strings(files)
+	return files, nil
+}

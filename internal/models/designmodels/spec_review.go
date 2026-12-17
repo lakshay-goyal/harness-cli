@@ -45,4 +45,5 @@ type SpecReviewFinding struct {
 	Node     string `json:"node"`
 	Problem  string `json:"problem"`
 	Fix      string `json:"fix"`
+	Evidence string `json:"evidence,omitempty"`
 }

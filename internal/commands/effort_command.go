@@ -22,6 +22,7 @@ func newEffortCommand() Command {
 					continue
 				}
 				session.ReasoningEffort = level
+				session.ReasoningEffortSetByUser = true
 				if level == "off" {
 					session.ReasoningEffort = ""
 				}

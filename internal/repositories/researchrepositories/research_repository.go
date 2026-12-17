@@ -9,6 +9,7 @@ import (
 
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/migrations"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/types"
@@ -53,8 +54,12 @@ func (repository *researchRepository) FindClaims() ([]researchmodels.Claim, erro
 		return nil, err
 	}
 
+	upgradedData, err := migrations.UpgradeClaims(data)
+	if err != nil {
+		return nil, researcherrors.NewErrResearchFileCorrupt(ResearchClaimsFile, 0, "cannot decode: "+err.Error(), err)
+	}
 	claims := []researchmodels.Claim{}
-	lines := strings.Split(string(data), "\n")
+	lines := strings.Split(string(upgradedData), "\n")
 	for index, line := range lines {
 		isEmptyPieceAfterFinalNewline := index == len(lines)-1 && line == ""
 		if isEmptyPieceAfterFinalNewline {
@@ -197,9 +202,7 @@ func decodeClaimLine(lineNumber int, line []byte) (researchmodels.Claim, error) 
 		return researchmodels.Claim{}, researcherrors.NewErrUnsupportedResearchVersion(
 			ResearchClaimsFile, lineNumber, claim.SchemaVersion, researchmodels.CurrentClaimSchemaVersion)
 	}
-	if claim.SchemaVersion == 0 {
-		claim.SchemaVersion = researchmodels.CurrentClaimSchemaVersion // old lines have no version
-	}
+	claim.SchemaVersion = researchmodels.CurrentClaimSchemaVersion
 	return claim, nil
 }
 

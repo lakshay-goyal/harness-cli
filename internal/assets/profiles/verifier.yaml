@@ -10,5 +10,7 @@ read_denylist:
   - .forge/judge/**
   - .forge/sessions/**
 max_turns: 30
+max_tool_calls: 0
+max_web_calls: 0
 token_budget: 100000
 external_writes: deny

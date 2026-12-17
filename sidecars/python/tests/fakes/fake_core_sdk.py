@@ -91,12 +91,14 @@ def model_usage_for_session_models(session_models: list[dict]) -> dict:
     """Turns the wire's session_models back into the SDK's model_usage."""
     model_usage = {}
     for session_model in session_models:
-        model_usage[session_model["model"]] = {
+        totals = {
             "inputTokens": session_model["input_tokens"],
             "outputTokens": session_model["output_tokens"],
-            "thinkingTokens": session_model["thinking_tokens"],
             "webSearchRequests": session_model.get("web_search_requests"),
             "cacheReadInputTokens": session_model["cache_read_tokens"],
             "cacheCreationInputTokens": session_model["cache_write_tokens"],
         }
+        if session_model.get("thinking_tokens_known") is True:
+            totals["thinkingTokens"] = session_model["thinking_tokens"]
+        model_usage[session_model["model"]] = totals
     return model_usage

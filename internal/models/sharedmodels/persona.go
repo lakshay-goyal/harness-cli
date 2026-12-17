@@ -21,9 +21,12 @@ type Persona struct {
 // Persona gate ids: the human gates a persona may answer through its gates block.
 const (
 	PersonaGateSignIntent = "sign_intent" // question pipeline.sign_intent (S69 §4.5), confirm
-	PersonaGateDesignPick = "design_pick" // question design.pick_variant (S38 §4.7), single choice
+	PersonaGateDesignPick = "design_pick" // questions design.pick_variant (S38 §4.7) and design.single_variant (S05), single choice
 	PersonaGateAccept     = "accept"      // question acceptance.decision (S49 §4.4), confirm
 )
+
+// PersonaGateDesignSingleQuestionID is the one-variant design question id the design_pick gate answers.
+const PersonaGateDesignSingleQuestionID = "design.single_variant"
 
 // Persona gate values.
 const (
@@ -37,6 +40,11 @@ var PersonaGateQuestionIDs = map[string]string{
 	PersonaGateSignIntent: "pipeline.sign_intent",
 	PersonaGateDesignPick: "design.pick_variant",
 	PersonaGateAccept:     "acceptance.decision",
+}
+
+// PersonaGateQuestionAliases maps extra question ids to their gate id. Read only.
+var PersonaGateQuestionAliases = map[string]string{
+	PersonaGateDesignSingleQuestionID: PersonaGateDesignPick,
 }
 
 // HiddenRequirement is one thing the persona wants but only says when asked (ids H1, H2 …).

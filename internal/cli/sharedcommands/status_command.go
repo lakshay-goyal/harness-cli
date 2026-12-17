@@ -59,8 +59,8 @@ func NewStatusCommandWithRuns(projectService types.ProjectService, runQueryServi
 	return NewStatusCommandWithFramework(projectService, runQueryService, nil)
 }
 
-// NewStatusCommandWithFramework builds `forge status [--json]` that also shows one line when config.json does not
-// agree with the signed framework. A nil source shows none (it only decides what is shown, never a check).
+// NewStatusCommandWithFramework builds `forge status [--json]` that also shows the signed framework next to the one in
+// config.json, and one line when they do not agree. A nil source shows none (it only decides what is shown, never a check).
 func NewStatusCommandWithFramework(projectService types.ProjectService, runQueryService types.RunQueryService, frameworkNotice types.FrameworkNoticeSource) *cobra.Command {
 	var printAsJSON bool
 
@@ -86,6 +86,9 @@ func NewStatusCommandWithFramework(projectService types.ProjectService, runQuery
 			}
 			if frameworkNotice != nil {
 				statusDTO.FrameworkNotice = frameworkNotice.FrameworkNotice()
+			}
+			if lineSource, hasLine := frameworkNotice.(types.FrameworkStatusLineSource); hasLine {
+				statusDTO.FrameworkLine = lineSource.FrameworkStatusLine()
 			}
 			if printAsJSON {
 				return PrintIndentedJSON(command.OutOrStdout(), statusDTO)
@@ -120,6 +123,9 @@ func printStatusText(output io.Writer, statusDTO shareddtos.ProjectStatusDTO) er
 	}
 	printBlockedAndRunningLines(output, statusDTO.Phases)
 	printStoppedRunLine(output, statusDTO.StoppedRun)
+	if statusDTO.FrameworkLine != "" {
+		fmt.Fprintln(output, StatusPrintableText(statusDTO.FrameworkLine))
+	}
 	if statusDTO.FrameworkNotice != "" {
 		fmt.Fprintln(output, StatusPrintableText(statusDTO.FrameworkNotice))
 	}

@@ -22,12 +22,14 @@ export interface InputBinding {
 }
 
 // KeyPart is one part of an idempotency key: an earlier node's output (or one field of it), or the run id.
-export type KeyPart = InputBinding | { run_id: true };
+export type KeyPart = InputBinding | { run_id: true } | { literal: string };
 
 // NodeDefinition is the canonical JSON Go writes into every node.ts.
 export interface NodeDefinition {
   id: string;
   kind: NodeKind;
+  block?: string;
+  settings?: unknown;
   effects: "none" | "read" | "write" | "external_write";
   connector?: string;
   operation?: string;
@@ -39,7 +41,7 @@ export interface NodeDefinition {
   model?: string;
   prompt_file?: string;
   output_schema?: string;
-  human?: { channel: string; timeout_ms: number; when?: string };
+  human?: { channel: string; timeout_ms: number; when?: string; message?: string };
   tools?: string[];
   step_cap?: number;
   on_fail?: string;
@@ -72,6 +74,9 @@ export interface NodeContext {
   readonly decideApproval?: (question: ApprovalQuestion) => Promise<ApprovalDecision>;
   // The fields below are what the run knows about a step; a test that runs one step alone leaves them out.
   readonly surroundings: StepSurroundings;
+  // fetchText and resolveHost are the network seam used by proof runs and by tests.
+  readonly fetchText?: (url: string, options: { timeoutSeconds: number; maxBytes: number; method?: string; headers?: Record<string, string>; body?: string }) => Promise<any>;
+  readonly resolveHost?: (hostname: string) => Promise<string[]> | string[];
 }
 
 // StepSurroundings is what a step needs to know about its run and about the steps around it.
@@ -107,6 +112,8 @@ export interface NodeContextOptions {
   reportNodeStart?: (nodeId: string) => void;
   // Set only by simulation_adapter.ts: told which node failed and why, so a simulation can name the step.
   reportNodeFailure?: (failure: NodeFailure) => void;
+  fetchText?: (url: string, options: { timeoutSeconds: number; maxBytes: number; method?: string; headers?: Record<string, string>; body?: string }) => Promise<any>;
+  resolveHost?: (hostname: string) => Promise<string[]> | string[];
 }
 
 // createNodeContext builds the context of one node from the run's options.
@@ -128,5 +135,7 @@ export function createNodeContext(options: NodeContextOptions, nodeId: string, o
     traceFile: options.traceFile,
     decideApproval: options.decideApproval,
     surroundings,
+    fetchText: options.fetchText,
+    resolveHost: options.resolveHost,
   };
 }

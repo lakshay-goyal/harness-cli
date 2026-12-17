@@ -133,3 +133,21 @@ func TestEnterOnABoxOfSpacesDoesNotSubmitTheHiddenSuggestion(t *testing.T) {
 		t.Fatal("want the panel open with a reason: spaces hide the suggestion, so it must not be submitted")
 	}
 }
+
+// S09 T8: typing "use 4" in a confirm panel submits the Go-read difficulty change, not yes or no.
+func TestConfirmPanelAcceptsTypedUseDifficulty(t *testing.T) {
+	model, _ := newTestScreen(&fakeAgentService{}, &fakeLoginService{savedKey: "k"})
+	reply := make(chan types.QuestionReply, 1)
+	question := sharedmodels.Question{ID: "agent.sign_intent", Kind: sharedmodels.QuestionKindConfirm,
+		Text:    "Sign the intent contract in .forge/intent.yaml and start research?",
+		Default: sharedmodels.ConfirmAnswerNo, Recommended: sharedmodels.ConfirmAnswerYes}
+	model.Route(types.QuestionMessage{Question: question, Reply: reply})
+
+	model.Route(tea.KeyMsg{Type: tea.KeyRunes, Runes: []rune("use 4")})
+	model.Route(tea.KeyMsg{Type: tea.KeyEnter})
+
+	answered := <-reply
+	if answered.Err != nil || len(answered.Answer.Values) != 1 || answered.Answer.Values[0] != "use 4" || answered.Answer.UsedDefault {
+		t.Fatalf("answer = %+v, want the typed use 4", answered)
+	}
+}

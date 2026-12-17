@@ -32,7 +32,7 @@ func dataHandlingMapperSummary() designmodels.DataHandlingSummary {
 // dataHandlingMapperRecord is a record of variant b with the example summary.
 func dataHandlingMapperRecord() designmodels.DataHandlingRecord {
 	return designmodels.DataHandlingRecord{
-		SchemaVersion: designmodels.CurrentDataHandlingSchemaVersion, Variant: "b", Style: "balanced",
+		SchemaVersion: designmodels.CurrentDataHandlingSchemaVersion, Variant: "b", Style: "cheapest",
 		SpecHash: dataHandlingMapperTestHash, RecordedAt: time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC),
 		Summary: dataHandlingMapperSummary(),
 	}
@@ -42,9 +42,9 @@ func dataHandlingMapperRecord() designmodels.DataHandlingRecord {
 func TestToDataHandlingDTOReplacesControlCharactersAndBuildsTheHeadline(t *testing.T) {
 	summary := dataHandlingMapperSummary()
 
-	dto := designmappers.ToDataHandlingDTO("b", "balanced", summary)
+	dto := designmappers.ToDataHandlingDTO("b", "cheapest", summary)
 
-	if dto.Variant != "b" || dto.Style != "balanced" || dto.StaysLocal || dto.Headline != "2 nodes send data out" || dto.SpecHash != "" || dto.RecordedAt != "" {
+	if dto.Variant != "b" || dto.Style != "cheapest" || dto.StaysLocal || dto.Headline != "2 nodes send data out" || dto.SpecHash != "" || dto.RecordedAt != "" {
 		t.Errorf("unexpected header %+v", dto)
 	}
 	if dto.Flows[0].CategoryText != "model provider" || dto.Flows[1].CategoryText != "target via x-api" {
@@ -63,12 +63,12 @@ func TestToDataHandlingDTOReplacesControlCharactersAndBuildsTheHeadline(t *testi
 			UndeclaredNodeIDs: []string{"notify", "send"}, Hosts: []string{}}, "1 node sends data out · UNDECLARED: notify, send"},
 	}
 	for _, headline := range headlines {
-		if actual := designmappers.ToDataHandlingDTO("b", "balanced", headline.summary).Headline; actual != headline.expected {
+		if actual := designmappers.ToDataHandlingDTO("b", "cheapest", headline.summary).Headline; actual != headline.expected {
 			t.Errorf("%s: expected headline %q, got %q", headline.name, headline.expected, actual)
 		}
 	}
 
-	connectorDTO := designmappers.ToDataHandlingDTO("c", "autonomous", designmodels.DataHandlingSummary{
+	connectorDTO := designmappers.ToDataHandlingDTO("c", "careful", designmodels.DataHandlingSummary{
 		Flows:             []designmodels.DataFlow{{NodeID: "n", NodeKind: "action", Category: designmodels.DataDestinationConnector, Uses: "mailer"}, {NodeID: "m", NodeKind: "transform", Category: designmodels.DataDestinationDeclared, Hosts: []string{"a.example.com"}, Declared: true}, {NodeID: "o", NodeKind: "action", Category: designmodels.DataDestinationTarget}},
 		UndeclaredNodeIDs: []string{"n"},
 	})
@@ -85,7 +85,7 @@ func TestToDataHandlingDTOReplacesControlCharactersAndBuildsTheHeadline(t *testi
 		UndeclaredNodeIDs: []string{"no\u0085tify"},
 		Hosts:             []string{"a\x1bb.com"},
 	}
-	dirtyDTO := designmappers.ToDataHandlingDTO("b", "balanced", dirtySummary)
+	dirtyDTO := designmappers.ToDataHandlingDTO("b", "cheapest", dirtySummary)
 	encoded, err := json.Marshal(dirtyDTO)
 	if err != nil {
 		t.Fatalf("could not marshal: %v", err)
@@ -105,11 +105,11 @@ func TestToDataHandlingDTOReplacesControlCharactersAndBuildsTheHeadline(t *testi
 func TestToDisclosedDesignResultDTOKeepsTheS38FieldsAndAddsDataHandling(t *testing.T) {
 	outcome := designmodels.DesignOutcome{
 		DesignRunID: "run-1", Recommended: "b",
-		Variants: []designmodels.DesignVariant{{Record: designmodels.VariantRecord{Letter: "b", Style: "balanced"}, Spec: &designmodels.WorkflowSpec{}}},
+		Variants: []designmodels.DesignVariant{{Record: designmodels.VariantRecord{Letter: "b", Style: "cheapest"}, Spec: &designmodels.WorkflowSpec{}}},
 	}
 	disclosed := designmodels.DisclosedDesignOutcome{
 		DesignOutcome: outcome,
-		DataHandling:  []designmodels.VariantDataHandling{{Letter: "b", Style: "balanced", Summary: dataHandlingMapperSummary()}},
+		DataHandling:  []designmodels.VariantDataHandling{{Letter: "b", Style: "cheapest", Summary: dataHandlingMapperSummary()}},
 	}
 
 	notPicked := designmappers.ToDisclosedDesignResultDTO(disclosed)
@@ -151,7 +151,7 @@ func TestToDisclosedPickResultDTOAndRecordDTOCarryHashAndTime(t *testing.T) {
 	recordDTO := designmappers.ToDataHandlingRecordDTO(record)
 	pickDTO := designmappers.ToDisclosedPickResultDTO(record)
 
-	if recordDTO.SpecHash != dataHandlingMapperTestHash || recordDTO.RecordedAt != "2026-12-09T09:00:00Z" || recordDTO.Variant != "b" || recordDTO.Style != "balanced" {
+	if recordDTO.SpecHash != dataHandlingMapperTestHash || recordDTO.RecordedAt != "2026-12-09T09:00:00Z" || recordDTO.Variant != "b" || recordDTO.Style != "cheapest" {
 		t.Errorf("unexpected record DTO %+v", recordDTO)
 	}
 	if pickDTO.PickResultDTO != designmappers.ToPickResultDTO("b") || pickDTO.RecordedPath != ".forge/data_handling.json" {

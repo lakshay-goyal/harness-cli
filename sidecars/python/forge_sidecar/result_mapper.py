@@ -125,6 +125,10 @@ def result_session_models(model_usage: object) -> list[dict]:
         session_model: dict = {"model": model}
         for sdk_key, result_key in SESSION_MODEL_FIELDS:
             session_model[result_key] = whole_token_count(totals.get(sdk_key))
+        raw_thinking = totals.get("thinkingTokens")
+        session_model["thinking_tokens_known"] = (
+            isinstance(raw_thinking, int) and not isinstance(raw_thinking, bool) and raw_thinking >= 0
+        )
         web_search_requests = whole_token_count(totals.get("webSearchRequests"))
         if web_search_requests > 0:
             session_model["web_search_requests"] = web_search_requests

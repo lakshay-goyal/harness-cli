@@ -446,7 +446,7 @@ func TestRunFacetsWithCorruptStagedOutputReturnsCorrupt(t *testing.T) {
 		{name: "not JSON", content: "{"},
 		{name: "unknown key", content: `{"schema_version":1,"facet":"legal","run_id":"` + researchFacetOldRunIDLegal + `","claims":[],"verified":true}`},
 		{name: "no schema_version", content: `{"facet":"legal","run_id":"` + researchFacetOldRunIDLegal + `","claims":[]}`},
-		{name: "newer schema_version", content: `{"schema_version":2,"facet":"legal","run_id":"` + researchFacetOldRunIDLegal + `","claims":[]}`, expectedNewerVer: true},
+		{name: "newer schema_version", content: `{"schema_version":3,"facet":"legal","run_id":"` + researchFacetOldRunIDLegal + `","claims":[]}`, expectedNewerVer: true},
 	}
 
 	for _, testCase := range testCases {

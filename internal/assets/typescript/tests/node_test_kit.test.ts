@@ -27,6 +27,7 @@ function buildKitTree(): string {
   writeFileSync(join(temporaryRoot, "src", "schemas.ts"), "export const schemas = {};\n");
   writeFileSync(join(temporaryRoot, "package.json"), '{ "type": "module" }\n');
   cpSync(join(supportFolder, "node_test_kit.ts"), join(temporaryRoot, "tests", "nodes", "support", "node_test_kit.ts"));
+  cpSync(join(supportFolder, "value_rules.json"), join(temporaryRoot, "tests", "nodes", "support", "value_rules.json"));
   return temporaryRoot;
 }
 

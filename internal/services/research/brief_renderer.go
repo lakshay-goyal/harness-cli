@@ -60,7 +60,7 @@ func writeGapBriefClaims(brief *strings.Builder, claims []researchmodels.Claim) 
 	brief.WriteString("\n")
 	for _, claim := range claims {
 		line := fmt.Sprintf("- %s (%s, %s): %s", EscapeGapBriefText(claim.ID), EscapeGapBriefText(claim.Facet),
-			EscapeGapBriefText(claim.Level), EscapeGapBriefText(claim.Claim))
+			EscapeGapBriefText(claim.Level), EscapeGapBriefText(claim.Fact))
 		if len(claim.Sources) > 0 {
 			line += " Source: " + EscapeGapBriefText(claim.Sources[0].URL)
 		}

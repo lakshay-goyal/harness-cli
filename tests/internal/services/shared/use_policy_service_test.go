@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"regexp"
 	"strings"
@@ -41,6 +42,7 @@ const (
 type fakePolicyCoreAdapter struct {
 	result                types.AgentRunResult
 	err                   error
+	answer                func(request types.AgentRunRequest) (types.AgentRunResult, error)
 	cancelCallerDuringRun context.CancelFunc
 	waitForContextDone    bool
 	calls                 int
@@ -64,6 +66,9 @@ func (adapter *fakePolicyCoreAdapter) Run(ctx context.Context, request types.Age
 	if adapter.waitForContextDone {
 		<-ctx.Done()
 		return types.AgentRunResult{}, ctx.Err()
+	}
+	if adapter.answer != nil {
+		return adapter.answer(request)
 	}
 	return adapter.result, adapter.err
 }
@@ -289,8 +294,8 @@ func TestClassifyRequestCallsTheHelperModelWithNoTools(t *testing.T) {
 	if len(request.AllowedTools) != 0 || len(request.WriteAllowlist) != 0 {
 		t.Errorf("expected no tools and an empty allowlist, got %v and %v", request.AllowedTools, request.WriteAllowlist)
 	}
-	if request.MaxTurns != 1 || request.TokenBudget != 2000 {
-		t.Errorf("expected 1 turn and a 2000-token budget, got %d and %d", request.MaxTurns, request.TokenBudget)
+	if request.MaxTurns != 4 || request.TokenBudget != 2000 || request.ToolBudget == nil {
+		t.Errorf("expected 4 turns, a 2000-token budget and a tool budget, got %d %d %v", request.MaxTurns, request.TokenBudget, request.ToolBudget)
 	}
 	if !bytes.Equal(request.OutputSchemaJSON, assets.UsePolicyVerdictSchemaJSON) {
 		t.Errorf("expected the embedded verdict schema as the output schema, got %s", request.OutputSchemaJSON)
@@ -1195,5 +1200,49 @@ func TestClassifyRequestKeepsAnInvalidInputErrorFromTheCoreAtExitTwo(t *testing.
 	var exitCoder interface{ ExitCode() int }
 	if !errors.As(err, &exitCoder) || exitCoder.ExitCode() != 2 {
 		t.Errorf("expected exit code 2, got %v", err)
+	}
+}
+
+// S09 T3: the use-policy classifier retries off once at low, saves the fallback and logs it once.
+func TestClassifyRequestRetriesOffSavesFallbackAndLogsOnce(t *testing.T) {
+	phaseService, _ := newSharedTestPhaseService(t)
+	coreAdapter := &fakePolicyCoreAdapter{}
+	coreAdapter.answer = func(request types.AgentRunRequest) (types.AgentRunResult, error) {
+		if request.ThinkingLevel == "off" {
+			return types.AgentRunResult{}, errors.New("HTTP 400: thinking off is not supported by this model")
+		}
+		return policyClassifierResult(policyTestAllowAnswer), nil
+	}
+	var logBuffer bytes.Buffer
+	settings := policyTestSettings()
+	settings.PhaseService = phaseService
+	service := shared.NewUsePolicyService(coreAdapter, &testutil.RecordingEventSink{}, settings,
+		slog.New(slog.NewTextHandler(&logBuffer, nil)), testutil.FixedClock())
+
+	if _, err := service.ClassifyRequest(context.Background(), policyTestBenignGoal); err != nil {
+		t.Fatalf("first ClassifyRequest error: %v", err)
+	}
+	if coreAdapter.calls != 2 || len(coreAdapter.requests) != 2 ||
+		coreAdapter.requests[0].ThinkingLevel != "off" || coreAdapter.requests[1].ThinkingLevel != "low" {
+		t.Fatalf("classifier calls = %d, levels = %+v, want off then low", coreAdapter.calls, coreAdapter.requests)
+	}
+	if count := strings.Count(logBuffer.String(), "thinking level fallback saved"); count != 1 {
+		t.Errorf("fallback log count = %d, want 1 in %q", count, logBuffer.String())
+	}
+	state, err := phaseService.CurrentState()
+	if err != nil || state == nil || state.ThinkingFallbacks[policyTestHelperModel] != "low" {
+		t.Errorf("saved fallback = %+v, %v; want low for the helper model", state, err)
+	}
+
+	// The next classification starts at low with one call and no new log line.
+	coreAdapter.requests = nil
+	if _, err := service.ClassifyRequest(context.Background(), policyTestBenignGoal); err != nil {
+		t.Fatalf("second ClassifyRequest error: %v", err)
+	}
+	if len(coreAdapter.requests) != 1 || coreAdapter.requests[0].ThinkingLevel != "low" {
+		t.Errorf("second classifier levels = %+v, want one call at low", coreAdapter.requests)
+	}
+	if count := strings.Count(logBuffer.String(), "thinking level fallback saved"); count != 1 {
+		t.Errorf("fallback log count after second call = %d, want 1", count)
 	}
 }

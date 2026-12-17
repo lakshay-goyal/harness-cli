@@ -8,22 +8,44 @@ import (
 	"harness_cli/internal/models/designmodels"
 )
 
-// Fixed texts of the design output (spec S38 §4.9).
+// Fixed texts of the design output (spec S38 §4.9, S05).
 const (
 	pickedSpecDisplayPath = ".forge/spec.yaml"
 	variantPickedGateName = "variant_picked"
 	costUnknownText       = "cost unknown"
 	approvalsUnknownText  = "approvals unknown"
 	passText              = "pass"
+	flowStorySeparator    = " → "
+	manualTriggerText     = "Manual"
+	webhookTriggerText    = "Webhook"
+	pollTriggerText       = "Poll"
+	scheduleTriggerText   = "On a schedule"
+	humanNodeText         = "you approve"
+	checksLineFormat      = "Checks: %d of %d passed."
+	checksLineWithText    = "Checks: %d of %d passed. %s"
+	checksFailedFormat    = "%d checks failed."
+	checksFailedOne       = "1 check failed."
+	checksRuleKeptFormat  = "Your rule %q is kept."
 )
+
+// frameworkNotes says one sentence about each framework after the "Framework: <name>." line.
+var frameworkNotes = map[string]string{
+	"typescript": "Forge builds and runs the TypeScript workflow.",
+	"python":     "Forge exports a Python workflow and runs it with Python.",
+	"n8n":        "Forge exports an n8n workflow you can import.",
+	"crewai":     "Forge exports a CrewAI crew in Python.",
+	"langgraph":  "Forge exports a LangGraph graph in Python.",
+	"agent-sdk":  "Forge builds an Agent SDK agent in TypeScript.",
+}
 
 // ToDesignResultDTO maps the outcome of forge design. SpecPath is set only when a variant was picked.
 func ToDesignResultDTO(outcome designmodels.DesignOutcome) designdtos.DesignResultDTO {
 	resultDTO := designdtos.DesignResultDTO{
-		DesignRunID: outcome.DesignRunID,
-		Variants:    []designdtos.VariantSummaryDTO{},
-		Recommended: outcome.Recommended,
-		Picked:      outcome.Picked,
+		DesignRunID:   outcome.DesignRunID,
+		FrameworkNote: frameworkNote(outcome.Framework),
+		Variants:      []designdtos.VariantSummaryDTO{},
+		Recommended:   outcome.Recommended,
+		Picked:        outcome.Picked,
 	}
 	for _, variant := range outcome.Variants {
 		resultDTO.Variants = append(resultDTO.Variants, ToVariantSummaryDTO(variant))
@@ -31,7 +53,126 @@ func ToDesignResultDTO(outcome designmodels.DesignOutcome) designdtos.DesignResu
 	if outcome.Picked != "" {
 		resultDTO.SpecPath = pickedSpecDisplayPath
 	}
+	if shownVariant, found := outcomeShownVariant(outcome); found {
+		resultDTO.FlowStory = flowStory(shownVariant.Spec)
+		resultDTO.ChecksLine = checksLine(shownVariant.Lint, outcome.ApprovalRule)
+	}
 	return resultDTO
+}
+
+// outcomeShownVariant picks the variant the output describes: the picked one, else the recommended one, else the first.
+func outcomeShownVariant(outcome designmodels.DesignOutcome) (designmodels.DesignVariant, bool) {
+	for _, wanted := range []string{outcome.Picked, outcome.Recommended} {
+		if wanted == "" {
+			continue
+		}
+		for _, variant := range outcome.Variants {
+			if variant.Record.Letter == wanted {
+				return variant, true
+			}
+		}
+	}
+	if len(outcome.Variants) == 0 {
+		return designmodels.DesignVariant{}, false
+	}
+	return outcome.Variants[0], true
+}
+
+// frameworkNote is "Framework: <name>." plus one sentence, or "" without a framework.
+func frameworkNote(framework string) string {
+	if framework == "" {
+		return ""
+	}
+	note := "Framework: " + framework + "."
+	if sentence, known := frameworkNotes[framework]; known {
+		return note + " " + sentence
+	}
+	return note
+}
+
+// flowStory is the short story of the workflow: the trigger, then one readable step per node, in order.
+func flowStory(spec *designmodels.WorkflowSpec) string {
+	if spec == nil {
+		return ""
+	}
+	steps := []string{}
+	trigger := triggerStory(spec.Trigger)
+	if trigger != "" {
+		steps = append(steps, trigger)
+	}
+	for _, node := range spec.Nodes {
+		if node.Kind == designmodels.NodeKindHuman {
+			steps = append(steps, humanNodeText)
+			continue
+		}
+		label := strings.TrimSpace(strings.ReplaceAll(node.ID, "_", " "))
+		if label != "" {
+			steps = append(steps, label)
+		}
+	}
+	return strings.Join(steps, flowStorySeparator)
+}
+
+// triggerStory is the readable first step of the flow story.
+func triggerStory(trigger designmodels.SpecTrigger) string {
+	switch trigger.Type {
+	case designmodels.SpecTriggerSchedule:
+		if every := readableEvery(trigger.Every); every != "" {
+			return every
+		}
+		return scheduleTriggerText
+	case designmodels.SpecTriggerWebhook:
+		return webhookTriggerText
+	case designmodels.SpecTriggerPoll:
+		if every := readableEvery(trigger.Every); every != "" {
+			return every
+		}
+		return pollTriggerText
+	case designmodels.SpecTriggerManual:
+		return manualTriggerText
+	}
+	return ""
+}
+
+// readableEvery turns common shorthand such as 1h into "Every hour".
+func readableEvery(every string) string {
+	switch strings.TrimSpace(every) {
+	case "":
+		return ""
+	case "1m":
+		return "Every minute"
+	case "1h", "60m":
+		return "Every hour"
+	case "1d", "24h":
+		return "Every day"
+	}
+	return "Every " + strings.TrimSpace(every)
+}
+
+// checksLine is "Checks: X of Y passed." with either the kept rule or the failure count.
+func checksLine(lint designmodels.VariantLint, approvalRule string) string {
+	total := lint.Report.RulesRun
+	if total < lint.ErrorCount {
+		total = lint.ErrorCount
+	}
+	passed := total - lint.ErrorCount
+	if passed < 0 {
+		passed = 0
+	}
+	ending := ""
+	switch {
+	case lint.Passed && approvalRule != "":
+		ending = fmt.Sprintf(checksRuleKeptFormat, approvalRule)
+	case lint.Passed:
+	case lint.ErrorCount == 1:
+		ending = checksFailedOne
+	default:
+		ending = fmt.Sprintf(checksFailedFormat, lint.ErrorCount)
+	}
+	if ending == "" {
+		return fmt.Sprintf(checksLineFormat, passed, total)
+	}
+	return fmt.Sprintf(checksLineWithText, passed, total, ending)
 }
 
 // ToVariantSummaryDTO maps one variant to a table row with its cost, approvals, lint and review texts.

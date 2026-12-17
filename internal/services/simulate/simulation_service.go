@@ -28,6 +28,7 @@ import (
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/build"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
@@ -61,33 +62,39 @@ const (
 )
 
 type simulationService struct {
-	phaseService         types.PhaseService
-	specService          types.SpecService
-	intentService        types.IntentService
-	simulationRepository types.SimulationRepository
-	nodeRunner           types.NodeRunner
-	secretEnvFileService types.SecretEnvFileService
-	eventSink            types.EventSink
-	eventRunID           func() string
-	settings             types.SimulationSettings
-	logger               *slog.Logger
-	currentTime          func() time.Time
+	phaseService           types.PhaseService
+	specService            types.SpecService
+	intentService          types.IntentService
+	simulationRepository   types.SimulationRepository
+	nodeRunner             types.NodeRunner
+	secretEnvFileService   types.SecretEnvFileService
+	frameworkChangeService types.FrameworkChangeService
+	eventSink              types.EventSink
+	eventRunID             func() string
+	environmentChecker     types.ProductEnvironmentChecker
+	proofService           types.ProofService
+	settings               types.SimulationSettings
+	logger                 *slog.Logger
+	currentTime            func() time.Time
 }
 
 // NewSimulationService is the factory for SimulationService.
 func NewSimulationService(dependencies types.SimulationDependencies, settings types.SimulationSettings, logger *slog.Logger, currentTime func() time.Time) types.SimulationService {
 	return &simulationService{
-		phaseService:         dependencies.PhaseService,
-		specService:          dependencies.SpecService,
-		intentService:        dependencies.IntentService,
-		simulationRepository: dependencies.SimulationRepository,
-		nodeRunner:           dependencies.NodeRunner,
-		secretEnvFileService: dependencies.SecretEnvFileService,
-		eventSink:            dependencies.EventSink,
-		eventRunID:           dependencies.EventRunID,
-		settings:             settings,
-		logger:               logger,
-		currentTime:          currentTime,
+		phaseService:           dependencies.PhaseService,
+		specService:            dependencies.SpecService,
+		intentService:          dependencies.IntentService,
+		simulationRepository:   dependencies.SimulationRepository,
+		nodeRunner:             dependencies.NodeRunner,
+		secretEnvFileService:   dependencies.SecretEnvFileService,
+		frameworkChangeService: dependencies.FrameworkChangeService,
+		eventSink:              dependencies.EventSink,
+		eventRunID:             dependencies.EventRunID,
+		environmentChecker:     dependencies.ProductEnvironmentChecker,
+		proofService:           dependencies.ProofService,
+		settings:               settings,
+		logger:                 logger,
+		currentTime:            currentTime,
 	}
 }
 
@@ -117,6 +124,9 @@ func (service *simulationService) SimulatePhase(ctx context.Context, request req
 	if blockReason == "" {
 		return run, outcomeError
 	}
+	if err := intake.GuardStage(ctx, service.frameworkChangeService, nil, intake.FrameworkStageSimulate, intake.FrameworkCheckEnd); err != nil {
+		return run, err
+	}
 	if err := service.phaseService.BlockPhase(sharedmodels.PhaseSimulate, blockReason); err != nil {
 		service.logger.Error("blocking the simulate phase failed", "run_id", run.RunID, "error", err)
 		return run, err
@@ -138,25 +148,48 @@ func (service *simulationService) FindLatestSimulation() (*verifymodels.Simulati
 }
 
 // runSimulation is the story of one simulation, from the request to the saved run.
-func (service *simulationService) runSimulation(ctx context.Context, request requests.SimulateRequest) (*verifymodels.SimulationRun, error) {
+// simulationPreparation is everything runSimulation needs before it chooses a run identity and a window.
+type simulationPreparation struct {
+	spec     *designmodels.WorkflowSpec
+	intent   *intakemodels.IntentContract
+	program  shared.ProductProgram
+	location *time.Location
+}
+
+// prepareSimulation checks the input, loads the spec and intent, and makes sure the product program is ready.
+func (service *simulationService) prepareSimulation(ctx context.Context, request requests.SimulateRequest) (simulationPreparation, error) {
 	// 1. Check the input and the settings.
 	if err := service.guardSimulationInput(request); err != nil {
-		return nil, err
+		return simulationPreparation{}, err
 	}
 	// 2. Load the spec and the intent; their errors pass through unchanged.
 	spec, intent, err := service.loadSpecAndIntent()
 	if err != nil {
-		return nil, err
+		return simulationPreparation{}, err
 	}
-	// 3. Make sure the project was built and node is new enough.
-	if err := service.guardProjectAndNodeAreReady(ctx); err != nil {
-		return nil, err
+	// 3. Make sure the product program was built and node is new enough.
+	program, err := simulationExecutionProgram(intent)
+	if err != nil {
+		return simulationPreparation{}, err
 	}
-	// 4. Choose the time zone, the run id and the simulated window.
+	if err := service.guardProjectAndNodeAreReady(ctx, program); err != nil {
+		return simulationPreparation{}, err
+	}
+	// 4. Choose the time zone.
 	location, err := chooseSimulationZone(spec, intent)
+	if err != nil {
+		return simulationPreparation{}, err
+	}
+	return simulationPreparation{spec: spec, intent: intent, program: program, location: location}, nil
+}
+
+// runSimulation is the story of one simulation, from the request to the saved run.
+func (service *simulationService) runSimulation(ctx context.Context, request requests.SimulateRequest) (*verifymodels.SimulationRun, error) {
+	prepared, err := service.prepareSimulation(ctx, request)
 	if err != nil {
 		return nil, err
 	}
+	spec, intent, executionProgram, location := prepared.spec, prepared.intent, prepared.program, prepared.location
 	runID, start, err := service.makeRunIdentity()
 	if err != nil {
 		return nil, err
@@ -170,7 +203,7 @@ func (service *simulationService) runSimulation(ctx context.Context, request req
 	// 6. Run the harness once, with the secrets the user filled in .env, and hide those values in what it printed.
 	//    Only a cancel by the caller stops here; other problems are judged below.
 	service.emitSimulationProgress(0, 1)
-	harness, err := service.runHarnessWithSecrets(ctx, request, runID, window.Start, faultPlanPath)
+	harness, err := service.runHarnessWithSecrets(ctx, request, runID, window.Start, faultPlanPath, executionProgram)
 	if err != nil {
 		return nil, err
 	}
@@ -179,13 +212,152 @@ func (service *simulationService) runSimulation(ctx context.Context, request req
 	// 7. Judge what the harness did and wrote: layer status, assertions and timeline.
 	run := service.newSimulationRun(request, runID, window, faultPlanPath)
 	run.Target = intent.Target
+	run.TestedFolder, run.TestStatus = executionProgram.TestedFolder, executionProgram.Status
 	assertionInputs := simulationAssertionInputs{spec: spec, intent: intent, window: window, notifyConnector: findNotifyConnector(spec, intent), secretValues: harness.secretValues, explicitWindow: request.ExplicitWindow, plannedFires: expectedPlannedFires(spec.Trigger, window)}
 	service.judgeHarnessRun(run, harnessResult, runError, assertionInputs)
+	// 7b. Run the fixed S06 proof scenarios when a proof service is wired. A failed proof row fails the layer.
+	if err := service.runProofSheet(ctx, run, spec); err != nil {
+		return nil, err
+	}
+	// The simulated project is the TypeScript one: the result of an export says that the export was not tested. It is
+	// the last note, because the first one after the settings explains the status in the error line.
+	run.Layer.Notes = append(run.Layer.Notes, intake.FrameworkTestNotes(intent)...)
 	// 8. Save the run (result.json, then latest.json) and log how it went.
 	if err := service.saveSimulationRun(run); err != nil {
 		return nil, err
 	}
 	return run, nil
+}
+
+// runProofSheet runs the S06 proof service when it is wired, attaches the sheet to the run and layer, and fails
+// the layer when any proof row failed.
+func (service *simulationService) runProofSheet(ctx context.Context, run *verifymodels.SimulationRun, spec *designmodels.WorkflowSpec) error {
+	if service.proofService == nil || !specUsesBlocks(spec) {
+		return nil
+	}
+	sheet, err := service.proofService.RunProof(ctx)
+	if err != nil {
+		return service.recordProofRunFailure(ctx, run, err)
+	}
+	run.Proof = sheet
+	attachProofSheetToSimulation(run, sheet)
+	switch {
+	case sheet.Failed():
+		applyProofSheetFailure(run, sheet)
+	case sheet.HasUnrun():
+		applyProofSheetUnrun(run, sheet)
+	}
+	return nil
+}
+
+// recordProofRunFailure turns a proof service error into a cancelled run error or an error_infra layer.
+func (service *simulationService) recordProofRunFailure(ctx context.Context, run *verifymodels.SimulationRun, proofErr error) error {
+	if ctx.Err() != nil {
+		return simulateerrors.NewErrSimulationCancelled(ctx.Err())
+	}
+	service.logger.Error("running the proof sheet failed", "run_id", run.RunID, "error", proofErr)
+	run.Layer.Status = sharedmodels.CheckStatusErrorInfra
+	insertSimulationNoteAfterSettings(run, "proof sheet could not run: "+proofErr.Error())
+	return nil
+}
+
+// attachProofSheetToSimulation records the sheet and its counts on the simulation result.
+func attachProofSheetToSimulation(run *verifymodels.SimulationRun, sheet *verifymodels.ProofSheet) {
+	if run.Layer.Simulation == nil {
+		return
+	}
+	run.Layer.Simulation.Proof = sheet
+	if run.Layer.Simulation.Ledger == nil {
+		run.Layer.Simulation.Ledger = map[string]string{}
+	}
+	passed, failed, notDone := sheet.Counts()
+	run.Layer.Simulation.Ledger["proof_passed"] = fmt.Sprint(passed)
+	run.Layer.Simulation.Ledger["proof_failed"] = fmt.Sprint(failed)
+	run.Layer.Simulation.Ledger["proof_not_done"] = fmt.Sprint(notDone)
+}
+
+// applyProofSheetFailure marks the layer failed and records the first failing proof row.
+func applyProofSheetFailure(run *verifymodels.SimulationRun, sheet *verifymodels.ProofSheet) {
+	failure := sheet.FirstFailure()
+	run.Layer.Status = sharedmodels.CheckStatusFail
+	run.Assertions = append(run.Assertions, verifymodels.LedgerAssertionResult{
+		ID: "proof_sheet", Source: verifymodels.AssertionSourceBuiltIn, Text: "S06 proof sheet",
+		Status: sharedmodels.CheckStatusFail, Observed: proofCountsText(sheet), Message: failure,
+	})
+	if run.Layer.Simulation != nil {
+		run.Layer.Simulation.Failures = append(run.Layer.Simulation.Failures, sharedmodels.CheckFailure{
+			Assertion: "proof_sheet", Message: failure,
+		})
+	}
+	insertSimulationNoteAfterSettings(run, "proof sheet failed: "+failure)
+}
+
+// applyProofSheetUnrun marks a passing layer unknown when some proof rows did not run.
+func applyProofSheetUnrun(run *verifymodels.SimulationRun, sheet *verifymodels.ProofSheet) {
+	if run.Layer.Status == sharedmodels.CheckStatusPass || run.Layer.Status == sharedmodels.CheckStatusWarn || run.Layer.Status == "" {
+		run.Layer.Status = sharedmodels.CheckStatusUnknown
+	}
+	insertSimulationNoteAfterSettings(run, "proof sheet is not done: "+firstUnrunProofDetail(sheet))
+}
+
+// proofCountsText is "6 passed, 1 failed, 1 not done" of a proof sheet's rows.
+func proofCountsText(sheet *verifymodels.ProofSheet) string {
+	passed, failed, notDone := sheet.Counts()
+	return fmt.Sprintf("%d passed, %d failed, %d not done", passed, failed, notDone)
+}
+
+// firstUnrunProofDetail is the reason of the first scenario row that did not run.
+func firstUnrunProofDetail(sheet *verifymodels.ProofSheet) string {
+	for _, row := range sheet.Rows {
+		if row.ID != verifymodels.ProofRowRealEmail && row.Status != verifymodels.ProofStatusPassed && row.Status != verifymodels.ProofStatusFailed {
+			if row.Detail != "" {
+				return row.Detail
+			}
+			return row.Label + " not done"
+		}
+	}
+	return "a proof check did not run"
+}
+
+// specUsesBlocks reports whether a workflow is built from ready-made blocks, which is the case the fixed S06
+// news-email proof scenarios can run.
+func specUsesBlocks(spec *designmodels.WorkflowSpec) bool {
+	for _, node := range spec.Nodes {
+		if node.Block != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// insertSimulationNoteAfterSettings puts note right after the settings line so the error line names the cause.
+func insertSimulationNoteAfterSettings(run *verifymodels.SimulationRun, note string) {
+	notes := run.Layer.Notes
+	if len(notes) <= 1 {
+		run.Layer.Notes = append(run.Layer.Notes, note)
+		return
+	}
+	updated := append([]string{}, notes[:1]...)
+	updated = append(updated, note)
+	updated = append(updated, notes[1:]...)
+	run.Layer.Notes = updated
+}
+
+// simulationExecutionProgram returns the program whose product a simulation runs: the framework's own program
+// when it is tested, or today's TypeScript test product for frameworks not yet built directly.
+func simulationExecutionProgram(intent *intakemodels.IntentContract) (shared.ProductProgram, error) {
+	program, err := shared.ProductProgramFor(intent.Target)
+	if err != nil {
+		return shared.ProductProgram{}, err
+	}
+	if program.Status != shared.TestStatusConverted {
+		return program, nil
+	}
+	executionProgram, _ := shared.ProductProgramFor(nil)
+	executionProgram.Framework = program.Framework
+	executionProgram.Status = shared.TestStatusConverted
+	executionProgram.TestedFolder = "src"
+	return executionProgram, nil
 }
 
 // emitSimulationProgress reports how much of the one harness run is done.
@@ -218,9 +390,9 @@ func (service *simulationService) loadSpecAndIntent() (*designmodels.WorkflowSpe
 	return spec, intent, nil
 }
 
-// guardProjectAndNodeAreReady makes sure the project was built and node is new enough.
-func (service *simulationService) guardProjectAndNodeAreReady(ctx context.Context) error {
-	if err := service.guardProjectIsBuilt(); err != nil {
+// guardProjectAndNodeAreReady makes sure the product program was built and node is new enough.
+func (service *simulationService) guardProjectAndNodeAreReady(ctx context.Context, program shared.ProductProgram) error {
+	if err := service.guardProjectIsBuilt(program); err != nil {
 		return err
 	}
 	return service.checkNodeIsReady(ctx)
@@ -383,11 +555,12 @@ func simulationTriggerScheduleText(trigger designmodels.SpecTrigger) string {
 	return strings.TrimSpace(trigger.Every)
 }
 
-// harnessRunRequest builds the one node run of §4.5: `node src/main.ts --simulate …`, no shell involved.
+// harnessRunRequest builds the one node run of §4.5 through the product program: `node src/main.ts --simulate …`
+// or `<environment>/python main.py --simulate …` for a python-family product, no shell involved.
 // Its environment is Forge's own plus the filled .env values (feature 006); nil also means Forge's own.
-func (service *simulationService) harnessRunRequest(request requests.SimulateRequest, runID string, start time.Time, faultPlanPath string, environment []string) types.NodeRunRequest {
-	arguments := []string{
-		verifymodels.CompiledEntryFile, "--simulate",
+func (service *simulationService) harnessRunRequest(ctx context.Context, request requests.SimulateRequest, runID string, start time.Time, faultPlanPath string, environment []string, program shared.ProductProgram) types.NodeRunRequest {
+	modeArguments := []string{
+		"--simulate",
 		"--window", request.Window,
 		"--start", start.Format(time.RFC3339),
 		"--run-id", runID,
@@ -396,13 +569,36 @@ func (service *simulationService) harnessRunRequest(request requests.SimulateReq
 	}
 	if faultPlanPath != "" {
 		absolutePlanPath := filepath.Join(filepath.Clean(service.settings.StateDirectory), filepath.FromSlash(faultPlanPath))
-		arguments = append(arguments, "--faults", absolutePlanPath)
+		modeArguments = append(modeArguments, "--faults", absolutePlanPath)
 	}
 	timeout := service.settings.HarnessTimeout
 	if timeout <= 0 {
 		timeout = DefaultSimulationHarnessTimeout
 	}
-	return types.NodeRunRequest{Directory: service.settings.ProjectDirectory, Arguments: arguments, Timeout: timeout, Environment: environment}
+	return types.NodeRunRequest{
+		Program:     service.productExecutable(ctx, program),
+		Directory:   program.DirectoryIn(service.settings.ProjectDirectory),
+		Arguments:   program.SimulateArguments(modeArguments),
+		Timeout:     timeout,
+		Environment: environment,
+	}
+}
+
+// productExecutable returns the python program for a python-family product, or "" for node.
+func (service *simulationService) productExecutable(ctx context.Context, program shared.ProductProgram) string {
+	if program.Runtime != shared.RuntimePython {
+		return ""
+	}
+	if service.settings.PythonProgram != "" {
+		return service.settings.PythonProgram
+	}
+	if service.environmentChecker != nil {
+		environment, err := service.environmentChecker.CheckProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: program.Framework})
+		if err == nil && environment.Status == types.ProductEnvironmentReady && environment.PythonPath != "" {
+			return environment.PythonPath
+		}
+	}
+	return program.EnvironmentProgramIn(service.settings.ProjectDirectory)
 }
 
 // simulationHarnessRun is one harness run: what it printed and wrote, and the error of the run itself, which is
@@ -415,12 +611,13 @@ type simulationHarnessRun struct {
 
 // runHarnessWithSecrets runs the harness with the filled .env values and hides them in its stderr. It returns an
 // error only when .env cannot be read or the caller cancelled; every other problem is left for the judge.
-func (service *simulationService) runHarnessWithSecrets(ctx context.Context, request requests.SimulateRequest, runID string, start time.Time, faultPlanPath string) (simulationHarnessRun, error) {
+func (service *simulationService) runHarnessWithSecrets(ctx context.Context, request requests.SimulateRequest, runID string, start time.Time, faultPlanPath string, program shared.ProductProgram) (simulationHarnessRun, error) {
 	secretEnvironment, err := service.loadSecretEnvironment()
 	if err != nil {
 		return simulationHarnessRun{}, err
 	}
-	harnessResult, runError := service.nodeRunner.Run(ctx, service.harnessRunRequest(request, runID, start, faultPlanPath, secretEnvironment.Variables))
+	harnessRequest := service.harnessRunRequest(ctx, request, runID, start, faultPlanPath, secretEnvironment.Variables, program)
+	harnessResult, runError := service.nodeRunner.Run(ctx, harnessRequest)
 	harnessResult.Stderr = []byte(build.HideSecrets(string(harnessResult.Stderr), secretEnvironment.SecretValues))
 	if runError != nil && ctx.Err() != nil {
 		service.logger.Info("simulation cancelled", "run_id", runID)
@@ -635,10 +832,14 @@ func describeSummaryProblem(summary verifymodels.SimulationSummary, exitCode int
 
 // buildSimulationProblemLayer is the layer of a run whose assertions could not run.
 func buildSimulationProblemLayer(run *verifymodels.SimulationRun, status sharedmodels.CheckStatus, note string) verifymodels.LayerResult {
+	notes := []string{simulationSettingsNote(run), note}
+	if run.TestedFolder != "" {
+		notes = append(notes, "tested folder: "+run.TestedFolder+" ("+run.TestStatus+")")
+	}
 	return verifymodels.LayerResult{
 		Status:     status,
 		Simulation: &verifymodels.SimulationResult{RunID: run.RunID, Window: run.Window, Target: run.Target},
-		Notes:      []string{simulationSettingsNote(run), note},
+		Notes:      notes,
 	}
 }
 
@@ -667,8 +868,19 @@ func buildAssertionLayer(run *verifymodels.SimulationRun, outputs *verifymodels.
 			Ledger: buildSimulationMetrics(outputs, inputs.notifyConnector, inputs.window),
 		},
 		Criteria: criteria,
-		Notes:    append(append(notes, simulationMovedWindowNotes(inputs.window)...), untriedFaultsNotes(run.UntriedFaults)...),
+		Notes:    simulationLayerNotes(run, notes, inputs),
 	}
+}
+
+// simulationLayerNotes appends the moved-window, untried-fault and tested-folder notes at the end, so notes[1]
+// still explains the layer status.
+func simulationLayerNotes(run *verifymodels.SimulationRun, notes []string, inputs simulationAssertionInputs) []string {
+	notes = append(notes, simulationMovedWindowNotes(inputs.window)...)
+	notes = append(notes, untriedFaultsNotes(run.UntriedFaults)...)
+	if run.TestedFolder != "" {
+		notes = append(notes, "tested folder: "+run.TestedFolder+" ("+run.TestStatus+")")
+	}
+	return notes
 }
 
 // simulationCriterionNote is the message of a failed or unknown criterion, else what was observed.

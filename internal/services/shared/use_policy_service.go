@@ -23,7 +23,6 @@ import (
 // The classifier run's fixed settings (spec S24 §4.2, Q02, Q08).
 const (
 	policyClassifierProfileName = "interviewer"
-	policyClassifierMaxTurns    = 1
 	policyClassifierTokenBudget = 2000
 	policyClassifierTimeout     = 60 * time.Second
 	maxClassifierReasons        = 3
@@ -50,11 +49,12 @@ const (
 )
 
 type usePolicyService struct {
-	coreAdapter types.CoreAdapter
-	eventSink   types.EventSink
-	settings    types.UsePolicySettings
-	logger      *slog.Logger
-	currentTime func() time.Time
+	coreAdapter  types.CoreAdapter
+	eventSink    types.EventSink
+	settings     types.UsePolicySettings
+	phaseService types.PhaseService
+	logger       *slog.Logger
+	currentTime  func() time.Time
 }
 
 // classifierAnswer is the classifier's structured output (internal/assets/policy/use_policy_verdict.schema.json).
@@ -74,11 +74,12 @@ func NewUsePolicyService(
 	currentTime func() time.Time,
 ) types.UsePolicyService {
 	return &usePolicyService{
-		coreAdapter: coreAdapter,
-		eventSink:   eventSink,
-		settings:    settings,
-		logger:      logger,
-		currentTime: currentTime,
+		coreAdapter:  coreAdapter,
+		eventSink:    eventSink,
+		settings:     settings,
+		phaseService: settings.PhaseService,
+		logger:       logger,
+		currentTime:  currentTime,
 	}
 }
 
@@ -363,7 +364,8 @@ func (service *usePolicyService) runClassifier(ctx context.Context, ruleSet *sha
 	defer cancelClassifier()
 
 	request := service.buildClassifierRequest(runID, ruleSet, goal)
-	result, runError := RunHelperModel(classifierContext, service.coreAdapter, request, types.ModelRoleUsePolicy, service.eventSink, service.currentTime)
+	result, runError := RunModelCall(classifierContext, service.coreAdapter, request, types.ModelRoleUsePolicy,
+		ThinkingTaskForm, service.eventSink, service.currentTime, service.phaseService, service.logger)
 
 	if ctx.Err() != nil {
 		return classifierAnswer{}, sharederrors.NewErrPolicyCheckCancelled(ctx.Err())
@@ -393,19 +395,34 @@ func NewPolicyRunID(now time.Time) (string, error) {
 
 // buildClassifierRequest is the one-turn, no-tool call on the helper model with the strict verdict schema.
 func (service *usePolicyService) buildClassifierRequest(runID string, ruleSet *sharedmodels.UsePolicyRuleSet, goal string) types.AgentRunRequest {
-	return types.AgentRunRequest{
+	request := types.AgentRunRequest{
 		RunID:            runID,
 		ProfileName:      policyClassifierProfileName,
 		SystemPrompt:     buildClassifierSystemPrompt(ruleSet),
-		Prompt:           buildClassifierPrompt(goal),
+		Prompt:           service.classifierPromptWithCard(goal),
 		Model:            service.settings.HelperModel,
 		AllowedTools:     []string{},
 		WriteAllowlist:   []string{},
-		MaxTurns:         policyClassifierMaxTurns,
 		TokenBudget:      policyClassifierTokenBudget,
 		OutputSchemaJSON: service.settings.VerdictSchemaJSON,
 		WorkingDirectory: service.settings.WorkingDirectory,
 	}
+	defaults := DefaultProfileLimits(sharedmodels.ProfileInterviewer)
+	profile := sharedmodels.AgentProfile{Name: sharedmodels.ProfileInterviewer, MaxTurns: defaults.MaxTurns,
+		MaxToolCalls: defaults.MaxToolCalls, MaxWebCalls: defaults.MaxWebCalls,
+		MaxToolCallsSet: true, MaxWebCallsSet: true}
+	ApplyTaskPolicy(&request, TaskPolicyOptions{Task: TaskQuestions, Role: sharedmodels.ProfileInterviewer, Profile: profile})
+	return request
+}
+
+// classifierPromptWithCard puts the fixed task card first, then the classifier prompt.
+func (service *usePolicyService) classifierPromptWithCard(goal string) string {
+	card := BuildTaskCard(TaskCardInput{
+		Task: "form: classify the request against Forge's use policy", Framework: service.settings.Framework,
+		Request: goal, NotPartOfThisTask: "building the workflow, writing code or changing the request",
+		Open: "a rule that matches or a regulated domain when one applies", Return: "JSON with the policy verdict",
+	})
+	return PrependTaskCard(card, buildClassifierPrompt(goal))
 }
 
 // buildClassifierSystemPrompt states the permitted scope first, then each category and domain from

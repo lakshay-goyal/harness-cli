@@ -14,7 +14,9 @@ import (
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/mappers/sharedmappers"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
@@ -27,6 +29,13 @@ const (
 	maxLiveReasoningRows = 6
 	maxInputRows         = 8
 	inputPlaceholder     = `Try "every morning, email me a digest of new Hacker News posts about Go"`
+	// setupRepairQuestionID is the question that offers the npm ci repair of the helper.
+	setupRepairQuestionID = "setup.repair_helper"
+)
+
+// Messages the screen sends to itself.
+type (
+	setupRepairFinishedMessage struct{ Err error }
 )
 
 // SessionModel is the whole state of the session screen. Only Update changes it.
@@ -38,6 +47,9 @@ type SessionModel struct {
 	Input        textarea.Model
 	width        int
 	LoggedIn     bool
+	// SetupReady is false while a required setup item is missing. SetupItems is the last check result.
+	SetupReady bool
+	SetupItems []types.SetupCheckItem
 
 	Busy          bool
 	turnStartedAt time.Time
@@ -95,6 +107,7 @@ func NewSessionModel(dependencies types.SessionDependencies, sender *MessageSend
 		width:        80,
 		clock:        clock,
 		heartbeat:    shared.NewHeartbeat(clock),
+		SetupReady:   true,
 	}
 	_, keyError := dependencies.LoginService.SavedOpenRouterAPIKey()
 	model.LoggedIn = keyError == nil
@@ -102,7 +115,94 @@ func NewSessionModel(dependencies types.SessionDependencies, sender *MessageSend
 	if framework, isFrameworkFixed := dependencies.LoginService.FixedFramework(); isFrameworkFixed {
 		model.Print(renderNotice(model.styles, SanitizeScreenText(shared.FrameworkLoginLine(framework))))
 	}
+	if dependencies.SetupCheckService != nil {
+		model.showSetupCheck(true)
+	}
 	return model
+}
+
+// refreshSetupCheck runs the setup check now and remembers whether everything is ready.
+func (model *SessionModel) refreshSetupCheck() []types.SetupCheckItem {
+	if model.Dependencies.SetupCheckService == nil {
+		model.SetupReady = true
+		return nil
+	}
+	ctx := context.Background()
+	cancel := func() {}
+	if model.Dependencies.NewTurnContext != nil {
+		ctx, cancel = model.Dependencies.NewTurnContext()
+	}
+	defer cancel()
+	items := model.Dependencies.SetupCheckService.Check(ctx)
+	model.SetupItems = items
+	model.SetupReady = shared.SetupCheckIsReady(items)
+	return items
+}
+
+// RunSetupCheck reruns the setup check without a restart, prints the answer and offers the helper repair.
+func (model *SessionModel) RunSetupCheck() {
+	model.showSetupCheck(true)
+}
+
+// showSetupCheck refreshes the check, prints the ready line or full list and optionally offers the repair.
+func (model *SessionModel) showSetupCheck(offerRepair bool) {
+	items := model.refreshSetupCheck()
+	if model.SetupReady {
+		model.Print(renderNotice(model.styles, sharedcommands.SetupCheckReadyLine(items)))
+		return
+	}
+	model.Print(renderNotice(model.styles, sharedcommands.FormatSetupCheck(items)))
+	if offerRepair {
+		model.offerSetupRepair()
+	}
+}
+
+// offerSetupRepair asks yes or no before running npm ci for a missing helper SDK.
+func (model *SessionModel) offerSetupRepair() {
+	if model.Question != nil || model.Dependencies.SetupCheckService == nil {
+		return
+	}
+	if !sharedcommands.SetupCheckNeedsHelperRepair(model.SetupItems) || !model.Dependencies.SetupCheckService.CanRepairHelper() {
+		return
+	}
+	model.Print(renderNotice(model.styles, sharedcommands.SetupCheckRepairPrompt))
+	model.Question = newQuestionPanel(setupRepairQuestion(), make(chan types.QuestionReply, 1), model.width)
+}
+
+// setupRepairQuestion is the confirm question that asks before npm ci runs.
+func setupRepairQuestion() sharedmodels.Question {
+	return sharedmodels.Question{
+		ID:      setupRepairQuestionID,
+		Text:    "Install Forge's AI helper now?",
+		Why:     "Forge runs npm ci in the helper folder with the pinned package-lock.json; nothing outside it changes.",
+		Kind:    sharedmodels.QuestionKindConfirm,
+		Default: sharedmodels.ConfirmAnswerNo,
+	}
+}
+
+// startSetupRepair runs npm ci on a Bubble Tea command so the screen stays responsive.
+func (model *SessionModel) startSetupRepair() tea.Cmd {
+	if model.Dependencies.SetupCheckService == nil {
+		return nil
+	}
+	ctx := context.Background()
+	cancel := func() {}
+	if model.Dependencies.NewTurnContext != nil {
+		ctx, cancel = model.Dependencies.NewTurnContext()
+	}
+	service := model.Dependencies.SetupCheckService
+	return func() tea.Msg {
+		defer cancel()
+		return setupRepairFinishedMessage{Err: service.RepairHelper(ctx)}
+	}
+}
+
+// handleSetupRepairFinished reports the repair and runs the check again without a restart.
+func (model *SessionModel) handleSetupRepairFinished(repairErr error) {
+	if repairErr != nil {
+		model.Print(renderErrorLine(model.styles, "Installing Forge's AI helper failed: "+repairErr.Error()))
+	}
+	model.showSetupCheck(false)
 }
 
 // newPromptInput builds the prompt box: "❯ " on the first line, Enter sends, Ctrl-J or Alt-Enter adds a line.
@@ -154,19 +254,37 @@ func (model *SessionModel) Route(message tea.Msg) tea.Cmd {
 	case types.AgentEventMessage:
 		model.noteAgentEvent(typed.Event)
 		return nil
+	default:
+		if model.routeLifecycleMessage(message) {
+			return nil
+		}
+		return model.routeAgentMessage(message)
+	}
+}
+
+// routeLifecycleMessage handles the messages that end a turn, login, reflection or setup repair.
+func (model *SessionModel) routeLifecycleMessage(message tea.Msg) bool {
+	switch typed := message.(type) {
 	case types.PrintDoneMessage:
 		model.printInFlight = false
-		return nil
+		return true
 	case types.TurnFinishedMessage:
-		return model.handleTurnFinished(typed.Err)
+		model.handleTurnFinished(typed.Err)
+		return true
 	case types.LoginFinishedMessage:
-		return model.handleLoginFinished(typed)
+		model.handleLoginFinished(typed)
+		return true
 	case types.ReflectionFinishedMessage:
-		return model.handleReflectionFinished(typed)
+		model.handleReflectionFinished(typed)
+		return true
 	case types.CompactionFinishedMessage:
-		return model.handleCompactionFinished(typed)
+		model.handleCompactionFinished(typed)
+		return true
+	case setupRepairFinishedMessage:
+		model.handleSetupRepairFinished(typed.Err)
+		return true
 	default:
-		return model.routeAgentMessage(message)
+		return false
 	}
 }
 
@@ -311,7 +429,7 @@ func (model *SessionModel) addSubEvent(line string) {
 }
 
 // handleTurnFinished ends the turn: it keeps what was streamed, closes an open question and reports how it ended.
-func (model *SessionModel) handleTurnFinished(err error) tea.Cmd {
+func (model *SessionModel) handleTurnFinished(err error) {
 	model.commitStreams()
 	model.endWork()
 	model.switchToPendingModel()
@@ -334,7 +452,6 @@ func (model *SessionModel) handleTurnFinished(err error) tea.Cmd {
 	default:
 		model.Print(renderErrorLine(model.styles, err.Error()))
 	}
-	return nil
 }
 
 // switchToPendingModel switches the session to the model /login saved while the session was busy.

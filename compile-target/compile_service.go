@@ -225,11 +225,12 @@ func (service *compileService) CheckSpecForFramework(framework string, spec *des
 	}
 	// 2. The build checks the spec rules before any target runs.
 	problems := appendNewProblems(service.findSpecRuleProblems(spec), frameworkTarget.CheckSpec(spec, intent))
-	if frameworkTarget.Name() == buildmodels.CompileTargetTypeScript {
+	if frameworkTarget.Name() == buildmodels.CompileTargetTypeScript || frameworkTarget.Name() == intakemodels.FrameworkPython {
+		// TypeScript and plain Python are built directly, without a TypeScript intermediate.
 		return problems, nil
 	}
-	// 3. Forge always builds and tests the TypeScript project first and exports it afterwards, so a design for
-	//    another framework must pass the TypeScript check too.
+	// 3. Until slices 19 to 22 make the other frameworks direct, they keep today's TypeScript-first path, so a
+	//    design for one of them must pass the TypeScript check too.
 	typeScriptTarget, err := service.findTarget(buildmodels.CompileTargetTypeScript)
 	if err != nil {
 		return nil, err

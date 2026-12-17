@@ -1,3 +1,4 @@
+tests/fixtures/guard/cases/good_example.json
 tests/fixtures/guard/mutants/banned_term.json
 tests/fixtures/guard/mutants/dead_link.json
 tests/fixtures/guard/mutants/duplicate_post.json
@@ -14,3 +15,4 @@ tests/nodes/support/human_tests.ts
 tests/nodes/support/node_test_kit.ts
 tests/nodes/support/transform_tests.ts
 tests/nodes/support/trigger_tests.ts
+tests/nodes/support/value_rules.json

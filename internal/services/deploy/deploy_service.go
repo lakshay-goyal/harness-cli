@@ -123,9 +123,6 @@ const (
 // liveRunNodeArguments are the arguments of one live run: node src/main.ts --run-once --run-id <id>.
 var liveRunNodeArguments = []string{verifymodels.CompiledEntryFile, "--run-once", "--run-id"}
 
-// liveRunPythonArguments are the arguments of one live run of a python-family export: python3 main.py --run-once --run-id <id>.
-var liveRunPythonArguments = []string{pythonExportEntryFile, "--run-once", "--run-id"}
-
 // pythonExportEntryFile is the entry file of a python, crewai or langgraph export.
 const pythonExportEntryFile = "main.py"
 
@@ -402,6 +399,11 @@ func (service *deployService) deployProduct(ctx context.Context, versionToRestor
 	if err := service.appendDeployAudit(auditKindDeployed, deployment); err != nil {
 		return nil, err
 	}
+
+	// 8. Check what was deployed. A deployment that fails the check, or whose check is not saved, is taken out again.
+	if err := service.guardFramework(ctx, intake.FrameworkStageDeploy, intake.FrameworkCheckEnd); err != nil {
+		return nil, service.undeployAfterFailedCheck(ctx, err)
+	}
 	service.logger.Info("deployed", "entry_id", deployment.EntryID, "scheduler", deployment.Scheduler, "schedule_mode", deployment.ScheduleMode)
 	return deployment, nil
 }
@@ -419,7 +421,22 @@ func (service *deployService) guardDeployCanStart(ctx context.Context, target st
 	}
 	// The deploy service of `forge update` gets the explicit unchecked service (intake.NewUncheckedFrameworkService):
 	// it must always bring the old version back.
-	return intake.CheckFrameworkAndSpec(ctx, service.frameworkChangeService)
+	return service.guardFramework(ctx, intake.FrameworkStageDeploy, intake.FrameworkCheckStart)
+}
+
+// guardFramework checks the framework of a deploy or a run, at its start or its end, and saves the result.
+func (service *deployService) guardFramework(ctx context.Context, stage string, moment string) error {
+	return intake.GuardStage(ctx, service.frameworkChangeService, nil, stage, moment)
+}
+
+// undeployAfterFailedCheck takes a deployment out that failed the check at its end, so the scheduler never starts it.
+// The check's error is the one the user must see.
+func (service *deployService) undeployAfterFailedCheck(ctx context.Context, checkError error) error {
+	if _, err := service.Undeploy(ctx); err != nil {
+		service.logger.Error("taking the deployment out after the failed framework check failed", "error", err)
+		return errors.Join(checkError, err)
+	}
+	return checkError
 }
 
 // loadDeployableSpec loads the spec and its schedule, then refuses a workflow with model calls while no OpenRouter
@@ -529,7 +546,7 @@ func (service *deployService) StartRun(ctx context.Context, scheduled bool) (dep
 
 	// 2. A scheduled tick that is not due stops here, and so does a run while config.json names another framework
 	//    than the signed contract: no lock is taken. A stopped scheduled run is recorded, so the user can see it.
-	mayStart, err := service.mayRunStart(deployment, scheduled)
+	mayStart, err := service.mayRunStart(ctx, deployment, scheduled)
 	if err != nil || !mayStart {
 		return deploymodels.RunOutcome{}, err
 	}
@@ -564,15 +581,15 @@ func (service *deployService) StartRun(ctx context.Context, scheduled bool) (dep
 }
 
 // mayRunStart is false for a scheduled tick that is not due. A run that is due needs the deployed framework everywhere.
-func (service *deployService) mayRunStart(deployment *deploymodels.Deployment, scheduled bool) (bool, error) {
+func (service *deployService) mayRunStart(ctx context.Context, deployment *deploymodels.Deployment, scheduled bool) (bool, error) {
 	if !scheduled {
-		return true, service.checkDeployedFramework(deployment)
+		return true, service.checkDeployedFramework(ctx)
 	}
 	dueFireTimes, err := service.dueFireTimes(deployment)
 	if err != nil || len(dueFireTimes) == 0 {
 		return false, err
 	}
-	checkError := service.checkDeployedFramework(deployment)
+	checkError := service.checkDeployedFramework(ctx)
 	if checkError == nil {
 		return true, nil
 	}
@@ -585,11 +602,7 @@ func (service *deployService) mayRunStart(deployment *deploymodels.Deployment, s
 // recordStoppedFireTime writes one refused entry with the reason into the run index, because nobody reads the output of
 // a scheduled run. The scheduler tries a due fire time every minute; it is recorded only once.
 func (service *deployService) recordStoppedFireTime(deployment *deploymodels.Deployment, fireTime time.Time, cause error) error {
-	errorCode := ""
-	var codedError types.ErrorCoder
-	if errors.As(cause, &codedError) {
-		errorCode = codedError.ErrorCode()
-	}
+	errorCode := errorCodeOfCheck(cause)
 	entries, err := service.runRepository.ListRunIndexEntries()
 	if err != nil {
 		return shared.LoadingDeployFilesError(service.logger, err)
@@ -606,19 +619,19 @@ func (service *deployService) recordStoppedFireTime(deployment *deploymodels.Dep
 	return service.appendRunEntry(run, liveRunResult{status: deploymodels.RunStatusRefused, errorCode: errorCode, reason: cause.Error()})
 }
 
-// checkDeployedFramework compares the framework this deployment runs on with config.json and the signed contract. A run
-// asks nobody, so a difference stops it.
-func (service *deployService) checkDeployedFramework(deployment *deploymodels.Deployment) error {
-	return intake.CheckFrameworkBeforeRun(service.frameworkChangeService, deployment.Framework)
+// checkDeployedFramework compares the deployed product with config.json and the signed contract. A run asks nobody, so
+// a difference stops it; the check reads the product and deployment.json and saves the result once.
+func (service *deployService) checkDeployedFramework(ctx context.Context) error {
+	return service.guardFramework(ctx, intake.FrameworkStageRun, intake.FrameworkCheckStart)
 }
 
 // checkFrameworkBeforeApproval checks an approval, because it starts the waiting run again. A reject only stops
 // something, so it may always finish.
-func (service *deployService) checkFrameworkBeforeApproval(deployment *deploymodels.Deployment, decision deploymodels.ApprovalDecision) error {
+func (service *deployService) checkFrameworkBeforeApproval(ctx context.Context, decision deploymodels.ApprovalDecision) error {
 	if decision.Decision == deploymodels.ApprovalStatusRejected {
 		return nil
 	}
-	return service.checkDeployedFramework(deployment)
+	return service.checkDeployedFramework(ctx)
 }
 
 // reloadAndClaimDeployment reads the active deployment again and, for a scheduled tick, claims the due fire time.
@@ -694,7 +707,7 @@ func (service *deployService) checkDecisionPreconditions(ctx context.Context, de
 			return err
 		}
 	}
-	return service.checkFrameworkBeforeApproval(deployment, decision)
+	return service.checkFrameworkBeforeApproval(ctx, decision)
 }
 
 // DecideRun is `forge approve` / `forge reject`: it decides a waiting run's approval and resumes the run.
@@ -887,10 +900,17 @@ func (service *deployService) findRunnableProject(ctx context.Context, intent *i
 		return types.RunnableProject{}, deployerrors.NewErrDeployDependencyUnavailable(deployNodeProgramName, deployNodeNotFoundReason, err)
 	}
 	project.NodePath = nodePath
-	if err := service.guardCompiledProjectExists(); err != nil {
+	program, err := shared.ProductProgramFor(&sharedmodels.ProductTarget{Framework: framework})
+	if err != nil {
 		return types.RunnableProject{}, err
 	}
-	if err := service.guardFrameworkExportExists(project.Framework); err != nil {
+	if framework == intakemodels.FrameworkN8n {
+		// Legacy until slice 19: an n8n live run starts the verified TypeScript project, so src/main.ts must exist.
+		if err := service.guardCompiledProjectExists(); err != nil {
+			return types.RunnableProject{}, err
+		}
+	}
+	if err := service.guardProductProgramExists(program); err != nil {
 		return types.RunnableProject{}, err
 	}
 	if !intake.IsPythonFamilyFramework(project.Framework) {
@@ -1375,11 +1395,45 @@ func (service *deployService) runAndRecord(ctx context.Context, deployment *depl
 		return deploymodels.RunOutcome{}, err
 	}
 	result, stopError := service.runNodeWithAutoApproval(ctx, deployment, run, heldLock)
+	if stopError == nil {
+		result, stopError = service.checkFinishedRun(ctx, result)
+	}
 	outcome, err := service.finishRun(deployment, run, result)
 	if stopError != nil {
 		return outcome, stopError
 	}
 	return outcome, err
+}
+
+// checkFinishedRun checks the framework at the end of every finished run. A run that fails the check is recorded as
+// failed, so it never counts as a good canary run. A failed run is still checked at its end; only a waiting run is
+// checked when it ends.
+func (service *deployService) checkFinishedRun(ctx context.Context, result liveRunResult) (liveRunResult, error) {
+	if result.status == deploymodels.RunStatusWaitingApproval {
+		return result, nil
+	}
+	err := service.guardFramework(ctx, intake.FrameworkStageRun, intake.FrameworkCheckEnd)
+	if err == nil {
+		return result, nil
+	}
+	if result.status == deploymodels.RunStatusSucceeded {
+		result.status, result.errorCode, result.reason = deploymodels.RunStatusFailed, errorCodeOfCheck(err), err.Error()
+		return result, err
+	}
+	if errorCodeOfCheck(err) == "framework_check_not_saved" {
+		return result, err
+	}
+	service.logger.Warn("the framework check at the end of the failed run failed too", "error", err)
+	return result, nil
+}
+
+// errorCodeOfCheck is the code of a typed error, "" for any other.
+func errorCodeOfCheck(err error) string {
+	var codedError types.ErrorCoder
+	if errors.As(err, &codedError) {
+		return codedError.ErrorCode()
+	}
+	return ""
 }
 
 // runNodeWithAutoApproval runs node; while the run waits for approval and the autonomy level allows it, it refreshes
@@ -1413,7 +1467,10 @@ func (service *deployService) runNodeWithAutoApproval(ctx context.Context, deplo
 // runNodeOnce runs `node src/main.ts --run-once --run-id <id>`, saves its redacted output and reads its result.
 func (service *deployService) runNodeOnce(ctx context.Context, run liveRun, trigger string, deployment *deploymodels.Deployment) (liveRunResult, error) {
 	attemptStartedAt := service.currentTime()
-	runner, request := service.liveRunProgram(deployment, run)
+	runner, request, err := service.liveRunProgram(deployment, run)
+	if err != nil {
+		return liveRunResult{status: deploymodels.RunStatusFailed}, err
+	}
 	nodeResult, err := runner.Run(ctx, request)
 	if err != nil {
 		return liveRunStartFailure(ctx, deployment, err)
@@ -1425,31 +1482,37 @@ func (service *deployService) runNodeOnce(ctx context.Context, run liveRun, trig
 	return result, nil
 }
 
-// liveRunProgram picks what one live run starts (D1671): `python3 main.py --run-once --run-id <id>` in
-// exports/<framework> for python, crewai and langgraph; `node src/main.ts --run-once --run-id <id>` in
-// exports/agent-sdk for the Agent SDK; and the verified TypeScript project for typescript and n8n (an n8n export
-// runs inside n8n, not under Forge's scheduler). A Python export starts the python that was checked before the run.
-func (service *deployService) liveRunProgram(deployment *deploymodels.Deployment, run liveRun) (types.NodeRunner, types.NodeRunRequest) {
+// liveRunProgram picks what one live run starts through productProgram: `node src/main.ts --run-once --run-id <id>`
+// for Node products and `<environment>/python main.py --run-once --run-id <id>` for Python products. n8n has an
+// explicit legacy branch until slice 19 makes it run inside n8n; an unknown framework returns its typed error and
+// never falls back to the TypeScript project.
+func (service *deployService) liveRunProgram(deployment *deploymodels.Deployment, run liveRun) (types.NodeRunner, types.NodeRunRequest, error) {
 	framework := deployment.Framework
 	runID := run.runID
 	request := types.NodeRunRequest{
-		Directory:   service.settings.ProjectDirectory,
-		Arguments:   append(append([]string{}, liveRunNodeArguments...), runID),
 		Environment: service.runEnvironment(run.secrets.Variables),
 		Timeout:     service.settings.RunTimeout,
 	}
-	if intake.IsPythonFamilyFramework(framework) {
-		request.Directory = filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(compiletarget.ExportDirectoryOf(framework)))
-		request.Arguments = append(append([]string{}, liveRunPythonArguments...), runID)
+	if framework == intakemodels.FrameworkN8n {
+		// Legacy until slice 19: the n8n export itself runs inside n8n, so today's verified TypeScript project runs.
+		service.logger.Warn("n8n live runs use the legacy TypeScript project until slice 19", "run_id", runID)
+		request.Directory = service.settings.ProjectDirectory
+		request.Arguments = append(append([]string{}, liveRunNodeArguments...), runID)
+		return service.nodeRunner, request, nil
+	}
+	program, err := shared.ProductProgramFor(&sharedmodels.ProductTarget{Framework: framework})
+	if err != nil {
+		return nil, types.NodeRunRequest{}, err
+	}
+	request.Directory = program.DirectoryIn(service.settings.ProjectDirectory)
+	request.Arguments = program.RunArguments(runID)
+	if program.Runtime == shared.RuntimePython {
 		request.Program = run.pythonPath
 		request.Environment = withProjectDirectory(compiletarget.WithoutForeignPythonVariables(request.Environment), service.settings.ProjectDirectory)
 		request.Environment = compiletarget.WithCrewAIStorage(request.Environment, filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(compiletarget.CrewAIStorageDirectory)))
-		return service.pythonRunner, request
+		return service.pythonRunner, request, nil
 	}
-	if framework == intakemodels.FrameworkAgentSDK {
-		request.Directory = filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(compiletarget.ExportDirectoryOf(framework)))
-	}
-	return service.nodeRunner, request
+	return service.nodeRunner, request, nil
 }
 
 // withProjectDirectory sets FORGE_PROJECT_DIR to the Forge project folder, so a Python export finds the project's

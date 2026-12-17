@@ -28,9 +28,66 @@ def asked_payload_of(human_definition, human_inputs, context):
             if known is _MISSING:
                 not_known_yet.append(f"{write['id']}.{input_name}")
                 continue
-            same_value = input_name in payload and canonical_json(payload[input_name]) == canonical_json(known)
-            payload[f"{write['id']}.{input_name}" if input_name in payload and not same_value else input_name] = known
+            _add_payload_value(payload, write["id"], input_name, known)
+        settings = write.get("settings")
+        if write.get("block") is not None and isinstance(settings, dict):
+            for setting_name in sorted(settings.keys()):
+                resolved = _resolve_block_setting(settings[setting_name], outputs)
+                if resolved is _MISSING:
+                    not_known_yet.append(f"{write['id']}.{setting_name}")
+                    continue
+                _add_payload_value(payload, write["id"], setting_name, resolved)
     return {"payload": payload, "not_known_yet": not_known_yet}
+
+
+def _add_payload_value(payload, write_id, name, value):
+    same_value = name in payload and canonical_json(payload[name]) == canonical_json(value)
+    payload[f"{write_id}.{name}" if name in payload and not same_value else name] = value
+
+
+def _resolve_block_setting(value, outputs):
+    if isinstance(value, list):
+        parts = []
+        for part in value:
+            resolved = _resolve_block_setting(part, outputs)
+            if resolved is _MISSING:
+                return _MISSING
+            parts.append(resolved)
+        return parts
+    if isinstance(value, dict):
+        binding = value.get("$node_binding", value.get("$python_binding"))
+        if isinstance(binding, str):
+            return _read_block_binding(binding, outputs)
+        template = value.get("$node_template", value.get("$python_template"))
+        if isinstance(template, list):
+            text = ""
+            for part in template:
+                resolved = _resolve_block_setting(part, outputs)
+                if resolved is _MISSING:
+                    return _MISSING
+                text += resolved if isinstance(resolved, str) else canonical_json(resolved)
+            return text
+        resolved_object = {}
+        for key, child in value.items():
+            resolved = _resolve_block_setting(child, outputs)
+            if resolved is _MISSING:
+                return _MISSING
+            resolved_object[key] = resolved
+        return resolved_object
+    return value
+
+
+def _read_block_binding(binding, outputs):
+    parts = binding.split(".")
+    node_id = parts[0]
+    if node_id not in outputs:
+        return _MISSING
+    current = outputs[node_id]
+    for field in parts[2:]:
+        if not isinstance(current, dict) or field not in current:
+            return _MISSING
+        current = current[field]
+    return current
 
 
 def _read_known_binding(node_id, binding, outputs):
@@ -52,6 +109,8 @@ def require_approval_covers(human_definition, entry, asked, context):
 
 def require_approved_inputs(write_definition, context, inputs):
     """The last check before an external write: every covering human step said yes to these inputs."""
+    if getattr(context, "decide_approval", None) is not None:
+        return
     for human in context.approvers or []:
         if human["id"] not in context.outputs:
             continue

@@ -250,12 +250,17 @@ func TestRunFixLoopRepairsAFailingNodeAndRerunsTheFailedLayerThenTheFullRequest(
 		SystemPrompt:     fixLoopSystemPrompt,
 		Prompt:           expectedPrompt,
 		Model:            "claude-opus-5-5",
-		AllowedTools:     []string{"Read", "Glob", "Grep"},
+		AllowedTools:     []string{"Read"},
 		WriteAllowlist:   []string{"prompts/draft.md", "src/nodes/draft/body.ts"},
-		MaxTurns:         60,
+		MaxTurns:         8,
 		TokenBudget:      200000,
 		OutputSchemaJSON: assets.NodeBodySchemaJSON,
 		WorkingDirectory: fixLoopProjectDirectory,
+		ThinkingLevel:    "low",
+	}
+	expectedBuilderRequest.ToolBudget = fixture.coreAdapter.requests[0].ToolBudget
+	if expectedBuilderRequest.ToolBudget == nil {
+		t.Errorf("expected a tool budget on the repair request")
 	}
 	if !reflect.DeepEqual(fixture.coreAdapter.requests[0], expectedBuilderRequest) {
 		t.Errorf("expected builder request\n%+v\ngot\n%+v", expectedBuilderRequest, fixture.coreAdapter.requests[0])

@@ -29,7 +29,7 @@ func variantRepositoryTestRecord() *designmodels.VariantRecord {
 	return &designmodels.VariantRecord{
 		SchemaVersion:   designmodels.CurrentVariantRecordSchemaVersion,
 		Letter:          designmodels.VariantLetterB,
-		Style:           designmodels.VariantStyleBalanced,
+		Style:           designmodels.VariantStyleCheapest,
 		Title:           "Auto-post after 10 approved drafts",
 		Summary:         "Drafts one post a day; the owner approves the first 10, then posting is automatic.",
 		Tradeoffs:       []string{"10 approvals up front"},

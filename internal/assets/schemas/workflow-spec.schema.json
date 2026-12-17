@@ -5,33 +5,75 @@
   "description": "spec.yaml: a typed DAG of nodes. Version 1. Forge also checks rules a schema cannot express (unique node ids, edges and bindings that name existing nodes).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["version", "id", "intent", "trigger", "nodes"],
+  "required": [
+    "version",
+    "id",
+    "intent",
+    "trigger",
+    "nodes"
+  ],
   "properties": {
-    "version": { "const": 1 },
-    "id": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "maxLength": 60 },
-    "intent": { "type": "string", "minLength": 1 },
-    "target": { "$ref": "#/$defs/productTarget" },
-    "trigger": { "$ref": "#/$defs/trigger" },
-    "nodes": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/node" } },
+    "version": {
+      "const": 1
+    },
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9-]*$",
+      "maxLength": 60
+    },
+    "intent": {
+      "type": "string",
+      "minLength": 1
+    },
+    "target": {
+      "$ref": "#/$defs/productTarget"
+    },
+    "trigger": {
+      "$ref": "#/$defs/trigger"
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "$ref": "#/$defs/node"
+      }
+    },
     "edges": {
       "type": "array",
       "items": {
         "type": "array",
-        "prefixItems": [ { "$ref": "#/$defs/nodeId" }, { "$ref": "#/$defs/nodeId" } ],
+        "prefixItems": [
+          {
+            "$ref": "#/$defs/nodeId"
+          },
+          {
+            "$ref": "#/$defs/nodeId"
+          }
+        ],
         "minItems": 2,
         "maxItems": 2
       }
     },
     "schemas": {
       "type": "object",
-      "propertyNames": { "$ref": "#/$defs/identifier" },
-      "additionalProperties": { "$ref": "#/$defs/schemaSubset" }
+      "propertyNames": {
+        "$ref": "#/$defs/identifier"
+      },
+      "additionalProperties": {
+        "$ref": "#/$defs/schemaSubset"
+      }
     },
-    "secrets": { "$ref": "#/$defs/stringList" },
+    "secrets": {
+      "$ref": "#/$defs/stringList"
+    },
     "on_error": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "notify": { "type": "string" } }
+      "properties": {
+        "notify": {
+          "type": "string"
+        }
+      }
     }
   },
   "$defs": {
@@ -39,33 +81,108 @@
       "description": "What Forge hands over. Forge copies it from the signed contract; leave it out.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["framework"],
+      "required": [
+        "framework"
+      ],
       "properties": {
-        "framework": { "enum": ["typescript", "n8n", "agent-sdk", "python", "crewai", "langgraph"] },
-        "version": { "type": "string" },
-        "hosting": { "enum": ["this_computer", "n8n_self_hosted", "n8n_cloud"] }
+        "framework": {
+          "enum": [
+            "typescript",
+            "n8n",
+            "agent-sdk",
+            "python",
+            "crewai",
+            "langgraph"
+          ]
+        },
+        "version": {
+          "type": "string"
+        },
+        "hosting": {
+          "enum": [
+            "this_computer",
+            "n8n_self_hosted",
+            "n8n_cloud"
+          ]
+        }
       }
     },
-    "identifier": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
-    "nodeId": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
-    "nonBlankString": { "type": "string", "pattern": "\\S" },
-    "stringList": { "type": "array", "items": { "$ref": "#/$defs/nonBlankString" } },
-    "duration": { "type": "string", "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|µs|ms|s|m|h))+$" },
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "nodeId": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$"
+    },
+    "nonBlankString": {
+      "type": "string",
+      "pattern": "\\S"
+    },
+    "stringList": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/nonBlankString"
+      }
+    },
+    "duration": {
+      "type": "string",
+      "pattern": "^([0-9]+(\\.[0-9]+)?(ns|us|\u00b5s|ms|s|m|h))+$"
+    },
     "trigger": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "properties": {
-        "type": { "enum": ["schedule", "webhook", "poll", "manual"] },
-        "cron": { "type": "string" },
-        "every": { "type": "string" },
-        "tz": { "type": "string" }
+        "type": {
+          "enum": [
+            "schedule",
+            "webhook",
+            "poll",
+            "manual"
+          ]
+        },
+        "cron": {
+          "type": "string"
+        },
+        "every": {
+          "type": "string"
+        },
+        "tz": {
+          "type": "string"
+        }
       },
-      "if": { "properties": { "type": { "const": "schedule" } } },
+      "if": {
+        "properties": {
+          "type": {
+            "const": "schedule"
+          }
+        }
+      },
       "then": {
         "oneOf": [
-          { "required": ["cron"], "not": { "required": ["every"] } },
-          { "required": ["every"], "not": { "required": ["cron"] } }
+          {
+            "required": [
+              "cron"
+            ],
+            "not": {
+              "required": [
+                "every"
+              ]
+            }
+          },
+          {
+            "required": [
+              "every"
+            ],
+            "not": {
+              "required": [
+                "cron"
+              ]
+            }
+          }
         ]
       }
     },
@@ -73,122 +190,463 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "on": { "type": "array", "items": { "type": "string", "pattern": "^(429|5xx|timeout|5[0-9][0-9])$" } },
-        "max": { "type": "integer", "minimum": 0, "maximum": 10 },
-        "backoff": { "enum": ["exponential", "fixed", "none"] },
-        "respect_retry_after": { "type": "boolean" }
+        "on": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^(429|5xx|timeout|5[0-9][0-9])$"
+          }
+        },
+        "max": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        },
+        "backoff": {
+          "enum": [
+            "exponential",
+            "fixed",
+            "none"
+          ]
+        },
+        "respect_retry_after": {
+          "type": "boolean"
+        }
       }
     },
     "human": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "when": { "type": "string" },
-        "channel": { "type": "string" },
-        "timeout": { "$ref": "#/$defs/duration" }
+        "when": {
+          "type": "string"
+        },
+        "channel": {
+          "type": "string"
+        },
+        "timeout": {
+          "$ref": "#/$defs/duration"
+        },
+        "policy": {
+          "enum": [
+            "every_run",
+            "first_runs"
+          ]
+        },
+        "shows": {
+          "$ref": "#/$defs/stringList"
+        }
       }
     },
     "verify": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "fixtures": { "type": "array", "items": { "type": "string", "pattern": "^([a-z0-9][a-z0-9_-]{0,63}|tests/fixtures/([A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.json)$" } },
-        "assert": { "type": "array", "items": { "type": "string", "pattern": "^out(\\.[A-Za-z_][A-Za-z0-9_]*)* +(==|!=) +('[^']*'|-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?|true|false|null)$" } },
-        "eval_set": { "type": "string" },
-        "rubric": { "type": "string" },
+        "fixtures": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^([a-z0-9][a-z0-9_-]{0,63}|tests/fixtures/([A-Za-z0-9_-][A-Za-z0-9_.-]*/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\\.json)$"
+          }
+        },
+        "assert": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^out(\\.[A-Za-z_][A-Za-z0-9_]*)* +(==|!=) +('[^']*'|-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?|true|false|null)$"
+          }
+        },
+        "eval_set": {
+          "type": "string"
+        },
+        "rubric": {
+          "type": "string"
+        },
         "thresholds": {
           "type": "object",
-          "propertyNames": { "$ref": "#/$defs/identifier" },
-          "additionalProperties": { "type": "number", "minimum": 0, "maximum": 1 }
+          "propertyNames": {
+            "$ref": "#/$defs/identifier"
+          },
+          "additionalProperties": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1
+          }
         },
-        "contract_tests": { "$ref": "#/$defs/stringList" },
-        "mutants": { "$ref": "#/$defs/stringList" },
-        "k": { "type": "integer", "minimum": 0 }
+        "contract_tests": {
+          "$ref": "#/$defs/stringList"
+        },
+        "mutants": {
+          "$ref": "#/$defs/stringList"
+        },
+        "k": {
+          "type": "integer",
+          "minimum": 0
+        }
       }
     },
     "schemaSubset": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["type"],
+      "required": [
+        "type"
+      ],
       "properties": {
-        "type": { "enum": ["object", "array", "string", "number", "integer", "boolean", "null"] },
-        "description": { "type": "string" },
+        "type": {
+          "enum": [
+            "object",
+            "array",
+            "string",
+            "number",
+            "integer",
+            "boolean",
+            "null"
+          ]
+        },
+        "description": {
+          "type": "string"
+        },
         "properties": {
           "type": "object",
-          "propertyNames": { "$ref": "#/$defs/identifier" },
-          "additionalProperties": { "$ref": "#/$defs/schemaSubset" }
+          "propertyNames": {
+            "$ref": "#/$defs/identifier"
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/schemaSubset"
+          }
         },
-        "required": { "type": "array", "items": { "type": "string" } },
-        "items": { "$ref": "#/$defs/schemaSubset" },
-        "enum": { "type": "array", "items": { "type": "string" } },
-        "format": { "type": "string" },
-        "minLength": { "type": "integer", "minimum": 0 },
-        "maxLength": { "type": "integer", "minimum": 0 }
+        "required": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "items": {
+          "$ref": "#/$defs/schemaSubset"
+        },
+        "enum": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "format": {
+          "type": "string"
+        },
+        "minLength": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "maxLength": {
+          "type": "integer",
+          "minimum": 0
+        }
       }
     },
     "node": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["id", "kind"],
+      "required": [
+        "id",
+        "kind"
+      ],
       "properties": {
-        "id": { "$ref": "#/$defs/nodeId" },
-        "kind": { "enum": ["trigger", "action", "llm", "agent", "transform", "check", "branch", "map", "wait", "human", "store"] },
-        "uses": { "type": "string" },
-        "effects": { "enum": ["none", "read", "write", "external_write"] },
+        "id": {
+          "$ref": "#/$defs/nodeId"
+        },
+        "kind": {
+          "enum": [
+            "trigger",
+            "action",
+            "llm",
+            "agent",
+            "transform",
+            "check",
+            "branch",
+            "map",
+            "wait",
+            "human",
+            "store"
+          ]
+        },
+        "block": {
+          "type": "string",
+          "pattern": "^[a-z][a-z0-9_]*(\\.[a-z][a-z0-9_]*)+$"
+        },
+        "settings": {
+          "type": "object"
+        },
+        "uses": {
+          "type": "string"
+        },
+        "effects": {
+          "enum": [
+            "none",
+            "read",
+            "write",
+            "external_write"
+          ]
+        },
         "in": {
           "type": "object",
-          "propertyNames": { "$ref": "#/$defs/identifier" },
-          "additionalProperties": { "type": "string", "pattern": "^[a-z][a-z0-9_]*\\.out(\\.[A-Za-z_][A-Za-z0-9_]*)?$" }
+          "propertyNames": {
+            "$ref": "#/$defs/identifier"
+          },
+          "additionalProperties": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9_]*\\.out(?:\\.[A-Za-z_][A-Za-z0-9_]*)+(?:\\?)?$|^[a-z][a-z0-9_]*\\.out$"
+          }
         },
         "out": {
           "type": "object",
           "additionalProperties": false,
-          "properties": { "schema": { "$ref": "#/$defs/identifier" } }
+          "properties": {
+            "schema": {
+              "$ref": "#/$defs/identifier"
+            }
+          }
         },
-        "prompt": { "type": "string" },
-        "model": { "type": "string" },
-        "idempotency_key": { "type": "string", "pattern": "^((run_id|[a-z][a-z0-9_]*\\.out(\\.[A-Za-z_][A-Za-z0-9_]*)?)|sha256\\(\\s*(run_id|[a-z][a-z0-9_]*\\.out(\\.[A-Za-z_][A-Za-z0-9_]*)?)(\\s*,\\s*(run_id|[a-z][a-z0-9_]*\\.out(\\.[A-Za-z_][A-Za-z0-9_]*)?))*\\s*\\))$" },
-        "retry": { "$ref": "#/$defs/retry" },
-        "replay": { "enum": ["safe", "unsafe"] },
-        "rate_limit": { "type": "string", "pattern": "^research://claims/C[1-9][0-9]*$" },
-        "data_egress": { "$ref": "#/$defs/stringList" },
-        "tools": { "$ref": "#/$defs/stringList" },
-        "step_cap": { "type": "integer", "minimum": 0 },
-        "timeout": { "$ref": "#/$defs/duration" },
-        "human": { "$ref": "#/$defs/human" },
-        "covers": { "type": "array", "items": { "type": "string", "pattern": "^SC[1-9][0-9]*$" } },
-        "verify": { "$ref": "#/$defs/verify" },
-        "rules": { "$ref": "#/$defs/stringList" },
-        "on_fail": { "type": "string", "pattern": "^(stop|route\\([a-z][a-z0-9_]*\\))$" }
+        "prompt": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "idempotency_key": {
+          "type": "string",
+          "pattern": "^((run_id|[a-z][a-z0-9_]*\\.out(\\.[A-Za-z_][A-Za-z0-9_]*)?)|sha256\\(\\s*(run_id|[a-z][a-z0-9_]*\\.out(\\.[A-Za-z_][A-Za-z0-9_]*)?)(\\s*,\\s*(run_id|[a-z][a-z0-9_]*\\.out(\\.[A-Za-z_][A-Za-z0-9_]*)?))*\\s*\\))$"
+        },
+        "retry": {
+          "$ref": "#/$defs/retry"
+        },
+        "replay": {
+          "enum": [
+            "safe",
+            "unsafe"
+          ]
+        },
+        "rate_limit": {
+          "type": "string",
+          "pattern": "^research://claims/C[1-9][0-9]*$"
+        },
+        "data_egress": {
+          "$ref": "#/$defs/stringList"
+        },
+        "tools": {
+          "$ref": "#/$defs/stringList"
+        },
+        "step_cap": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "timeout": {
+          "$ref": "#/$defs/duration"
+        },
+        "human": {
+          "$ref": "#/$defs/human"
+        },
+        "covers": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "pattern": "^SC[1-9][0-9]*$"
+          }
+        },
+        "verify": {
+          "$ref": "#/$defs/verify"
+        },
+        "rules": {
+          "$ref": "#/$defs/stringList"
+        },
+        "on_fail": {
+          "type": "string",
+          "pattern": "^(stop|route\\([a-z][a-z0-9_]*\\))$"
+        }
       },
       "allOf": [
         {
-          "if": { "required": ["effects"], "properties": { "effects": { "enum": ["write", "external_write"] } } },
-          "then": { "required": ["idempotency_key"] }
+          "if": {
+            "required": [
+              "effects"
+            ],
+            "properties": {
+              "effects": {
+                "enum": [
+                  "write",
+                  "external_write"
+                ]
+              }
+            },
+            "not": {
+              "required": [
+                "block"
+              ]
+            }
+          },
+          "then": {
+            "required": [
+              "idempotency_key"
+            ]
+          }
         },
         {
-          "if": { "properties": { "kind": { "const": "store" } } },
-          "then": { "required": ["idempotency_key"] }
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "store"
+              }
+            },
+            "not": {
+              "required": [
+                "block"
+              ]
+            }
+          },
+          "then": {
+            "required": [
+              "idempotency_key"
+            ]
+          }
         },
         {
-          "if": { "properties": { "kind": { "const": "action" } } },
-          "then": { "required": ["uses", "effects"], "properties": { "uses": { "type": "string", "pattern": "^mcp:[a-z0-9][a-z0-9-]*/[A-Za-z0-9][A-Za-z0-9_-]*$" } } }
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "action"
+              }
+            },
+            "not": {
+              "required": [
+                "block"
+              ]
+            }
+          },
+          "then": {
+            "required": [
+              "uses",
+              "effects"
+            ],
+            "properties": {
+              "uses": {
+                "type": "string",
+                "pattern": "^mcp:[a-z0-9][a-z0-9-]*/[A-Za-z0-9][A-Za-z0-9_-]*$"
+              }
+            }
+          }
         },
         {
-          "if": { "properties": { "kind": { "const": "llm" } } },
-          "then": { "required": ["prompt", "out"], "properties": { "prompt": { "$ref": "#/$defs/nonBlankString" }, "out": { "required": ["schema"] } } }
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "llm"
+              }
+            },
+            "not": {
+              "required": [
+                "block"
+              ]
+            }
+          },
+          "then": {
+            "required": [
+              "prompt",
+              "out"
+            ],
+            "properties": {
+              "prompt": {
+                "$ref": "#/$defs/nonBlankString"
+              },
+              "out": {
+                "required": [
+                  "schema"
+                ]
+              }
+            }
+          }
         },
         {
-          "if": { "properties": { "kind": { "const": "agent" } } },
-          "then": { "required": ["tools", "step_cap", "effects"], "properties": { "tools": { "minItems": 1 }, "step_cap": { "minimum": 1 } } }
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "agent"
+              }
+            },
+            "not": {
+              "required": [
+                "block"
+              ]
+            }
+          },
+          "then": {
+            "required": [
+              "tools",
+              "step_cap",
+              "effects"
+            ],
+            "properties": {
+              "tools": {
+                "minItems": 1
+              },
+              "step_cap": {
+                "minimum": 1
+              }
+            }
+          }
         },
         {
-          "if": { "properties": { "kind": { "const": "check" } } },
-          "then": { "required": ["rules"], "properties": { "rules": { "minItems": 1 } } }
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "check"
+              }
+            },
+            "not": {
+              "required": [
+                "block"
+              ]
+            }
+          },
+          "then": {
+            "required": [
+              "rules"
+            ],
+            "properties": {
+              "rules": {
+                "minItems": 1
+              }
+            }
+          }
         },
         {
-          "if": { "properties": { "kind": { "const": "human" } } },
-          "then": { "required": ["human"], "properties": { "human": { "required": ["channel"], "properties": { "channel": { "$ref": "#/$defs/nonBlankString" } } } } }
+          "if": {
+            "properties": {
+              "kind": {
+                "const": "human"
+              }
+            },
+            "not": {
+              "required": [
+                "block"
+              ]
+            }
+          },
+          "then": {
+            "required": [
+              "human"
+            ],
+            "properties": {
+              "human": {
+                "required": [
+                  "channel"
+                ],
+                "properties": {
+                  "channel": {
+                    "$ref": "#/$defs/nonBlankString"
+                  }
+                }
+              }
+            }
+          }
         }
       ]
     }

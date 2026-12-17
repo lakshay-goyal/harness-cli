@@ -23,6 +23,8 @@ const (
 	nodeFieldHumanWhen      = "human.when"
 	nodeFieldHumanChannel   = "human.channel"
 	nodeFieldHumanTimeout   = "human.timeout"
+	nodeFieldHumanPolicy    = "human.policy"
+	nodeFieldHumanShows     = "human.shows"
 	nodeFieldIdempotencyKey = "idempotency_key"
 	nodeFieldReplay         = "replay"
 	nodeFieldRetry          = "retry"
@@ -69,7 +71,7 @@ func ClassifyNodeField(path string, change designmodels.NodeChange) string {
 		return designmodels.ChangeClassPrompt
 	case nodeFieldRateLimit:
 		return designmodels.ChangeClassStaleClaim
-	case nodeFieldHumanChannel, nodeFieldHumanTimeout, nodeFieldRetry, nodeFieldTimeout, nodeFieldStepCap, nodeFieldVerify:
+	case nodeFieldHumanChannel, nodeFieldHumanTimeout, nodeFieldHumanShows, nodeFieldRetry, nodeFieldTimeout, nodeFieldStepCap, nodeFieldVerify:
 		return designmodels.ChangeClassConfigTuning
 	default:
 		return designmodels.ChangeClassLogic

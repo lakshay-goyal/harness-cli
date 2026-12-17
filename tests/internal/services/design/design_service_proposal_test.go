@@ -16,6 +16,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 )
 
@@ -104,16 +105,13 @@ func TestCheckProposalReportsEveryProblemInOrder(t *testing.T) {
 			proposal.Variant = designmodels.VariantLetterC
 		})}, expectedProblems: []string{`variant must be "b"`}},
 		{name: "wrong style", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
-			proposal.Style = designmodels.VariantStyleAutonomous
-		})}, expectedProblems: []string{`style must be "balanced"`}},
+			proposal.Style = designmodels.VariantStyleSimplest
+		})}, expectedProblems: []string{`style must be "cheapest"`}},
 		{name: "schema version 2", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.SchemaVersion = 2
 		})}, expectedProblems: []string{"schema_version must be 1"}},
 		{name: "blank title", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Title = "  "
-		})}, expectedProblems: []string{"title must be 1 to 80 characters"}},
-		{name: "title of 81 multi-byte runes", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
-			proposal.Title = strings.Repeat("界", 81)
 		})}, expectedProblems: []string{"title must be 1 to 80 characters"}},
 		{name: "title with an escape sequence", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Title = "Red \x1b[31malert"
@@ -124,9 +122,6 @@ func TestCheckProposalReportsEveryProblemInOrder(t *testing.T) {
 		{name: "summary with a newline", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Summary = "First line\nsecond line"
 		})}, expectedProblems: []string{"summary contains a control character"}},
-		{name: "summary of 601 runes", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
-			proposal.Summary = strings.Repeat("s", 601)
-		})}, expectedProblems: []string{"summary must be 1 to 600 characters"}},
 		{name: "six trade-offs", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Tradeoffs = []string{"one", "two", "three", "four", "five", "six"}
 		})}, expectedProblems: []string{"tradeoffs must have 1 to 5 entries"}},
@@ -147,13 +142,13 @@ func TestCheckProposalReportsEveryProblemInOrder(t *testing.T) {
 		})}, expectedProblems: checkSpecTexts},
 		{name: "many problems in section 4.5 order", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.SchemaVersion = 2
-			proposal.Style = designmodels.VariantStyleConservative
+			proposal.Style = designmodels.VariantStyleSimplest
 			proposal.Title = ""
 			proposal.Summary = "bad \x1b summary"
 			proposal.Tradeoffs = []string{"1", "2", "3", "4", "5", "6"}
 			proposal.Spec = nil
 		})}, expectedProblems: []string{
-			"schema_version must be 1", `style must be "balanced"`, "title must be 1 to 80 characters",
+			"schema_version must be 1", `style must be "cheapest"`, "title must be 1 to 80 characters",
 			"summary contains a control character", "tradeoffs must have 1 to 5 entries", "spec is missing",
 		}},
 		{name: "edge with three entries", reply: designCoreReply{structuredOutput: strings.Replace(validB, `["draft","guard"]`, `["draft","guard","publish"]`, 1)},
@@ -235,9 +230,10 @@ func TestProposeVariantsRepairsABadProposalOnceInTheSameSession(t *testing.T) {
 	if !bytes.Equal(repairRequest.OutputSchemaJSON, assets.VariantProposalSchemaJSON) {
 		t.Errorf("expected the repair to use the proposal schema")
 	}
-	expectedStart := "variant: b · repair\nYour proposal for variant b was rejected. The problems are listed as data below. Return a corrected proposal through the output schema.\n"
-	if !strings.HasPrefix(repairRequest.Prompt, expectedStart) {
-		t.Errorf("expected the repair prompt to start with %q, got %q", expectedStart, repairRequest.Prompt)
+	expectedStart := shared.ProductLine("typescript") + "\n" + assets.FrameworkPage("typescript") + "variant: b · repair\nYour proposal for variant b was rejected. The problems are listed as data below. Return a corrected proposal through the output schema.\n"
+	_, repairAfterCard, hasRepairCard := strings.Cut(repairRequest.Prompt, "\n\n")
+	if !hasRepairCard || !strings.HasPrefix(repairRequest.Prompt, "TASK: plan_design:") || !strings.HasPrefix(repairAfterCard, expectedStart) {
+		t.Errorf("expected the task card then repair prompt starting with %q, got %q", expectedStart, repairRequest.Prompt)
 	}
 	record, err := harness.variantRepository().FindVariantRecord(designmodels.VariantLetterB)
 	requireNoError(t, err, "FindVariantRecord")
@@ -260,17 +256,17 @@ func TestProposeVariantsFailsWhenTheRepairIsAlsoBad(t *testing.T) {
 		{
 			name: "two problems",
 			repairProposal: func(proposal *designmodels.VariantProposal) {
-				proposal.Style = designmodels.VariantStyleAutonomous
+				proposal.Style = designmodels.VariantStyleSimplest
 				proposal.Tradeoffs = []string{"1", "2", "3", "4", "5", "6"}
 			},
-			expectedProblems: []string{`style must be "balanced"`, "tradeoffs must have 1 to 5 entries"},
-			expectedMessage:  `the architect gave no usable proposal for variant "b" (balanced) after 2 attempts: style must be "balanced" (and 1 more)`,
+			expectedProblems: []string{`style must be "cheapest"`, "tradeoffs must have 1 to 5 entries"},
+			expectedMessage:  `the architect gave no usable proposal for variant "b" (cheapest) after 2 attempts: style must be "cheapest" (and 1 more)`,
 		},
 		{
 			name:             "one problem",
 			repairProposal:   func(proposal *designmodels.VariantProposal) { proposal.Title = "" },
 			expectedProblems: []string{"title must be 1 to 80 characters"},
-			expectedMessage:  `the architect gave no usable proposal for variant "b" (balanced) after 2 attempts: title must be 1 to 80 characters`,
+			expectedMessage:  `the architect gave no usable proposal for variant "b" (cheapest) after 2 attempts: title must be 1 to 80 characters`,
 		},
 	}
 
@@ -286,8 +282,8 @@ func TestProposeVariantsFailsWhenTheRepairIsAlsoBad(t *testing.T) {
 			if !errors.As(err, &invalidError) {
 				t.Fatalf("expected ErrVariantProposalInvalid, got %v", err)
 			}
-			if invalidError.Letter != designmodels.VariantLetterB || invalidError.Style != designmodels.VariantStyleBalanced {
-				t.Errorf("expected letter b and style balanced, got %+v", invalidError)
+			if invalidError.Letter != designmodels.VariantLetterB || invalidError.Style != designmodels.VariantStyleCheapest {
+				t.Errorf("expected letter b and style cheapest, got %+v", invalidError)
 			}
 			if strings.Join(invalidError.Problems, "\n") != strings.Join(testCase.expectedProblems, "\n") {
 				t.Errorf("expected the problems of attempt 2 %q, got %q", testCase.expectedProblems, invalidError.Problems)
@@ -470,5 +466,53 @@ func TestProposeVariantsAcceptsTextAtTheRuneLimits(t *testing.T) {
 	requireNoError(t, err, "FindVariantRecord")
 	if record.Attempts != 1 || len(record.Tradeoffs) != 5 {
 		t.Errorf("expected one attempt and five trade-offs, got %d and %d", record.Attempts, len(record.Tradeoffs))
+	}
+}
+
+// S05-060: a title or trade-off over its limit is cut at a sentence end in Go, the full text stays in the variant
+// file and no second model call is made.
+func TestLongTitleAndTradeoffsAreShortenedWithoutASecondModelCall(t *testing.T) {
+	harness := newDesignTestHarness(t)
+	longTitle := strings.Repeat("A short title sentence here. ", 5)
+	longTradeoff := strings.Repeat("This trade-off is explained in a sentence. ", 8)
+	harness.coreAdapter.replies[designmodels.VariantLetterA] = []designCoreReply{{
+		structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterA, func(proposal *designmodels.VariantProposal) {
+			proposal.Title = longTitle
+			proposal.Tradeoffs = []string{longTradeoff, "short trade-off"}
+		}),
+	}}
+
+	_, err := harness.newService().ProposeVariants(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(harness.coreAdapter.requestsWithKey("a-repair")) != 0 {
+		t.Errorf("long title or trade-offs must not cause another model call, got %d", len(harness.coreAdapter.requestsWithKey("a-repair")))
+	}
+	record, err := harness.variantRepository().FindVariantRecord(designmodels.VariantLetterA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len([]rune(record.Title)) > 80 || !strings.HasSuffix(record.Title, ".") || record.Title == longTitle {
+		t.Errorf("expected title cut at a sentence end within 80 runes, got %q (%d runes)", record.Title, len([]rune(record.Title)))
+	}
+	if record.TitleFull != longTitle {
+		t.Errorf("expected the full title kept in the variant file, got %q", record.TitleFull)
+	}
+	if len(record.Tradeoffs) != 2 || len([]rune(record.Tradeoffs[0])) > 200 || !strings.HasSuffix(record.Tradeoffs[0], ".") || record.Tradeoffs[0] == longTradeoff {
+		t.Errorf("expected the first trade-off cut at a sentence end within 200 runes, got %q", record.Tradeoffs)
+	}
+	if record.Tradeoffs[1] != "short trade-off" {
+		t.Errorf("expected a short trade-off unchanged, got %q", record.Tradeoffs[1])
+	}
+	if len(record.TradeoffsFull) != 2 || record.TradeoffsFull[0] != longTradeoff {
+		t.Errorf("expected the full trade-offs kept in the variant file, got %q", record.TradeoffsFull)
+	}
+	rawFile, err := harness.memoryStore.ReadFile("variants/a/variant.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rawFile), longTitle) || !strings.Contains(string(rawFile), longTradeoff) {
+		t.Errorf("expected the variant file to keep the full title and trade-off text")
 	}
 }

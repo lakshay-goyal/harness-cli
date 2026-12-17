@@ -94,6 +94,15 @@ func (repository *simulationRepository) CompiledEntryExists() (bool, error) {
 	return repository.projectFileStore.FileExists(verifymodels.CompiledEntryFile)
 }
 
+// ProductEntryExists reports whether one product entry file (for example src/main.ts or exports/python/main.py)
+// exists in the project store.
+func (repository *simulationRepository) ProductEntryExists(relativePath string) (bool, error) {
+	if repository.projectFileStore == nil {
+		return false, fs.ErrInvalid
+	}
+	return repository.projectFileStore.FileExists(relativePath)
+}
+
 // SaveFaultPlan writes the plan as two-space indented JSON with a final newline.
 func (repository *simulationRepository) SaveFaultPlan(runID string, plan verifymodels.FaultPlan) (string, error) {
 	if !isSafeSimulationRunFolder(runID) {

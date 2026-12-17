@@ -78,7 +78,7 @@ func testGenerationXPostingSpec(t *testing.T) *designmodels.WorkflowSpec {
 	return spec
 }
 
-// testGenerationSupportPaths lists the seven §4.3 support files in byte order.
+// testGenerationSupportPaths lists the eight §4.3 support files in byte order.
 func testGenerationSupportPaths() []string {
 	return []string{
 		"tests/nodes/support/action_tests.ts",
@@ -88,6 +88,7 @@ func testGenerationSupportPaths() []string {
 		"tests/nodes/support/node_test_kit.ts",
 		"tests/nodes/support/transform_tests.ts",
 		"tests/nodes/support/trigger_tests.ts",
+		"tests/nodes/support/value_rules.json",
 	}
 }
 
@@ -237,6 +238,7 @@ func TestGenerateNodeTestsWritesOneFilePerSupportedNodeAndReturnsSortedPaths(t *
 		t.Fatalf("expected no error, got %v", err)
 	}
 	expectedPaths := []string{
+		"tests/fixtures/guard/cases/good_example.json",
 		"tests/fixtures/guard/mutants/banned_term.json",
 		"tests/fixtures/guard/mutants/dead_link.json",
 		"tests/fixtures/guard/mutants/duplicate_post.json",
@@ -439,8 +441,10 @@ func TestGenerateNodeTestsKeepsExistingFixtureStubs(t *testing.T) {
 	if content := testGenerationReadFile(t, recordingStore, "tests/fixtures/guard/mutants/banned_term.json"); content != corruptContent {
 		t.Errorf("expected the corrupt stub kept, got %q", content)
 	}
-	if content := testGenerationReadFile(t, recordingStore, "tests/fixtures/guard/mutants/duplicate_post.json"); content != testGenerationMutantStub("guard", "duplicate_post") {
-		t.Errorf("expected the missing stub written, got %q", content)
+	duplicateContent := testGenerationReadFile(t, recordingStore, "tests/fixtures/guard/mutants/duplicate_post.json")
+	duplicate := testGenerationDecodeFixture(t, duplicateContent)
+	if duplicate["name"] != "duplicate_post" || duplicate["origin"] != "generated" {
+		t.Errorf("expected the missing duplicate_post written as a generated fixture, got %q", duplicateContent)
 	}
 	for _, keptPath := range []string{"tests/fixtures/guard/mutants/dead_link.json", "tests/fixtures/guard/mutants/banned_term.json"} {
 		if testGenerationContains(recordingStore.writtenPaths, keptPath) {
@@ -738,7 +742,10 @@ func TestGenerateNodeTestsLogsCountsOnly(t *testing.T) {
 			t.Errorf("expected %s=%v, got %v", key, expectedCount, generatedRecord[key])
 		}
 	}
-	for _, privateText := range []string{"queued", "dead_link", "duplicate_post", "calendar", "schema_version", "out.status", "PostRow"} {
+	if !strings.Contains(logBuffer.String(), `"kept_paths":["tests/fixtures/guard/mutants/dead_link.json"]`) {
+		t.Errorf("expected the kept path in the log, got %s", logBuffer.String())
+	}
+	for _, privateText := range []string{"queued", "duplicate_post", "calendar", "schema_version", "out.status", "PostRow"} {
 		if strings.Contains(logBuffer.String(), privateText) {
 			t.Errorf("expected no %q in the log, got %s", privateText, logBuffer.String())
 		}

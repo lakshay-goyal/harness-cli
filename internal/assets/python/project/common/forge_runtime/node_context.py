@@ -34,6 +34,13 @@ class RunOptions:
     framework: str
     bodies: dict
     environment: dict = dataclasses.field(default_factory=dict)
+    mode: str = "live"
+    decide_approval: object = None
+    sample_stubs: bool = False
+    stub_nodes: object = None
+    stub_outputs: object = None
+    fetch_text: object = None
+    resolve_host: object = None
 
 
 @dataclasses.dataclass
@@ -58,6 +65,10 @@ class NodeContext:
     fired_at: object = None
     next_writes: list = dataclasses.field(default_factory=list)
     approvers: list = dataclasses.field(default_factory=list)
+    environment: dict = dataclasses.field(default_factory=dict)
+    decide_approval: object = None
+    fetch_text: object = None
+    resolve_host: object = None
 
 
 def create_node_context(options, node_id, outputs, surroundings=None):
@@ -66,7 +77,7 @@ def create_node_context(options, node_id, outputs, surroundings=None):
     return NodeContext(
         run_id=options.run_id,
         node_id=node_id,
-        mode="live",
+        mode=options.mode,
         framework=options.framework,
         clock=options.clock,
         state_directory=options.state_directory,
@@ -82,4 +93,8 @@ def create_node_context(options, node_id, outputs, surroundings=None):
         fired_at=surroundings.get("fired_at"),
         next_writes=surroundings.get("next_writes", []),
         approvers=surroundings.get("approvers", []),
+        environment=dict(getattr(options, "environment", {}) or {}),
+        decide_approval=options.decide_approval,
+        fetch_text=getattr(options, "fetch_text", None),
+        resolve_host=getattr(options, "resolve_host", None),
     )

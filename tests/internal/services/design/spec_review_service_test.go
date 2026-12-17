@@ -24,6 +24,7 @@ import (
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
 )
 
@@ -148,7 +149,7 @@ func specReviewTestProfile() *sharedmodels.AgentProfile {
 func specReviewVerdictForSeverities(severities []string, labels []string) string {
 	findings := []string{}
 	for position, severity := range severities {
-		findings = append(findings, `{"severity":"`+severity+`","node":"","problem":"`+labels[position]+`","fix":"fix"}`)
+		findings = append(findings, `{"severity":"`+severity+`","node":"","problem":"`+labels[position]+`","fix":"fix","evidence":"id: job-search"}`)
 	}
 	return `{"findings":[` + strings.Join(findings, ",") + `]}`
 }
@@ -268,7 +269,8 @@ func TestReviewSpecSendsOnlyTheSpecWithTheFixedRubric(t *testing.T) {
 		t.Fatalf("expected 1 judge call, got %d", len(judge.requests))
 	}
 	request := judge.requests[0]
-	if request.RubricText != assets.SpecReviewRubric {
+	expectedRubric := shared.ProductLine("typescript") + "\n" + assets.SpecReviewRubric
+	if request.RubricText != expectedRubric {
 		t.Errorf("expected the rubric to equal the embedded rubric")
 	}
 	if !bytes.Equal(request.OutputSchemaJSON, assets.SpecReviewSchemaJSON) {
@@ -352,7 +354,7 @@ func TestReviewSpecReturnsTheTaggedRecord(t *testing.T) {
 	if len(profileService.names) != 1 || profileService.names[0] != "spec_reviewer" {
 		t.Errorf("expected the spec_reviewer profile, got %v", profileService.names)
 	}
-	rubricDigest := sha256.Sum256([]byte(assets.SpecReviewRubric))
+	rubricDigest := sha256.Sum256([]byte(shared.ProductLine("typescript") + "\n" + assets.SpecReviewRubric))
 	if review.SchemaVersion != 1 || review.Tag != "spec_review" || review.Reviewer != "spec_reviewer" {
 		t.Errorf("wrong tag fields: %+v", review)
 	}
@@ -471,7 +473,7 @@ func TestReviewSpecMapsJudgeErrors(t *testing.T) {
 
 // T10 (R11; E38): one info line with counts, a warn per rejected verdict, an error line on failure, and never any spec text.
 func TestSpecReviewLogsCountsButNeverSpecText(t *testing.T) {
-	findingVerdict := `{"findings":[{"severity":"block","node":"fetch","problem":"PROBLEMTEXT","fix":"FIXTEXT"},{"severity":"minor","node":"","problem":"p","fix":"f"}]}`
+	findingVerdict := `{"findings":[{"severity":"block","node":"fetch","problem":"PROBLEMTEXT","fix":"FIXTEXT","evidence":"id: job-search"},{"severity":"minor","node":"","problem":"p","fix":"f","evidence":"id: job-search"}]}`
 	readLines := func(buffer *bytes.Buffer) []map[string]any {
 		lines := []map[string]any{}
 		for _, text := range strings.Split(strings.TrimSpace(buffer.String()), "\n") {

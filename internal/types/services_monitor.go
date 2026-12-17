@@ -89,6 +89,9 @@ type RenderedReportFile struct {
 	OutputPath  string // store-relative
 	DisplayPath string // filepath.Join(store.RootDirectory(), OutputPath)
 	Verdict     string // the report verdict as stored (redacted)
+	// FrameworkChain is the chain of saved framework checks and FrameworkProven says every stage ended ok.
+	FrameworkChain  string
+	FrameworkProven bool
 }
 
 // NorthStarProjectOpener builds the read-only repositories of one project folder.
@@ -142,6 +145,7 @@ type MonitorDependencies struct {
 	SecretScanner               SecretScanner               // S13
 	SpecRepository              SpecRepository              // the models the workflow names (D40)
 	CostService                 CostService                 // prices the model calls of a span (D40)
+	PromptContext               JudgePromptContext          // task card and level of judge calls
 	Clock                       func() time.Time
 	Logger                      *slog.Logger
 }
@@ -192,6 +196,7 @@ type MonitorThresholds struct {
 // ClaimRecheckDependencies groups what the service uses (all required).
 type ClaimRecheckDependencies struct {
 	PhaseService         PhaseService         // S03: CurrentState (gates), AppendAudit, ListAudit
+	IntentService        IntentService        // optional: loads the signed intent for the task card
 	ProfileService       ProfileService       // S08
 	CoreAdapter          CoreAdapter          // S07
 	EventSink            EventSink            // S07 EventLogService in production (adds cost)
@@ -336,6 +341,23 @@ type SimulationView struct {
 	RunID, Window string
 	Ledger        []string
 	Failures      []string
+	Proof         *ProofSheetView
+}
+
+// ProofSheetView is the S06 proof sheet shown in the report.
+type ProofSheetView struct {
+	Header         string
+	Product        string
+	Framework      string
+	FrameworkSteps int
+	Rows           []ProofRowView
+	Notes          []string
+}
+
+// ProofRowView is one proof sheet row shown in the report.
+type ProofRowView struct {
+	ID, Label, Status, StatusText, Detail string
+	Passed                                bool
 }
 
 // CriterionRowView is one L4 criterion row in a layer section.
@@ -347,7 +369,8 @@ type CriterionRowView struct {
 
 // ClaimRecheckOutputClaim is the one claim the researcher wrote. Forge sets every other field.
 type ClaimRecheckOutputClaim struct {
-	Claim     string                     `json:"claim"`
+	Fact      string                     `json:"fact"`
+	Meaning   string                     `json:"meaning"`
 	Level     string                     `json:"level"`
 	Sources   []ClaimRecheckOutputSource `json:"sources"`
 	AppliesTo []string                   `json:"applies_to"`

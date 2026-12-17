@@ -9,6 +9,7 @@ import (
 	"text/template"
 
 	compiletarget "harness_cli/compile-target"
+	"harness_cli/compile-target/blocks"
 	"harness_cli/compile-target/definitions"
 
 	"harness_cli/internal/apperrors/builderrors"
@@ -94,6 +95,11 @@ func NewTarget(framework string, projectFiles fs.FS, bodyStubTemplate string, ha
 	if err != nil {
 		return nil, err
 	}
+	staticFiles = append(staticFiles, types.RenderedFile{
+		Path:    "tests/nodes/support/value_rules.json",
+		Content: assets.ValueRulesJSON,
+		Source:  assets.ValueRulesAssetPath,
+	})
 	stubTemplate, err := template.New(pythonBodyStubTemplateName).Delims(compiletarget.TemplateLeftDelimiter, compiletarget.TemplateRightDelimiter).
 		Option(compiletarget.TemplateMissingKeyOption).Parse(bodyStubTemplate)
 	if err != nil {
@@ -110,13 +116,19 @@ func (target *pythonFamilyTarget) Name() string {
 // CheckSpec lists every part of the spec this target cannot build, in a fixed order. They are the TypeScript
 // target's checks, because both runtimes read the same node definitions.
 func (target *pythonFamilyTarget) CheckSpec(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) []designmodels.SpecValidationProblem {
-	return definitions.ProblemsOf(definitions.FindUnsupportedParts(spec, intent))
+	return definitions.ProblemsOf(target.findUnsupported(spec, intent))
+}
+
+// findUnsupported adds the block checks for this framework to the regular spec checks.
+func (target *pythonFamilyTarget) findUnsupported(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) []types.UnsupportedSpecPart {
+	parts := definitions.FindUnsupportedParts(spec, intent)
+	return append(parts, definitions.BlockProblems(spec, target.framework)...)
 }
 
 // Compile writes the Python project of a spec into out and says what it wrote.
 func (target *pythonFamilyTarget) Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out types.FileStore) (buildmodels.CompileResult, error) {
 	// 1. Refuse what CheckSpec reports, before any write.
-	if err := definitions.FirstRefusal(definitions.FindUnsupportedParts(spec, intent)); err != nil {
+	if err := definitions.FirstRefusal(target.findUnsupported(spec, intent)); err != nil {
 		return buildmodels.CompileResult{}, err
 	}
 	// 2. Hash the spec and put the nodes in run order, exactly as the TypeScript target does.
@@ -171,6 +183,14 @@ func (target *pythonFamilyTarget) renderEveryFile(spec *designmodels.WorkflowSpe
 		{Path: pythonGitignoreFile, Content: []byte(pythonGitignoreContent), Source: pythonGitignoreSource},
 	}
 	for _, node := range spec.Nodes {
+		if node.Block != "" {
+			blockFiles, err := renderPythonBlockFiles(spec, intent, node, target.framework)
+			if err != nil {
+				return nil, err
+			}
+			renderedFiles = append(renderedFiles, blockFiles...)
+			continue
+		}
 		nodeFiles, err := target.renderNodeFiles(nodeDataByID[node.ID])
 		if err != nil {
 			return nil, err
@@ -178,6 +198,24 @@ func (target *pythonFamilyTarget) renderEveryFile(spec *designmodels.WorkflowSpe
 		renderedFiles = append(renderedFiles, nodeFiles...)
 	}
 	return append(renderedFiles, target.staticFiles...), nil
+}
+
+// renderPythonBlockFiles asks the Python block writer for one node's body file.
+func renderPythonBlockFiles(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, node designmodels.SpecNode, framework string) ([]types.RenderedFile, error) {
+	writer, err := blocks.NewWriter(blocks.RuntimeForFramework(framework))
+	if err != nil {
+		return nil, err
+	}
+	output := blocks.NewProductOutput(writer.Runtime())
+	step := blocks.BlockStep{Spec: spec, Node: node, Intent: intent, Framework: framework}
+	if err := writer.Write(step, output); err != nil {
+		return nil, err
+	}
+	renderedFiles := []types.RenderedFile{}
+	for _, filePath := range output.FilePaths() {
+		renderedFiles = append(renderedFiles, types.RenderedFile{Path: filePath, Content: output.Files[filePath], Source: "block:" + node.Block})
+	}
+	return renderedFiles, nil
 }
 
 // renderWorkflowFile builds forge_workflow.json from the project data.

@@ -686,11 +686,14 @@ func TestUpdateRunsArchitectInNewSessionWithDataBlocks(t *testing.T) {
 		if request.ResumeSessionID != "" || len(request.WriteAllowlist) != 0 {
 			t.Errorf("expected a new session and no write allowlist, got %q and %v", request.ResumeSessionID, request.WriteAllowlist)
 		}
-		if request.SystemPrompt != updateTestSystemPrompt || request.Model != profile.Model || request.MaxTurns != profile.MaxTurns || request.TokenBudget != profile.TokenBudget {
-			t.Errorf("expected the architect profile's prompt, model, turns and budget, got %+v", request)
+		if request.SystemPrompt != updateTestSystemPrompt || request.Model != profile.Model || request.MaxTurns != 5 || request.TokenBudget != profile.TokenBudget {
+			t.Errorf("expected the architect profile's prompt, model, 5 max turns (3 rounds + 2) and budget, got %+v", request)
 		}
-		if strings.Join(request.AllowedTools, ",") != strings.Join(profile.AllowedTools, ",") {
-			t.Errorf("expected the profile's tools %v, got %v", profile.AllowedTools, request.AllowedTools)
+		if len(request.AllowedTools) != 0 {
+			t.Errorf("expected the design task to have no tools, got %v", request.AllowedTools)
+		}
+		if request.ToolBudget == nil {
+			t.Errorf("expected a tool budget on the architect request")
 		}
 		if !updateTestContains(kit.profileService.askedNames, sharedmodels.ProfileArchitect) {
 			t.Errorf("expected the architect profile loaded, got %v", kit.profileService.askedNames)
@@ -865,8 +868,9 @@ func updateTestAssertRepairRequest(t *testing.T, request types.AgentRunRequest, 
 	if request.ResumeSessionID != updateTestSessionID {
 		t.Errorf("expected the repair to resume %s, got %q", updateTestSessionID, request.ResumeSessionID)
 	}
-	if !strings.HasPrefix(request.Prompt, "Your proposal had these problems:") || !strings.Contains(request.Prompt, "Return the whole corrected proposal in the output schema.") {
-		t.Errorf("expected the repair prompt, got %q", updateTestShort(request.Prompt))
+	_, afterCard, hasCard := strings.Cut(request.Prompt, "\n\n")
+	if !hasCard || !strings.HasPrefix(request.Prompt, "TASK: plan_design:") || !strings.HasPrefix(afterCard, "Your proposal had these problems:") || !strings.Contains(request.Prompt, "Return the whole corrected proposal in the output schema.") {
+		t.Errorf("expected the task card and repair prompt, got %q", updateTestShort(request.Prompt))
 	}
 	if wantProblem != "" && !strings.Contains(request.Prompt, wantProblem) {
 		t.Errorf("expected the repair prompt to list %q, got %q", wantProblem, request.Prompt)
@@ -2879,8 +2883,20 @@ func TestUpdateKeepsTheLiveTarget(t *testing.T) {
 	if savedSpec.Target == nil || savedSpec.Target.Framework != "crewai" {
 		t.Errorf("target = %+v, want crewai kept", savedSpec.Target)
 	}
-	if strings.Contains(kit.core.requests[0].Prompt, "this_computer") {
+	prompt := kit.core.requests[0].Prompt
+	if strings.Contains(prompt, "this_computer") {
 		t.Error("the architect's prompt shows the target")
+	}
+	start := strings.Index(prompt, "<current_spec>")
+	if start < 0 {
+		t.Fatalf("expected the live-spec block in the architect prompt: %s", prompt)
+	}
+	liveSpecBlock := prompt[start:]
+	if end := strings.Index(liveSpecBlock, "</current_spec>"); end >= 0 {
+		liveSpecBlock = liveSpecBlock[:end]
+	}
+	if strings.Contains(liveSpecBlock, `"target"`) || strings.Contains(liveSpecBlock, "crewai") {
+		t.Errorf("the live-spec block must omit the target, got %s", liveSpecBlock)
 	}
 }
 

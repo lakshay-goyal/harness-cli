@@ -587,7 +587,7 @@ func TestLintSpecWithAnErrorFindingReturnsReportAndLintFailed(t *testing.T) {
 // lintLinkWarning is the warning every x-posting fixture gives: DraftPost requires only text.
 var lintLinkWarning = designmodels.LintFinding{
 	RuleID: "L0-02", Severity: designmodels.LintSeverityWarning, NodeID: "publish", Path: "nodes[4].in.link",
-	Message: "input link of publish binds draft.out.link, which DraftPost does not require; publish may receive no value",
+	Message: "input link of publish binds draft.out.link, which DraftPost does not require and has no default; publish may receive no value; mark the binding optional with a trailing ? (for example draft.out.link?) or add a default",
 }
 
 // lintFixtureError builds one expected error finding for T22.

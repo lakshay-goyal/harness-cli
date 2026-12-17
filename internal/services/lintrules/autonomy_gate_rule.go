@@ -45,7 +45,8 @@ func (rule autonomyGateRule) Check(input types.LintInput) []designmodels.LintFin
 	case intakemodels.AutonomyDraftOnly:
 		return checkDraftOnlyWrites(input.Spec)
 	case intakemodels.AutonomyApproveEach, intakemodels.AutonomyApproveFirstRuns:
-		return checkGatedWrites(input.Spec, string(autonomy))
+		findings := checkGatedWrites(input.Spec, string(autonomy))
+		return append(findings, checkHumanPolicies(input.Spec, string(autonomy))...)
 	case intakemodels.AutonomyAutomatic:
 		return checkFinancialActions(input.Intent.IrreversibleActions)
 	}
@@ -58,6 +59,59 @@ func (rule autonomyGateRule) Check(input types.LintInput) []designmodels.LintFin
 // newAutonomyGateError builds one L0-04 error finding.
 func newAutonomyGateError(nodeID string, path string, message string) designmodels.LintFinding {
 	return newLintFinding(AutonomyGateRuleID, designmodels.LintSeverityError, nodeID, path, message)
+}
+
+// checkHumanPolicies checks the gate policy of every human node: L1 needs every_run on every path,
+// L2 accepts every_run or first_runs, and an old spec missing policy warns at L2 with the fix in the text.
+func checkHumanPolicies(spec *designmodels.WorkflowSpec, autonomy string) []designmodels.LintFinding {
+	if spec == nil {
+		return nil
+	}
+	var findings []designmodels.LintFinding
+	for index, node := range spec.Nodes {
+		if node.Kind != designmodels.NodeKindHuman || node.Human == nil {
+			continue
+		}
+		findings = append(findings, checkHumanPolicyNode(spec, node, index, autonomy)...)
+	}
+	return findings
+}
+
+// checkHumanPolicyNode checks one human node's gate policy for the signed autonomy level.
+func checkHumanPolicyNode(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, index int, autonomy string) []designmodels.LintFinding {
+	policy := node.Human.Policy
+	shownNodeID := DisplayName(node.ID)
+	path := nodePath(index) + ".human.policy"
+	switch policy {
+	case designmodels.HumanGatePolicyEveryRun:
+		return nil
+	case designmodels.HumanGatePolicyFirstRuns:
+		if autonomy != "L1" {
+			return nil
+		}
+		message := fmt.Sprintf("human gate %s has policy first_runs, which approves only the first runs; autonomy L1 needs policy every_run; set human.policy to every_run or choose autonomy L2", shownNodeID)
+		return []designmodels.LintFinding{newLintFinding(AutonomyGateRuleID, designmodels.LintSeverityError, node.ID, path, message)}
+	case "":
+		return missingHumanPolicyFindings(spec, node.ID, shownNodeID, path, autonomy)
+	default:
+		message := fmt.Sprintf("human gate %s has policy %s; set human.policy to every_run or first_runs", shownNodeID, DisplayName(policy))
+		return []designmodels.LintFinding{newLintFinding(AutonomyGateRuleID, designmodels.LintSeverityError, node.ID, path, message)}
+	}
+}
+
+// missingHumanPolicyFindings reports an old spec without a policy: error at L1 and when a target is known,
+// warning for an old untargeted spec at L2.
+func missingHumanPolicyFindings(spec *designmodels.WorkflowSpec, nodeID string, shownNodeID string, path string, autonomy string) []designmodels.LintFinding {
+	if autonomy == "L1" {
+		message := fmt.Sprintf("human gate %s has no policy; autonomy L1 needs every_run; set human.policy: every_run", shownNodeID)
+		return []designmodels.LintFinding{newLintFinding(AutonomyGateRuleID, designmodels.LintSeverityError, nodeID, path, message)}
+	}
+	severity := designmodels.LintSeverityError
+	if spec.Target == nil {
+		severity = designmodels.LintSeverityWarning
+	}
+	message := fmt.Sprintf("human gate %s has no policy; set human.policy to every_run or first_runs", shownNodeID)
+	return []designmodels.LintFinding{newLintFinding(AutonomyGateRuleID, severity, nodeID, path, message)}
 }
 
 // checkDraftOnlyWrites reports every external write, because L0 is draft-only (R05).

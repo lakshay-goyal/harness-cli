@@ -18,8 +18,11 @@ export type AgentSdk = {
   forkSession(sessionId: string, options: { dir?: string }): Promise<{ sessionId: string }>;
 };
 
-// AgentSdkLoad is the loaded SDK, or null with the reason it did not load.
-export type AgentSdkLoad = { sdk: AgentSdk } | { sdk: null; reason: string };
+// SdkUnavailableCode says why the SDK did not load. It uses codes only, never a local path or error text.
+export type SdkUnavailableCode = "sdk_not_installed" | "sdk_incomplete";
+
+// AgentSdkLoad is the loaded SDK, or null with the reason and code it did not load.
+export type AgentSdkLoad = { sdk: AgentSdk } | { sdk: null; reason: string; code?: SdkUnavailableCode };
 
 // SdkModule is the part of the SDK module the loader checks for.
 type SdkModule = { query?: unknown; forkSession?: unknown };
@@ -27,16 +30,21 @@ type SdkModule = { query?: unknown; forkSession?: unknown };
 // loadAgentSdk imports the SDK as installed under <packageRoot>/node_modules (never from the working directory)
 // and checks that it exports query and forkSession. It never throws.
 export async function loadAgentSdk(packageRoot: string): Promise<AgentSdkLoad> {
-  let sdkModule: SdkModule;
+  let entryPath: string;
   try {
     const requireFromPackage = createRequire(join(packageRoot, "package.json"));
-    const entryPath = requireFromPackage.resolve(sdkPackageName);
+    entryPath = requireFromPackage.resolve(sdkPackageName);
+  } catch (error) {
+    return { sdk: null, reason: `cannot find ${sdkPackageName}: ${errorText(error)}`, code: "sdk_not_installed" };
+  }
+  let sdkModule: SdkModule;
+  try {
     sdkModule = (await import(pathToFileURL(entryPath).href)) as SdkModule;
   } catch (error) {
-    return { sdk: null, reason: `cannot import ${sdkPackageName}: ${errorText(error)}` };
+    return { sdk: null, reason: `cannot import ${sdkPackageName}: ${errorText(error)}`, code: "sdk_incomplete" };
   }
   if (typeof sdkModule.query !== "function" || typeof sdkModule.forkSession !== "function") {
-    return { sdk: null, reason: `${sdkPackageName} does not export query and forkSession functions` };
+    return { sdk: null, reason: `${sdkPackageName} does not export query and forkSession functions`, code: "sdk_incomplete" };
   }
   return { sdk: wrapSdkModule(sdkModule, readSdkVersion(packageRoot)) };
 }

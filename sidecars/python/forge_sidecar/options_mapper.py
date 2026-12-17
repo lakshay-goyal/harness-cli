@@ -27,6 +27,9 @@ class QueryOptions:
     pre_tool_use_hook: Callable[[dict, str | None], Awaitable[GateDecision]]
     can_use_tool: Callable[[str, dict, str], Awaitable[GateDecision]]
     on_sdk_stderr: Callable[[str], None]
+    # The fixed thinking level as SDK options: thinking config and effort, or None when absent/off.
+    thinking: dict | None = None
+    effort: str | None = None
     # Variables added to the environment of the SDK's child process.
     environment: dict[str, str] | None = None
 
@@ -44,7 +47,17 @@ def to_query_options(params: AgentRunParams, gate: ToolGate, logger: logging.Log
         pre_tool_use_hook=gate.decide_for_hook,
         can_use_tool=gate.decide,
         on_sdk_stderr=functools.partial(log_sdk_stderr, logger),
+        **thinking_options(params.get("thinking_level")),
     )
+
+
+def thinking_options(level: str | None) -> dict:
+    """Maps the fixed thinking level to the same SDK options as the TypeScript host; absent leaves them unset."""
+    if level is None:
+        return {}
+    if level == "off":
+        return {"thinking": {"type": "disabled"}}
+    return {"thinking": {"type": "adaptive"}, "effort": level}
 
 
 def without_schema_dialect(schema: dict | None) -> dict | None:

@@ -203,7 +203,12 @@ func (client *sidecarClient) Call(ctx context.Context, method string, params any
 	}
 
 	// 2. Send the request, wait for its response and decode the result.
-	return client.call(ctx, method, params, result)
+	err := client.call(ctx, method, params, result)
+	var capabilityError *sharederrors.ErrCapabilityNotSupported
+	if errors.As(err, &capabilityError) && client.spec.Logger != nil {
+		client.spec.Logger.Warn("the sidecar does not offer a method", "language", client.spec.Language, "capability", capabilityError.Capability)
+	}
+	return err
 }
 
 // guardMethodIsOffered allows sidecar.hello, sidecar.shutdown and every method the hello answer announced.
@@ -215,6 +220,9 @@ func (client *sidecarClient) guardMethodIsOffered(method string) error {
 		if capability == method {
 			return nil
 		}
+	}
+	if client.spec.Logger != nil {
+		client.spec.Logger.Warn("the sidecar does not offer a method", "language", client.spec.Language, "capability", method)
 	}
 	return sharederrors.NewErrCapabilityNotSupported(client.spec.Language, method)
 }
@@ -336,6 +344,10 @@ func (client *sidecarClient) Capabilities() []string {
 func (client *sidecarClient) Hello() types.HelloResult {
 	helloCopy := client.hello
 	helloCopy.Capabilities = client.Capabilities()
+	if helloCopy.Unavailable != nil {
+		unavailableCopy := *helloCopy.Unavailable
+		helloCopy.Unavailable = &unavailableCopy
+	}
 	return helloCopy
 }
 

@@ -17,3 +17,4 @@ Copy [`_template.md`](_template.md) to `NNNN-short-title.md`.
 | 0008 | [OpenRouter as the model provider, with each user's own key](0008-openrouter-with-per-user-keys.md) | accepted |
 | 0009 | [`forge` is an agent session: Bubble Tea screen, OpenRouter chat with tools](0009-forge-agent-session.md) | accepted |
 | 0010 | [Forge installs packages, but only inside the project folder and after one yes](0010-install-packages-in-the-project.md) | accepted |
+| 0011 | [Build directly for each framework, with three runtimes and shared test cases](0011-build-directly-for-each-framework.md) | accepted |

@@ -21,9 +21,11 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -172,9 +174,35 @@ func waveSevenSeedSpecProject(t *testing.T, workingDirectory string, specYAML st
 	writeForgeFile(t, workingDirectory, "spec.yaml", []byte(specYAML))
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
 	waveSevenSignedReadOnlyIntent(t, forgeFileStore)
+	waveSevenWriteTypeScriptProduct(t, workingDirectory, forgeFileStore)
 	waveSevenPassPhasesUpToVerify(t, forgeFileStore)
 	waveSevenWriteGeneratedNodeTests(t, workingDirectory, specYAML)
 	return environment
+}
+
+// waveSevenWriteTypeScriptProduct writes a valid TypeScript product whose label and spec hash match the spec.
+func waveSevenWriteTypeScriptProduct(t *testing.T, workingDirectory string, forgeFileStore types.FileStore) {
+	t.Helper()
+
+	specRepository := designrepositories.NewSpecRepository(forgeFileStore)
+	spec, err := specRepository.FindSpec(designmodels.DefaultSpecPath)
+	if err != nil {
+		t.Fatalf("could not load the spec for the product: %v", err)
+	}
+	specHash, err := design.NewSpecService(specRepository, testutil.DiscardLogger()).SpecHash(spec)
+	if err != nil {
+		t.Fatalf("could not hash the spec for the product: %v", err)
+	}
+	packageJSON := `{"name":"demo","forge":{"target":"typescript","spec_hash":"` + specHash + `"}}`
+	if err := os.WriteFile(filepath.Join(workingDirectory, "package.json"), []byte(packageJSON), 0o644); err != nil {
+		t.Fatalf("could not write package.json: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(workingDirectory, "src"), 0o755); err != nil {
+		t.Fatalf("could not make src: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(workingDirectory, "src", "main.ts"), []byte("// main\n"), 0o644); err != nil {
+		t.Fatalf("could not write src/main.ts: %v", err)
+	}
 }
 
 // waveSevenListReports returns the names of the verify JSON reports in <dir>/.forge/reports, oldest name first.
@@ -767,7 +795,7 @@ func waveSevenNoNodeEnvironment(t *testing.T, workingDirectory string) []string 
 	return append(environment, "PATH="+t.TempDir())
 }
 
-// S61 T16 (R05, R11; S57 T18; E02): compile --target n8n writes three importable files with no node on PATH.
+// S61 T16 (R05, R11; S57 T18; E02; 012 D109): compile --target n8n writes the importable files and the side file with no node on PATH.
 func TestCompileToN8nWritesImportableFiles(t *testing.T) {
 	workingDirectory := t.TempDir()
 	environment := waveSevenNoNodeEnvironment(t, workingDirectory)
@@ -778,8 +806,8 @@ func TestCompileToN8nWritesImportableFiles(t *testing.T) {
 		t.Fatalf("expected exit 0, got %d\nstdout: %s\nstderr: %s", exitCode, standardOutput, errorOutput)
 	}
 	entries, err := os.ReadDir(filepath.Join(workingDirectory, "n8n-out", "n8n"))
-	if err != nil || len(entries) != 3 {
-		t.Fatalf("expected three files in n8n-out/n8n, got %d (error %v)", len(entries), err)
+	if err != nil || len(entries) != 4 {
+		t.Fatalf("expected four files in n8n-out/n8n, got %d (error %v)", len(entries), err)
 	}
 	var workflow struct {
 		Nodes       []any          `json:"nodes"`
@@ -836,7 +864,7 @@ func waveSevenSeedRecurringProject(t *testing.T, projectDirectory string) {
 		t.Fatalf("could not write state.json: %v", err)
 	}
 	claim := testutil.NewTestClaim("C1", researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust)
-	claim.Claim = "The X API free tier allows 17 posts per 24 hours per user."
+	claim.Fact = "The X API free tier allows 17 posts per 24 hours per user."
 	if err := researchrepositories.NewResearchRepository(forgeFileStore).AppendClaims([]researchmodels.Claim{claim}); err != nil {
 		t.Fatalf("could not append the claim: %v", err)
 	}

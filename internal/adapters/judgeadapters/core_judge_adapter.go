@@ -5,8 +5,10 @@ import (
 
 	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -26,7 +28,8 @@ func NewCoreJudgeAdapter(core types.CoreAdapter, judgeProfile sharedmodels.Agent
 	return &coreJudgeAdapter{core: core, judgeProfile: judgeProfile, sink: sink}
 }
 
-// Judge asks the core for one verdict.
+// Judge asks the core for one verdict. A refused off level comes back as ErrThinkingLevelRefused for the service
+// wrapper that retries and saves the fallback.
 func (adapter *coreJudgeAdapter) Judge(ctx context.Context, request types.JudgeRequest) (types.JudgeResult, error) {
 	// 1. Check the request before anything is created.
 	if err := guardJudgeRequest(request); err != nil {
@@ -44,9 +47,12 @@ func (adapter *coreJudgeAdapter) Judge(ctx context.Context, request types.JudgeR
 	}
 	defer removeJudgeFolder(folder)
 
-	// 3. Run the core once, with no tools and no resumed session.
+	// 3. Run the core once at the request's level, with no tools and no resumed session.
 	runResult, err := adapter.core.Run(ctx, adapter.buildRunRequest(request, prompt, folder), adapter.sink)
 	if err != nil {
+		if request.ThinkingLevel == "off" && openrouteradapters.IsThinkingLevelRefusal(err) {
+			return types.JudgeResult{}, verifyerrors.NewErrThinkingLevelRefused(coreJudgeName, err)
+		}
 		return types.JudgeResult{}, err
 	}
 
@@ -67,7 +73,7 @@ func (adapter *coreJudgeAdapter) buildRunRequest(request types.JudgeRequest, pro
 	if model == "" {
 		model = adapter.judgeProfile.Model
 	}
-	return types.AgentRunRequest{
+	runRequest := types.AgentRunRequest{
 		RunID:            request.RunID,
 		ProfileName:      adapter.judgeProfile.Name,
 		SystemPrompt:     coreJudgeSystemPrompt,
@@ -75,12 +81,16 @@ func (adapter *coreJudgeAdapter) buildRunRequest(request types.JudgeRequest, pro
 		Model:            model,
 		AllowedTools:     []string{},
 		WriteAllowlist:   []string{},
-		MaxTurns:         adapter.judgeProfile.MaxTurns,
 		TokenBudget:      adapter.judgeProfile.TokenBudget,
 		OutputSchemaJSON: request.OutputSchemaJSON,
 		ResumeSessionID:  "",
 		WorkingDirectory: folder,
+		ThinkingLevel:    request.ThinkingLevel,
 	}
+	shared.ApplyTaskPolicy(&runRequest, shared.TaskPolicyOptions{
+		Task: shared.TaskReviewerFactCheck, Role: sharedmodels.ProfileJudge, Profile: adapter.judgeProfile,
+	})
+	return runRequest
 }
 
 // guardCoreVerdict checks that the run completed and gave one JSON object.
