@@ -51,7 +51,8 @@ type VariantRecord struct {
 	Attempts                  int                          `json:"attempts"`                               // 1, or 2 after a repair
 	ProposalCostUSD           float64                      `json:"proposal_cost_usd"`                      // the forked runs of this variant
 	ProposalUnknownCostTokens int                          `json:"proposal_unknown_cost_tokens,omitempty"` // tokens without a known price
-	CostProjection            *sharedmodels.CostProjection `json:"cost_projection"`                        // null when unknown
+	sharedmodels.CostQuality                               // of ProposalCostUSD
+	CostProjection            *sharedmodels.CostProjection `json:"cost_projection"` // null when unknown
 	CostUnknownReason         string                       `json:"cost_unknown_reason"`
 	CreatedAt                 time.Time                    `json:"created_at"`
 }

@@ -204,24 +204,29 @@ func (adapter *sidecarCoreAdapter) Run(ctx context.Context, request types.AgentR
 	// 7. Decide how the run ended (§4.5).
 	outcome := decideOutcome(ctx, request, wireResult, callError, handlerSinkError, adapter.starter.Language())
 
-	// 8. When Forge stopped the run, tell the host to stop it too. Its answer holds the usage counted so far.
+	// 8. When Forge stopped the run, tell the host to stop it too. Then work out what the run cost.
+	abortError := adapter.abortAndPrice(ctx, client, request, &outcome)
+
+	// 9. Emit the closing events, unless the sink already failed.
+	if err := emitClosingEvents(sink, request, outcome, abortError); err != nil {
+		return outcome.result, err
+	}
+	return outcome.result, outcome.err
+}
+
+// abortAndPrice tells the host to stop a run that Forge stopped, takes the usage it counted so far, and prices the usage
+// from what OpenRouter charged and, for the rest, from the list prices. It returns the error of the abort, if any.
+func (adapter *sidecarCoreAdapter) abortAndPrice(ctx context.Context, client types.Client, request types.AgentRunRequest, outcome *runOutcome) error {
 	var abortError error
 	if outcome.sendAbort {
 		var countedUsage *types.Usage
 		countedUsage, abortError = sendAbort(ctx, client, request.RunID)
 		outcome.result.Usage = usageOfStoppedRun(outcome.result.Usage, countedUsage, request.Model)
 	}
-
-	// 9. Work out what the run cost, from what OpenRouter charged and, for the rest, from the list prices.
 	if adapter.pricer != nil {
 		outcome.result.Usage = adapter.pricer.PriceReportedUsage(ctx, outcome.result.Usage, request.ResumeSessionID)
 	}
-
-	// 10. Emit the closing events, unless the sink already failed.
-	if err := emitClosingEvents(sink, request, outcome, abortError); err != nil {
-		return outcome.result, err
-	}
-	return outcome.result, outcome.err
+	return abortError
 }
 
 // Fork asks the host for a new session that starts from an existing one, and returns the new session id.

@@ -63,3 +63,41 @@ func newTestModelPriceCatalog(t *testing.T, fileStore types.FileStore) types.Mod
 	}
 	return catalog
 }
+
+// M8: a price from the OpenRouter list shows the date of that list, not the date of the built-in table.
+func TestProjectMonthlyCostShowsTheDateOfTheListThatPricedTheNodes(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	seedModelPrices(t, fileStore, 5*24*time.Hour, oldQwenPrice()) // fetched on 2026-12-05
+	modelPrices := newTestModelPriceService(t, fileStore, &fakeModelPriceFetcher{})
+	service, err := shared.NewCostServiceWithModelPrices(assets.ModelPricesJSON, modelPrices, testutil.FixedClock())
+	if err != nil {
+		t.Fatalf("build the service: %v", err)
+	}
+
+	projection, err := service.ProjectMonthlyCost(qwenProjectionSpec(), testutil.NewJobSearchIntent())
+
+	if err != nil || projection.PricesAsOf != "2026-12-05" {
+		t.Errorf("expected prices as of 2026-12-05, got %q (%v)", projection.PricesAsOf, err)
+	}
+	if !strings.Contains(strings.Join(projection.Assumptions, "\n"), "list prices as of 2026-12-05") {
+		t.Errorf("expected the assumption to name 2026-12-05, got %v", projection.Assumptions)
+	}
+}
+
+// M8: a Claude model priced from the built-in table keeps the date of the table.
+func TestProjectMonthlyCostKeepsTheTableDateForAClaudeNode(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	seedModelPrices(t, fileStore, 5*24*time.Hour, oldQwenPrice())
+	modelPrices := newTestModelPriceService(t, fileStore, &fakeModelPriceFetcher{})
+	service, err := shared.NewCostServiceWithModelPrices(assets.ModelPricesJSON, modelPrices, testutil.FixedClock())
+	if err != nil {
+		t.Fatalf("build the service: %v", err)
+	}
+	node := designmodels.SpecNode{ID: "draft", Kind: designmodels.NodeKindLLM, Model: "claude-opus-5-5"}
+
+	projection, err := service.ProjectMonthlyCost(costTestSpec(costTestDailyTrigger, node), testutil.NewJobSearchIntent())
+
+	if err != nil || projection.PricesAsOf != "2026-11-03" {
+		t.Errorf("expected prices as of 2026-11-03, got %q (%v)", projection.PricesAsOf, err)
+	}
+}

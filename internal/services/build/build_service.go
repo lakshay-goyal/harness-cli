@@ -516,6 +516,8 @@ func (service *buildService) finishBuild(result buildmodels.BuildResult, err err
 		"builder_runs", result.BuilderRuns,
 		"cost_usd", result.CostUSD,
 		"unknown_cost_tokens", result.UnknownCostTokens,
+		"has_unknown_cost", result.HasUnknownCost,
+		"cost_is_estimate", result.CostIsEstimate,
 	)
 	return result, err
 }

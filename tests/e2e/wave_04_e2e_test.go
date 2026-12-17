@@ -434,7 +434,8 @@ func TestCompileWithoutNodeExitsNine(t *testing.T) {
 	}
 }
 
-// S36 T14 (R13): the compiled project runs the simulation harness with real Node.
+// S36 T14 (R13): the compiled project runs the simulation harness with real Node. It has no fixtures, so every run
+// fails, and since feature 012 slice 3 (S06 Part 2) such a simulation says "failed" and exits 4.
 func TestCompiledProjectRunsTheSimulationHarness(t *testing.T) {
 	output, nodeError := exec.CommandContext(t.Context(), "node", "--version").Output()
 	if nodeError != nil || !waveTwoVersionIsAtLeast(string(output), 22, 18) {
@@ -455,13 +456,14 @@ func TestCompiledProjectRunsTheSimulationHarness(t *testing.T) {
 	simulation.Dir = workingDirectory
 	simulation.Env = environment
 	simulationOutput, simulationError := simulation.CombinedOutput()
-	if simulationError != nil {
-		t.Fatalf("simulation failed: %v\n%s", simulationError, simulationOutput)
+	var runsFailedError *exec.ExitError
+	if !errors.As(simulationError, &runsFailedError) || runsFailedError.ExitCode() != 4 {
+		t.Fatalf("expected exit 4, got %v\n%s", simulationError, simulationOutput)
 	}
 
-	completion := regexp.MustCompile(`(?m)^simulation (run-\d{8}T\d{6}-[0-9a-f]{6}) completed: (\d+) fires, \d+ succeeded, \d+ failed, \d+ ledger entries in \.forge/sim/run-`).FindStringSubmatch(string(simulationOutput))
+	completion := regexp.MustCompile(`(?m)^simulation (run-\d{8}T\d{6}-[0-9a-f]{6}) failed: (\d+) fires, \d+ succeeded, \d+ failed, \d+ ledger entries in \.forge/sim/run-`).FindStringSubmatch(string(simulationOutput))
 	if completion == nil {
-		t.Fatalf("no completion line in:\n%s", simulationOutput)
+		t.Fatalf("no result line in:\n%s", simulationOutput)
 	}
 	fires, _ := strconv.Atoi(completion[2])
 	if fires < 1 {
@@ -487,7 +489,7 @@ func TestCompiledProjectRunsTheSimulationHarness(t *testing.T) {
 	if first.Type != "simulation_started" || first.Data["workflow"] != spec.ID || !strings.HasPrefix(version, "spec-") {
 		t.Errorf("unexpected first event: %s", lines[0])
 	}
-	if last.Type != "simulation_finished" || last.Data["status"] != "completed" {
+	if last.Type != "simulation_finished" || last.Data["status"] != "failed" {
 		t.Errorf("unexpected last event: %s", lines[len(lines)-1])
 	}
 	if _, err := os.Stat(filepath.Join(runDirectory, "summary.json")); err != nil {

@@ -279,17 +279,59 @@ func CheckLLMCost(monthToDateUSD float64, budgetUSD float64, now time.Time, thre
 	return check
 }
 
+// What answerRunCost says about one run.
+const (
+	runCostNoAI    = "no_ai_step_ran" // a real $0
+	runCostPriced  = "priced"
+	runCostUnknown = "unknown"
+)
+
+// answerRunCost is the one rule for the cost of a run (D73): no AI step ran (a real $0), the AI steps that ran have a
+// cost, or the cost cannot be told. A step that was skipped, not reached or still running costs nothing. A finished
+// run without any span, or an AI step that ran without a cost source, is unknown. Without a readable spec the run is
+// only priced when its spans say a cost.
+func answerRunCost(run deploymodels.RunIndexEntry, steps monitorAISteps, spans []deploymodels.TraceSpan) string {
+	if !steps.isKnown {
+		return answerRunCostWithoutSpec(spans)
+	}
+	if len(steps.nodeIDs) == 0 {
+		return runCostNoAI
+	}
+	if len(spans) == 0 {
+		if run.Status == deploymodels.RunStatusSucceeded || run.Status == deploymodels.RunStatusFailed {
+			return runCostUnknown
+		}
+		return runCostNoAI
+	}
+	answer := runCostNoAI
+	for _, span := range spans {
+		if !steps.nodeIDs[span.NodeID] || span.Status == monitorSpanSkipped {
+			continue
+		}
+		if !spanHasAnyCost(span) {
+			return runCostUnknown
+		}
+		answer = runCostPriced
+	}
+	return answer
+}
+
+// answerRunCostWithoutSpec answers for a product whose spec cannot be read.
+func answerRunCostWithoutSpec(spans []deploymodels.TraceSpan) string {
+	for _, span := range spans {
+		if spanHasAnyCost(span) {
+			return runCostPriced
+		}
+	}
+	return runCostUnknown
+}
+
 // checkUnknownLLMCost adds the tokens without a known price to the spend check. They are limited to the budget divided
 // by the limit price (D40), so a model without a price can never spend without a limit. A check that
 // already tripped stays tripped; without a budget, a price or a token count nothing can be promised, so the check
 // is unknown.
-func checkUnknownLLMCost(check monitormodels.MonitorCheck, monthCost monitorMonthCost, budgetUSD float64, limitPrice monitorLimitPrice) monitormodels.MonitorCheck {
-	unknownText := sharedmappers.UnknownCostText(monthCost.unknownTokens)
-	if check.Value == "" || monthCost.knownUSD <= 0 {
-		check.Value = unknownText // never "$0.00" for a spend nobody knows
-	} else {
-		check.Value += " + " + unknownText
-	}
+func checkUnknownLLMCost(check monitormodels.MonitorCheck, monthCost monitorMonthCost, budgetUSD float64, limitPrice monitorLimitPrice, warningFraction float64) monitormodels.MonitorCheck {
+	check.Value = valueWithUnknownTokens(check.Value, monthCost)
 	if check.Status == monitormodels.MonitorStatusTripped || !(budgetUSD > 0) {
 		return check
 	}
@@ -298,16 +340,41 @@ func checkUnknownLLMCost(check monitormodels.MonitorCheck, monthCost monitorMont
 	if limitPrice.perMillionUSD > 0 {
 		tokenLimit = budgetUSD / limitPrice.perMillionUSD * monitorTokensPerPricedUnit
 	}
-	if tokenLimit > 0 && float64(monthCost.unknownTokens) > tokenLimit {
+	// Both shares count against one limit (D74): known dollars of the budget, plus unpriced tokens of the token limit.
+	combinedShare := combinedCostShare(monthCost, budgetUSD, tokenLimit)
+	if combinedShare > 1+monitorFloatTolerance {
 		check.Status = monitormodels.MonitorStatusTripped
-		check.Message = fmt.Sprintf("tokens without a known price are above %.0f, the budget at the price of %s ($%.2f per million)", tokenLimit, limitPrice.modelText, limitPrice.perMillionUSD)
+		check.Message = fmt.Sprintf("the known spend and the tokens without a known price are together above the budget; the tokens are limited to %.0f, the budget at the price of %s ($%.2f per million)", tokenLimit, limitPrice.modelText, limitPrice.perMillionUSD)
 		return check
+	}
+	if combinedShare > warningFraction+monitorFloatTolerance && check.Status == monitormodels.MonitorStatusOK {
+		check.Status = monitormodels.MonitorStatusWarn
+		check.Message = fmt.Sprintf("the known spend and the tokens without a known price are together above %.0f%% of the budget", warningFraction*100)
 	}
 	if tokenLimit <= 0 || monthCost.hasCallsWithoutTokens {
 		check.Status = monitormodels.MonitorStatusUnknown
 		check.Message = "some model calls have no known price or no token count, so this month's LLM spend is not known"
 	}
 	return check
+}
+
+// valueWithUnknownTokens writes the unknown tokens next to the known dollars. It never shows "$0.00" for a spend
+// nobody knows.
+func valueWithUnknownTokens(value string, monthCost monitorMonthCost) string {
+	unknownText := sharedmappers.UnknownCostText(monthCost.unknownTokens)
+	if value == "" || monthCost.knownUSD <= 0 {
+		return unknownText
+	}
+	return value + " + " + unknownText
+}
+
+// combinedCostShare adds the share of the dollar budget the known dollars use and the share of the token limit the
+// unpriced tokens use (D74). Without a token limit it is 0, and the caller makes the check unknown.
+func combinedCostShare(monthCost monitorMonthCost, budgetUSD float64, tokenLimit float64) float64 {
+	if tokenLimit <= 0 {
+		return 0
+	}
+	return monthCost.knownUSD/budgetUSD + float64(monthCost.unknownTokens)/tokenLimit
 }
 
 // monitorHoursElapsedInMonth is the hours since the start of now's UTC month, at least one hour.
