@@ -74,8 +74,23 @@ with a cost of 0 counts only when every call of the run has a cost of 0: next to
 receiver on 127.0.0.1, with a free port and a secret path, that runs for one `agent.run`. The SDK's child process sends
 its OpenTelemetry log events there (only the log variables are set, and for the child only). The host keeps the
 `request_id` and `model` of every `api_request` event whose `query_source` is not `sdk`, each id once, and drops
-everything else; an export above 4 MiB is refused. It starts no receiver when the user has set `OTEL_*`,
-`CLAUDE_CODE_ENABLE_TELEMETRY` or a proxy. Forge then reads the cost of each id from OpenRouter.
+everything else; an export above 4 MiB is refused. Forge then reads the cost of each id from OpenRouter.
+A host starts no receiver, and leaves `usage.helper_calls` out, when the user or an administrator has telemetry. Both
+hosts look in the same places (`telemetry_settings.ts`, `telemetry_settings.py`). These reach the SDK's child process
+although the hosts load no settings files (measured with Claude Code 2.1.332; the copies of a server's settings did not
+reach it with OpenRouter's address and key, but nobody can say what the server has now):
+
+| Place | No receiver when |
+|---|---|
+| the environment | a telemetry variable (`OTEL_*`, `CLAUDE_CODE_ENABLE_TELEMETRY`, tracing) or a proxy is set |
+| `managed-settings.json` and `managed-settings.d/*.json` in `/Library/Application Support/ClaudeCode` (macOS) or `/etc/claude-code` (Linux) | `env` names such a variable, a program makes settings or headers (`policyHelper`, `otelHeadersHelper`), or the file is broken or cannot be read |
+| `com.anthropic.claudecode.plist` in `/Library/Managed Preferences`, or in a user's folder there | it exists |
+| `remote-settings.json` and `state/hybrid-settings.json` in `CLAUDE_CONFIG_DIR` or `~/.claude` (copies of a server's settings) | one exists |
+| `.claude.json` in `CLAUDE_CONFIG_DIR` or the home folder, and the older `.config.json` in `CLAUDE_CONFIG_DIR` or `~/.claude` | as for managed settings |
+| Windows and WSL | always, because a policy can be in the registry |
+
+`settings.json` files of the user and the project do not reach the child process, so a host does not look at them.
+
 `usage.over_budget_tokens` is set when a finished answer passed the token budget with its last numbers. The answer is
 kept, because it is already paid. A run that still wants to call a tool or the model is stopped with -32004.
 A run that ends early (budget, abort, SDK failure) has no result message; its `usage` then holds the tokens the host

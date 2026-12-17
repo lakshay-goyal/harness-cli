@@ -49,7 +49,10 @@ func (server *generationServer) requestsSoFar() []*http.Request {
 	return server.requests
 }
 
-// newGenerationReader starts the server and returns a reader that waits at most 300 ms and asks every 10 ms.
+// testWaitLimit is the longest wait of these tests.
+const testWaitLimit = 300 * time.Millisecond
+
+// newGenerationReader starts the server and returns a reader that asks every 10 ms.
 func newGenerationReader(t *testing.T, server *generationServer, apiKey types.OpenRouterAPIKeySource) types.GenerationCostReader {
 	t.Helper()
 	testServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
@@ -61,7 +64,7 @@ func newGenerationReader(t *testing.T, server *generationServer, apiKey types.Op
 		_, _ = writer.Write([]byte(answer.body))
 	}))
 	t.Cleanup(testServer.Close)
-	return openrouteradapters.NewGenerationCostReader(testServer.URL, apiKey, 300*time.Millisecond, 10*time.Millisecond)
+	return openrouteradapters.NewGenerationCostReader(testServer.URL, apiKey, 10*time.Millisecond, 10*time.Second)
 }
 
 func savedGenerationTestKey() (string, error) { return generationTestKey, nil }
@@ -73,7 +76,7 @@ func TestReadGenerationCostsReturnsTheRecordedCost(t *testing.T) {
 	server := &generationServer{answers: []generationAnswer{{http.StatusOK, searchRecordBody}}}
 	reader := newGenerationReader(t, server, savedGenerationTestKey)
 
-	costs := reader.ReadGenerationCosts(context.Background(), oneHelperCall)
+	costs := reader.ReadGenerationCosts(context.Background(), oneHelperCall, testWaitLimit).Costs
 
 	expected := []types.ReportedCost{{Model: "qwen/qwen4-35b-a3b", InputTokens: 3000, OutputTokens: 200, CacheReadTokens: 1000, WebSearchRequests: 1, CostUSD: 0.0073}}
 	if !reflect.DeepEqual(costs, expected) {
@@ -93,7 +96,7 @@ func TestReadGenerationCostsWaitsForALateRecord(t *testing.T) {
 	server := &generationServer{answers: []generationAnswer{{http.StatusNotFound, `{}`}, {http.StatusBadGateway, ``}, {http.StatusOK, searchRecordBody}}}
 	reader := newGenerationReader(t, server, savedGenerationTestKey)
 
-	costs := reader.ReadGenerationCosts(context.Background(), oneHelperCall)
+	costs := reader.ReadGenerationCosts(context.Background(), oneHelperCall, testWaitLimit).Costs
 
 	if len(costs) != 1 || len(server.requestsSoFar()) != 3 {
 		t.Errorf("expected one cost after 3 requests, got %+v after %d", costs, len(server.requestsSoFar()))
@@ -130,13 +133,16 @@ func TestReadGenerationCostsWithoutAUsableRecordReturnsNothing(t *testing.T) {
 
 			startedAt := time.Now()
 
-			costs := newGenerationReader(t, server, apiKey).ReadGenerationCosts(context.Background(), testCase.calls)
+			lookup := newGenerationReader(t, server, apiKey).ReadGenerationCosts(context.Background(), testCase.calls, testWaitLimit)
 
 			if waited := time.Since(startedAt); waited > 3*time.Second {
 				t.Errorf("expected at most the wait limit of 300 ms, it took %s", waited)
 			}
-			if len(costs) != 0 {
-				t.Errorf("expected no cost, got %+v", costs)
+			if len(lookup.Costs) != 0 {
+				t.Errorf("expected no cost, got %+v", lookup.Costs)
+			}
+			if lookup.RanOutOfTime != (testCase.expectedRequests == -1) {
+				t.Errorf("only a record that never appears runs out of time, got %v", lookup.RanOutOfTime)
 			}
 			if requests := len(server.requestsSoFar()); requests != testCase.expectedRequests && (testCase.expectedRequests != -1 || requests < 2) {
 				t.Errorf("expected %d requests, got %d", testCase.expectedRequests, requests)
@@ -159,12 +165,64 @@ func TestReadGenerationCostsStopsWaitingOnAnAbort(t *testing.T) {
 	defer cancel()
 	startedAt := time.Now()
 
-	costs := reader.ReadGenerationCosts(ctx, []types.HelperCall{oneHelperCall[0], {GenerationID: "gen-2", Model: "m"}, {GenerationID: "gen-3", Model: "m"}})
+	lookup := reader.ReadGenerationCosts(ctx, []types.HelperCall{oneHelperCall[0], {GenerationID: "gen-2", Model: "m"}, {GenerationID: "gen-3", Model: "m"}}, time.Minute)
 
 	if waited := time.Since(startedAt); waited > 5*time.Second {
 		t.Errorf("expected the wait to stop at once, it took %s", waited)
 	}
-	if len(costs) != 1 || len(server.requestsSoFar()) != 2 {
-		t.Errorf("expected the first cost and no request for the third call, got %+v after %d requests", costs, len(server.requestsSoFar()))
+	if len(lookup.Costs) != 1 || len(server.requestsSoFar()) != 3 {
+		t.Errorf("expected the first cost and one request for every call, got %+v after %d requests", lookup.Costs, len(server.requestsSoFar()))
+	}
+	if lookup.RanOutOfTime {
+		t.Error("a stop by the user is not a lookup that ran out of time")
+	}
+}
+
+// D98 (4): the first call never gets a record. The others are asked for in the same round, so each still gets its cost.
+func TestReadGenerationCostsAsksForEveryCallWhileOneIsMissing(t *testing.T) {
+	testCases := []struct {
+		name        string
+		answerFirst func(writer http.ResponseWriter, request *http.Request)
+	}{
+		{name: "no record", answerFirst: func(writer http.ResponseWriter, _ *http.Request) { writer.WriteHeader(http.StatusNotFound) }},
+		{name: "OpenRouter does not answer", answerFirst: func(_ http.ResponseWriter, request *http.Request) { <-request.Context().Done() }},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			testServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				if request.URL.Query().Get("id") == "gen-missing" {
+					testCase.answerFirst(writer, request)
+					return
+				}
+				_, _ = writer.Write([]byte(searchRecordBody))
+			}))
+			defer testServer.Close()
+			reader := openrouteradapters.NewGenerationCostReader(testServer.URL, savedGenerationTestKey, 10*time.Millisecond, 100*time.Millisecond)
+			calls := []types.HelperCall{{GenerationID: "gen-missing", Model: "m/lost"}, {GenerationID: "gen-2", Model: "m/two"}, {GenerationID: "gen-3", Model: "m/three"}}
+
+			lookup := reader.ReadGenerationCosts(context.Background(), calls, 2*time.Second)
+
+			if len(lookup.Costs) != 2 || lookup.Costs[0].Model != "m/two" || lookup.Costs[1].Model != "m/three" || !lookup.RanOutOfTime {
+				t.Errorf("expected the costs of the second and third call, got %+v", lookup)
+			}
+		})
+	}
+}
+
+// D98 (3): a short wait still asks more than once, although the pause between two questions is as long as the wait.
+func TestReadGenerationCostsAsksTwiceInAShortWait(t *testing.T) {
+	server := &generationServer{answers: []generationAnswer{{http.StatusNotFound, `{}`}, {http.StatusOK, searchRecordBody}}}
+	testServer := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		answer := server.answers[min(server.keepRequest(request), 1)]
+		writer.WriteHeader(answer.status)
+		_, _ = writer.Write([]byte(answer.body))
+	}))
+	defer testServer.Close()
+	reader := openrouteradapters.NewGenerationCostReader(testServer.URL, savedGenerationTestKey, time.Second, 10*time.Second)
+
+	lookup := reader.ReadGenerationCosts(context.Background(), oneHelperCall, time.Second)
+
+	if len(lookup.Costs) != 1 || lookup.RanOutOfTime {
+		t.Errorf("expected the cost from the second question, got %+v", lookup)
 	}
 }

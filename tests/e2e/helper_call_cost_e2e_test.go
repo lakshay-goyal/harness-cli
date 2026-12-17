@@ -72,11 +72,12 @@ func sidecarHomeWithFakeSDK(t *testing.T) string {
 func intakeUsagesWithPageReads(t *testing.T, records *generationRecords, extraVariables ...string) []types.Usage {
 	t.Helper()
 	requireNode(t)
+	requireNoManagedSettings(t)
 	server := httptest.NewServer(records)
 	t.Cleanup(server.Close)
 	workingDirectory := t.TempDir()
 	variables := append([]string{"FORGE_PROJECT_DIR=" + workingDirectory, "FORGE_CORE=sidecar-ts", "FORGE_JUDGE=scripted",
-		"FORGE_SIDECAR_HOME=" + sidecarHomeWithFakeSDK(t), "FORGE_AGENT_API_BASE_URL=" + server.URL + "/api"}, extraVariables...)
+		"FORGE_SIDECAR_HOME=" + sidecarHomeWithFakeSDK(t), "FORGE_AGENT_API_BASE_URL=" + server.URL + "/api", "CLAUDE_CONFIG_DIR=" + t.TempDir()}, extraVariables...)
 	environment := forgeEnvironment(workingDirectory, variables...)
 	waveFourLoggedInInit(t, workingDirectory, environment)
 	answersPath := waveFourWriteAnswers(t, workingDirectory, waveFourFullAnswers)
@@ -87,7 +88,29 @@ func intakeUsagesWithPageReads(t *testing.T, records *generationRecords, extraVa
 		t.Fatalf("forge intake exited %d: %s", exitCode, errorOutput)
 	}
 	requireNothingPrivateSaved(t, workingDirectory, errorOutput)
-	return finishedRunUsages(t, readForgeFile(t, workingDirectory, "events.jsonl"))
+	eventLog := readForgeFile(t, workingDirectory, "events.jsonl")
+	// The wait for the real cost is explained once, and only when there is one.
+	expectedNotices := min(len(records.timesAsked), 1)
+	if notices := strings.Count(string(eventLog), "Forge is waiting up to 15 seconds"); notices != expectedNotices {
+		t.Errorf("expected %d messages about the wait, got %d", expectedNotices, notices)
+	}
+	return finishedRunUsages(t, eventLog)
+}
+
+// requireNoManagedSettings skips the test on a computer whose administrator manages Claude Code: Forge then never listens
+// to the telemetry, and the test must not change those folders.
+func requireNoManagedSettings(t *testing.T) {
+	t.Helper()
+	for _, folder := range []string{"/Library/Application Support/ClaudeCode", "/etc/claude-code"} {
+		if _, err := os.Stat(folder); !os.IsNotExist(err) {
+			t.Skipf("NOT RUN: this computer has managed settings in %s", folder)
+		}
+	}
+	for _, pattern := range []string{"/Library/Managed Preferences/com.anthropic.claudecode.plist", "/Library/Managed Preferences/*/com.anthropic.claudecode.plist"} {
+		if matches, _ := filepath.Glob(pattern); len(matches) > 0 {
+			t.Skip("NOT RUN: this computer has a device policy for Claude Code")
+		}
+	}
 }
 
 // requireNothingPrivateSaved fails when the text of the telemetry or the key is in a saved file or in the log output.
@@ -172,4 +195,21 @@ func TestHelperCallCostStaysAnEstimateWithoutTheRecordOrTheTelemetry(t *testing.
 			t.Errorf("expected no lookup and nothing sent to the user's own address, got %v and %v", records.timesAsked, userReceiver.timesAsked)
 		}
 	})
+}
+
+// D98 (1): the variables in the user's global Claude config reach the SDK's child process too, so Forge does not listen.
+func TestHelperCallCostStaysAnEstimateWithTelemetryInTheGlobalConfig(t *testing.T) {
+	configFolder := t.TempDir()
+	settings := `{"env":{"OTEL_EXPORTER_OTLP_ENDPOINT":"http://127.0.0.1:9"}}`
+	if err := os.WriteFile(filepath.Join(configFolder, ".claude.json"), []byte(settings), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	records := &generationRecords{timesAsked: map[string]int{}}
+
+	usages := intakeUsagesWithPageReads(t, records, "CLAUDE_CONFIG_DIR="+configFolder)
+
+	requireRunCosts(t, usages, 0.00006, types.CostSourceClaudeListPrice)
+	if len(records.timesAsked) != 0 {
+		t.Errorf("expected no lookup, got %v", records.timesAsked)
+	}
 }

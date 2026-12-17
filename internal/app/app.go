@@ -711,9 +711,9 @@ func newCoreAdapter(application *App, builtRepositories RepositorySet) (types.Cl
 	}
 	// The cost records are read at the address of the chat calls, so the key goes to no other place.
 	generationCostReader := openrouteradapters.NewGenerationCostReader(config.LoadAgentConfig().APIBaseURL,
-		application.LoginService.SavedOpenRouterAPIKey, openrouteradapters.GenerationCostWaitLimit, openrouteradapters.GenerationCostRetryInterval)
+		application.LoginService.SavedOpenRouterAPIKey, openrouteradapters.GenerationCostRetryInterval, openrouteradapters.GenerationCostRequestLimit)
 	runUsagePricer := shared.NewRunUsagePricer(shared.NewRunCostService(application.CostService),
-		builtRepositories.sessionRepository, generationCostReader, application.Logger, application.CurrentTime)
+		builtRepositories.sessionRepository, generationCostReader, application.EventLogService, application.Logger, application.CurrentTime)
 	return adapters.NewPricedCoreAdapterFromConfig(coreConfig, sidecarConfig, application.ToolGateService,
 		application.LoginService.SavedOpenRouterAPIKey, runUsagePricer, application.Logger)
 }

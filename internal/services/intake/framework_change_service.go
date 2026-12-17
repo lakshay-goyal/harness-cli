@@ -8,7 +8,6 @@ import (
 	"strings"
 	"time"
 
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
@@ -467,13 +466,7 @@ func (service *frameworkChangeService) emitLine(line string) error {
 // EmitNotice sends one line that Forge itself says to the person (not a model) to the event sink. Every notice of the
 // framework check and of research uses it.
 func EmitNotice(sink types.EventSink, runID string, at time.Time, text string) error {
-	event, err := eventadapters.NewEvent(runID, eventadapters.EventTypeAssistantText, types.AssistantTextData{Text: text, Notice: true})
-	if err != nil {
-		return err
-	}
-	event.At = at
-	event.SchemaVersion = eventadapters.CurrentEventSchemaVersion
-	return sink.Emit(event)
+	return shared.EmitNotice(sink, runID, at, text)
 }
 
 // uncheckedFrameworkService is the explicit "no framework check": every check passes. Only a deploy that restores the

@@ -11,9 +11,11 @@ import json
 import re
 import threading
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from http.server import BaseHTTPRequestHandler
 from socketserver import ThreadingTCPServer
+
+from forge_sidecar.telemetry_settings import PolicyPlaces, telemetry_is_unused
 
 LOCAL_ADDRESS = "127.0.0.1"
 # The largest export the receiver reads. A larger one is dropped.
@@ -23,8 +25,8 @@ READ_BLOCK_BYTES = 64 * 1024
 MAIN_LOOP_SOURCE = "sdk"
 # What OpenRouter's ids look like. Other providers have no cost record to ask for.
 GENERATION_ID_PATTERN = re.compile(r"gen-[A-Za-z0-9-]+")
-# Telemetry the user has set up must not be redirected, and a proxy could carry the telemetry away from this computer.
-USER_SETTING_PATTERN = re.compile(r"OTEL_.*|CLAUDE_CODE_ENABLE_TELEMETRY|HTTPS?_PROXY|ALL_PROXY", re.IGNORECASE)
+# The length of a chunk in an export that is sent in chunks.
+CHUNK_LENGTH_PATTERN = re.compile(rb"[0-9A-Fa-f]+")
 # How often the server looks whether it must stop.
 STOP_CHECK_SECONDS = 0.02
 
@@ -51,7 +53,7 @@ class TelemetryReceiver(ThreadingTCPServer):
     def keep_new_calls(self, new_calls: list[dict]) -> None:
         """Adds the calls that are not in the list yet. The SDK sends an export again when it got no answer."""
         for new_call in new_calls:
-            if new_call not in self.helper_calls:
+            if all(call["generation_id"] != new_call["generation_id"] for call in self.helper_calls):
                 self.helper_calls.append(new_call)
 
     def close(self) -> None:
@@ -63,13 +65,13 @@ class TelemetryReceiver(ThreadingTCPServer):
         """Stays quiet: the default prints to stderr, and a broken connection only means an estimated cost."""
 
 
-def start_telemetry_receiver(user_environment: Mapping[str, str]) -> TelemetryReceiver | None:
+def start_telemetry_receiver(user_environment: Mapping[str, str], policy_places: PolicyPlaces | None) -> TelemetryReceiver | None:
     """Starts a receiver on a free port.
 
-    Returns None when the user has telemetry or a proxy, or when no port can be opened; Forge then estimates the cost of
-    helper calls.
+    Returns None when the user or an administrator has telemetry or a proxy (telemetry_settings.py), or when no port can
+    be opened; Forge then estimates the cost of helper calls.
     """
-    if any(value != "" and USER_SETTING_PATTERN.fullmatch(name) for name, value in user_environment.items()):
+    if not telemetry_is_unused(user_environment, policy_places):
         return None
     try:
         receiver = TelemetryReceiver()
@@ -102,13 +104,35 @@ class LogsRequestHandler(BaseHTTPRequestHandler):
 
     def read_body(self) -> bytes | None:
         """Reads the whole request, or returns None when it is too large."""
+        is_in_chunks = "chunked" in self.headers.get("Transfer-Encoding", "").lower()
         length = self.headers.get("Content-Length", "")
-        byte_count = int(length) if length.isdecimal() else 0
-        if byte_count <= MAX_EXPORT_BYTES:
-            return self.rfile.read(byte_count)
-        while byte_count > 0 and self.rfile.read(min(byte_count, READ_BLOCK_BYTES)):
-            byte_count -= READ_BLOCK_BYTES
-        return None
+        blocks = self.chunked_blocks() if is_in_chunks else self.blocks(int(length) if length.isdecimal() else 0)
+        body = bytearray()
+        byte_count = 0
+        for block in blocks:
+            byte_count += len(block)
+            if byte_count <= MAX_EXPORT_BYTES:
+                body += block
+        return bytes(body) if byte_count <= MAX_EXPORT_BYTES else None
+
+    def blocks(self, byte_count: int) -> Iterator[bytes]:
+        """Reads the given number of bytes in small blocks."""
+        while byte_count > 0 and (block := self.rfile.read(min(byte_count, READ_BLOCK_BYTES))):
+            byte_count -= len(block)
+            yield block
+
+    def chunked_blocks(self) -> Iterator[bytes]:
+        """Reads a request sent in chunks: each has its length on a line before it, and the last one has length 0."""
+        while (chunk_length := self.next_chunk_length()) > 0:
+            yield from self.blocks(chunk_length)
+            self.rfile.readline()  # the line end after the chunk
+        while self.rfile.readline(READ_BLOCK_BYTES).strip() != b"":
+            pass  # lines after the last chunk
+
+    def next_chunk_length(self) -> int:
+        """Reads the length of the next chunk; 0 when the line is broken."""
+        length = self.rfile.readline(READ_BLOCK_BYTES).split(b";")[0].strip()
+        return int(length, 16) if CHUNK_LENGTH_PATTERN.fullmatch(length) else 0
 
     def log_message(self, format: str, *args: object) -> None:
         """Stays quiet: the default writes every request to stderr."""

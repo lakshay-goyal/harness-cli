@@ -13,6 +13,7 @@ import { toAgentRunResult } from "./result_mapper.ts";
 import type { RunState } from "./result_mapper.ts";
 import { toQueryOptions } from "./options_mapper.ts";
 import { startTelemetryReceiver } from "./telemetry_receiver.ts";
+import type { PolicyPlaces } from "./telemetry_settings.ts";
 import { ToolGate } from "./tool_gate.ts";
 import type { AskForge } from "./tool_gate.ts";
 import { UsageTracker } from "./usage_tracker.ts";
@@ -26,7 +27,8 @@ const upstreamSdkErrorCode = "upstream_sdk_error";
 // noResultMessage explains a run whose SDK iteration ended without a result message.
 const noResultMessage = "SDK ended without a result";
 
-// RunDependencies is everything a run needs from the host. gateTimeoutMilliseconds is for tests.
+// RunDependencies is everything a run needs from the host. gateTimeoutMilliseconds and
+// policyPlaces are for tests.
 export type RunDependencies = {
   sdk: AgentSdk;
   clock: () => Date;
@@ -37,6 +39,7 @@ export type RunDependencies = {
   gateTimeoutMilliseconds?: number;
   // The host passes its own tracker, so agent.abort can answer with the tokens counted so far.
   usageTracker?: UsageTracker;
+  policyPlaces?: PolicyPlaces;
 };
 
 // RunOutcome is the run's answer: send result when error is null, otherwise send error (with the result as data).
@@ -57,7 +60,7 @@ export async function runAgent(request: AgentRunParams, dependencies: RunDepende
   const options = toQueryOptions(request, gate, dependencies.abortController, dependencies.logger);
 
   // 3. Listen for the calls the SDK makes on its own, so Forge can ask what they cost.
-  const telemetryReceiver = await startTelemetryReceiver(process.env);
+  const telemetryReceiver = await startTelemetryReceiver(process.env, dependencies.policyPlaces);
   if (telemetryReceiver !== null) {
     options.env = { ...process.env, ...telemetryReceiver.environment };
     usageTracker.helperCalls = telemetryReceiver.helperCalls;

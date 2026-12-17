@@ -12,16 +12,19 @@ import (
 	"harness_cli/internal/types"
 )
 
-// fakeGenerationCostReader returns fixed costs and keeps the calls it was asked for.
+// fakeGenerationCostReader returns fixed costs and keeps the calls it was asked for and the time it was given.
 type fakeGenerationCostReader struct {
-	costs      []types.ReportedCost
-	askedCalls []types.HelperCall
+	costs        []types.ReportedCost
+	ranOutOfTime bool
+	askedCalls   []types.HelperCall
+	waitLimits   []time.Duration
 }
 
 // ReadGenerationCosts returns the fixed costs.
-func (reader *fakeGenerationCostReader) ReadGenerationCosts(_ context.Context, calls []types.HelperCall) []types.ReportedCost {
+func (reader *fakeGenerationCostReader) ReadGenerationCosts(_ context.Context, calls []types.HelperCall, waitLimit time.Duration) types.GenerationCostLookup {
 	reader.askedCalls = append(reader.askedCalls, calls...)
-	return reader.costs
+	reader.waitLimits = append(reader.waitLimits, waitLimit)
+	return types.GenerationCostLookup{Costs: reader.costs, RanOutOfTime: reader.ranOutOfTime}
 }
 
 // helperCost is the recorded cost of one helper call on the cheap test model.
@@ -36,7 +39,7 @@ func priceWithHelperCosts(t *testing.T, usage types.Usage, costs []types.Reporte
 	t.Helper()
 	usage.HelperCalls = []types.HelperCall{{GenerationID: "gen-1", Model: "qwen/qwen4-35b-a3b"}, {GenerationID: "gen-2", Model: "qwen/qwen4-35b-a3b"}}
 	sessionRepository := sharedrepositories.NewSessionRepository(storage.NewMemoryFileStore())
-	pricer := shared.NewRunUsagePricer(newTestRunCostService(t, qwenListPrice()), sessionRepository, &fakeGenerationCostReader{costs: costs}, testutil.DiscardLogger(), time.Now)
+	pricer := shared.NewRunUsagePricer(newTestRunCostService(t, qwenListPrice()), sessionRepository, &fakeGenerationCostReader{costs: costs}, &testutil.RecordingEventSink{}, testutil.DiscardLogger(), time.Now)
 	return pricer.PriceReportedUsage(context.Background(), usage, "")
 }
 
@@ -92,11 +95,45 @@ func TestPriceReportedUsageAddsTheHelperCallsOfAnEarlyEnd(t *testing.T) {
 func TestPriceReportedUsageAsksOnlyForHelperCalls(t *testing.T) {
 	sessionRepository := sharedrepositories.NewSessionRepository(storage.NewMemoryFileStore())
 	reader := &fakeGenerationCostReader{}
-	pricer := shared.NewRunUsagePricer(newTestRunCostService(t, qwenListPrice()), sessionRepository, reader, testutil.DiscardLogger(), time.Now)
+	pricer := shared.NewRunUsagePricer(newTestRunCostService(t, qwenListPrice()), sessionRepository, reader, &testutil.RecordingEventSink{}, testutil.DiscardLogger(), time.Now)
 
 	pricer.PriceReportedUsage(context.Background(), types.Usage{SessionModels: []types.SessionModelUsage{qwenTokens(10, 0)}}, "")
 
 	if reader.askedCalls != nil {
 		t.Errorf("expected no question to OpenRouter, got %+v", reader.askedCalls)
+	}
+}
+
+// D98 (2): the totals of the session do not hold the tokens of the second helper call, so nothing is left to estimate. The
+// run is still not exact, because the cost of that call is not in the sum.
+func TestPriceReportedUsageIsNeverExactWhenAHelperCostIsMissing(t *testing.T) {
+	testCases := []struct {
+		name           string
+		sessionTokens  int
+		costs          []types.ReportedCost
+		expectedRunUSD float64
+		expectedSource string
+	}{
+		{name: "no record", sessionTokens: 1000000, expectedRunUSD: 0.2, expectedSource: "openrouter_list_price"},
+		{name: "one record of two", sessionTokens: 1500000, costs: []types.ReportedCost{helperCost(500000, 0, 0.05)},
+			expectedRunUSD: 0.25, expectedSource: "openrouter_list_price"},
+		{name: "records that do not fit the totals", sessionTokens: 1000000, costs: []types.ReportedCost{helperCost(500000, 0, 0.05), helperCost(500000, 0, 0.05)},
+			expectedRunUSD: 0.2, expectedSource: "openrouter_list_price"},
+		{name: "a record with a cost of 0", sessionTokens: 1500000, costs: []types.ReportedCost{helperCost(500000, 0, 0.05), helperCost(0, 0, 0)},
+			expectedRunUSD: 0.25, expectedSource: "openrouter_list_price"},
+		{name: "every cost is in the sum", sessionTokens: 2000000, costs: []types.ReportedCost{helperCost(500000, 0, 0.05), helperCost(500000, 0, 0.05)},
+			expectedRunUSD: 0.3, expectedSource: "openrouter_cost"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			usage := types.Usage{SessionModels: []types.SessionModelUsage{qwenTokens(testCase.sessionTokens, 0)}, ReportedCost: qwenReportedCost(1000000, 0, 0.2)}
+
+			priced := priceWithHelperCosts(t, usage, testCase.costs)
+
+			requireCostClose(t, "run cost", testCase.expectedRunUSD, priced.CostUSD)
+			if priced.CostSource != testCase.expectedSource || priced.SessionCostSource != testCase.expectedSource {
+				t.Errorf("expected source %q for the run and the session, got %q and %q", testCase.expectedSource, priced.CostSource, priced.SessionCostSource)
+			}
+		})
 	}
 }

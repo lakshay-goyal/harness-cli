@@ -20,3 +20,17 @@ export async function postTelemetry(environment: Record<string, string | undefin
   const response = await fetch(String(environment.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT), { method: "POST", headers: { "Content-Type": "application/json" }, body });
   return response.status;
 }
+
+// postInChunks posts a body without its length, part by part, and returns the HTTP status.
+export async function postInChunks(environment: Record<string, string | undefined>, parts: string[]): Promise<number> {
+  const body = new ReadableStream({
+    start(controller) {
+      for (const part of parts) {
+        controller.enqueue(new TextEncoder().encode(part));
+      }
+      controller.close();
+    },
+  });
+  const response = await fetch(String(environment.OTEL_EXPORTER_OTLP_LOGS_ENDPOINT), { method: "POST", body, duplex: "half" } as RequestInit);
+  return response.status;
+}

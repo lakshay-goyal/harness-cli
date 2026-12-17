@@ -3,6 +3,7 @@ package types
 import (
 	"context"
 	"encoding/json"
+	"time"
 )
 
 // KeyCheckResult is what OpenRouter said about a key.
@@ -35,9 +36,15 @@ type ModelPriceFetcher interface {
 
 // GenerationCostReader asks OpenRouter what single calls to a model really cost.
 type GenerationCostReader interface {
-	// ReadGenerationCosts returns the cost of every call whose record exists, and waits some seconds for late ones. A
+	// ReadGenerationCosts returns the cost of every call whose record exists, and waits for late ones until waitLimit. A
 	// missing record is left out, never an error. It stops at once when ctx ends.
-	ReadGenerationCosts(ctx context.Context, calls []HelperCall) []ReportedCost
+	ReadGenerationCosts(ctx context.Context, calls []HelperCall, waitLimit time.Duration) GenerationCostLookup
+}
+
+// GenerationCostLookup is what OpenRouter told about the calls of one run.
+type GenerationCostLookup struct {
+	Costs        []ReportedCost
+	RanOutOfTime bool // the wait limit passed while a record was still missing
 }
 
 // ModelListPrice is what one model costs, in US dollars per million tokens, and which list says so.

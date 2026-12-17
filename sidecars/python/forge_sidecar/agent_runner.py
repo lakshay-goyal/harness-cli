@@ -77,7 +77,7 @@ async def run_agent(params: AgentRunParams, services: HostServices, handle: RunH
     handle.deny_pending_gate_asks = gate.deny_pending
     options = to_query_options(params, gate, services.logger)
     # 2. Listen for the calls the SDK makes on its own, so Forge can ask what they cost.
-    telemetry_receiver = start_telemetry_receiver(os.environ)
+    telemetry_receiver = start_telemetry_receiver(os.environ, services.policy_places)
     if telemetry_receiver is not None:
         options = replace(options, environment=telemetry_receiver.environment)
         run.usage_tracker.helper_calls = telemetry_receiver.helper_calls
