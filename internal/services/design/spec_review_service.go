@@ -298,13 +298,14 @@ func knownModelNames() []string {
 	return names
 }
 
-// dropFindingsWithInventedEvidence removes every finding whose evidence text is not found in the spec.
+// dropFindingsWithInventedEvidence removes every finding whose evidence text is not a complete line or value
+// of the spec. A spec that cannot be encoded drops every finding rather than accepting them unverified.
 func dropFindingsWithInventedEvidence(findings []designmodels.SpecReviewFinding, spec *designmodels.WorkflowSpec) []designmodels.SpecReviewFinding {
 	specJSON, err := json.Marshal(spec)
 	if err != nil {
-		return findings
+		return []designmodels.SpecReviewFinding{}
 	}
-	searchable := normalizeEvidenceText(string(specJSON))
+	candidates := specEvidenceCandidates(specJSON)
 	kept := []designmodels.SpecReviewFinding{}
 	for _, finding := range findings {
 		if strings.TrimSpace(finding.Evidence) == "" {
@@ -312,12 +313,79 @@ func dropFindingsWithInventedEvidence(findings []designmodels.SpecReviewFinding,
 		}
 		evidence := normalizeEvidenceText(finding.Evidence)
 		evidence = strings.TrimPrefix(evidence, "-")
-		if evidence == "" || !strings.Contains(searchable, evidence) {
+		if evidence == "" || !candidates[evidence] {
 			continue
 		}
 		kept = append(kept, finding)
 	}
 	return kept
+}
+
+// specEvidenceCandidates collects every complete scalar value and every key/value line or pair of the spec JSON.
+func specEvidenceCandidates(specJSON []byte) map[string]bool {
+	candidates := map[string]bool{}
+	collectSpecEvidence(json.RawMessage(specJSON), candidates)
+	return candidates
+}
+
+// collectSpecEvidence walks one JSON value and adds its complete scalar values and key/value pairs.
+func collectSpecEvidence(raw json.RawMessage, candidates map[string]bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return
+	}
+	switch trimmed[0] {
+	case '{':
+		var fields map[string]json.RawMessage
+		if json.Unmarshal(trimmed, &fields) != nil {
+			return
+		}
+		for key, value := range fields {
+			child := bytes.TrimSpace(value)
+			if text, isScalar := evidenceScalarText(child); isScalar {
+				normalizedValue := normalizeEvidenceText(text)
+				if normalizedValue != "" {
+					candidates[normalizedValue] = true
+					candidates[normalizeEvidenceText(`"`+key+`":`+text)] = true
+				}
+				continue
+			}
+			collectSpecEvidence(child, candidates)
+		}
+	case '[':
+		var items []json.RawMessage
+		if json.Unmarshal(trimmed, &items) != nil {
+			return
+		}
+		for _, item := range items {
+			collectSpecEvidence(item, candidates)
+		}
+	default:
+		if text, isScalar := evidenceScalarText(trimmed); isScalar {
+			if normalized := normalizeEvidenceText(text); normalized != "" {
+				candidates[normalized] = true
+			}
+		}
+	}
+}
+
+// evidenceScalarText returns the text of a JSON scalar, or false for an object or array.
+func evidenceScalarText(raw []byte) (string, bool) {
+	if len(raw) == 0 {
+		return "", false
+	}
+	switch raw[0] {
+	case '{', '[':
+		return "", false
+	case '"':
+		var text string
+		if json.Unmarshal(raw, &text) != nil {
+			return "", false
+		}
+		return text, true
+	default:
+		return string(raw), true
+	}
 }
 
 // normalizeEvidenceText removes formatting characters so an exact YAML line can be matched in JSON text.

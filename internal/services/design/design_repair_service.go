@@ -3,7 +3,9 @@ package design
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 
 	"harness_cli/internal/adapters/prompteradapters"
@@ -28,6 +30,7 @@ const (
 	handEditQuestionText        = "spec.yaml was changed by hand. Use this edited design?"
 	handEditConfirmationPrefix  = "design/edited/"
 	previousDesignFolderPrefix  = "design/previous/"
+	previousDesignFolder        = "design/previous"
 	gateNoteReasonPrefix        = "reason: "
 	gateNoteOldHashLabel        = "old: "
 	gateNoteNewHashLabel        = "new: "
@@ -98,7 +101,7 @@ func (service *DesignServiceImpl) RepairSpec(ctx context.Context, request types.
 		return designmodels.SpecRepairOutcome{}, err
 	}
 	if !confirmed {
-		return designmodels.SpecRepairOutcome{NeedsConfirmation: prompter == nil || !prompteradapters.AsksPerson(prompter), Suggestion: suggestion, OldHash: oldHash}, nil
+		return designmodels.SpecRepairOutcome{NeedsConfirmation: !prompteradapters.AsksPerson(prompter), Suggestion: suggestion, OldHash: oldHash}, nil
 	}
 	// 6. Keep the old design, then rerun the design phase without a model: StartPhase, save, gate, CompletePhase.
 	newHash, err := service.specService.SpecHash(candidate)
@@ -213,7 +216,7 @@ func oldTargetFramework(spec *designmodels.WorkflowSpec) string {
 
 // sameRecipients reports whether every node's recipient-like settings are unchanged.
 func sameRecipients(oldSpec *designmodels.WorkflowSpec, newSpec *designmodels.WorkflowSpec) bool {
-	return JSONTextOfValue(recipientsOfSpec(oldSpec)) == JSONTextOfValue(recipientsOfSpec(newSpec))
+	return jsonTextOfValue(recipientsOfSpec(oldSpec)) == jsonTextOfValue(recipientsOfSpec(newSpec))
 }
 
 // recipientsOfSpec maps each node id to its recipient values.
@@ -232,8 +235,8 @@ func recipientsOfSpec(spec *designmodels.WorkflowSpec) map[string]any {
 	return recipients
 }
 
-// JSONTextOfValue returns deterministic JSON text for a value, used only to compare two maps.
-func JSONTextOfValue(value any) string {
+// jsonTextOfValue returns deterministic JSON text for a value, used only to compare two maps.
+func jsonTextOfValue(value any) string {
 	encoded, err := json.Marshal(value)
 	if err != nil {
 		return fmt.Sprint(value)
@@ -243,10 +246,10 @@ func JSONTextOfValue(value any) string {
 
 // sameSchedule reports whether the trigger and any trigger block settings are unchanged.
 func sameSchedule(oldSpec *designmodels.WorkflowSpec, newSpec *designmodels.WorkflowSpec) bool {
-	if JSONTextOfValue(oldSpec.Trigger) != JSONTextOfValue(newSpec.Trigger) {
+	if jsonTextOfValue(oldSpec.Trigger) != jsonTextOfValue(newSpec.Trigger) {
 		return false
 	}
-	return JSONTextOfValue(triggerSettingsOf(oldSpec)) == JSONTextOfValue(triggerSettingsOf(newSpec))
+	return jsonTextOfValue(triggerSettingsOf(oldSpec)) == jsonTextOfValue(triggerSettingsOf(newSpec))
 }
 
 // triggerSettingsOf maps trigger block node ids to their settings.
@@ -265,7 +268,7 @@ func triggerSettingsOf(spec *designmodels.WorkflowSpec) map[string]any {
 
 // sameApprovals reports whether every human gate and approval node is unchanged.
 func sameApprovals(oldSpec *designmodels.WorkflowSpec, newSpec *designmodels.WorkflowSpec) bool {
-	return JSONTextOfValue(approvalsOf(oldSpec)) == JSONTextOfValue(approvalsOf(newSpec))
+	return jsonTextOfValue(approvalsOf(oldSpec)) == jsonTextOfValue(approvalsOf(newSpec))
 }
 
 // approvalsOf maps each approval node id to its gate fields and settings.
@@ -352,9 +355,9 @@ func blockAndSettingsDiffLines(oldSpec *designmodels.WorkflowSpec, newSpec *desi
 			lines = append(lines, repairSpecDiffMinusPrefix+oldNode.ID+".block: "+readableRepairValue(oldNode.Block))
 			lines = append(lines, repairSpecDiffPlusPrefix+oldNode.ID+".block: "+readableRepairValue(newNode.Block))
 		}
-		if JSONTextOfValue(oldNode.Settings) != JSONTextOfValue(newNode.Settings) {
-			lines = append(lines, repairSpecDiffMinusPrefix+oldNode.ID+".settings: "+readableRepairValue(JSONTextOfValue(oldNode.Settings)))
-			lines = append(lines, repairSpecDiffPlusPrefix+oldNode.ID+".settings: "+readableRepairValue(JSONTextOfValue(newNode.Settings)))
+		if jsonTextOfValue(oldNode.Settings) != jsonTextOfValue(newNode.Settings) {
+			lines = append(lines, repairSpecDiffMinusPrefix+oldNode.ID+".settings: "+readableRepairValue(jsonTextOfValue(oldNode.Settings)))
+			lines = append(lines, repairSpecDiffPlusPrefix+oldNode.ID+".settings: "+readableRepairValue(jsonTextOfValue(newNode.Settings)))
 		}
 	}
 	return lines
@@ -374,7 +377,7 @@ func readableRepairValue(text string) string {
 
 // askRepairConfirmation asks a person to confirm the shown change. Without a person it never asks and returns false.
 func askRepairConfirmation(prompter types.Prompter, suggestion string) (bool, error) {
-	if prompter == nil || !prompteradapters.AsksPerson(prompter) {
+	if !prompteradapters.AsksPerson(prompter) {
 		return false, nil
 	}
 	question := sharedmodels.Question{
@@ -451,11 +454,18 @@ func (service *DesignServiceImpl) ConfirmHandEditedSpec(ctx context.Context, pro
 	if gatedHash == "" || hashesMatch(currentHash, gatedHash) {
 		return designmodels.SpecEditOutcome{Changed: false}, nil
 	}
-	if service.specEditAlreadyConfirmed(currentHash) {
+	alreadyConfirmed, err := service.specEditAlreadyConfirmed(currentHash)
+	if err != nil {
+		return designmodels.SpecEditOutcome{}, err
+	}
+	if alreadyConfirmed {
 		return designmodels.SpecEditOutcome{Changed: false}, nil
 	}
 	// 2. Load the old design for the difference and run the same checks as a repair.
-	oldSpec, oldHash := service.previousSpecForHash(gatedHash)
+	oldSpec, oldHash, err := service.previousSpecForHash(gatedHash)
+	if err != nil {
+		return designmodels.SpecEditOutcome{}, err
+	}
 	diffText := ""
 	if oldSpec != nil {
 		diffText, err = service.formatSpecChange(oldSpec, currentSpec)
@@ -480,9 +490,9 @@ func (service *DesignServiceImpl) ConfirmHandEditedSpec(ctx context.Context, pro
 		service.logger.Warn("hand-edited spec failed checks", "problems", len(problems))
 		return designmodels.SpecEditOutcome{Changed: true, Diff: diffText, Problems: problems, OldHash: oldHash, CurrentHash: currentHash}, designerrors.NewErrSpecEditedInvalid(problems)
 	}
-	// 3. Ask once; a person's yes records the edited spec as accepted for later stages.
+	// 3. Ask once; a person's yes records the edited spec as accepted for later stages. Without a person, stop.
 	outcome := designmodels.SpecEditOutcome{Changed: true, Diff: diffText, OldHash: oldHash, CurrentHash: currentHash}
-	if prompter == nil {
+	if !prompteradapters.AsksPerson(prompter) {
 		outcome.NeedsConfirmation = true
 		return outcome, nil
 	}
@@ -497,17 +507,21 @@ func (service *DesignServiceImpl) ConfirmHandEditedSpec(ctx context.Context, pro
 	if len(answer.Values) == 0 || answer.Values[0] != sharedmodels.ConfirmAnswerYes {
 		return outcome, nil
 	}
-	outcome.Confirmed = true
 	if err := service.specRepository.SaveSpec(handEditConfirmationPrefix+currentHash+".yaml", currentSpec); err != nil {
-		service.logger.Warn("recording the hand-edited spec failed", "error", err)
+		service.logger.Error("recording the hand-edited spec failed", "error", err)
+		return outcome, designerrors.NewErrSavingSpec(err)
 	}
+	outcome.Confirmed = true
 	return outcome, nil
 }
 
 // specEditAlreadyConfirmed says whether this exact hand-edited hash was accepted earlier.
-func (service *DesignServiceImpl) specEditAlreadyConfirmed(hash string) bool {
+func (service *DesignServiceImpl) specEditAlreadyConfirmed(hash string) (bool, error) {
 	exists, err := service.specRepository.SpecExists(handEditConfirmationPrefix + hash + ".yaml")
-	return err == nil && exists
+	if err != nil {
+		return false, designerrors.NewErrLoadingSpec(err)
+	}
+	return exists, nil
 }
 
 // lastGatedSpecHash returns the newest spec hash recorded on a design gate, or "".
@@ -544,24 +558,33 @@ func hashesMatch(current string, gated string) bool {
 }
 
 // previousSpecForHash finds a saved earlier spec whose file name or hash matches.
-func (service *DesignServiceImpl) previousSpecForHash(gatedHash string) (*designmodels.WorkflowSpec, string) {
+func (service *DesignServiceImpl) previousSpecForHash(gatedHash string) (*designmodels.WorkflowSpec, string, error) {
 	if gatedHash == "" {
-		return nil, ""
+		return nil, "", nil
 	}
 	directPath := previousDesignFolderPrefix + gatedHash + ".yaml"
-	if gatedHash != "" && len(gatedHash) >= 64 {
-		if spec, err := service.specRepository.FindSpec(directPath); err == nil {
-			return spec, gatedHash
+	if len(gatedHash) >= 64 {
+		spec, err := service.specRepository.FindSpec(directPath)
+		if err == nil {
+			return spec, gatedHash, nil
+		}
+		if !errors.Is(err, fs.ErrNotExist) {
+			return nil, "", designerrors.NewErrLoadingSpec(err)
 		}
 	}
-	files, err := service.specRepositoryFileStore().ListFiles(previousDesignFolderPrefix[:len(previousDesignFolderPrefix)-1])
-	if err == nil {
-		for _, file := range files {
-			base := strings.TrimSuffix(lastPathPart(file), ".yaml")
-			if strings.HasPrefix(base, gatedHash) || strings.HasPrefix(gatedHash, base) {
-				if spec, findErr := service.specRepository.FindSpec(file); findErr == nil {
-					return spec, base
-				}
+	files, err := service.specRepository.ListSpecFiles(previousDesignFolder)
+	if err != nil {
+		return nil, "", designerrors.NewErrLoadingSpec(err)
+	}
+	for _, file := range files {
+		base := strings.TrimSuffix(lastPathPart(file), ".yaml")
+		if strings.HasPrefix(base, gatedHash) || strings.HasPrefix(gatedHash, base) {
+			spec, findErr := service.specRepository.FindSpec(file)
+			if findErr == nil {
+				return spec, base, nil
+			}
+			if !errors.Is(findErr, fs.ErrNotExist) {
+				return nil, "", designerrors.NewErrLoadingSpec(findErr)
 			}
 		}
 	}
@@ -569,22 +592,17 @@ func (service *DesignServiceImpl) previousSpecForHash(gatedHash string) (*design
 		specPath := service.variantRepository.VariantSpecPath(letter)
 		spec, findErr := service.specRepository.FindSpec(specPath)
 		if findErr != nil {
-			continue
+			if errors.Is(findErr, fs.ErrNotExist) {
+				continue
+			}
+			return nil, "", designerrors.NewErrLoadingSpec(findErr)
 		}
 		hash, hashErr := service.specService.SpecHash(spec)
 		if hashErr == nil && (hashesMatch(hash, gatedHash) || strings.HasPrefix(hash, gatedHash)) {
-			return spec, hash
+			return spec, hash, nil
 		}
 	}
-	return nil, ""
-}
-
-// specRepositoryFileStore returns the store behind the spec repository when it exposes one, for listing snapshots.
-func (service *DesignServiceImpl) specRepositoryFileStore() types.FileStore {
-	if lister, ok := service.specRepository.(interface{ FileStore() types.FileStore }); ok {
-		return lister.FileStore()
-	}
-	return nil
+	return nil, "", nil
 }
 
 // lastPathPart returns the text after the last "/".

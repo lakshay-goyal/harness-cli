@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"sort"
 	"strings"
 
@@ -49,7 +50,7 @@ func parseDesignBlockPlan(raw json.RawMessage) (designmodels.DesignBlockPlan, er
 		return designmodels.DesignBlockPlan{}, designerrors.NewErrDesignInternal("block plan", fmt.Errorf("the block plan does not match its format: %w", err))
 	}
 	var trailing json.RawMessage
-	if err := decoder.Decode(&trailing); err == nil {
+	if err := decoder.Decode(&trailing); err != io.EOF {
 		return designmodels.DesignBlockPlan{}, designerrors.NewErrDesignInternal("block plan", fmt.Errorf("there is data after the block plan"))
 	}
 	if len(plan.Blocks) == 0 {

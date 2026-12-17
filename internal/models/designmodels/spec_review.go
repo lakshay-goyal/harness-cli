@@ -15,6 +15,11 @@ const (
 	SpecReviewSeverityBlock = "block"
 	SpecReviewSeverityMajor = "major"
 	SpecReviewSeverityMinor = "minor"
+	// Finding categories set by the reviewer. Only approval_rule findings can never be overridden.
+	SpecReviewCategoryApprovalRule = "approval_rule"
+	SpecReviewCategorySafety       = "safety"
+	SpecReviewCategoryCorrectness  = "correctness"
+	SpecReviewCategoryClarity      = "clarity"
 )
 
 // SpecReview is the tagged record of one spec review. S38 saves it as variants/<x>/review.json.
@@ -44,6 +49,7 @@ type SpecReview struct {
 type SpecReviewFinding struct {
 	ID       string `json:"id"`
 	Severity string `json:"severity"`
+	Category string `json:"category,omitempty"`
 	Node     string `json:"node"`
 	Problem  string `json:"problem"`
 	Fix      string `json:"fix"`
