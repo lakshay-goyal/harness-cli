@@ -214,6 +214,9 @@ async function runProof(commandArguments: string[]): Promise<number> {
         decideApproval: proofApproval(answers),
         fetchText: proofFetch(answers.feeds ?? {}),
       });
+      if (summary.status !== "succeeded") {
+        agentProofHook?.failRun?.();
+      }
       const runFacts = agentProofHook?.finishRun();
       if (runFacts?.sdkMissing === true) {
         sdkMissing = true;
@@ -276,8 +279,8 @@ async function runProof(commandArguments: string[]): Promise<number> {
       outputs: lastRun.outputs ?? {},
     };
     if (agentProofHook !== undefined) {
-      line.agent_proof_checked = facts.checked === true;
-      line.agent_tools_only_allowed = facts.allowedOnly === true;
+      line.agent_proof_checked = facts.checked === true && facts.failed !== true;
+      line.agent_tools_only_allowed = facts.allowedOnly === true && facts.failed !== true;
       line.agent_stopped_at_limit = facts.stoppedAtLimit === true;
       line.agent_tool_calls = facts.toolCalls ?? 0;
     }

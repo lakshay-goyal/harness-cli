@@ -19,16 +19,20 @@ import (
 // install empties its folder first, and those files would not be ours. Without a link between them the environment is
 // inside the real project folder. An environment that is ready may be a link, because using it changes nothing.
 func (service *productEnvironmentService) guardInstallUsesNoLink(run productEnvironmentRun, reason string) error {
-	environmentDirectory := compiletarget.PythonEnvironmentDirectoryOf(run.framework)
+	return service.guardFolderInstallUsesNoLink(run.framework, compiletarget.PythonEnvironmentDirectoryOf(run.framework), reason)
+}
+
+// guardFolderInstallUsesNoLink refuses an install whose folder or a parent folder in the project is a link.
+func (service *productEnvironmentService) guardFolderInstallUsesNoLink(framework string, installDirectory string, reason string) error {
 	projectStore := storage.AsLinkCheckingFileStore(service.dependencies.ProjectStore)
-	for folder := environmentDirectory; folder != "."; folder = path.Dir(folder) {
+	for folder := installDirectory; folder != "."; folder = path.Dir(folder) {
 		isLink, err := projectStore.IsSymbolicLink(folder)
 		if err != nil {
-			return builderrors.NewErrPythonEnvironmentFailed(run.framework, pythonEnvironmentLookupStep, err.Error(), err)
+			return builderrors.NewErrPythonEnvironmentFailed(framework, pythonEnvironmentLookupStep, err.Error(), err)
 		}
 		if isLink {
-			service.dependencies.Logger.Warn("python environment not installed: a folder is a link", "framework", run.framework, "link", folder)
-			return builderrors.NewErrPythonEnvironmentIsLink(run.framework, environmentDirectory, folder, reason)
+			service.dependencies.Logger.Warn("packages not installed: a folder is a link", "framework", framework, "link", folder)
+			return builderrors.NewErrPythonEnvironmentIsLink(framework, installDirectory, folder, reason)
 		}
 	}
 	return nil

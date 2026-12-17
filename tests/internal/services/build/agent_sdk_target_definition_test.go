@@ -14,7 +14,12 @@ import (
 
 // agentSDKNotAllowedReasonOf is the §4.4 reason for a tool name outside the allowed set.
 func agentSDKNotAllowedReasonOf(toolName string) string {
-	return `tool "` + toolName + `" is not allowed; use Edit, Glob, Grep, NotebookEdit, Read, WebFetch, WebSearch, Write or mcp:<connector>/<operation>`
+	return `tool "` + toolName + `" is not allowed; use Glob, Grep, Read, WebFetch, WebSearch or mcp:<connector>/<operation>`
+}
+
+// agentSDKForbiddenReasonOf is the reason for a tool an agent step may never use: it writes files or sends messages.
+func agentSDKForbiddenReasonOf(toolName string) string {
+	return `tool "` + toolName + `" writes files or sends messages; an agent never gets a write or send tool`
 }
 
 // agentSDKMCPGrammarReason is the §4.4 reason for an mcp tool that breaks the grammar.
@@ -108,6 +113,25 @@ func TestAgentSDKTargetAcceptsFormerSingleAgentFieldsOnTheNodeEngine(t *testing.
 	}
 }
 
+// Slice 22 M2: an old single-agent spec with an on_fail route uses the Node engine, where routing works.
+func TestAgentSDKRouteOnFailForcesTheNodeEngine(t *testing.T) {
+	spec := newAgentSDKJobSearchSpec()
+	spec.Nodes[0].OnFail = "route(find_jobs)"
+	target := newAgentSDKRealTargetForTest(t)
+	store := storage.NewMemoryFileStore()
+
+	problems := target.CheckSpec(spec, agentSDKJobSearchIntent())
+	if len(problems) != 0 {
+		t.Fatalf("expected the route to be accepted, got %+v", problems)
+	}
+	if _, err := target.Compile(spec, agentSDKJobSearchIntent(), store); err != nil {
+		t.Fatalf("expected the routed spec to compile, got %v", err)
+	}
+	if _, err := store.ReadFile("src/workflow.ts"); err != nil {
+		t.Errorf("expected the Node engine workflow.ts for a routed spec, got %v", err)
+	}
+}
+
 // T06 (R05, E07–E10, E12): built-in and mcp tool names map to SDK names; bad names are refused.
 func TestMapAgentToolsMapsBuiltinAndMCPToolNames(t *testing.T) {
 	t.Run("mixed tools keep spec order and sort the connectors", func(t *testing.T) {
@@ -142,8 +166,19 @@ func TestMapAgentToolsMapsBuiltinAndMCPToolNames(t *testing.T) {
 		tools  []string
 		reason string
 	}{
-		{tools: []string{"Bash"}, reason: agentSDKNotAllowedReasonOf("Bash")},
-		{tools: []string{"Agent"}, reason: agentSDKNotAllowedReasonOf("Agent")},
+		{tools: []string{"Bash"}, reason: agentSDKForbiddenReasonOf("Bash")},
+		{tools: []string{"Agent"}, reason: agentSDKForbiddenReasonOf("Agent")},
+		{tools: []string{"Write"}, reason: agentSDKForbiddenReasonOf("Write")},
+		{tools: []string{"Edit"}, reason: agentSDKForbiddenReasonOf("Edit")},
+		{tools: []string{"NotebookEdit"}, reason: agentSDKForbiddenReasonOf("NotebookEdit")},
+		{tools: []string{"WRITE"}, reason: agentSDKForbiddenReasonOf("WRITE")},
+		{tools: []string{"EDIT"}, reason: agentSDKForbiddenReasonOf("EDIT")},
+		{tools: []string{"NOTEBOOKEDIT"}, reason: agentSDKForbiddenReasonOf("NOTEBOOKEDIT")},
+		{tools: []string{"BASH"}, reason: agentSDKForbiddenReasonOf("BASH")},
+		{tools: []string{"SEND"}, reason: agentSDKForbiddenReasonOf("SEND")},
+		{tools: []string{"mcp:gmail/send_email"}, reason: agentSDKForbiddenReasonOf("mcp:gmail/send_email")},
+		{tools: []string{"mcp:gmail/SEND"}, reason: agentSDKForbiddenReasonOf("mcp:gmail/SEND")},
+		{tools: []string{"mcp:jobs/create_issue"}, reason: agentSDKForbiddenReasonOf("mcp:jobs/create_issue")},
 		{tools: []string{"read"}, reason: agentSDKNotAllowedReasonOf("read")},
 		{tools: []string{"mcp:job.feed/list"}, reason: agentSDKMCPGrammarReason},
 		{tools: []string{"mcp:job__feed/list"}, reason: agentSDKMCPGrammarReason},
@@ -163,24 +198,24 @@ func TestMapAgentToolsMapsBuiltinAndMCPToolNames(t *testing.T) {
 	}
 }
 
-// T07 (R06, E11): Write, Edit and NotebookEdit need effects write or external_write.
-func TestAgentSDKTargetRequiresWriteEffectsForFileChangingTools(t *testing.T) {
-	for _, toolName := range []string{"Write", "Edit", "NotebookEdit"} {
-		for _, effects := range []string{designmodels.NodeEffectNone, designmodels.NodeEffectRead, "", designmodels.NodeEffectWrite, designmodels.NodeEffectExternalWrite} {
-			t.Run(toolName+" with effects "+effects, func(t *testing.T) {
-				node := designmodels.SpecNode{ID: "find_jobs", Kind: designmodels.NodeKindAgent, Effects: effects, Tools: []string{"Read", toolName}}
+// Slice 22 B1/M11: a simple single-agent spec may not give its agent a write, send or shell tool, in any spelling.
+func TestAgentSDKTargetRefusesWriteAndSendToolsOnSimpleAgent(t *testing.T) {
+	for _, toolName := range []string{"Write", "Edit", "NotebookEdit", "WRITE", "BASH", "SEND", "mcp:gmail/send_email", "mcp:gmail/SEND"} {
+		t.Run(toolName, func(t *testing.T) {
+			spec := newAgentSDKMinimalSpec()
+			spec.Nodes[0].Tools = []string{"Read", toolName}
+			target := newAgentSDKRealTargetForTest(t)
 
-				_, err := agentsdk.MapAgentTools(node)
+			problems := target.CheckSpec(spec, agentSDKJobSearchIntent())
 
-				if effects == designmodels.NodeEffectWrite || effects == designmodels.NodeEffectExternalWrite {
-					if err != nil {
-						t.Errorf("expected %s to be accepted with effects %s, got %v", toolName, effects, err)
-					}
-					return
-				}
-				typeScriptTargetExpectUnsupported(t, err, "find_jobs", "effects", `tool "`+toolName+`" changes files, so effects must be write or external_write`)
-			})
-		}
+			if len(problems) != 1 || problems[0].Path != "nodes[0].tools[1]" || !strings.Contains(problems[0].Message, agentSDKForbiddenReasonOf(toolName)) {
+				t.Errorf("expected one forbidden tool problem at nodes[0].tools[1], got %+v", problems)
+			}
+			outputStore := newTypeScriptTargetRecordingStore()
+			_, err := target.Compile(spec, agentSDKJobSearchIntent(), outputStore)
+			typeScriptTargetExpectUnsupported(t, err, "read_notes", "tools", agentSDKForbiddenReasonOf(toolName))
+			typeScriptTargetExpectNothingWritten(t, outputStore)
+		})
 	}
 }
 

@@ -60,8 +60,8 @@ func printCompileSummary(output io.Writer, result buildmodels.CompileResult) {
 	fmt.Fprintf(output, "Compiled spec %s to %s in %s\n", result.SpecID, result.Target, result.OutDirectory)
 	fmt.Fprintf(output, "  files:  %d (templated %d, LLM-owned %d, kept %d)\n", len(result.Files), result.TemplatedFiles, result.LLMFiles, len(result.KeptFiles))
 	if result.BuiltNotRun {
-		fmt.Fprintf(output, "  check:  built, not run: python loaded %s (%d nodes), but it cannot run yet: %s\n",
-			compilePythonCheckedMainFile, result.NodeCount, sharedcommands.StatusPrintableText(result.NotRunReason))
+		fmt.Fprintf(output, "  check:  built, not run: %s (%d nodes), but it cannot run yet: %s\n",
+			compileLoaderText(result), result.NodeCount, sharedcommands.StatusPrintableText(result.NotRunReason))
 		return
 	}
 	if result.Checked && intake.IsPythonFamilyFramework(result.Target) {
@@ -69,8 +69,19 @@ func printCompileSummary(output io.Writer, result buildmodels.CompileResult) {
 		return
 	}
 	if result.Checked {
-		fmt.Fprintf(output, "  check:  node %s loaded %s (%d nodes)\n", result.NodeVersion, compileCheckedMainFile, result.NodeCount)
+		fmt.Fprintf(output, "  check:  %s (%d nodes)\n", compileLoaderText(result), result.NodeCount)
 		return
 	}
 	fmt.Fprintf(output, "  check:  not run (the %s target has no node check)\n", result.Target)
+}
+
+// compileLoaderText names what the load check loaded: python main.py for a Python product, else node src/main.ts.
+func compileLoaderText(result buildmodels.CompileResult) string {
+	if intake.IsPythonFamilyFramework(result.Target) {
+		return "python loaded " + compilePythonCheckedMainFile
+	}
+	if result.NodeVersion != "" {
+		return "node " + result.NodeVersion + " loaded " + compileCheckedMainFile
+	}
+	return "node loaded " + compileCheckedMainFile
 }

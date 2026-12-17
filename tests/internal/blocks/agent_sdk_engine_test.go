@@ -279,3 +279,146 @@ func TestAgentSDKEngineNodeUnitTestsPass(t *testing.T) {
 		t.Fatalf("engine node unit tests failed: %v\n%s", err, out)
 	}
 }
+
+// runAgentEngineCustomScript writes script into the compiled project and runs it with node, returning its last JSON line.
+func runAgentEngineCustomScript(t *testing.T, project string, script string) map[string]any {
+	t.Helper()
+	node := typeScriptNodeCommandForBlocks(t)
+	scriptPath := filepath.Join(project, "engine_custom.ts")
+	if err := os.WriteFile(scriptPath, []byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	credentials := filepath.Join(project, "state", "credentials.json")
+	if err := os.MkdirAll(filepath.Dir(credentials), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(credentials, []byte(`{"schema_version":1,"openrouter_api_key":"sk-test-key"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.CommandContext(t.Context(), node, "engine_custom.ts")
+	cmd.Dir = project
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("engine custom run: %v\n%s", err, out)
+	}
+	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
+	var result map[string]any
+	if err := jsonUnmarshalLast(lines, &result); err != nil {
+		t.Fatalf("output not JSON: %v\n%s", err, out)
+	}
+	return result
+}
+
+// engineAgentWorkflowScript runs the workflow once with optional runtime-error rethrow and prints summary + trace.
+const engineAgentWorkflowScript = `import { join } from "node:path";
+import { runWorkflowOnce } from "./src/forge/run_workflow.ts";
+import { workflow } from "./src/workflow.ts";
+import { EffectGate } from "./src/runtime/effect_gate.ts";
+import { IdempotencyStore, idempotencyStorePath } from "./src/runtime/idempotency_store.ts";
+import { VirtualClock } from "./src/runtime/clock.ts";
+import { runTracePath, readTrace } from "./src/runtime/tracing.ts";
+import { createFixtureLlmClient } from "./src/runtime/llm_client.ts";
+const stateDirectory = join(process.cwd(), "state");
+const runId = "run-20270104T090000-000001";
+const clock = new VirtualClock(new Date("2027-01-04T09:00:00Z"));
+const now = () => clock.now();
+let thrown = "";
+let summary = null;
+try {
+  summary = await runWorkflowOnce(workflow, {
+    runId, mode: "simulate", clock, stateDirectory, projectDirectory: process.cwd(), version: workflow.version,
+    llm: createFixtureLlmClient([]), connectors: { get: async () => { throw new Error("no connector"); } },
+    effectGate: new EffectGate({ mode: "simulate", now, ledgerPath: join(stateDirectory, "ledger.jsonl") }),
+    idempotencyStore: new IdempotencyStore(idempotencyStorePath(stateDirectory), now),
+    seedBase: runId, traceFile: runTracePath(stateDirectory, runId),
+    rethrowRuntimeErrors: true,
+  });
+} catch (error) {
+  thrown = error instanceof Error ? error.name + ": " + error.message : String(error);
+}
+const trace = readTrace(runTracePath(stateDirectory, runId));
+console.log(JSON.stringify({ summary, thrown, trace }));
+`
+
+// Slice 22 M7: a failed agent step throws a typed WorkflowError, so failure routing runs its fallback and a
+// simulation sees a workflow failure instead of an untyped error escaping.
+func TestAgentTaskFailureIsTypedForFailureRoutingAndSimulation(t *testing.T) {
+	const failingSdk = `export async function* query() {
+  yield { type: "system", subtype: "init", session_id: "s1" };
+  yield { type: "result", subtype: "error_during_execution", is_error: true, errors: ["boom"], session_id: "s1" };
+}`
+	spec := agentEngineSpec(1)
+	spec.Nodes = append(spec.Nodes, designmodels.SpecNode{
+		ID: "fallback", Kind: designmodels.NodeKindAction, Block: "log.write", Effects: designmodels.NodeEffectWrite,
+		Settings:       map[string]any{"message": "fallback ran", "level": "error"},
+		IdempotencyKey: "sha256(run_id)",
+	})
+	spec.Nodes[1].OnFail = "route(fallback)"
+	spec.Edges = [][2]string{{"start", "research"}, {"research", "fallback"}}
+	project := agentEngineCompile(t, spec, failingSdk)
+	result := runAgentEngineCustomScript(t, project, engineAgentWorkflowScript)
+	if thrown, _ := result["thrown"].(string); thrown != "" {
+		t.Fatalf("a failed agent step escaped as an untyped error: %s", thrown)
+	}
+	summary, _ := result["summary"].(map[string]any)
+	if summary["status"] != "failed" || summary["failed_node"] != "research" || summary["error_code"] != "llm_failed" {
+		t.Errorf("expected a failed summary with failed_node research and error_code llm_failed, got %v", summary)
+	}
+	trace, _ := result["trace"].([]any)
+	sawFallback := false
+	for _, rawSpan := range trace {
+		span, _ := rawSpan.(map[string]any)
+		if span["node_id"] == "fallback" && span["status"] == "ok" {
+			sawFallback = true
+		}
+	}
+	if !sawFallback {
+		t.Errorf("expected the on_fail route fallback to run, got trace %v", trace)
+	}
+
+	simulationSpec := agentEngineSpec(1)
+	simulationProject := agentEngineCompile(t, simulationSpec, failingSdk)
+	simulationResult := runAgentEngineCustomScript(t, simulationProject, engineAgentWorkflowScript)
+	if simulationThrown, _ := simulationResult["thrown"].(string); simulationThrown != "" {
+		t.Fatalf("a failed agent step escaped in simulation: %s", simulationThrown)
+	}
+	simulationSummary, _ := simulationResult["summary"].(map[string]any)
+	if simulationSummary["status"] != "failed" || simulationSummary["error_code"] != "llm_failed" {
+		t.Errorf("expected simulation summary error_code llm_failed, got %v", simulationSummary)
+	}
+}
+
+// Slice 22 M5: an agent step goes through the node's retry policy, so a timed-out attempt is retried and succeeds.
+func TestAgentTaskRetriesAfterTimeout(t *testing.T) {
+	const retrySdk = `import { appendFileSync } from "node:fs";
+let attempts = 0;
+export async function* query({ options }) {
+  attempts += 1;
+  appendFileSync("sdk-attempts.txt", String(attempts) + "\n");
+  if (attempts === 1) {
+    await new Promise((resolve) => {
+      if (options.abortController.signal.aborted) { resolve(undefined); return; }
+      options.abortController.signal.addEventListener("abort", () => resolve(undefined), { once: true });
+    });
+    throw new Error("aborted by timeout");
+  }
+  yield { type: "system", subtype: "init", session_id: "s1" };
+  yield { type: "result", subtype: "success", is_error: false, session_id: "s1", result: "ok" };
+}`
+	spec := agentEngineSpec(1)
+	spec.Nodes[1].Timeout = "50ms"
+	spec.Nodes[1].Retry = &designmodels.RetryPolicy{On: []string{"timeout"}, Max: 1, Backoff: designmodels.RetryBackoffNone}
+	project := agentEngineCompile(t, spec, retrySdk)
+	result := runAgentEngineScript(t, project)
+	summary, _ := result["summary"].(map[string]any)
+	if summary["status"] != "succeeded" {
+		t.Fatalf("expected the retried agent step to succeed, got %v", result)
+	}
+	rawAttempts, err := os.ReadFile(filepath.Join(project, "sdk-attempts.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.TrimSpace(string(rawAttempts)) != "1\n2" {
+		t.Errorf("expected two SDK attempts, got %q", rawAttempts)
+	}
+}

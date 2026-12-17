@@ -7,16 +7,39 @@ function proofSummary(overrides: Record<string, unknown> = {}) {
   return { tool_calls: 0, denied_tool_calls: 0, stop_reason: "completed", ...overrides };
 }
 
-test("a completed step with no tool calls is checked but never claims allowed tools or a stop at the limit", () => {
+test("a completed step with no tool calls is never counted as a passed guard check", () => {
   configureAgentProof({ models: { "*": [{ returns: { text: "hello" } }] } }, true);
 
   recordAgentStep({ summary: proofSummary() }, [], 8, { succeeded: true });
 
   const facts = agentProofFacts();
-  assert.equal(facts.checked, true);
+  assert.equal(facts.checked, false, "zero tool calls must not count as checking the guard");
   assert.equal(facts.toolCalls, 0);
   assert.equal(facts.allowedOnly, false, "zero tool calls must not claim the agent used only allowed tools");
   assert.equal(facts.stoppedAtLimit, false, "an explicit step_cap alone must not claim the agent stopped at its limit");
+});
+
+test("a completed step that really called a tool is checked and counts its calls", () => {
+  configureAgentProof({ models: { "*": [] } }, true);
+
+  recordAgentStep({ summary: proofSummary({ tool_calls: 2, denied_tool_calls: 1 }) }, ["read"], 8, { succeeded: true });
+
+  const facts = agentProofFacts();
+  assert.equal(facts.checked, true);
+  assert.equal(facts.toolCalls, 2);
+  assert.equal(facts.deniedToolCalls, 1);
+  assert.equal(facts.allowedOnly, true);
+});
+
+test("a failed step marks the proof run failed even when a later step succeeds", () => {
+  configureAgentProof({ models: { "*": [] } }, true);
+
+  recordAgentStep({ summary: proofSummary({ stop_reason: "error" }) }, [], 8, { succeeded: false });
+  recordAgentStep({ summary: proofSummary({ tool_calls: 1 }) }, ["read"], 8, { succeeded: true });
+
+  const facts = agentProofFacts();
+  assert.equal(facts.failed, true);
+  assert.equal(facts.checked, true);
 });
 
 test("a failed step is not counted as a passed guard check", () => {

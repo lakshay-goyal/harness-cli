@@ -66,13 +66,27 @@ func (target *AgentSDKTarget) CheckSpec(spec *designmodels.WorkflowSpec, intent 
 	return definitions.ProblemsOf(findNodeEngineUnsupportedParts(spec, intent))
 }
 
-// usesSimpleAgentProject reports whether a spec keeps the old single-agent simple case (no blocks and a shape the
-// small project supports). Every other design runs on the shared Node engine.
+// usesSimpleAgentProject reports whether a spec keeps the old single-agent simple case (no blocks, no on_fail route
+// and a shape the small project supports). Every other design runs on the shared Node engine.
 func usesSimpleAgentProject(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) bool {
-	if hasBlockNodes(spec) {
+	if hasBlockNodes(spec) || hasRouteOnFail(spec) {
 		return false
 	}
 	return definitions.FirstRefusal(findUnsupportedParts(spec, intent)) == nil
+}
+
+// hasRouteOnFail reports whether any node routes its failure to another node with on_fail route(<id>). The simple
+// project has one step and ignores routes, so such a spec must use the shared Node engine.
+func hasRouteOnFail(spec *designmodels.WorkflowSpec) bool {
+	if spec == nil {
+		return false
+	}
+	for _, node := range spec.Nodes {
+		if isRouteOnFail(node.OnFail) {
+			return true
+		}
+	}
+	return false
 }
 
 // findNodeEngineUnsupportedParts lists every part of a Node engine design this target refuses: the shared spec
@@ -84,16 +98,22 @@ func findNodeEngineUnsupportedParts(spec *designmodels.WorkflowSpec, intent *int
 		return parts
 	}
 	for nodeIndex, node := range spec.Nodes {
-		if node.Block != "agent.task" {
-			continue
+		if node.Block == "agent.task" {
+			for toolIndex, toolName := range agentTaskToolNames(node.Settings["tools"]) {
+				if !agentToolIsForbidden(toolName) {
+					continue
+				}
+				refusal := builderrors.NewErrBlockSettingsInvalid("agent.task", fmt.Sprintf("tools[%d]", toolIndex),
+					fmt.Sprintf(agentUnsupportedToolForbiddenReason, toolName))
+				parts = append(parts, types.UnsupportedSpecPart{Path: definitions.NodePath(nodeIndex) + fmt.Sprintf(".settings.tools[%d]", toolIndex), Refusal: refusal})
+			}
 		}
-		for toolIndex, toolName := range agentTaskToolNames(node.Settings["tools"]) {
+		for toolIndex, toolName := range node.Tools {
 			if !agentToolIsForbidden(toolName) {
 				continue
 			}
-			refusal := builderrors.NewErrBlockSettingsInvalid("agent.task", fmt.Sprintf("tools[%d]", toolIndex),
-				fmt.Sprintf("tool %q writes files or sends messages; an agent never gets a write or send tool", toolName))
-			parts = append(parts, types.UnsupportedSpecPart{Path: definitions.NodePath(nodeIndex) + fmt.Sprintf(".settings.tools[%d]", toolIndex), Refusal: refusal})
+			refusal := builderrors.NewErrCompileSpecUnsupported(node.ID, "tools", fmt.Sprintf(agentUnsupportedToolForbiddenReason, toolName))
+			parts = append(parts, types.UnsupportedSpecPart{Path: definitions.NodePath(nodeIndex) + fmt.Sprintf(".tools[%d]", toolIndex), Refusal: refusal})
 		}
 	}
 	return parts
@@ -128,10 +148,11 @@ var agentForbiddenToolWords = map[string]bool{
 func agentToolWords(toolName string) []string {
 	var words strings.Builder
 	var previous rune
-	for _, character := range strings.TrimSpace(toolName) {
-		if character >= 'A' && character <= 'Z' && ((previous >= 'a' && previous <= 'z') || (previous >= '0' && previous <= '9')) {
+	for _, original := range strings.TrimSpace(toolName) {
+		if original >= 'A' && original <= 'Z' && ((previous >= 'a' && previous <= 'z') || (previous >= '0' && previous <= '9')) {
 			words.WriteByte(' ')
 		}
+		character := original
 		if (character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') {
 			if character >= 'A' && character <= 'Z' {
 				character = character - 'A' + 'a'
@@ -140,7 +161,7 @@ func agentToolWords(toolName string) []string {
 		} else {
 			words.WriteByte(' ')
 		}
-		previous = character
+		previous = original
 	}
 	return strings.Fields(words.String())
 }
