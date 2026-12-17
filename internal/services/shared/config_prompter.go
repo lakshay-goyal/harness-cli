@@ -23,6 +23,12 @@ func NewConfigPrompter(inner types.Prompter, config types.ProjectConfigService, 
 	return ConfigPrompter{inner: inner, config: config, logger: logger}
 }
 
+// AsksPerson says what the wrapped prompter says; one that does not say it has no person.
+func (prompter ConfigPrompter) AsksPerson() bool {
+	personPrompter, saysWhoAnswers := prompter.inner.(types.PersonPrompter)
+	return saysWhoAnswers && personPrompter.AsksPerson()
+}
+
 // Ask records the question and answer in the config's decisions and returns the answer unchanged.
 func (prompter ConfigPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	answer, err := prompter.inner.Ask(question)

@@ -76,6 +76,32 @@ type IntakeService interface {
 	SignIntent(ctx context.Context, request requests.SignIntentRequest) (*intakemodels.IntentContract, error)
 }
 
+// FrameworkNoticeSource says whether config.json agrees with the signed framework, for `forge status` and project_status.
+type FrameworkNoticeSource interface {
+	// FrameworkNotice returns one line when config.json names another framework than the signed contract, or cannot be
+	// read; it returns "" when they agree, when config.json names none, or when nothing is signed.
+	FrameworkNotice() string
+}
+
+// FrameworkChangeService notices when the user edited the framework in .forge/config.json after signing.
+type FrameworkChangeService interface {
+	FrameworkNoticeSource
+	// CheckFrameworkBeforeStage compares config.json with the signed contract. When they differ it asks the prompter
+	// whether to sign again; a nil prompter means no person, and then it stops with ErrFrameworkMismatch.
+	CheckFrameworkBeforeStage(ctx context.Context, prompter Prompter) error
+	// CheckFrameworkBeforeRun compares only the frameworks of a deployed workflow: config.json, the signed contract and
+	// the one saved in deployment.json ("" = typescript). Nobody is asked: a difference stops the run.
+	CheckFrameworkBeforeRun(deployedFramework string) error
+	// CheckSpecTarget refuses a spec.yaml whose target is not the target of the signed contract. A missing or broken
+	// spec is not its business: the stage that needs the spec says so.
+	CheckSpecTarget() error
+	// FrameworkToSign returns the framework that signing this draft fixes, and whether config.json names it (it comes
+	// from the person's login) or only the contract's own answer does.
+	FrameworkToSign(intent *intakemodels.IntentContract) (framework string, isFromLogin bool, err error)
+	// AnnounceFramework shows which framework the stage that just started works for.
+	AnnounceFramework()
+}
+
 // IntakeDependencies groups the services and ports the intake uses (all required, none nil).
 type IntakeDependencies struct {
 	PhaseService     PhaseService         // S03
@@ -89,6 +115,7 @@ type IntakeDependencies struct {
 	EventSink        EventSink            // S07 (EventLogService in production)
 	SavedAnswers     SavedAnswerService   // .forge/answers.json: answers reused by later interviews
 	Config           ProjectConfigService // .forge/config.json: login choices and answers checked before asking
+	SpecRepository   SpecRepository       // S05: only the FrameworkChangeService reads spec.yaml; nil skips that check
 }
 
 // IntakeSettings are plain values from wiring.

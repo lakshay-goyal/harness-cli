@@ -26,7 +26,7 @@ const (
 // The copy lists of spec S63 §4.3. Paths are relative to the live Forge folder or the live project folder.
 var (
 	updateRequiredForgeFiles     = []string{"state.json", "intent.yaml", "spec.yaml"}
-	updateOptionalForgeFiles     = []string{"traceability.json", "research/claims.jsonl", "research/reference.json", "research/gaps.json", "acceptance/labels.jsonl"}
+	updateOptionalForgeFiles     = []string{"config.json", "traceability.json", "research/claims.jsonl", "research/reference.json", "research/gaps.json", "acceptance/labels.jsonl"}
 	updateForgeDirectories       = []string{"profiles", "judge", "regressions"}
 	updateOptionalProjectFiles   = []string{"package.json", "tsconfig.json", "forge.lock"}
 	updateProjectDirectories     = []string{"src", "src/forge", "src/runtime", "src/runtime/sim", "prompts", "tests/nodes", "tests/edges", "tests/evals", "tests/fixtures", "rubrics"}

@@ -38,7 +38,7 @@ and every tool call (with the progress of the phase's own agents underneath), an
 | `forge` | Opens the session (on a terminal). Without a terminal it prints the help. |
 | `forge -p "<prompt>"` | Runs one turn without the screen and prints plain lines (for scripts). Questions are read from stdin. |
 | `forge --model <id>` | Picks the model for this run (an OpenRouter id such as `deepseek/deepseek-v4.1-flash`, or a Forge id such as `claude-opus-5-5`). Otherwise `FORGE_AGENT_MODEL`, else the model `forge login` saved, else `deepseek/deepseek-v4.1-flash` (D1695). |
-| `forge login` | Asks for the OpenRouter API key, then the model (Enter keeps the default), then the framework workflows are built with (`typescript`, `python`, `n8n`, `crewai`, `langgraph` or `agent-sdk`; Enter keeps `typescript`), and saves all three in `.forge/credentials.json` (ADR 0008, D1695, D1696). Every phase agent uses that model too. The framework becomes the default answer of intake's framework question; intake still asks it per project. `/login` inside the session asks the same three things, the key in a masked box and the framework box filled with the saved one. |
+| `forge login` | Asks for the OpenRouter API key, then the model (Enter keeps the default), then the framework workflows are built with (`typescript`, `python`, `n8n`, `crewai`, `langgraph` or `agent-sdk`; Enter keeps `typescript`). The key is saved in `.forge/credentials.json`, the model and the framework in `.forge/config.json` (ADR 0008, D1695, D1696, feature 011). Every phase agent uses that model too. The framework is fixed after the first login (feature 012): a later login does not ask it again. `/login` inside the session works the same way, with the key in a masked box. |
 
 The phase and scripting commands (`forge intake`, `forge research`, … `forge new`, `forge resume`) are not part of
 the user-facing CLI (D1697). Only harness-started processes register them, through `FORGE_INTERNAL_COMMANDS=1`
@@ -49,7 +49,7 @@ error (exit 2). The agent calls the phase services through its tools instead.
 
 | Tool | Calls | Was |
 |---|---|---|
-| `project_status` | `ProjectService.Status` | `forge status` |
+| `project_status` | `ProjectService.Status`, and the last run when it was stopped before it started | `forge status` |
 | `start_project` | init when missing, then `IntakeService.RunIntake` | `forge init`, `forge intake "<goal>"` |
 | `show_intent`, `sign_intent` | `IntentService` | `forge intent`, `forge intent sign` |
 | `run_research`, `decide_gaps` | facets, quote verifier, `GapService` | `forge research`, `forge gaps` |

@@ -159,6 +159,8 @@ func (fixture *pipelineTestFixture) dependencies() types.PipelineDependencies {
 		Logger:               slog.New(slog.NewTextHandler(fixture.logOutput, nil)),
 		Clock:                testutil.FixedClock(),
 		RandomSource:         fixture.randomSource,
+		// A fake that agrees; pipeline_framework_test.go swaps in one that does not.
+		FrameworkChangeService: &testutil.FakeFrameworkChangeService{SignFramework: "typescript"},
 	}
 }
 
@@ -691,6 +693,14 @@ type pipelineScriptedPrompter struct {
 	signUsedDefault bool
 	signError       error
 	questions       []sharedmodels.Question
+}
+
+// AsksPerson says the scripted answers stand for a person at the terminal.
+func (prompter *pipelineScriptedPrompter) AsksPerson() bool { return true }
+
+// pipelineAnswersFilePrompter hides who answers, like an answers file: its yes is no person's yes.
+type pipelineAnswersFilePrompter struct {
+	types.Prompter
 }
 
 // Ask records the question and returns the scripted sign answer.
