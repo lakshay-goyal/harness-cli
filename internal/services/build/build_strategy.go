@@ -33,9 +33,9 @@ func FrameworkFamily(framework string) string {
 func defaultBuildStrategies(service *buildService) []types.BuildStrategy {
 	return []types.BuildStrategy{
 		&typeScriptBuildStrategy{service: service},
-		&pythonBuildStrategy{service: service},
+		&pythonBuildStrategy{service: service, framework: intakemodels.FrameworkPython},
 		&legacyFrameworkBuildStrategy{service: service, framework: intakemodels.FrameworkN8n},
-		&legacyFrameworkBuildStrategy{service: service, framework: intakemodels.FrameworkCrewAI},
+		&pythonBuildStrategy{service: service, framework: intakemodels.FrameworkCrewAI},
 		&legacyFrameworkBuildStrategy{service: service, framework: intakemodels.FrameworkLangGraph},
 		&legacyFrameworkBuildStrategy{service: service, framework: intakemodels.FrameworkAgentSDK},
 	}
@@ -62,7 +62,7 @@ func (strategy *typeScriptBuildStrategy) Build(ctx context.Context, run *types.B
 }
 
 // legacyFrameworkBuildStrategy keeps today's TypeScript-first path for frameworks whose direct build is a later
-// slice (S01-087): CrewAI, LangGraph, n8n and Agent SDK. Its result is labelled "converted, not tested".
+// slice (S01-087): LangGraph, n8n and Agent SDK. Its result is labelled "converted, not tested".
 type legacyFrameworkBuildStrategy struct {
 	service   *buildService
 	framework string

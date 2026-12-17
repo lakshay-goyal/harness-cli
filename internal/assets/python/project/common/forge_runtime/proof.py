@@ -197,6 +197,7 @@ def run_proof(project_directory, orchestrator, case_path):
         reason = f"not done: {display} is not installed"
         line = {
             "schema_version": 1, "case_id": case.get("id", ""), "framework": framework, "framework_steps": 0,
+            "agents": [], "tokens": 0,
             "status": "not_done", "error_code": "framework_not_installed", "reason": reason,
             "nodes_run": 0, "nodes_skipped": 0, "sends": [], "failure_logs": 0, "runs": [],
         }
@@ -224,6 +225,7 @@ def run_proof(project_directory, orchestrator, case_path):
     if not isinstance(refusal, dict) and answers.get("refuse_sends") is True:
         refusal = {"code": "send_failed", "message": "the email was refused"}
     failure_logs = 0
+    framework_metrics = {"framework_steps": 0, "agents": [], "tokens": 0}
     try:
         for spec in _run_specs(case):
             moment = _parse_now(spec.get("now") or case.get("now"))
@@ -248,6 +250,7 @@ def run_proof(project_directory, orchestrator, case_path):
                     sample_stubs=case.get("sample_stubs") is True,
                     stub_nodes=stub_nodes if isinstance(stub_nodes, list) else None,
                     stub_outputs=case.get("stub_outputs") if isinstance(case.get("stub_outputs"), dict) else {},
+                    framework_metrics=framework_metrics,
                 )
             except Exception as error:  # noqa: BLE001 - a failed product run is reported as an outcome
                 summary = {"status": "failed", "nodes_run": 0, "nodes_skipped": 0, "error_code": "uncaught_error", "message": str(error)}
@@ -268,7 +271,9 @@ def run_proof(project_directory, orchestrator, case_path):
     last = runs[-1] if runs else {"status": "failed", "nodes_run": 0, "nodes_skipped": 0}
     status = "succeeded" if runs and all(run.get("status") == "succeeded" for run in runs) else "failed"
     line = {
-        "schema_version": 1, "case_id": case.get("id", ""), "framework": framework, "framework_steps": 0,
+        "schema_version": 1, "case_id": case.get("id", ""), "framework": framework,
+        "framework_steps": framework_metrics.get("framework_steps", 0),
+        "agents": framework_metrics.get("agents", []), "tokens": framework_metrics.get("tokens", 0),
         "status": status, "nodes_run": last.get("nodes_run", 0), "nodes_skipped": last.get("nodes_skipped", 0),
         "sends": sends, "failure_logs": failure_logs, "runs": runs,
         "outputs": last.get("outputs", {}),

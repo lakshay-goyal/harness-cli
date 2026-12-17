@@ -48,7 +48,7 @@ func TestSimulatePythonUsesTheProductProgramAndReportsTheTestedFolder(t *testing
 // T5: an unfinished framework keeps today's TypeScript test product but says converted, not tested.
 func TestSimulateUnfinishedFrameworkReportsConvertedNotTested(t *testing.T) {
 	fixture := newSimulationServiceFixture(t)
-	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "crewai", Hosting: sharedmodels.HostingThisComputer}
+	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "langgraph", Hosting: sharedmodels.HostingThisComputer}
 
 	_, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
 

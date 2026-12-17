@@ -225,8 +225,8 @@ func (service *compileService) CheckSpecForFramework(framework string, spec *des
 	}
 	// 2. The build checks the spec rules before any target runs.
 	problems := appendNewProblems(service.findSpecRuleProblems(spec), frameworkTarget.CheckSpec(spec, intent))
-	if frameworkTarget.Name() == buildmodels.CompileTargetTypeScript || frameworkTarget.Name() == intakemodels.FrameworkPython {
-		// TypeScript and plain Python are built directly, without a TypeScript intermediate.
+	if isBuiltDirectly(frameworkTarget.Name()) {
+		// TypeScript, plain Python and CrewAI are built directly, without a TypeScript intermediate.
 		return problems, nil
 	}
 	// 3. Until slices 19 to 22 make the other frameworks direct, they keep today's TypeScript-first path, so a
@@ -236,6 +236,12 @@ func (service *compileService) CheckSpecForFramework(framework string, spec *des
 		return nil, err
 	}
 	return appendNewProblems(problems, typeScriptTarget.CheckSpec(spec, intent)), nil
+}
+
+// isBuiltDirectly reports whether a framework's build strategy no longer uses the TypeScript intermediate.
+func isBuiltDirectly(framework string) bool {
+	return framework == buildmodels.CompileTargetTypeScript || framework == intakemodels.FrameworkPython ||
+		framework == intakemodels.FrameworkCrewAI
 }
 
 // appendNewProblems adds the problems whose path is not in the list yet, so one wrong part is reported once. A warning

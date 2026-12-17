@@ -96,12 +96,14 @@ def _is_caught(result, error):
 def _run_one_node(workflow, orchestrator, project_directory, node_id, outcome):
     definition = workflow.nodes[node_id]
     kind = definition.get("kind")
+    is_block = bool(definition.get("block"))
     body = None
-    if kind in BODY_KINDS:
+    if kind in BODY_KINDS or is_block:
         module = _import_body_module(project_directory, node_id)
-        function = getattr(module, body_function_name(kind), None)
+        function_name = "body" if is_block else body_function_name(kind)
+        function = getattr(module, function_name, None)
         if not callable(function):
-            outcome.failures.append(f"node {node_id}: no {body_function_name(kind)} function")
+            outcome.failures.append(f"node {node_id}: no {function_name} function")
             return
         body = function
     for path in _fixture_files(project_directory, node_id, "cases"):
