@@ -618,7 +618,7 @@ func pipelineStepData(phase sharedmodels.ProjectPhase, status pipelinemodels.Pip
 		TotalCostUSD:           costAfter.knownUSD,
 		PhaseUnknownCostTokens: max(0, costAfter.unknownTokens-costBefore.unknownTokens),
 		TotalUnknownCostTokens: costAfter.unknownTokens,
-		PhaseHasUnknownCost:    costAfter.unknownRuns > costBefore.unknownRuns || (costAfter.quality.HasUnknownCost && !costBefore.quality.HasUnknownCost),
+		PhaseHasUnknownCost:    costAfter.unknownRuns > costBefore.unknownRuns,
 		CostQuality:            costAfter.quality,
 	}
 }

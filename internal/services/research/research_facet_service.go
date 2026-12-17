@@ -842,6 +842,7 @@ func researchClaimNumber(identifier string) (int, bool) {
 func (service *researchFacetService) logFacetResults(progress *researchmodels.FacetProgress) {
 	totalClaims := 0
 	totalCostUSD := 0.0
+	totalQuality := sharedmodels.CostQuality{}
 	for _, record := range progress.Facets {
 		service.logger.Info("research facet",
 			"facet", record.Facet, "run_id", record.RunID, "status", record.Status,
@@ -849,8 +850,10 @@ func (service *researchFacetService) logFacetResults(progress *researchmodels.Fa
 			"has_unknown_cost", record.HasUnknownCost, "cost_is_estimate", record.CostIsEstimate)
 		totalClaims += record.ClaimCount
 		totalCostUSD += record.CostUSD
+		totalQuality = shared.MergeCostQuality(totalQuality, record.CostQuality)
 	}
-	service.logger.Info("research facets finished", "facet_count", len(progress.Facets), "claims", totalClaims, "cost_usd", totalCostUSD)
+	service.logger.Info("research facets finished", "facet_count", len(progress.Facets), "claims", totalClaims, "cost_usd", totalCostUSD,
+		"has_unknown_cost", totalQuality.HasUnknownCost, "cost_is_estimate", totalQuality.CostIsEstimate)
 }
 
 // anyFacetHasStatus reports whether at least one facet has the status.
