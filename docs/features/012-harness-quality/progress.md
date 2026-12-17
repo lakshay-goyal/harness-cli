@@ -22,3 +22,4 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 1 · third round: search fees and V03 to V08 committed (fd9079b, 427162a), review started; exact helper cost moved to slice 1b (D69). live spend: about 0.0677 USD
 - 2026-12-17 · coordinator · slice 6 · 61fa1c26 implemented (its agent reports make verify exit 0), slice 4 merged in, validation started
 - 2026-12-17 · coordinator · slice 3 · re-check of c7f95ceb: R01 and R02 closed, new major N01 (names masked), being fixed; running gate stopped because the code changes
+- 2026-12-17 · coordinator · slice 1 · 427162a reviewed: 1 blocker (a damaged hash in package-lock.json), 3 majors, 10 minors, being fixed
