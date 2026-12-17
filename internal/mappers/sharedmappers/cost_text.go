@@ -76,6 +76,23 @@ func CodexUsageText(calls int, tokens int) string {
 	return fmt.Sprintf("Codex: %d %s, %s tokens, no price", calls, callWord, withThousandsSeparators(tokens))
 }
 
+// CostWithCodexText writes a cost and the Codex calls next to it. Codex has no price, so the calls alone are never
+// "$0.00":
+//
+//	"$0.42"
+//	"$0.42 + Codex: 14 calls, 230,000 tokens, no price"
+//	"Codex: 14 calls, 230,000 tokens, no price"
+func CostWithCodexText(parts CostParts, codexCalls int, codexTokens int) string {
+	if codexCalls <= 0 {
+		return CostText(parts)
+	}
+	hasOtherCost := parts.KnownUSD > 0 || parts.HasUnknown || parts.UnknownTokens > 0
+	if !hasOtherCost {
+		return CodexUsageText(codexCalls, codexTokens)
+	}
+	return CostText(parts) + " + " + CodexUsageText(codexCalls, codexTokens)
+}
+
 // withThousandsSeparators writes 230000 as "230,000".
 func withThousandsSeparators(number int) string {
 	digits := strconv.Itoa(number)
