@@ -6,7 +6,7 @@ with the node's policy; writes go through the idempotency store and the effect g
 
 import os
 
-from .approval_payload import asked_payload_of, require_approval_covers, require_approved_inputs
+from .approval_payload import approval_ask_output, asked_payload_of, require_approval_covers, require_approved_inputs
 from .approvals import approval_file_path, check_approval, request_approval
 from .connectors import call_mapped
 from .errors import WorkflowError
@@ -176,20 +176,23 @@ def run_wait_node(definition, context, inputs):
 
 def run_human_node(definition, context, inputs):
     """Asks for approval once, stops the run while it is pending, and passes the inputs on once approved."""
-    asked = asked_payload_of(definition, inputs, context)
+    decide_approval = getattr(context, "decide_approval", None)
+    path = None
+    entry = None
+    if decide_approval is None:
+        path = approval_file_path(context.state_directory, context.run_id)
+        entry = check_approval(path, definition["id"], context.clock)
+    asked = asked_payload_of(definition, inputs, context, entry)
     not_known_yet = asked["not_known_yet"]
     human = definition.get("human") or {"channel": "", "timeout_ms": 0}
     summary = human.get("message") or f"approve what node {definition['id']} passes on"
     if not_known_yet:
         summary = f"{summary}; not known yet: {', '.join(not_known_yet)}"
-    decide_approval = getattr(context, "decide_approval", None)
     if decide_approval is not None:
         decision = decide_approval({"node_id": definition["id"], "summary": summary})
         if decision != "approved":
             raise WorkflowError("approval_rejected", definition["id"], f"node {definition['id']} was not approved ({decision})")
         return inputs
-    path = approval_file_path(context.state_directory, context.run_id)
-    entry = check_approval(path, definition["id"], context.clock)
     if entry is None:
         request_approval(
             path, context.run_id, definition["id"], human["channel"], summary, asked["payload"],
@@ -229,8 +232,7 @@ def _run_block_node(definition, context, inputs, body):
     if block == "approval.ask":
         run_human_node(definition, context, inputs)
         entry = check_approval(approval_file_path(context.state_directory, context.run_id), definition["id"], context.clock)
-        decided_by = (entry or {}).get("decided_by") or "person"
-        return {"approved": True, "decided_by": decided_by}
+        return approval_ask_output(entry)
     if body is None:
         raise WorkflowError("not_built", definition["id"], f"node {definition['id']} has no block body")
     return body(inputs, context)

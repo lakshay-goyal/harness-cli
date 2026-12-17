@@ -348,7 +348,7 @@ func judgeLangGraphProof(spec *designmodels.WorkflowSpec, scenario ProofScenario
 	if detail := langGraphBranchMismatch(spec, outcome); detail != "" {
 		return false, detail
 	}
-	if specHasApprovalStep(spec) && !outcome.ResumedAfterApproval {
+	if langGraphApprovalVisited(spec, outcome) && !outcome.ResumedAfterApproval {
 		return false, "the run did not continue after approval"
 	}
 	return true, ""
@@ -423,14 +423,69 @@ func langGraphBranchMismatch(spec *designmodels.WorkflowSpec, outcome ProofOutco
 	return ""
 }
 
-// specHasApprovalStep reports whether a design asks a person to approve.
-func specHasApprovalStep(spec *designmodels.WorkflowSpec) bool {
+// langGraphApprovalVisited reports whether the run reached an approval step along the branches it took.
+func langGraphApprovalVisited(spec *designmodels.WorkflowSpec, outcome ProofOutcome) bool {
+	approvals := map[string]bool{}
+	branches := map[string]bool{}
+	nodes := map[string]designmodels.SpecNode{}
 	for _, node := range spec.Nodes {
 		if node.Kind == designmodels.NodeKindHuman || node.Block == "approval.ask" {
+			approvals[node.ID] = true
+		}
+		if node.Kind == designmodels.NodeKindBranch || node.Block == "flow.condition" {
+			branches[node.ID] = true
+		}
+		nodes[node.ID] = node
+	}
+	if len(approvals) == 0 {
+		return false
+	}
+	successors := map[string][]string{}
+	incoming := map[string]bool{}
+	for _, edge := range spec.Edges {
+		successors[edge[0]] = append(successors[edge[0]], edge[1])
+		incoming[edge[1]] = true
+	}
+	waiting := []string{}
+	for _, node := range spec.Nodes {
+		if !incoming[node.ID] {
+			waiting = append(waiting, node.ID)
+		}
+	}
+	if len(waiting) == 0 && len(spec.Nodes) > 0 {
+		waiting = append(waiting, spec.Nodes[0].ID)
+	}
+	visited := map[string]bool{}
+	for len(waiting) > 0 {
+		nodeID := waiting[0]
+		waiting = waiting[1:]
+		if visited[nodeID] {
+			continue
+		}
+		visited[nodeID] = true
+		if approvals[nodeID] {
 			return true
+		}
+		if branches[nodeID] {
+			waiting = append(waiting, outcome.Branches[nodeID]...)
+			continue
+		}
+		failureTarget := routeTargetOf(nodes[nodeID].OnFail)
+		for _, target := range successors[nodeID] {
+			if target != failureTarget {
+				waiting = append(waiting, target)
+			}
 		}
 	}
 	return false
+}
+
+// routeTargetOf returns the node named by on_fail "route(<id>)", or "" when there is none.
+func routeTargetOf(onFail string) string {
+	if !strings.HasPrefix(onFail, "route(") || !strings.HasSuffix(onFail, ")") {
+		return ""
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(onFail, "route("), ")")
 }
 
 // proofNotDoneText makes sure a not-done detail starts with the fixed wording, once.

@@ -11,7 +11,7 @@
 - The graph is generated from `spec.yaml`; do not add nodes or edges that the design does not name.
 - An approval saves the graph/workflow state in a checkpoint, ends the graph, and continues later from that state.
 - Model calls run through the shared OpenRouter client, not a framework-specific chat model (used tokens stay unknown).
-- Each frame node is one workflow step; never put several spec steps into one graph node.
+- Each graph node is one workflow step; never put several spec steps into one graph node.
 
 ## Step mapping
 - `flow.condition`: a graph node whose output chooses conditional edges to `true_node` or `false_node`.
