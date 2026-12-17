@@ -11,7 +11,7 @@ schemas:
     properties:
       fired_at: { type: string, format: date-time }
       run_id: { type: string }
-      run_date: { type: string }
+      run_date: { type: string, format: date }
       window_start: { type: string }
       window_end: { type: string }
   Draft:
@@ -36,6 +36,7 @@ nodes:
     kind: check
     in: { rows: read_news.out }
     rules: [new_only, no_duplicates]
+    covers: [SC1, SC2, SC3]
     verify:
       fixtures: [good_example]
       mutants: [empty_list]
@@ -72,10 +73,12 @@ nodes:
     idempotency_key: sha256(read_news.out.subject)
     replay: safe
     retry: { "on": ["429"], max: 1, backoff: exponential }
+    data_egress: [sheets.googleapis.com]
 edges:
   - [trigger, read_news]
   - [read_news, filter_news]
   - [filter_news, approve]
   - [approve, send_email]
   - [send_email, record]
+  - [record, log_failure]
 on_error: { notify: intent.failure_policy }

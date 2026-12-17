@@ -25,6 +25,7 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/adoptmodels"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
@@ -1460,6 +1461,34 @@ func TestAdoptGivesTheContractAndTheSpecTheSameTarget(t *testing.T) {
 			}
 		})
 	}
+}
+
+// T1 (S05-030): signing fills a missing human gate policy from the adopted L0 level.
+func TestAdoptFillsMissingHumanGatePolicyFromSignedLevel(t *testing.T) {
+	harness := newAdoptTestHarness(t)
+	nodes := []map[string]any{
+		adoptTestNode("Every hour", "n8n-nodes-base.scheduleTrigger", map[string]any{"rule": map[string]any{"interval": []any{map[string]any{"field": "hours", "hoursInterval": 1}}}}),
+		adoptTestNode("Wait for approval", "n8n-nodes-base.wait", map[string]any{"resume": "webhook"}),
+	}
+	connections := map[string]any{"Every hour": adoptTestMain("Wait for approval")}
+	harness.putSource(t, "flows/approval.n8n.json", adoptTestExport(t, nodes, connections))
+
+	if _, err := harness.adopt(t, types.AdoptRequest{SourcePath: "flows/approval.n8n.json"}); err != nil {
+		t.Fatalf("expected adoption to succeed, got %v", err)
+	}
+	spec, err := designrepositories.NewSpecRepository(harness.forgeStore).FindSpec("spec.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, node := range spec.Nodes {
+		if node.Kind == designmodels.NodeKindHuman && node.Human != nil {
+			if node.Human.Policy != designmodels.HumanGatePolicyEveryRun {
+				t.Errorf("expected adopted human gate policy every_run, got %q", node.Human.Policy)
+			}
+			return
+		}
+	}
+	t.Fatalf("expected an adopted human gate in %+v", spec.Nodes)
 }
 
 func (phase *adoptFakePhaseService) SetDifficulty(sharedmodels.ComplexityScore) error { return nil }

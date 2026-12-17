@@ -28,6 +28,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
@@ -111,6 +112,7 @@ type DesignServiceImpl struct {
 	eventSink              types.EventSink
 	specLintService        types.SpecLintService
 	lintRules              []types.Rule
+	specBuildChecker       types.SpecBuildChecker
 	specReviewService      types.SpecReviewService
 	costService            types.CostService
 	designScoringService   types.DesignScoringService
@@ -166,6 +168,7 @@ func NewDesignService(dependencies types.DesignServiceDependencies) types.Design
 		eventSink:              dependencies.EventSink,
 		specLintService:        dependencies.SpecLintService,
 		lintRules:              dependencies.LintRules,
+		specBuildChecker:       dependencies.SpecBuildChecker,
 		specReviewService:      dependencies.SpecReviewService,
 		costService:            dependencies.CostService,
 		designScoringService:   dependencies.DesignScoringService,
@@ -911,33 +914,40 @@ func (service *DesignServiceImpl) saveAndLintProposal(run designRun, letter stri
 // that passes the proposal checks is saved and linted again; otherwise the first proposal and its lint stay.
 func (service *DesignServiceImpl) repairLintErrors(ctx context.Context, run designRun, letter string, linted lintedProposal) (lintedProposal, error) {
 	current := linted
+	roundProblems := lintErrorProblems(current.lint)
+	extraCostUSD := 0.0
+	extraUnknownTokens := 0
+	extraCostQuality := sharedmodels.CostQuality{}
 	for round := 1; round <= 2; round++ {
-		lintProblems := lintErrorProblems(current.lint)
-		if current.lint.Passed || len(lintProblems) == 0 {
+		if current.lint.Passed || len(roundProblems) == 0 {
 			return current, nil
 		}
-		repairPrompt, err := buildLintRepairPrompt(letter, lintProblems, run.framework)
+		repairPrompt, err := buildLintRepairPrompt(letter, roundProblems, run.framework)
 		if err != nil {
 			return lintedProposal{}, err
 		}
 		lintRepairCard := service.designTaskCard(run, "plan_design: repair the lint errors of variant "+letter)
 		request := service.buildAgentRequest(run, run.runIdentifier+"-"+letter+"-lint-repair", shared.PrependTaskCard(lintRepairCard, repairPrompt), current.accepted.sessionIdentifier, assets.SpecPatchSchemaJSON)
-		eventadapters.EmitRepair(service.eventSink, request.RunID, repairCause(letter, lintProblems), current.accepted.attempts)
+		eventadapters.EmitRepair(service.eventSink, request.RunID, repairCause(letter, roundProblems), current.accepted.attempts+round-1)
 		result, err := shared.RunModelCall(ctx, service.coreAdapter, request, types.ModelRoleDesignRepair,
 			shared.ThinkingTaskPlanDesign, service.eventSink, service.clock, service.phaseService, service.logger)
 		if err != nil {
 			return lintedProposal{}, err
 		}
+		extraCostUSD += result.Usage.CostUSD
+		extraUnknownTokens += shared.UnknownCostTokensOf(result.Usage)
+		extraCostQuality = shared.MergeCostQuality(extraCostQuality, shared.CostQualityOf(result.Usage))
 		if isPatchStructuredOutput(result.StructuredOutputJSON) {
 			patchedSpec, problems := service.checkPatchResponse(run, current.accepted.proposal.Spec, result.StructuredOutputJSON)
 			if len(problems) > 0 {
 				service.logger.Warn("design patch repair rejected", "run_id", run.runIdentifier, "letter", letter, "problems", len(problems))
-				return current, nil
+				roundProblems = problems
+				continue
 			}
 			repaired := acceptedProposal{proposal: current.accepted.proposal, sessionIdentifier: sessionToResume(result, request),
-				attempts: current.accepted.attempts + 1, costUSD: current.accepted.costUSD + result.Usage.CostUSD,
-				unknownCostTokens: current.accepted.unknownCostTokens + shared.UnknownCostTokensOf(result.Usage),
-				costQuality:       shared.MergeCostQuality(current.accepted.costQuality, shared.CostQualityOf(result.Usage)), schemaNote: current.accepted.schemaNote}
+				attempts: current.accepted.attempts + 1, costUSD: current.accepted.costUSD + extraCostUSD,
+				unknownCostTokens: current.accepted.unknownCostTokens + extraUnknownTokens,
+				costQuality:       shared.MergeCostQuality(current.accepted.costQuality, extraCostQuality), schemaNote: current.accepted.schemaNote}
 			repaired.proposal.Spec = patchedSpec
 			saved, err := service.saveAndLintProposal(run, letter, repaired)
 			if err != nil {
@@ -947,6 +957,10 @@ func (service *DesignServiceImpl) repairLintErrors(ctx context.Context, run desi
 				return saved, nil
 			}
 			current = saved
+			roundProblems = lintErrorProblems(saved.lint)
+			extraCostUSD = 0
+			extraUnknownTokens = 0
+			extraCostQuality = sharedmodels.CostQuality{}
 			continue
 		}
 		style := variantStyleForLetter(letter)
@@ -956,9 +970,9 @@ func (service *DesignServiceImpl) repairLintErrors(ctx context.Context, run desi
 			return current, nil
 		}
 		repaired := acceptedProposal{proposal: proposal, sessionIdentifier: sessionToResume(result, request),
-			attempts: current.accepted.attempts + 1, costUSD: current.accepted.costUSD + result.Usage.CostUSD,
-			unknownCostTokens: current.accepted.unknownCostTokens + shared.UnknownCostTokensOf(result.Usage),
-			costQuality:       shared.MergeCostQuality(current.accepted.costQuality, shared.CostQualityOf(result.Usage)), schemaNote: schemaNote}
+			attempts: current.accepted.attempts + 1, costUSD: current.accepted.costUSD + extraCostUSD,
+			unknownCostTokens: current.accepted.unknownCostTokens + extraUnknownTokens,
+			costQuality:       shared.MergeCostQuality(current.accepted.costQuality, extraCostQuality), schemaNote: schemaNote}
 		return service.saveAndLintProposal(run, letter, repaired)
 	}
 	return current, nil
@@ -992,8 +1006,24 @@ func (service *DesignServiceImpl) checkPatchResponse(run designRun, original *de
 	applyDefaultApprovalPolicy(normalized, run.inputs.Intent)
 	problems := proposalSpecProblemTexts(service.specService.CheckSpec(normalized))
 	input := types.LintInput{Spec: normalized, Intent: run.inputs.Intent, Claims: run.inputs.Claims, Now: service.clock(),
-		CostKnown: true, ProjectedMonthlyCostUSD: 0, TestIndex: map[string][]string{}}
-	for _, rule := range service.lintRules {
+		CostKnown: false, TestIndex: map[string][]string{}}
+	patchRules := append([]types.Rule{}, service.lintRules...)
+	hasCostRule, hasBuildRule := false, false
+	for _, rule := range patchRules {
+		if rule.ID() == "L0-08" {
+			hasCostRule = true
+		}
+		if rule.ID() == "L0-17" {
+			hasBuildRule = true
+		}
+	}
+	if !hasCostRule {
+		patchRules = append(patchRules, lintrules.NewCostBudgetRule(service.costService))
+	}
+	if !hasBuildRule && service.specBuildChecker != nil {
+		patchRules = append(patchRules, lintrules.NewCanBeBuiltRule(service.specBuildChecker))
+	}
+	for _, rule := range patchRules {
 		for _, finding := range rule.Check(input) {
 			if finding.Severity == designmodels.LintSeverityError {
 				problems = append(problems, finding.RuleID+" "+finding.Path+": "+finding.Message)
@@ -1212,7 +1242,7 @@ func (service *DesignServiceImpl) checkProposal(result types.AgentRunResult, let
 		schemaNote = DescribeSchemaRenames(schemaRenames)
 		problems = append(problems, proposalSpecProblemTexts(schemaNameProblems)...)
 		problems = append(problems, checkProposalHeader(proposal, letter, style)...)
-		problems = append(problems, checkProposalText(proposal)...)
+		problems = append(problems, checkProposalText(&proposal)...)
 		problems = append(problems, service.checkProposalSpec(proposal.Spec)...)
 		problems = append(problems, checkProposalEdgeLengths(result.StructuredOutputJSON)...)
 	}
@@ -1261,9 +1291,10 @@ func checkProposalHeader(proposal designmodels.VariantProposal, letter string, s
 }
 
 // checkProposalText checks the title, the summary and the trade-offs, which are printed to the terminal (D17).
-func checkProposalText(proposal designmodels.VariantProposal) []string {
+// A summary over the limit is cut at a sentence end in Go and its full text is kept on the proposal.
+func checkProposalText(proposal *designmodels.VariantProposal) []string {
 	problems := checkTextField("title", proposal.Title, maximumVariantTitleRunes)
-	problems = append(problems, checkTextField("summary", proposal.Summary, maximumVariantSummaryRunes)...)
+	problems = append(problems, checkSummaryText(proposal)...)
 	if len(proposal.Tradeoffs) < 1 || len(proposal.Tradeoffs) > maximumTradeoffs {
 		problems = append(problems, fmt.Sprintf("tradeoffs must have 1 to %d entries", maximumTradeoffs))
 	}
@@ -1273,12 +1304,28 @@ func checkProposalText(proposal designmodels.VariantProposal) []string {
 	return problems
 }
 
-// checkTextField checks that text is not blank and holds no control character. A text over its rune limit is
-// shortened at a sentence end in Go instead of being sent back to the model.
+// checkSummaryText checks the summary is not blank or control text, then cuts it at a sentence end when it is too
+// long, keeping the original in SummaryFull so the variant file can keep the full text.
+func checkSummaryText(proposal *designmodels.VariantProposal) []string {
+	problems := []string{}
+	if utf8.RuneCountInString(strings.TrimSpace(proposal.Summary)) < 1 {
+		problems = append(problems, fmt.Sprintf("summary must be 1 to %d characters", maximumVariantSummaryRunes))
+	}
+	if containsControlCharacter(proposal.Summary) {
+		problems = append(problems, "summary contains a control character")
+	}
+	if len([]rune(strings.TrimSpace(proposal.Summary))) > maximumVariantSummaryRunes && !containsControlCharacter(proposal.Summary) {
+		proposal.SummaryFull = proposal.Summary
+		proposal.Summary = ShortenTextAtSentence(proposal.Summary, maximumVariantSummaryRunes)
+	}
+	return problems
+}
+
+// checkTextField checks a length of 1 to maximumRunes runes after trimming, and that no control character is in it.
 func checkTextField(fieldName string, value string, maximumRunes int) []string {
 	problems := []string{}
 	runeCount := utf8.RuneCountInString(strings.TrimSpace(value))
-	if runeCount < 1 {
+	if runeCount < 1 || runeCount > maximumRunes {
 		problems = append(problems, fmt.Sprintf("%s must be 1 to %d characters", fieldName, maximumRunes))
 	}
 	if containsControlCharacter(value) {
@@ -1448,6 +1495,7 @@ func buildVariantRecord(run designRun, letter string, specPath string, specHash 
 		Style:                     variantStyleForLetter(letter),
 		Title:                     accepted.proposal.Title,
 		Summary:                   accepted.proposal.Summary,
+		SummaryFull:               accepted.proposal.SummaryFull,
 		Tradeoffs:                 accepted.proposal.Tradeoffs,
 		DesignRunID:               run.runIdentifier,
 		SessionID:                 accepted.sessionIdentifier,
