@@ -56,3 +56,9 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 2 · part 2a built at 47fe7d04 (its agent reports unit, race, sidecar, runtime and e2e tests passed, 7 TypeScript cases NOT RUN; 137 events of one real run without a gap in seq); back for three missing points (D97), then validation
 - 2026-12-17 · coordinator · slice 4 · merged (ed67d2f3): make verify exit 0 at 8ee2f0d5 (e2e 1065 s, coverage 95.9 percent, 0 lint issues; 7 TypeScript sidecar cases NOT RUN without the SDK); the 48 tests named in its rows pass again after the merge; 30 rows DONE; S01-004, 022, 030, 044, 045, 046 wait for slice 4b, S01-145 for slice 6 (D96)
 - 2026-12-17 · coordinator · slice 4b · built at 1d48e645 (unit, lint and framework e2e tests passed per its agent); review started
+- 2026-12-17 · coordinator · slice 8 · slices 1, 3 and 4 merged into its branch (36093044): 4 conflicts, go test ./... and lint pass; F01 (D59) and F07 (D64) are next, as soon as an agent slot is free
+- 2026-12-17 · coordinator · slice 4b · review of 1d48e645: 0 blockers, 0 majors, 3 minors, 1 nit; all four are fixed before the gate, because N1 lets a yes count for another framework
+- 2026-12-17 · coordinator · slice 1b · validation of 909efd2c: S08-003, S08-007 and S08-076 pass, 0 blockers, 1 major (existing telemetry can change or be redirected), 6 minor, 0 USD spent; goes back to its agent (D98) in the next free slot
+- 2026-12-17 · coordinator · slice 8 · F01 (D59) and F07 (D64) started on 36093044
+- 2026-12-17 · coordinator · slice 4b · N1 to N3 and the nit fixed in 8e65b8e4, diff read, no new finding; make verify started
+- 2026-12-17 · coordinator · slice 1b · fixes for M1 and N1 to N6 started (D98)
