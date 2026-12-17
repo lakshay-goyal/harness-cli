@@ -1,8 +1,10 @@
 package shared_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -95,8 +97,29 @@ func TestEmitGoesOnAfterAHalfWrittenLine(t *testing.T) {
 	emitOfType(t, laterProcess, "run-b", eventadapters.EventTypeAssistantText, `{"text":"three"}`)
 	emitOfType(t, laterProcess, "run-b", eventadapters.EventTypeAssistantText, `{"text":"four"}`)
 
-	events, err := sharedrepositories.NewEventRepository(fileStore).ListReadableEvents()
+	events, _, err := sharedrepositories.NewEventRepository(fileStore).ListReadableEvents()
 	if err != nil || len(events) != 4 || events[2].Seq != 3 || events[3].Seq != 4 {
 		t.Errorf("expected the numbers 1 to 4, got %+v (%v)", events, err)
+	}
+}
+
+// D112 (2A-3): the open phases are found next to a half-written line, and the log says how many lines were skipped.
+func TestFindOpenPhasesSaysHowManyLinesItSkipped(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	emitOfType(t, newClockedEventLogService(fileStore, testutil.FixedClock()), "run-a", eventadapters.EventTypePhaseStarted, `{"phase":"intake"}`)
+	if err := fileStore.AppendFile("events.jsonl", []byte(`{"at":"2026-`)); err != nil {
+		t.Fatal(err)
+	}
+	var logText bytes.Buffer
+	laterProcess := shared.NewEventLogService(sharedrepositories.NewEventRepository(fileStore), sharedrepositories.NewSessionRepository(fileStore),
+		&testutil.RecordingBuildCostRecorder{}, shared.NewPassThroughEventRedactor(), slog.New(slog.NewTextHandler(&logText, nil)), testutil.FixedClock())
+
+	openPhases := laterProcess.FindOpenPhases()
+
+	if len(openPhases) != 1 || openPhases[0].Phase != "intake" {
+		t.Errorf("expected the open phase intake, got %+v", openPhases)
+	}
+	if !strings.Contains(logText.String(), "skipped_lines=1") {
+		t.Errorf("expected the number of skipped lines in the log, got %q", logText.String())
 	}
 }

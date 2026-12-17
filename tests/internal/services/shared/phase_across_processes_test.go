@@ -49,7 +49,7 @@ func passIntake(phases types.PhaseService) error {
 // phaseEventsOf returns the phase events of the log in order, each as "research started" or "research passed 1500ms".
 func phaseEventsOf(t *testing.T, fileStore types.FileStore) []string {
 	t.Helper()
-	events, err := sharedrepositories.NewEventRepository(fileStore).ListReadableEvents()
+	events, _, err := sharedrepositories.NewEventRepository(fileStore).ListReadableEvents()
 	requireAllWorked(t, err)
 	lines := []string{}
 	for _, event := range events {
@@ -75,7 +75,7 @@ func requirePhaseEvents(t *testing.T, fileStore types.FileStore, expected ...str
 // requireEveryEventHasPhase checks that each event between the first start and the last end carries the phase.
 func requireEveryEventHasPhase(t *testing.T, fileStore types.FileStore, phase string) {
 	t.Helper()
-	events, err := sharedrepositories.NewEventRepository(fileStore).ListReadableEvents()
+	events, _, err := sharedrepositories.NewEventRepository(fileStore).ListReadableEvents()
 	requireAllWorked(t, err)
 	for _, event := range events {
 		if event.Phase != phase {

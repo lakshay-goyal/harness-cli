@@ -79,10 +79,6 @@ func NewAdoptService(dependencies types.AdoptDependencies) (types.AdoptService, 
 	if err != nil {
 		return nil, err
 	}
-	currentTime := dependencies.CurrentTime
-	if currentTime == nil {
-		currentTime = time.Now
-	}
 	return &AdoptServiceImpl{
 		phaseService:           dependencies.PhaseService,
 		specService:            dependencies.SpecService,
@@ -99,7 +95,7 @@ func NewAdoptService(dependencies types.AdoptDependencies) (types.AdoptService, 
 		forgeFileStore:         dependencies.ForgeFileStore,
 		catalog:                catalog,
 		logger:                 dependencies.Logger,
-		currentTime:            currentTime,
+		currentTime:            dependencies.CurrentTime,
 	}, nil
 }
 
@@ -178,6 +174,7 @@ func findMissingAdoptDependency(dependencies types.AdoptDependencies) string {
 		{"ForgeFileStore", dependencies.ForgeFileStore == nil},
 		{"N8nNodeTypesJSON", len(dependencies.N8nNodeTypesJSON) == 0},
 		{shared.DependencyNameLogger, dependencies.Logger == nil},
+		{"CurrentTime", dependencies.CurrentTime == nil},
 	}
 	for _, check := range checks {
 		if check.isMissing {

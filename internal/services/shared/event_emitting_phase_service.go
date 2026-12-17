@@ -88,9 +88,9 @@ func (service *eventEmittingPhaseService) BlockPhase(phase sharedmodels.ProjectP
 	return nil
 }
 
-// CancelPhase blocks the phase, so it can start again, and sends phase_finished with the result cancelled and the reason.
+// CancelPhase cancels the phase, so it can start again, and sends phase_finished with the result cancelled and the reason.
 func (service *eventEmittingPhaseService) CancelPhase(phase sharedmodels.ProjectPhase, reason string) error {
-	if err := service.PhaseService.BlockPhase(phase, reason); err != nil {
+	if err := service.PhaseService.CancelPhase(phase, reason); err != nil {
 		return err
 	}
 	service.emitFinished(types.PhaseFinishedData{Phase: string(phase), Result: eventadapters.PhaseResultCancelled, Reason: reason})

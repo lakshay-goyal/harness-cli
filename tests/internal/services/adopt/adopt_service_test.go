@@ -397,6 +397,7 @@ func (harness *adoptTestHarness) useStores(projectStore types.FileStore, forgeSt
 		ForgeFileStore:         forgeStore,
 		N8nNodeTypesJSON:       assets.N8nNodeTypesJSON,
 		Logger:                 logger,
+		CurrentTime:            testutil.FixedClock(),
 	}
 }
 
@@ -507,6 +508,7 @@ func TestNewAdoptServiceWithNilDependencyReturnsMisconfigured(t *testing.T) {
 		{"ForgeFileStore", func(dependencies *types.AdoptDependencies) { dependencies.ForgeFileStore = nil }},
 		{"N8nNodeTypesJSON", func(dependencies *types.AdoptDependencies) { dependencies.N8nNodeTypesJSON = nil }},
 		{"Logger", func(dependencies *types.AdoptDependencies) { dependencies.Logger = nil }},
+		{"CurrentTime", func(dependencies *types.AdoptDependencies) { dependencies.CurrentTime = nil }},
 	}
 	for _, test := range tests {
 		t.Run(test.dependency, func(t *testing.T) {
