@@ -8,10 +8,12 @@ import (
 	"io/fs"
 	"log/slog"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models/benchmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
@@ -40,6 +42,7 @@ type scorecardVariantEvidence struct {
 // scorecardTaskEvidence is everything read from one task's FORGE_DIR.
 type scorecardTaskEvidence struct {
 	state         *sharedmodels.ProjectState
+	intent        *intakemodels.IntentContract
 	intentFields  map[string]json.RawMessage
 	events        []types.Event
 	claims        []researchmodels.Claim
@@ -64,19 +67,19 @@ func (service *benchScorecardService) ScoreRun(ctx context.Context, request type
 	if err := guardScoreRunRequest(request); err != nil {
 		return nil, err
 	}
-	// 2. Open the task set and decide which tasks to score, in which order.
+	// 2. Open the task set and decide which task runs to score, in their saved order.
 	taskRepository := service.dependencies.OpenBenchTasks(request.TasksDirectory)
-	taskIDs, err := service.resolveScorecardTaskIDs(taskRepository, request)
+	entries, err := service.resolveScorecardEntries(taskRepository, request)
 	if err != nil {
 		return nil, err
 	}
-	// 3. Score the tasks one by one. An infra problem blocks one task, not the run.
+	// 3. Score the task runs one by one. An infra problem blocks one run, not the whole scorecard.
 	taskRows := []benchmodels.ScorecardTask{}
-	for _, taskID := range taskIDs {
+	for _, entry := range entries {
 		if err := guardScorecardNotCancelled(ctx); err != nil {
 			return nil, err
 		}
-		taskRow, err := service.scoreOneTask(ctx, taskRepository, request, taskID)
+		taskRow, err := service.scoreOneEntry(ctx, taskRepository, request, entry)
 		if err != nil {
 			return nil, err
 		}
@@ -84,37 +87,107 @@ func (service *benchScorecardService) ScoreRun(ctx context.Context, request type
 	}
 	// 4. Build the scorecard: the headline is published only when no task is blocked.
 	scorecard := service.buildScorecard(request, taskRows)
-	// 5. Log one summary line (ids and counts only).
+	// 5. Save the model table when models were recorded and a writer is wired.
+	if err := service.saveModelTable(request, taskRows); err != nil {
+		return nil, err
+	}
+	// 6. Log one summary line (ids and counts only).
 	service.logScorecard(scorecard)
 	return scorecard, nil
 }
 
-// resolveScorecardTaskIDs returns the given ids, or every id of the task set when none were given (R02).
-func (service *benchScorecardService) resolveScorecardTaskIDs(taskRepository types.BenchTaskRepository, request types.ScoreRunRequest) ([]string, error) {
+// scorecardEntry is one task run to score: a saved combination, repetition or plain task.
+type scorecardEntry struct {
+	TaskID       string
+	FolderName   string
+	Framework    string
+	Model        string
+	Repetition   int
+	RunnerReason string
+}
+
+// resolveScorecardEntries returns the explicit task ids, the saved run's task runs, or the whole task set (R02).
+func (service *benchScorecardService) resolveScorecardEntries(taskRepository types.BenchTaskRepository, request types.ScoreRunRequest) ([]scorecardEntry, error) {
 	if len(request.TaskIDs) > 0 {
-		return request.TaskIDs, nil
+		entries := []scorecardEntry{}
+		for _, taskID := range request.TaskIDs {
+			entries = append(entries, scorecardEntry{TaskID: taskID, FolderName: request.TaskFolderName, Framework: request.Framework,
+				Model: request.Model, Repetition: request.Repetition})
+		}
+		return entries, nil
+	}
+	entries, found := service.savedRunEntries(request)
+	if found {
+		return entries, nil
 	}
 	taskIDs, err := taskRepository.ListTaskIDs()
 	if err != nil {
 		service.logger.Error("scoring failed", "reason", "list_tasks", "error", err)
 		return nil, bencherrors.NewErrScorecardInternal("list_tasks", err)
 	}
-	return taskIDs, nil
+	entries = []scorecardEntry{}
+	for _, taskID := range taskIDs {
+		entries = append(entries, scorecardEntry{TaskID: taskID})
+	}
+	return entries, nil
 }
 
-// scoreOneTask loads one task, reads its artifacts, and returns its row: scored or infra-blocked.
-func (service *benchScorecardService) scoreOneTask(ctx context.Context, taskRepository types.BenchTaskRepository, request types.ScoreRunRequest, taskID string) (benchmodels.ScorecardTask, error) {
-	// 1. Load the task definition.
-	task, err := taskRepository.FindTask(taskID)
-	if err != nil {
-		return benchmodels.ScorecardTask{}, service.logTaskLoadError(taskID, err)
+// savedRunEntries reads run.json for combination and repetition task runs; false when it is not wired or unreadable.
+func (service *benchScorecardService) savedRunEntries(request types.ScoreRunRequest) ([]scorecardEntry, bool) {
+	if service.dependencies.ReadBenchRun == nil {
+		return nil, false
 	}
+	run, err := service.dependencies.ReadBenchRun(request.RunDirectory)
+	if err != nil || run == nil || len(run.Tasks) == 0 {
+		return nil, false
+	}
+	entries := []scorecardEntry{}
+	for _, taskRun := range run.Tasks {
+		folderName := taskRun.TaskFolderName
+		if folderName == "" && taskRun.CombinationID != "" {
+			folderName = taskRun.CombinationID
+		}
+		runnerReason := ""
+		if taskRun.Status != benchmodels.BenchTaskStatusCompleted && taskRun.Status != benchmodels.BenchTaskStatusPending {
+			runnerReason = string(taskRun.Status) + ":" + string(taskRun.InfraReason)
+		}
+		entries = append(entries, scorecardEntry{TaskID: taskRun.TaskID, FolderName: folderName, Framework: taskRun.Framework,
+			Model: taskRun.Model, Repetition: taskRun.Repetition, RunnerReason: runnerReason})
+	}
+	return entries, true
+}
+
+// scoreOneEntry loads one task, reads its artifacts, and returns its row: scored or infra-blocked.
+func (service *benchScorecardService) scoreOneEntry(ctx context.Context, taskRepository types.BenchTaskRepository, request types.ScoreRunRequest, entry scorecardEntry) (benchmodels.ScorecardTask, error) {
+	// 1. Load the task definition.
+	task, err := taskRepository.FindTask(entry.TaskID)
+	if err != nil {
+		return benchmodels.ScorecardTask{}, service.logTaskLoadError(entry.TaskID, err)
+	}
+	entryRequest := request
+	entryRequest.TaskFolderName = entry.FolderName
+	entryRequest.Framework = entry.Framework
+	entryRequest.Model = entry.Model
+	entryRequest.Repetition = entry.Repetition
 	// 2. The runner's own report of an infra problem wins; the artifacts are not even opened.
-	if runnerReason := findRunnerBlockedReason(request, taskID); runnerReason != "" {
-		return service.logTaskRow(newScorecardRow(task, benchmodels.ScorecardTaskInfraBlocked, runnerReason)), nil
+	runnerReason := entry.RunnerReason
+	if runnerReason == "" {
+		runnerReason = findRunnerBlockedReason(request, entry.TaskID)
+	} else if !strings.HasPrefix(runnerReason, "runner:") {
+		runnerReason = ScorecardBlockedRunnerPrefix + runnerReason
+	}
+	if runnerReason != "" {
+		blockedRow := newScorecardRow(task, benchmodels.ScorecardTaskInfraBlocked, runnerReason)
+		blockedRow.NotRun = isBenchNotRunReason(runnerReason)
+		fillScorecardRowIdentity(&blockedRow, entryRequest, task)
+		return service.logTaskRow(blockedRow), nil
 	}
 	// 3. Read the artifacts of the task.
-	forgeDirectory := scorecardForgeDirectory(request.RunDirectory, taskID)
+	folderName := entryRequest.TaskFolderName
+	if folderName == "" {
+		folderName = entry.TaskID
+	}
+	forgeDirectory := scorecardForgeDirectoryInFolder(request.RunDirectory, folderName)
 	evidence, blockedReason := service.loadTaskEvidence(service.dependencies.OpenTaskArtifacts(forgeDirectory))
 	service.logUnreadableArtifact(task.ID, evidence)
 	// 4. Look for an infra problem in what was read.
@@ -122,10 +195,12 @@ func (service *benchScorecardService) scoreOneTask(ctx context.Context, taskRepo
 		blockedReason = findEvidenceBlockedReason(task, evidence, request.Ablation)
 	}
 	if blockedReason != "" {
-		return service.logTaskRow(newScorecardRow(task, benchmodels.ScorecardTaskInfraBlocked, blockedReason)), nil
+		blockedRow := newScorecardRow(task, benchmodels.ScorecardTaskInfraBlocked, blockedReason)
+		fillScorecardRowIdentity(&blockedRow, entryRequest, task)
+		return service.logTaskRow(blockedRow), nil
 	}
 	// 5. Score the task.
-	taskRow, err := service.scoreTask(ctx, request, task, evidence)
+	taskRow, err := service.scoreTask(ctx, entryRequest, task, evidence)
 	if err != nil {
 		return benchmodels.ScorecardTask{}, err
 	}
@@ -184,11 +259,13 @@ func (service *benchScorecardService) buildScorecard(request types.ScoreRunReque
 		scorecard.CitationCheck = benchmodels.ScorecardCitationCheckSkipped
 	}
 	for _, taskRow := range taskRows {
-		if taskRow.Status == benchmodels.ScorecardTaskInfraBlocked {
+		if taskRow.Status == benchmodels.ScorecardTaskInfraBlocked && !taskRow.NotRun {
 			scorecard.BlockedTaskIDs = append(scorecard.BlockedTaskIDs, taskRow.TaskID)
 		}
 	}
 	scorecard.Ablation = CommonAblation(taskRows)
+	summary := BuildBenchScoreSummary(taskRows)
+	scorecard.Summary = &summary
 	if len(scorecard.BlockedTaskIDs) == 0 {
 		headline := BuildScorecardHeadline(taskRows)
 		scorecard.HeadlinePublished = true
@@ -272,6 +349,7 @@ func loadIntentEvidence(artifacts types.ScorecardTaskArtifacts, evidence *scorec
 	if err != nil {
 		return scorecardUnreadableReason(evidence, "intent.yaml", err)
 	}
+	evidence.intent = intent
 	evidence.intentFields = intentFields
 	return ""
 }
@@ -375,13 +453,37 @@ func loadSimulationEvidence(artifacts types.ScorecardTaskArtifacts, evidence *sc
 
 // scorecardForgeDirectory is the task's FORGE_DIR inside the run directory (§4.4).
 func scorecardForgeDirectory(runDirectory string, taskID string) string {
-	return filepath.Join(runDirectory, taskID, "workspace", ".forge")
+	return scorecardForgeDirectoryInFolder(runDirectory, taskID)
+}
+
+// scorecardForgeDirectoryInFolder is the FORGE_DIR of a task folder under the run directory.
+func scorecardForgeDirectoryInFolder(runDirectory string, folderName string) string {
+	return filepath.Join(runDirectory, folderName, "workspace", ".forge")
+}
+
+// isBenchNotRunReason says whether a runner blocked reason is a not-run job, never passed or failed.
+func isBenchNotRunReason(reason string) bool {
+	return strings.Contains(reason, "runner:"+string(benchmodels.BenchTaskStatusNotRun)+":")
+}
+
+// fillScorecardRowIdentity copies the optional combination identity from the request or task onto a row.
+func fillScorecardRowIdentity(row *benchmodels.ScorecardTask, request types.ScoreRunRequest, task *benchmodels.BenchTask) {
+	row.Framework = request.Framework
+	if row.Framework == "" && task != nil && len(task.Targets) > 0 {
+		row.Framework = task.Targets[0]
+	}
+	row.Model = request.Model
+	row.Repetition = request.Repetition
+	if row.Framework != "" && task != nil && len(task.Targets) > 0 {
+		row.CombinationID = task.ID + "--" + row.Framework
+	}
 }
 
 // scoreTask fills every metric of one task whose evidence is complete (R06-R14).
 func (service *benchScorecardService) scoreTask(ctx context.Context, request types.ScoreRunRequest, task *benchmodels.BenchTask, evidence *scorecardTaskEvidence) (benchmodels.ScorecardTask, error) {
 	// 1. Identity and the simple counts.
 	taskRow := newScorecardRow(task, benchmodels.ScorecardTaskScored, "")
+	fillScorecardRowIdentity(&taskRow, request, task)
 	taskRow.QuestionsAsked = CountQuestionEvents(evidence.events)
 	taskRow.MustAskMissed, taskRow.MustNotAskAsked = MustAskFindings(task, evidence.events)
 	taskRow.CostUSD = evidence.state.BuildCostUSD
@@ -413,6 +515,8 @@ func (service *benchScorecardService) scoreTask(ctx context.Context, request typ
 	wallTime, _ := EventWallTime(evidence.events)
 	taskRow.WallSeconds = wallTime.Seconds()
 	taskRow.WithinLatencyTarget = wallTime < latencyTarget
+	// 6. The S08 measures and the request's pass/fail result.
+	service.scoreTaskMeasures(request, task, evidence, &taskRow)
 	return taskRow, nil
 }
 
@@ -561,4 +665,27 @@ func scorecardLedgerEntriesOf(ledger []verifymodels.LedgerEntry, check benchmode
 		}
 	}
 	return entries
+}
+
+// saveModelTable writes model_table.json when any scored row names a model and the dependency is wired.
+func (service *benchScorecardService) saveModelTable(request types.ScoreRunRequest, taskRows []benchmodels.ScorecardTask) error {
+	if service.dependencies.SaveModelTable == nil {
+		return nil
+	}
+	hasModel := false
+	for _, row := range taskRows {
+		if row.Model != "" {
+			hasModel = true
+			break
+		}
+	}
+	if !hasModel {
+		return nil
+	}
+	table := BuildBenchModelTable(request.RunDirectory, taskRows)
+	if err := service.dependencies.SaveModelTable(request.RunDirectory, table); err != nil {
+		service.logger.Error("saving the model table failed", "reason", "save_model_table", "error", err)
+		return bencherrors.NewErrScorecardInternal("save_model_table", err)
+	}
+	return nil
 }

@@ -78,27 +78,42 @@ func (repository *benchRunRepository) FindBenchRun(outputDirectory string, runID
 
 // SaveBenchTaskRun writes task.json in the task folder.
 func (repository *benchRunRepository) SaveBenchTaskRun(outputDirectory string, taskRun benchmodels.BenchTaskRun) error {
+	taskFolder := BenchTaskFolder(outputDirectory, taskRun.RunID, taskRun.TaskID)
+	return repository.SaveBenchTaskRunInFolder(outputDirectory, taskFolder, taskRun)
+}
+
+// SaveBenchTaskRunInFolder writes task.json in the given task folder.
+func (repository *benchRunRepository) SaveBenchTaskRunInFolder(outputDirectory string, taskFolder string, taskRun benchmodels.BenchTaskRun) error {
 	data, err := sharedrepositories.EncodePrettyJSON(taskRun)
 	if err != nil {
 		return err
 	}
-	taskFolder := BenchTaskFolder(outputDirectory, taskRun.RunID, taskRun.TaskID)
 	return repository.projectFileStore.WriteFile(path.Join(taskFolder, BenchTaskRunFileName), data)
 }
 
 // SaveBenchPersona writes the persona as YAML beside the task's workspace.
 func (repository *benchRunRepository) SaveBenchPersona(outputDirectory string, runID string, taskID string, persona *sharedmodels.Persona) error {
+	taskFolder := BenchTaskFolder(outputDirectory, runID, taskID)
+	return repository.SaveBenchPersonaInFolder(outputDirectory, taskFolder, persona)
+}
+
+// SaveBenchPersonaInFolder writes persona.yaml in the given task folder.
+func (repository *benchRunRepository) SaveBenchPersonaInFolder(outputDirectory string, taskFolder string, persona *sharedmodels.Persona) error {
 	data, err := sharedrepositories.EncodeYAML(persona)
 	if err != nil {
 		return err
 	}
-	taskFolder := BenchTaskFolder(outputDirectory, runID, taskID)
 	return repository.projectFileStore.WriteFile(path.Join(taskFolder, BenchPersonaFileName), data)
 }
 
 // SaveBenchTaskOutput writes the child's stdout and stderr beside the task's workspace.
 func (repository *benchRunRepository) SaveBenchTaskOutput(outputDirectory string, runID string, taskID string, stdout []byte, stderr []byte) error {
 	taskFolder := BenchTaskFolder(outputDirectory, runID, taskID)
+	return repository.SaveBenchTaskOutputInFolder(outputDirectory, taskFolder, stdout, stderr)
+}
+
+// SaveBenchTaskOutputInFolder writes stdout.jsonl and stderr.log in the given task folder.
+func (repository *benchRunRepository) SaveBenchTaskOutputInFolder(outputDirectory string, taskFolder string, stdout []byte, stderr []byte) error {
 	if err := repository.projectFileStore.WriteFile(path.Join(taskFolder, BenchStdoutFileName), stdout); err != nil {
 		return err
 	}
@@ -108,12 +123,36 @@ func (repository *benchRunRepository) SaveBenchTaskOutput(outputDirectory string
 // SaveBenchTaskMarkers writes the workspace marker and tmp/.keep, so both folders exist before the child starts.
 func (repository *benchRunRepository) SaveBenchTaskMarkers(outputDirectory string, runID string, taskID string) error {
 	taskFolder := BenchTaskFolder(outputDirectory, runID, taskID)
+	return repository.SaveBenchTaskMarkersInFolder(outputDirectory, taskFolder, taskID)
+}
+
+// SaveBenchTaskMarkersInFolder writes the workspace marker and tmp/.keep in the given task folder.
+func (repository *benchRunRepository) SaveBenchTaskMarkersInFolder(outputDirectory string, taskFolder string, taskID string) error {
 	markerPath := path.Join(taskFolder, BenchWorkspaceFolderName, BenchWorkspaceMarkerFileName)
 	if err := repository.projectFileStore.WriteFile(markerPath, []byte(taskID+"\n")); err != nil {
 		return err
 	}
 	keepPath := path.Join(taskFolder, BenchTemporaryFolderName, BenchTemporaryKeepFileName)
 	return repository.projectFileStore.WriteFile(keepPath, []byte{})
+}
+
+// SaveModelTable writes model_table.json under the run directory.
+func (repository *benchRunRepository) SaveModelTable(runDirectory string, table benchmodels.BenchModelTable) error {
+	data, err := sharedrepositories.EncodePrettyJSON(table)
+	if err != nil {
+		return err
+	}
+	return repository.projectFileStore.WriteFile(path.Join(runDirectory, benchmodels.BenchModelTableFileName), data)
+}
+
+// SaveBenchTaskConfigInFolder writes workspace/.forge/config.json in the given task folder.
+func (repository *benchRunRepository) SaveBenchTaskConfigInFolder(outputDirectory string, taskFolder string, config sharedmodels.ProjectConfig) error {
+	data, err := sharedrepositories.EncodePrettyJSON(config)
+	if err != nil {
+		return err
+	}
+	configPath := path.Join(taskFolder, BenchWorkspaceFolderName, BenchForgeFolderName, sharedrepositories.ConfigFileName)
+	return repository.projectFileStore.WriteFile(configPath, data)
 }
 
 // benchRunFilePath returns "<out>/runs/<run-id>/run.json".

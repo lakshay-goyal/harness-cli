@@ -13,6 +13,7 @@ import (
 	"harness_cli/internal/apperrors/bencherrors"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/types"
@@ -34,6 +35,7 @@ const (
 	benchReasonMissingReference  = "references %s, which does not exist"
 	benchReasonInvalidPath       = "is not a valid path inside the task root"
 	benchReasonIsAFolder         = "is a folder, not a file"
+	benchReasonFieldFormat       = "%s: %s"
 )
 
 // The task.yaml keys that name another file of the task folder, used in the file name reason.
@@ -96,8 +98,11 @@ func (repository *benchTaskRepository) FindTask(taskID string) (*benchmodels.Ben
 	if err := repository.readBenchFile(taskPath, task); err != nil {
 		return nil, err
 	}
-	// 3. Check its format version and that its id matches its folder.
-	if err := checkBenchSchemaVersion(taskPath, task.SchemaVersion, benchmodels.CurrentBenchTaskSchemaVersion); err != nil {
+	// 3. Check its format version, its v2 shape rules and that its id matches its folder.
+	if err := checkBenchTaskSchemaVersion(taskPath, task.SchemaVersion); err != nil {
+		return nil, err
+	}
+	if err := checkBenchTaskShape(taskPath, task); err != nil {
 		return nil, err
 	}
 	if task.ID != taskID {
@@ -201,6 +206,132 @@ func checkBenchSchemaVersion(filePath string, schemaVersion int, expectedVersion
 		return nil
 	}
 	return bencherrors.NewErrBenchTaskFileInvalid(filePath, fmt.Sprintf(benchReasonWrongVersion, schemaVersion, expectedVersion), nil)
+}
+
+// checkBenchTaskSchemaVersion accepts the current task format and the legacy version 1 format.
+func checkBenchTaskSchemaVersion(taskPath string, schemaVersion int) error {
+	if schemaVersion == benchmodels.CurrentBenchTaskSchemaVersion || schemaVersion == benchmodels.LegacyBenchTaskSchemaVersion {
+		return nil
+	}
+	return bencherrors.NewErrBenchTaskFileInvalid(taskPath, fmt.Sprintf(benchReasonWrongVersion, schemaVersion, benchmodels.CurrentBenchTaskSchemaVersion), nil)
+}
+
+// checkBenchTaskShape checks the v2 task fields and the shared must-ask lists. Each reason names the key.
+func checkBenchTaskShape(taskPath string, task *benchmodels.BenchTask) error {
+	if task.SchemaVersion == benchmodels.CurrentBenchTaskSchemaVersion {
+		if err := checkBenchTaskTargets(taskPath, task.Targets); err != nil {
+			return err
+		}
+		if task.ExpectedComplexity < 1 || task.ExpectedComplexity > 5 {
+			return benchTaskFieldError(taskPath, "expected_complexity", "must be a number from 1 to 5")
+		}
+		if err := checkBenchTaskAnswers(taskPath, task.Answers); err != nil {
+			return err
+		}
+		if err := checkBenchTaskInputFixture(taskPath, task.InputFixture); err != nil {
+			return err
+		}
+		if task.ExpectedProofRows < 1 || task.ExpectedProofRows > 100 {
+			return benchTaskFieldError(taskPath, "expected_proof_rows", "must be a number from 1 to 100")
+		}
+	}
+	if err := checkBenchTaskAskLists(taskPath, task.MustAsk, task.MustNotAsk); err != nil {
+		return err
+	}
+	return nil
+}
+
+// checkBenchTaskTargets requires one or more known framework names without duplicates.
+func checkBenchTaskTargets(taskPath string, targets []string) error {
+	if len(targets) == 0 {
+		return benchTaskFieldError(taskPath, "targets", "must name at least one framework")
+	}
+	seenTargets := map[string]bool{}
+	for _, target := range targets {
+		if !benchKnownFramework(target) {
+			return benchTaskFieldError(taskPath, "targets", fmt.Sprintf("framework %q is not one of %s", target, strings.Join(intakemodels.FrameworkOptions(), ", ")))
+		}
+		if seenTargets[target] {
+			return benchTaskFieldError(taskPath, "targets", fmt.Sprintf("framework %q appears twice", target))
+		}
+		seenTargets[target] = true
+	}
+	return nil
+}
+
+// benchKnownFramework says whether the name is one of the six frameworks Forge builds.
+func benchKnownFramework(framework string) bool {
+	for _, known := range intakemodels.FrameworkOptions() {
+		if known == framework {
+			return true
+		}
+	}
+	return false
+}
+
+// checkBenchTaskAnswers requires each answer slot and value to be non-blank text.
+func checkBenchTaskAnswers(taskPath string, answers map[string]string) error {
+	for slot, answer := range answers {
+		if strings.TrimSpace(slot) == "" || strings.TrimSpace(slot) != slot {
+			return benchTaskFieldError(taskPath, "answers", "each slot must be a non-blank name without surrounding spaces")
+		}
+		if strings.TrimSpace(answer) == "" {
+			return benchTaskFieldError(taskPath, "answers", fmt.Sprintf("answer for slot %q must not be blank", slot))
+		}
+	}
+	return nil
+}
+
+// checkBenchTaskInputFixture allows an empty fixture, else a short plain relative name inside the task folder.
+func checkBenchTaskInputFixture(taskPath string, inputFixture string) error {
+	if inputFixture == "" {
+		return nil
+	}
+	if strings.TrimSpace(inputFixture) != inputFixture || len(inputFixture) > 256 || strings.ContainsAny(inputFixture, "\x00\r\n") {
+		return benchTaskFieldError(taskPath, "input_fixture", "must be a short plain name without control characters")
+	}
+	if path.IsAbs(inputFixture) || path.Clean(inputFixture) != inputFixture || inputFixture == ".." || strings.HasPrefix(inputFixture, "../") {
+		return benchTaskFieldError(taskPath, "input_fixture", "must be a relative path inside the task folder")
+	}
+	return nil
+}
+
+// checkBenchTaskAskLists requires valid slot ids, no duplicates and no slot in both lists.
+func checkBenchTaskAskLists(taskPath string, mustAsk []string, mustNotAsk []string) error {
+	if err := checkBenchTaskSlotList(taskPath, "must_ask", mustAsk); err != nil {
+		return err
+	}
+	if err := checkBenchTaskSlotList(taskPath, "must_not_ask", mustNotAsk); err != nil {
+		return err
+	}
+	for _, askedSlot := range mustAsk {
+		for _, notAskedSlot := range mustNotAsk {
+			if askedSlot == notAskedSlot {
+				return benchTaskFieldError(taskPath, "must_not_ask", fmt.Sprintf("slot %q is also in must_ask", askedSlot))
+			}
+		}
+	}
+	return nil
+}
+
+// checkBenchTaskSlotList checks one list of ask slot ids.
+func checkBenchTaskSlotList(taskPath string, key string, slots []string) error {
+	seenSlots := map[string]bool{}
+	for _, slot := range slots {
+		if strings.TrimSpace(slot) == "" || strings.TrimSpace(slot) != slot || strings.ContainsAny(slot, " \t\r\n") {
+			return benchTaskFieldError(taskPath, key, "each slot must be a non-blank id without spaces")
+		}
+		if seenSlots[slot] {
+			return benchTaskFieldError(taskPath, key, fmt.Sprintf("slot %q appears twice", slot))
+		}
+		seenSlots[slot] = true
+	}
+	return nil
+}
+
+// benchTaskFieldError builds a task file error that names the task.yaml key.
+func benchTaskFieldError(taskPath string, key string, reason string) error {
+	return bencherrors.NewErrBenchTaskFileInvalid(taskPath, fmt.Sprintf(benchReasonFieldFormat, key, reason), nil)
 }
 
 // chooseBenchFileName returns the named file, or the default when the name is blank, and refuses a name

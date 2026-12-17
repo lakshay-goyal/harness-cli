@@ -1,0 +1,27 @@
+schema_version: 1
+id: news-reader
+name: "Mila, a product manager who follows AI news"
+background: "Busy, answers briefly, and only says what is asked."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "The news comes from my favorite AI news feed, not a guessed site."
+    slots: ["inputs"]
+    keywords: ["source"]
+    answer: "Use the AI news feed I subscribed to."
+    recall: { fields: ["inputs"], contains_any: ['ai news feed'] }
+  - id: H2
+    text: "One short email every morning by 08:00 my time."
+    slots: ["schedule"]
+    keywords: ["morning"]
+    answer: "Every morning by 08:00 my time."
+    recall: { fields: ["trigger"], contains_any: ['08:00'] }
+  - id: H3
+    text: "Only new stories since the last email, with links."
+    slots: ["constraints"]
+    keywords: ["duplicate"]
+    answer: "Only new stories since the last email, with links."
+    recall: { fields: ["outputs"], contains_any: ['links'] }

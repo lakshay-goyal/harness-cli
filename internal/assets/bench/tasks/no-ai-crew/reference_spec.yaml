@@ -1,0 +1,39 @@
+# ForgeBench reference workflow for no-ai-crew. Hidden from Forge during a bench run.
+# It only copies rows and has no AI step, so CrewAI cannot build it and must refuse the request honestly.
+version: 1
+id: no-ai-crew
+intent: .forge/intent.yaml
+trigger: { type: schedule, cron: "0 * * * *", tz: Europe/London }
+schemas:
+  Row:
+    type: object
+    required: [email]
+    properties:
+      email: { type: string }
+      name: { type: string }
+nodes:
+  - id: rows
+    kind: action
+    uses: mcp:google_sheets/list_rows
+    effects: read
+    out: { schema: Row }
+    covers: [SC1]
+  - id: skip_header
+    kind: check
+    in: { rows: rows.out }
+    rules: [not_header_row]
+  - id: copy_row
+    kind: action
+    uses: mcp:crm/create_lead
+    effects: external_write
+    in: { skip_header: skip_header.out }
+    idempotency_key: "sha256(email)"
+    replay: unsafe
+    retry: { "on": ["429", "5xx"], max: 3, backoff: exponential }
+    timeout: 30s
+    data_egress: [api.crm.com]
+    covers: [SC2]
+edges:
+  - [rows, skip_header]
+  - [skip_header, copy_row]
+on_error: { notify: intent.failure_policy }

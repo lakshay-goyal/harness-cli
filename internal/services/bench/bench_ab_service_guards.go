@@ -199,10 +199,21 @@ func applyABShipRule(result *benchmodels.ABResult, scoring benchABScoring) error
 	baselineHeadline := BuildScorecardHeadline(scoring.baselineRows)
 	candidateHeadline := BuildScorecardHeadline(scoring.candidateRows)
 	outcome := deploy.EvaluateShipRule(baselineHeadline, candidateHeadline)
+	result.Headline = &benchmodels.ABHeadline{Baseline: baselineHeadline, Candidate: candidateHeadline, Comparisons: outcome.Comparisons}
+
+	if benchScoringHasMeasures(scoring) {
+		comparison := CompareBenchScorecards(scoring.baselineRows, scoring.candidateRows)
+		result.TenComparison = &comparison
+		result.Verdict = comparison.Verdict
+		result.Reasons = comparison.Reasons
+		if comparison.Verdict == benchmodels.ABVerdictShip {
+			return nil
+		}
+		return bencherrors.NewErrCandidateMustNotShip(result.RunID, result.ResultPath, compareRegressedMetricNames(comparison.Rows))
+	}
 
 	result.Verdict = outcome.Verdict
 	result.Reasons = outcome.Reasons
-	result.Headline = &benchmodels.ABHeadline{Baseline: baselineHeadline, Candidate: candidateHeadline, Comparisons: outcome.Comparisons}
 	if outcome.Verdict == benchmodels.ABVerdictShip {
 		return nil
 	}
@@ -214,6 +225,32 @@ func applyABShipRule(result *benchmodels.ABResult, scoring benchABScoring) error
 		}
 	}
 	return bencherrors.NewErrCandidateMustNotShip(result.RunID, result.ResultPath, regressedMetrics)
+}
+
+// benchScoringHasMeasures reports whether either arm has the S08 measure rows.
+func benchScoringHasMeasures(scoring benchABScoring) bool {
+	for _, row := range scoring.baselineRows {
+		if len(row.Measures) > 0 && (row.Framework != "" || row.CombinationID != "") {
+			return true
+		}
+	}
+	for _, row := range scoring.candidateRows {
+		if len(row.Measures) > 0 && (row.Framework != "" || row.CombinationID != "") {
+			return true
+		}
+	}
+	return false
+}
+
+// compareRegressedMetricNames lists the regressed rows of the ten-request comparison.
+func compareRegressedMetricNames(rows []benchmodels.BenchCompareRow) []string {
+	names := []string{}
+	for _, row := range rows {
+		if row.Status == benchmodels.ABComparisonRegressed {
+			names = append(names, row.Name)
+		}
+	}
+	return names
 }
 
 // guardBenchABAblationWired refuses an unknown ablation (exit 2), then a known one this binary cannot run because

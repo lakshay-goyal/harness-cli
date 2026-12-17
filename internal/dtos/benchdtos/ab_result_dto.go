@@ -4,25 +4,44 @@ import "time"
 
 // ABResultDTO is what `forge bench ab` prints: the same fields and JSON names as ab_result.json.
 type ABResultDTO struct {
-	SchemaVersion       int            `json:"schema_version"`
-	RunID               string         `json:"run_id"`
-	ResultPath          string         `json:"result_path"`
-	StartedAt           time.Time      `json:"started_at"`
-	FinishedAt          time.Time      `json:"finished_at"`
-	Baseline            ABArmDTO       `json:"baseline"`
-	Candidate           ABArmDTO       `json:"candidate"`
-	Ablation            string         `json:"ablation,omitempty"` // applied to the candidate arm only (S75)
-	TaskDirectory       string         `json:"task_directory"`
-	Filter              string         `json:"filter"`
-	OutputDirectory     string         `json:"output_directory"`
-	TaskTimeoutSeconds  int            `json:"task_timeout_seconds"`
-	Workers             int            `json:"workers"`
-	BaselineFirstCount  int            `json:"baseline_first_count"`
-	CandidateFirstCount int            `json:"candidate_first_count"`
-	Pairs               []ABPairDTO    `json:"pairs"`    // never nil
-	Verdict             string         `json:"verdict"`  // ship | must_not_ship | no_headline | cancelled | ablated
-	Reasons             []string       `json:"reasons"`  // never nil
-	Headline            *ABHeadlineDTO `json:"headline"` // nil (JSON null) when no headline is published
+	SchemaVersion       int              `json:"schema_version"`
+	RunID               string           `json:"run_id"`
+	ResultPath          string           `json:"result_path"`
+	StartedAt           time.Time        `json:"started_at"`
+	FinishedAt          time.Time        `json:"finished_at"`
+	Baseline            ABArmDTO         `json:"baseline"`
+	Candidate           ABArmDTO         `json:"candidate"`
+	Ablation            string           `json:"ablation,omitempty"` // applied to the candidate arm only (S75)
+	TaskDirectory       string           `json:"task_directory"`
+	Filter              string           `json:"filter"`
+	OutputDirectory     string           `json:"output_directory"`
+	TaskTimeoutSeconds  int              `json:"task_timeout_seconds"`
+	Workers             int              `json:"workers"`
+	BaselineFirstCount  int              `json:"baseline_first_count"`
+	CandidateFirstCount int              `json:"candidate_first_count"`
+	Pairs               []ABPairDTO      `json:"pairs"`    // never nil
+	Verdict             string           `json:"verdict"`  // ship | must_not_ship | no_headline | cancelled | ablated
+	Reasons             []string         `json:"reasons"`  // never nil
+	Headline            *ABHeadlineDTO   `json:"headline"` // nil (JSON null) when no headline is published
+	TenComparison       *BenchCompareDTO `json:"ten_comparison,omitempty"`
+}
+
+// BenchCompareDTO prints the ten-request before/after table.
+type BenchCompareDTO struct {
+	Verdict           string               `json:"verdict"`
+	Reasons           []string             `json:"reasons"`
+	BaselinePassRate  float64              `json:"baseline_pass_rate"`
+	CandidatePassRate float64              `json:"candidate_pass_rate"`
+	Rows              []BenchCompareRowDTO `json:"rows"`
+}
+
+// BenchCompareRowDTO is one before/after row.
+type BenchCompareRowDTO struct {
+	Name   string `json:"name"`
+	Before string `json:"before"`
+	After  string `json:"after"`
+	Status string `json:"status"`
+	Reason string `json:"reason,omitempty"`
 }
 
 // ABArmDTO is one Forge build under test.

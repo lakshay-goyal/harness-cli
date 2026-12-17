@@ -65,6 +65,18 @@ type BenchRunRepository interface {
 	SaveBenchTaskOutput(outputDirectory string, runID string, taskID string, stdout []byte, stderr []byte) error
 	// SaveBenchTaskMarkers writes workspace/.forge-bench-workspace (task id + "\n") and tmp/.keep.
 	SaveBenchTaskMarkers(outputDirectory string, runID string, taskID string) error
+	// SaveBenchTaskRunInFolder writes task.json in the given task folder (a slash path relative to the project folder).
+	SaveBenchTaskRunInFolder(outputDirectory string, taskFolder string, taskRun benchmodels.BenchTaskRun) error
+	// SaveBenchPersonaInFolder writes persona.yaml in the given task folder.
+	SaveBenchPersonaInFolder(outputDirectory string, taskFolder string, persona *sharedmodels.Persona) error
+	// SaveBenchTaskOutputInFolder writes stdout.jsonl and stderr.log in the given task folder.
+	SaveBenchTaskOutputInFolder(outputDirectory string, taskFolder string, stdout []byte, stderr []byte) error
+	// SaveBenchTaskMarkersInFolder writes the workspace marker and tmp/.keep in the given task folder.
+	SaveBenchTaskMarkersInFolder(outputDirectory string, taskFolder string, taskID string) error
+	// SaveBenchTaskConfigInFolder writes workspace/.forge/config.json in the given task folder.
+	SaveBenchTaskConfigInFolder(outputDirectory string, taskFolder string, config sharedmodels.ProjectConfig) error
+	// SaveModelTable writes <runDirectory>/model_table.json.
+	SaveModelTable(runDirectory string, table benchmodels.BenchModelTable) error
 }
 
 // BenchTaskRepository loads ForgeBench tasks and personas from a folder tree.
