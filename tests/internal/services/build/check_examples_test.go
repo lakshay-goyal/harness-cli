@@ -36,7 +36,7 @@ type checkExampleFakeRunner struct {
 }
 
 // RunExample records the request and returns the configured output or error.
-func (runner *checkExampleFakeRunner) RunExample(request types.ExampleRunRequest) (json.RawMessage, error) {
+func (runner *checkExampleFakeRunner) RunExample(_ context.Context, request types.ExampleRunRequest) (json.RawMessage, error) {
 	runner.requests = append(runner.requests, request)
 	if err := runner.errors[request.Node.ID]; err != nil {
 		return nil, err
@@ -942,7 +942,8 @@ func (runner *fakeCheckExampleNodeRunner) CheckVersion(context.Context) (string,
 func TestCheckExampleRunnerErrorPathsAreTyped(t *testing.T) {
 	transform := designmodels.SpecNode{ID: "seed", Kind: designmodels.NodeKindTransform}
 	check := designmodels.SpecNode{ID: "review", Kind: designmodels.NodeKindCheck}
-	request := types.ExampleRunRequest{Context: context.Background(), Node: transform, Inputs: json.RawMessage(`{}`)}
+	ctx := context.Background()
+	request := types.ExampleRunRequest{Node: transform, Inputs: json.RawMessage(`{}`)}
 	assertTypedRunError := func(t *testing.T, err error) {
 		t.Helper()
 		var runError *builderrors.ErrExampleRun
@@ -951,28 +952,28 @@ func TestCheckExampleRunnerErrorPathsAreTyped(t *testing.T) {
 		}
 	}
 	t.Run("unconfigured", func(t *testing.T) {
-		_, err := build.NewTypeScriptCheckExampleRunner(nil, "").RunExample(request)
+		_, err := build.NewTypeScriptCheckExampleRunner(nil, "").RunExample(ctx, request)
 		assertTypedRunError(t, err)
 	})
 	t.Run("unsupported kind", func(t *testing.T) {
-		_, err := build.NewTypeScriptCheckExampleRunner(&fakeCheckExampleNodeRunner{}, "/tmp").RunExample(types.ExampleRunRequest{Node: check})
+		_, err := build.NewTypeScriptCheckExampleRunner(&fakeCheckExampleNodeRunner{}, "/tmp").RunExample(ctx, types.ExampleRunRequest{Node: check})
 		assertTypedRunError(t, err)
 	})
 	t.Run("no result line", func(t *testing.T) {
-		_, err := build.NewTypeScriptCheckExampleRunner(&fakeCheckExampleNodeRunner{result: types.NodeRunResult{Stdout: []byte("  ")}}, "/tmp").RunExample(request)
+		_, err := build.NewTypeScriptCheckExampleRunner(&fakeCheckExampleNodeRunner{result: types.NodeRunResult{Stdout: []byte("  ")}}, "/tmp").RunExample(ctx, request)
 		assertTypedRunError(t, err)
 	})
 	t.Run("invalid output JSON", func(t *testing.T) {
-		_, err := build.NewTypeScriptCheckExampleRunner(&fakeCheckExampleNodeRunner{result: types.NodeRunResult{Stdout: []byte("not-json\n")}}, "/tmp").RunExample(request)
+		_, err := build.NewTypeScriptCheckExampleRunner(&fakeCheckExampleNodeRunner{result: types.NodeRunResult{Stdout: []byte("not-json\n")}}, "/tmp").RunExample(ctx, request)
 		assertTypedRunError(t, err)
 	})
 	t.Run("non-ok status", func(t *testing.T) {
-		_, err := build.NewTypeScriptCheckExampleRunner(&fakeCheckExampleNodeRunner{result: types.NodeRunResult{Stdout: []byte("{\"status\":\"node_error\",\"error\":\"boom\"}\n")}}, "/tmp").RunExample(request)
+		_, err := build.NewTypeScriptCheckExampleRunner(&fakeCheckExampleNodeRunner{result: types.NodeRunResult{Stdout: []byte("{\"status\":\"node_error\",\"error\":\"boom\"}\n")}}, "/tmp").RunExample(ctx, request)
 		assertTypedRunError(t, err)
 	})
 	t.Run("process error", func(t *testing.T) {
 		processErr := errors.New("process failed")
-		_, err := build.NewTypeScriptCheckExampleRunner(&fakeCheckExampleNodeRunner{err: processErr}, "/tmp").RunExample(request)
+		_, err := build.NewTypeScriptCheckExampleRunner(&fakeCheckExampleNodeRunner{err: processErr}, "/tmp").RunExample(ctx, request)
 		assertTypedRunError(t, err)
 		if !errors.Is(err, processErr) {
 			t.Errorf("expected the process error wrapped, got %v", err)
@@ -980,12 +981,12 @@ func TestCheckExampleRunnerErrorPathsAreTyped(t *testing.T) {
 	})
 	t.Run("write case file failure", func(t *testing.T) {
 		t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
-		_, err := build.NewTypeScriptCheckExampleRunner(&fakeCheckExampleNodeRunner{}, "/tmp").RunExample(request)
+		_, err := build.NewTypeScriptCheckExampleRunner(&fakeCheckExampleNodeRunner{}, "/tmp").RunExample(ctx, request)
 		assertTypedRunError(t, err)
 	})
 	t.Run("success and per-run context", func(t *testing.T) {
 		fake := &fakeCheckExampleNodeRunner{result: types.NodeRunResult{Stdout: []byte("{\"status\":\"ok\",\"output\":{\"value\":\"x\"}}\n")}}
-		output, err := build.NewTypeScriptCheckExampleRunner(fake, "/tmp").RunExample(request)
+		output, err := build.NewTypeScriptCheckExampleRunner(fake, "/tmp").RunExample(ctx, request)
 		if err != nil || string(output) != `{"value":"x"}` {
 			t.Fatalf("expected ok output, got %s and %v", output, err)
 		}
@@ -997,7 +998,7 @@ func TestCheckExampleRunnerErrorPathsAreTyped(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 		fake := &fakeCheckExampleNodeRunner{result: types.NodeRunResult{Stdout: []byte("{\"status\":\"ok\",\"output\":{}}\n")}}
-		_, err := build.NewTypeScriptCheckExampleRunner(fake, "/tmp").RunExample(types.ExampleRunRequest{Context: ctx, Node: transform, Inputs: json.RawMessage(`{}`)})
+		_, err := build.NewTypeScriptCheckExampleRunner(fake, "/tmp").RunExample(ctx, types.ExampleRunRequest{Node: transform, Inputs: json.RawMessage(`{}`)})
 		if !errors.Is(err, context.Canceled) || len(fake.contexts) != 0 {
 			t.Errorf("expected cancellation before running node, got %v and %d runs", err, len(fake.contexts))
 		}
