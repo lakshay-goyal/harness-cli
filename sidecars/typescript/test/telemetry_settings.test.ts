@@ -21,6 +21,8 @@ test("settings of the user or an administrator keep Forge from listening", () =>
     ["managed settings with a program for telemetry headers", "managed/managed-settings.json", `{"otelHeadersHelper":"/bin/headers"}`],
     ["managed settings made by a program", "managed/managed-settings.json", `{"policyHelper":{"path":"/bin/policy"}}`],
     ["broken managed settings", "managed/managed-settings.json", `{"env":{},}`],
+    ["managed settings with NaN, which is not JSON", "managed/managed-settings.json", `{"cleanupPeriodDays":NaN}`],
+    ["a global config with Infinity, which is not JSON", "home/.claude.json", `{"numStartups":-Infinity}`],
     ["managed settings that are not an object", "managed/managed-settings.json", "[]"],
     ["managed settings with an odd env", "managed/managed-settings.json", `{"env":["OTEL"]}`],
     ["a drop-in file", "managed/managed-settings.d/10-telemetry.json", withTelemetry],

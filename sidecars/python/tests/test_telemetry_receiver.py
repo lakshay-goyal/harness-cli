@@ -83,6 +83,28 @@ def test_the_receiver_ignores_odd_telemetry():
     assert receiver.helper_calls == []
 
 
+@pytest.mark.parametrize(("body", "expected"), [
+    pytest.param(telemetry_body([api_request("req_anthropic", "m/one", "x")]), True, id="an id of another provider"),
+    pytest.param(telemetry_body([api_request(7, "m/one", "x")]), True, id="an id that is not text"),
+    pytest.param(telemetry_body([api_request("gen-3", " ", "x")]), True, id="no model"),
+    pytest.param(telemetry_body([PAGE_READ, api_request("req_anthropic", "m/one", "x")]), True, id="next to a readable call"),
+    pytest.param("not json", True, id="an export that is not JSON"),
+    pytest.param(telemetry_body([PAGE_READ]) + " " * MAX_EXPORT_BYTES, True, id="an export that is too large"),
+    pytest.param(telemetry_body([PAGE_READ]), False, id="only readable calls"),
+    pytest.param(telemetry_body([api_request("", "m/one", "sdk")]), False, id="a main call without an id, which the SDK's messages have too"),
+    pytest.param("{}", False, id="an export without log records"),
+])
+def test_the_receiver_notes_that_it_could_not_read_a_helper_call(body, expected):
+    """D103 (F05): a helper call that cannot be read has a cost all the same, so Forge must hear about it."""
+    receiver = start_receiver()
+    assert receiver is not None
+
+    post_telemetry(receiver.environment, body)
+    receiver.close()
+
+    assert receiver.has_unreadable_calls is expected
+
+
 def test_the_receiver_drops_an_export_that_is_too_large_and_keeps_listening():
     receiver = start_receiver()
     assert receiver is not None
@@ -241,10 +263,19 @@ def test_run_agent_sends_the_ids_of_the_helper_calls_and_always_closes_the_recei
     assert_closed(environment)
 
 
+@pytest.mark.parametrize("script", [[result_message()], model_call_messages("gen-1", 200, 1)], ids=["a finished run", "a run over its budget"])
+def test_run_agent_tells_forge_about_a_helper_call_nobody_could_read(script):
+    result, _ = run_with_telemetry(script, [api_request("req_anthropic", "m/one", "web_fetch_apply")], token_budget=100)
+
+    assert result["usage"]["has_unreadable_helper_calls"] is True
+    assert "helper_calls" not in result["usage"]
+
+
 def test_run_agent_without_any_telemetry_has_no_helper_calls():
     result, environment = run_with_telemetry([result_message()], [])
 
     assert "helper_calls" not in result["usage"]
+    assert "has_unreadable_helper_calls" not in result["usage"]
     assert environment["CLAUDE_CODE_ENABLE_TELEMETRY"] == "1"
     assert "CLAUDE_CODE_ENABLE_TELEMETRY" not in os.environ, "the variables are only for the SDK's child process"
 

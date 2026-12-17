@@ -79,6 +79,33 @@ test("the receiver ignores odd telemetry", async () => {
   assert.deepEqual(receiver.helperCalls, []);
 });
 
+// D103 (F05): a helper call that cannot be read has a cost all the same, so Forge must hear about it.
+test("the receiver notes that it could not read a helper call", async (t) => {
+  const tooLarge = telemetryBody([pageRead]) + " ".repeat(maxExportBytes);
+  const cases: [string, string, boolean][] = [
+    ["an id of another provider", telemetryBody([{ ...pageRead, requestId: "req_anthropic" }]), true],
+    ["an id that is not text", telemetryBody([{ ...pageRead, requestId: 7 }]), true],
+    ["no model", telemetryBody([{ ...pageRead, model: " " }]), true],
+    ["next to a readable call", telemetryBody([pageRead, { ...pageRead, requestId: "req_anthropic" }]), true],
+    ["an export that is not JSON", "not json", true],
+    ["an export that is too large", tooLarge, true],
+    ["only readable calls", telemetryBody([pageRead]), false],
+    ["a main call without an id, which the SDK's messages have too", telemetryBody([{ ...mainLoopCall, requestId: "" }]), false],
+    ["an export without log records", "{}", false],
+  ];
+  for (const [name, body, expected] of cases) {
+    await t.test(name, async () => {
+      const receiver = await startReceiver();
+      assert.ok(receiver !== null);
+
+      await postTelemetry(receiver.environment, body);
+      receiver.close();
+
+      assert.equal(receiver.hasUnreadableCalls, expected);
+    });
+  }
+});
+
 test("the receiver drops an export that is too large and keeps listening", async () => {
   const receiver = await startReceiver();
   assert.ok(receiver !== null);
@@ -219,9 +246,18 @@ test("runAgent sends the ids of the helper calls and always closes the receiver"
     });
   }
 
+  for (const [name, script] of [["a finished run", finished], ["a run over its budget", overBudget]] as [string, FakeSdkStep[]][]) {
+    await t.test(`${name} with a helper call nobody could read`, async () => {
+      const { result } = await runWithTelemetry(script, [{ ...pageRead, requestId: "req_anthropic" }]);
+      assert.equal(result.usage.has_unreadable_helper_calls, true);
+      assert.ok(!("helper_calls" in result.usage));
+    });
+  }
+
   await t.test("the receiver gets nothing", async () => {
     const { result } = await runWithTelemetry(finished, []);
     assert.ok(!("helper_calls" in result.usage));
+    assert.ok(!("has_unreadable_helper_calls" in result.usage));
   });
 
   await t.test("the variables are only for the SDK's child process", async () => {

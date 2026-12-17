@@ -83,6 +83,7 @@ class RunUsage(TypedDict):
     session_models: NotRequired[list[SessionModelUsage]]
     reported_cost: NotRequired[ReportedCost]
     helper_calls: NotRequired[list[HelperCall]]
+    has_unreadable_helper_calls: NotRequired[bool]
     over_budget_tokens: NotRequired[int]
 
 

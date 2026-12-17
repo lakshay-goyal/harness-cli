@@ -63,7 +63,7 @@ export async function runAgent(request: AgentRunParams, dependencies: RunDepende
   const telemetryReceiver = await startTelemetryReceiver(process.env, dependencies.policyPlaces);
   if (telemetryReceiver !== null) {
     options.env = { ...process.env, ...telemetryReceiver.environment };
-    usageTracker.helperCalls = telemetryReceiver.helperCalls;
+    usageTracker.telemetryReceiver = telemetryReceiver;
   }
 
   // 4. Read every SDK message: stream its events, keep the first result, enforce the token budget.

@@ -4,8 +4,9 @@
 // Only input + output tokens count against the budget; cache tokens do not.
 
 import { isPlainObject } from "./json_rpc.ts";
-import type { HelperCall, ReportedCost, Usage } from "./protocol_types.ts";
+import type { ReportedCost, Usage } from "./protocol_types.ts";
 import type { SdkAssistantMessage, SdkMessage } from "./sdk_types.ts";
+import type { TelemetryReceiver } from "./telemetry_receiver.ts";
 
 // structuredOutputToolName is the tool the SDK uses for the answer of a run with an output schema.
 const structuredOutputToolName = "StructuredOutput";
@@ -15,8 +16,8 @@ type CountedCall = { inputTokens: number; outputTokens: number; cacheReadTokens:
 
 // UsageTracker adds up the tokens and the reported cost of a run's calls to the model.
 export class UsageTracker {
-  // The calls the SDK made on its own. The telemetry receiver of the run fills this list.
-  helperCalls: HelperCall[] = [];
+  // The receiver that finds the calls the SDK makes on its own, or null when the run has none.
+  telemetryReceiver: TelemetryReceiver | null = null;
   private tokenBudget: number | undefined;
   private calls = new Map<string, CountedCall>();
   private streamedCallId = "";
@@ -112,8 +113,17 @@ export class UsageTracker {
     if (reportedCost !== null) {
       usage.reported_cost = reportedCost;
     }
-    if (this.helperCalls.length > 0) {
-      usage.helper_calls = [...this.helperCalls];
+    return { ...usage, ...this.helperCallUsage() };
+  }
+
+  // helperCallUsage is what the receiver knows about the SDK's own calls, without the keys that have nothing to say.
+  helperCallUsage(): Pick<Usage, "helper_calls" | "has_unreadable_helper_calls"> {
+    const usage: Pick<Usage, "helper_calls" | "has_unreadable_helper_calls"> = {};
+    if (this.telemetryReceiver !== null && this.telemetryReceiver.helperCalls.length > 0) {
+      usage.helper_calls = [...this.telemetryReceiver.helperCalls];
+    }
+    if (this.telemetryReceiver?.hasUnreadableCalls) {
+      usage.has_unreadable_helper_calls = true;
     }
     return usage;
   }
