@@ -20,8 +20,15 @@ const modelPricesMaxAge = 7 * 24 * time.Hour
 // OpenRouter's price list (checked on 2026-12-17).
 const claudeWebSearchUSD = 0.01
 
+// modelPricesMinimumShare is how much of the saved list a new list must keep. A list that lost more than half of its
+// models is probably a broken answer, so it never replaces a good one.
+const modelPricesMinimumShare = 0.5
+
 // errEmptyModelPriceList is the cause when the download returned no prices at all.
 var errEmptyModelPriceList = errors.New("the downloaded price list is empty")
+
+// errModelPriceListTooSmall is the cause when the download has far fewer models than the saved list.
+var errModelPriceListTooSmall = errors.New("the downloaded price list has far fewer models than the saved one")
 
 // modelPriceService is the default ModelPriceCatalog. The list is read once, when the service is built, and
 // replaced by a refresh. Login and the start of a session refresh it before any agent runs, so a refresh never
@@ -98,6 +105,9 @@ func (service *modelPriceService) RefreshModelPrices(ctx context.Context) error 
 	if len(prices) == 0 {
 		return sharederrors.NewErrRefreshingModelPrices(errEmptyModelPriceList)
 	}
+	if float64(len(prices)) < float64(len(service.openRouterList.Models))*modelPricesMinimumShare {
+		return sharederrors.NewErrRefreshingModelPrices(errModelPriceListTooSmall)
+	}
 	newList := types.ModelPriceList{FetchedAt: service.currentTime().UTC(), Models: prices}
 	if err := service.repository.SaveModelPrices(newList); err != nil {
 		return sharederrors.NewErrRefreshingModelPrices(err)
@@ -110,7 +120,8 @@ func (service *modelPriceService) RefreshModelPrices(ctx context.Context) error 
 func (service *modelPriceService) RefreshModelPricesIfStale(ctx context.Context) error {
 	listIsEmpty := len(service.openRouterList.Models) == 0
 	listAge := service.currentTime().Sub(service.openRouterList.FetchedAt)
-	if !listIsEmpty && listAge <= modelPricesMaxAge {
+	listIsFromTheFuture := listAge < 0 // a wrong clock when it was saved must not block every refresh
+	if !listIsEmpty && !listIsFromTheFuture && listAge <= modelPricesMaxAge {
 		return nil
 	}
 	return service.RefreshModelPrices(ctx)
