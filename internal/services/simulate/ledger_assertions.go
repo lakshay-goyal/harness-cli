@@ -14,6 +14,7 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/services/build"
 	"harness_cli/internal/types"
 )
 
@@ -384,7 +385,7 @@ func evaluateBuiltInAssertions(inputs simulationAssertionInputs) []verifymodels.
 	outputs := inputs.outputs
 	return []verifymodels.LedgerAssertionResult{
 		checkRunsSucceed(outputs.Summary, inputs.explicitWindow),
-		checkNoDuplicateEffects(outputs),
+		checkNoDuplicateEffects(outputs, build.SecretTextsInJSON(inputs.secretValues)),
 		checkNoLostItems(outputs, inputs.plannedFires),
 		checkFailuresNotified(outputs, inputs.notifyConnector),
 	}
@@ -565,7 +566,7 @@ func describeFailureGroup(group simulationFailureGroup) string {
 }
 
 // checkNoDuplicateEffects fails when a key is on two entries (D05: even a replay-safe repeat), or an entry has no key.
-func checkNoDuplicateEffects(outputs *verifymodels.SimulationOutputs) verifymodels.LedgerAssertionResult {
+func checkNoDuplicateEffects(outputs *verifymodels.SimulationOutputs, secretTexts []string) verifymodels.LedgerAssertionResult {
 	duplicateKeys := findDuplicateLedgerKeys(outputs.Ledger)
 	duplicateCount := max(len(duplicateKeys), len(outputs.Summary.Ledger.DuplicateKeys))
 	keylessCount := countEntriesWithoutKey(outputs)
@@ -575,11 +576,11 @@ func checkNoDuplicateEffects(outputs *verifymodels.SimulationOutputs) verifymode
 	}
 	switch {
 	case len(duplicateKeys) > 0:
-		result.Message = duplicateKeyMessage(outputs.Ledger, duplicateKeys[0])
+		result.Message = duplicateKeyMessage(outputs.Ledger, duplicateKeys[0], secretTexts)
 	case keylessCount > 0:
 		result.Message = fmt.Sprintf("%s without an idempotency key", describeEntryCount(keylessCount))
 	case duplicateCount > 0:
-		result.Message = fmt.Sprintf("the harness reported duplicate key %s", shortenLedgerText(outputs.Summary.Ledger.DuplicateKeys[0], maxKeyRunesInMessage))
+		result.Message = fmt.Sprintf("the harness reported duplicate key %s", shortenLedgerText(build.RedactSecretValues(outputs.Summary.Ledger.DuplicateKeys[0], secretTexts), maxKeyRunesInMessage))
 	}
 	if result.Message != "" {
 		result.Status = sharedmodels.CheckStatusFail
@@ -615,8 +616,9 @@ func countEntriesWithoutKey(outputs *verifymodels.SimulationOutputs) int {
 	return max(keylessCount, outputs.Summary.Ledger.EntriesWithoutKey)
 }
 
-// duplicateKeyMessage is "key 5f0c… appears 2 times (nodes publish)".
-func duplicateKeyMessage(entries []verifymodels.LedgerEntry, key string) string {
+// duplicateKeyMessage is "key 5f0c… appears 2 times (nodes publish)". A key that is a .env value is hidden whole before it
+// is shortened, so no start of it is left.
+func duplicateKeyMessage(entries []verifymodels.LedgerEntry, key string, secretTexts []string) string {
 	appearances := 0
 	nodeIDs := []string{}
 	for _, entry := range entries {
@@ -629,7 +631,7 @@ func duplicateKeyMessage(entries []verifymodels.LedgerEntry, key string) string 
 		}
 	}
 	sort.Strings(nodeIDs)
-	return fmt.Sprintf("key %s appears %d times (nodes %s)", shortenLedgerText(key, maxKeyRunesInMessage), appearances, strings.Join(nodeIDs, ", "))
+	return fmt.Sprintf("key %s appears %d times (nodes %s)", shortenLedgerText(build.RedactSecretValues(key, secretTexts), maxKeyRunesInMessage), appearances, strings.Join(nodeIDs, ", "))
 }
 
 // checkNoLostItems fails when the fire counts do not add up, do not match the schedule or the transcript, or a planned
