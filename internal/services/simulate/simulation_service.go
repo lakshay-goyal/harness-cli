@@ -40,6 +40,7 @@ const (
 	simulationRandomByteCount             = 3
 	simulationRunIDTimeLayout             = "20060102T150405"
 	simulationLocalTimeLayout             = "Mon 02 Jan 15:04"
+	simulationMovedWindowLayout           = "2006-01-02 15:04"
 	simulationFallbackZone                = "UTC"
 	maxPayloadPreviewRunes                = 120
 	HarnessExitAborted                    = 1
@@ -50,6 +51,7 @@ const (
 	simulationControlCharacterReplacement = '?'
 	simulationSpecPathForDefault          = ""
 	outdatedProjectNote                   = `the built project is older than this version of Forge and does not know its fault plan; run "forge build" again, then simulate again`
+	nextRunSearchYears                    = 9 // a run on the 29th of February can be eight years away
 	untriedFaultsNote                     = "the faults 429 (too many requests) and timeout were not tried, because the time window has only one run; use a longer window to try them"
 	untriedFaultsAndKillNote              = "the faults 429 (too many requests), timeout and kill were not tried, because the time window has only one run and that run had no safe call left for the kill; use a longer window to try them"
 )
@@ -151,7 +153,7 @@ func (service *simulationService) runSimulation(ctx context.Context, request req
 	if err != nil {
 		return nil, err
 	}
-	window := types.SimulationWindow{Start: start, End: start.Add(request.WindowDuration()), Location: location}
+	window := chooseSimulationWindow(request, spec.Trigger, location, start)
 	// 5. Save the fault plan before the harness starts, when faults are on.
 	faultPlanPath, err := service.saveFaultPlanWhenAsked(request, spec, runID, window)
 	if err != nil {
@@ -159,14 +161,14 @@ func (service *simulationService) runSimulation(ctx context.Context, request req
 	}
 	// 6. Run the harness once, with the secrets the user filled in .env, and hide those values in what it printed.
 	//    Only a cancel by the caller stops here; other problems are judged below.
-	harness, err := service.runHarnessWithSecrets(ctx, request, runID, start, faultPlanPath)
+	harness, err := service.runHarnessWithSecrets(ctx, request, runID, window.Start, faultPlanPath)
 	if err != nil {
 		return nil, err
 	}
 	harnessResult, runError := harness.result, harness.runError
 	// 7. Judge what the harness did and wrote: layer status, assertions and timeline.
 	run := service.newSimulationRun(request, runID, window, faultPlanPath)
-	assertionInputs := simulationAssertionInputs{spec: spec, intent: intent, window: window, notifyConnector: findNotifyConnector(spec, intent), secretValues: harness.secretValues}
+	assertionInputs := simulationAssertionInputs{spec: spec, intent: intent, window: window, notifyConnector: findNotifyConnector(spec, intent), secretValues: harness.secretValues, explicitWindow: request.ExplicitWindow, plannedFires: expectedPlannedFires(spec.Trigger, window)}
 	service.judgeHarnessRun(run, harnessResult, runError, assertionInputs)
 	// 8. Save the run (result.json, then latest.json) and log how it went.
 	if err := service.saveSimulationRun(run); err != nil {
@@ -272,6 +274,58 @@ func (service *simulationService) saveFaultPlanWhenAsked(request requests.Simula
 	return planPath, nil
 }
 
+// chooseSimulationWindow is the window from start for the request's length. A default window without a planned run
+// starts just before the next planned run instead (D58), so that every schedule is simulated at least once. A window
+// the user chose stays as given.
+func chooseSimulationWindow(request requests.SimulateRequest, trigger designmodels.SpecTrigger, location *time.Location, start time.Time) types.SimulationWindow {
+	window := types.SimulationWindow{Start: start, End: start.Add(request.WindowDuration()), Location: location}
+	if request.ExplicitWindow || countSimulationPlannedFires(trigger, window) > 0 {
+		return window
+	}
+	nextRun, found := findNextPlannedRun(trigger, location, window.End)
+	if !found {
+		return window
+	}
+	movedStart := nextRun.Add(-time.Minute).UTC()
+	return types.SimulationWindow{Start: movedStart, End: movedStart.Add(request.WindowDuration()), Location: location, MovedToNextRun: true}
+}
+
+// findNextPlannedRun returns the first planned run after the given time, or false when the schedule does not fire in
+// the next few years or does not parse.
+func findNextPlannedRun(trigger designmodels.SpecTrigger, location *time.Location, after time.Time) (time.Time, bool) {
+	scheduleText := simulationTriggerScheduleText(trigger)
+	if scheduleText == "" {
+		return time.Time{}, false
+	}
+	schedule, err := cron.Parse(scheduleText)
+	if err != nil {
+		return time.Time{}, false
+	}
+	plannedRuns := cron.NextFireTimes(schedule, location, after, after.AddDate(nextRunSearchYears, 0, 0))
+	if len(plannedRuns) == 0 {
+		return time.Time{}, false
+	}
+	return plannedRuns[0], true
+}
+
+// simulationWindowText is the window as the run records it: "7d", or "7d from 2026-12-15 08:59" for a moved window,
+// so the evidence says which window was simulated.
+func simulationWindowText(request requests.SimulateRequest, window types.SimulationWindow) string {
+	if !window.MovedToNextRun {
+		return request.Window
+	}
+	return request.Window + " from " + window.Start.In(window.Location).Format(simulationMovedWindowLayout)
+}
+
+// simulationMovedWindowNotes is the note that says why the window moved, or nothing when it did not.
+func simulationMovedWindowNotes(window types.SimulationWindow) []string {
+	if !window.MovedToNextRun {
+		return nil
+	}
+	nextRunTime := window.Start.Add(time.Minute).In(window.Location).Format(simulationMovedWindowLayout)
+	return []string{fmt.Sprintf("no run was planned in the first %s, so the window starts just before the next planned run (%s)", requests.DefaultSimulationWindow, nextRunTime)}
+}
+
 // countSimulationPlannedFires counts the schedule's fire times in (start, end]; 0 when there is no schedule or it
 // does not parse.
 func countSimulationPlannedFires(trigger designmodels.SpecTrigger, window types.SimulationWindow) int {
@@ -284,6 +338,19 @@ func countSimulationPlannedFires(trigger designmodels.SpecTrigger, window types.
 		return 0
 	}
 	return cron.CountFireTimes(schedule, window.Location, window.Start, window.End)
+}
+
+// expectedPlannedFires is what the schedule plans in the window, or -1 when the trigger has no schedule to count: a
+// webhook or manual trigger plans its runs from its own events, so Forge cannot say how many to expect.
+func expectedPlannedFires(trigger designmodels.SpecTrigger, window types.SimulationWindow) int {
+	scheduleText := simulationTriggerScheduleText(trigger)
+	if scheduleText == "" {
+		return -1
+	}
+	if _, err := cron.Parse(scheduleText); err != nil {
+		return -1
+	}
+	return countSimulationPlannedFires(trigger, window)
 }
 
 // simulationTriggerScheduleText is the trigger's cron, else its every text: the same choice the harness makes
@@ -356,7 +423,8 @@ func (service *simulationService) newSimulationRun(request requests.SimulateRequ
 	return &verifymodels.SimulationRun{
 		SchemaVersion: verifymodels.CurrentSimulationSchemaVersion,
 		RunID:         runID,
-		Window:        request.Window,
+		Window:        simulationWindowText(request, window),
+		WindowMoved:   window.MovedToNextRun,
 		Start:         window.Start,
 		End:           window.End,
 		TimeZone:      window.Location.String(),
@@ -385,6 +453,9 @@ func (service *simulationService) judgeHarnessRun(run *verifymodels.SimulationRu
 	}
 	secretTexts := build.SecretTextsInJSON(inputs.secretValues)
 	hideSecretsInSummary(&outputs.Summary, secretTexts)
+	if !run.Faults {
+		dropFaultClaims(&outputs.Summary)
+	}
 	run.Timeline = buildSimulationTimeline(outputs.Ledger, inputs.window, secretTexts)
 	if summaryNote := describeSummaryProblem(outputs.Summary, harnessResult.ExitCode); summaryNote != "" {
 		run.Layer = buildSimulationProblemLayer(run, sharedmodels.CheckStatusErrorInfra, summaryNote)
@@ -395,6 +466,15 @@ func (service *simulationService) judgeHarnessRun(run *verifymodels.SimulationRu
 	run.Assertions = buildLedgerAssertions(inputs)
 	hideSecretsInAssertions(run.Assertions, secretTexts)
 	run.Layer = buildAssertionLayer(run, outputs, inputs)
+}
+
+// dropFaultClaims forgets which failures the summary blames on an injected fault. A run without faults injected none,
+// so such a claim is wrong, and no failure of the run is excused by it.
+func dropFaultClaims(summary *verifymodels.SimulationSummary) {
+	for index := range summary.Failures {
+		summary.Failures[index].FaultInjected = false
+		summary.Failures[index].Fault = nil
+	}
 }
 
 // findUntriedFaults lists the fault kinds a finished run with faults did not try. The plan leaves some out when the
@@ -414,7 +494,7 @@ func findUntriedFaults(run *verifymodels.SimulationRun, summary verifymodels.Sim
 // hideSecretsInSummary hides .env values in the summary's error and in every text of its failures, because they are
 // printed and saved in result.json, state.json and audit.jsonl.
 func hideSecretsInSummary(summary *verifymodels.SimulationSummary, secretTexts []string) {
-	summary.Error = build.RedactSecretValues(summary.Error, secretTexts)
+	summary.Error = hideSecretsInCutText(summary.Error, secretTexts)
 	for index, duplicateKey := range summary.Ledger.DuplicateKeys {
 		summary.Ledger.DuplicateKeys[index] = build.RedactSecretValues(duplicateKey, secretTexts)
 	}
@@ -422,7 +502,7 @@ func hideSecretsInSummary(summary *verifymodels.SimulationSummary, secretTexts [
 		failure := &summary.Failures[index]
 		failure.FireRunID = build.RedactSecretValues(failure.FireRunID, secretTexts)
 		failure.Reason = build.RedactSecretValues(failure.Reason, secretTexts)
-		failure.Message = build.RedactSecretValues(failure.Message, secretTexts)
+		failure.Message = hideSecretsInCutText(failure.Message, secretTexts)
 		failure.NodeID = build.RedactSecretValues(failure.NodeID, secretTexts)
 		failure.ErrorCode = build.RedactSecretValues(failure.ErrorCode, secretTexts)
 		if failure.Fault != nil {
@@ -430,9 +510,15 @@ func hideSecretsInSummary(summary *verifymodels.SimulationSummary, secretTexts [
 			failure.Fault.Connector = build.RedactSecretValues(failure.Fault.Connector, secretTexts)
 			failure.Fault.Operation = build.RedactSecretValues(failure.Fault.Operation, secretTexts)
 			failure.Fault.IdempotencyKey = build.RedactSecretValues(failure.Fault.IdempotencyKey, secretTexts)
-			failure.Fault.Message = build.RedactSecretValues(failure.Fault.Message, secretTexts)
+			failure.Fault.Message = hideSecretsInCutText(failure.Fault.Message, secretTexts)
 		}
 	}
+}
+
+// hideSecretsInCutText hides .env values in a text the harness may have cut, so also the start of a value that is all
+// that is left of it (a failure message is cut after 300 characters).
+func hideSecretsInCutText(text string, secretTexts []string) string {
+	return build.RedactSecretStarts(build.RedactSecretValues(text, secretTexts), secretTexts)
 }
 
 // hideSecretsInAssertions hides .env values in what the assertions say about the ledger, such as a duplicate key.
@@ -567,7 +653,7 @@ func buildAssertionLayer(run *verifymodels.SimulationRun, outputs *verifymodels.
 			Ledger: buildSimulationMetrics(outputs, inputs.notifyConnector, inputs.window),
 		},
 		Criteria: criteria,
-		Notes:    append(notes, untriedFaultsNotes(run.UntriedFaults)...),
+		Notes:    append(append(notes, simulationMovedWindowNotes(inputs.window)...), untriedFaultsNotes(run.UntriedFaults)...),
 	}
 }
 
@@ -626,7 +712,7 @@ func previewLedgerPayload(payload json.RawMessage, secretTexts []string) string 
 	if err := json.Compact(&compactPayload, payload); err == nil {
 		previewText = compactPayload.String()
 	}
-	previewText = build.RedactSecretValues(previewText, secretTexts)
+	previewText = build.RedactSecretStartsInJSON(build.RedactSecretValues(previewText, secretTexts), secretTexts)
 	previewRunes := []rune(previewText)
 	if len(previewRunes) <= maxPayloadPreviewRunes {
 		return previewText

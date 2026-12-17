@@ -173,3 +173,36 @@ func TestSimulateHidesSecretValuesInEveryFailureAndTimelineText(t *testing.T) {
 		}
 	}
 }
+
+// The harness cuts a failure message after 300 characters and a notification text after 500, so a key can end up as its
+// first characters only. That start is hidden too.
+func TestSimulateHidesTheStartOfASecretValueThatAWorkflowTextWasCutAt(t *testing.T) {
+	fixture := honestFailedFixture(t, func(int) honestFailureCause {
+		return honestFailureCause{step: "fetch_news", code: "http_401", text: "bad key " + honestSecretText[:9]}
+	})
+	fixture.secretService = &simulationFakeSecretService{environment: buildmodels.SecretEnvironment{
+		Variables: []string{"NEWS_KEY=" + honestSecretText}, SecretValues: []string{honestSecretText},
+	}}
+	entry := simulationNotifyEntry(fixture.nodeRunner.outputs.summary.Failures[0].FireRunID, "slack")
+	entry.Payload = json.RawMessage(`{"text":"` + strings.Repeat("b", 90) + " " + honestSecretText[:12] + `"}`)
+	fixture.nodeRunner.outputs.ledger = []verifymodels.LedgerEntry{entry}
+
+	run, err := fixture.build().SimulatePhase(context.Background(), simulationDefaultRequest())
+
+	if err == nil || run == nil {
+		t.Fatalf("expected a failed phase with its run, got %v and %v", run, err)
+	}
+	savedBytes, readError := fixture.forgeStore.ReadFile("sim/" + run.RunID + "/result.json")
+	if readError != nil {
+		t.Fatalf("expected a saved run, got %v", readError)
+	}
+	texts := map[string]string{"the error": err.Error(), "result.json": string(savedBytes), "the preview": run.Timeline[0].PayloadPreview}
+	for name, text := range texts {
+		if strings.Contains(text, "sk-live-0") {
+			t.Errorf("%s still holds the start of the key: %s", name, text)
+		}
+	}
+	if !strings.Contains(err.Error(), "http_401: bad key [REDACTED]") {
+		t.Errorf("expected the start hidden in the error, got %v", err)
+	}
+}

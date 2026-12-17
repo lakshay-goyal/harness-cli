@@ -157,7 +157,7 @@ export interface FailureFault {
   connector: string;
   operation: string;
   message: string;
-  replay?: "unsafe"; // kill only: the write it hit, which the restarted fire refused to send again
+  replay?: "unsafe"; // kill and timeout only: the write it hit, which the retried or restarted fire refused to send again
   idempotency_key?: string;
 }
 

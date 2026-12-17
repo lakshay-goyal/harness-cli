@@ -1,7 +1,7 @@
 # S44 built: L3 simulation service (`forge simulate`, ledger assertions, fault plans)
 
 `forge simulate` runs the built project's S35 harness (`node src/main.ts --simulate …`) on a virtual clock, reads the
-three files it writes, and checks them with Go: every run without an injected fault succeeded, no duplicate effects,
+three files it writes, and checks them with Go: every planned run worked except those an injected fault itself caused to fail (same step, the injected error; a simulation in which no run worked always fails; a default window with no planned run starts just before the next one), no duplicate effects,
 no lost fires, every failure notified, and
 the ledger rules found in simulated-clock success criteria, intent constraints and `ledger:` verify entries. The
 command, service, repository and mapper exist and are tested, but they are **not wired** yet: `internal/app/app.go`

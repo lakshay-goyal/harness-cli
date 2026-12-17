@@ -15,7 +15,7 @@ connector client or a `live` effect gate.
 ### The generated-project entry point
 | entry | flags | output | exit codes |
 |---|---|---|---|
-| `node src/main.ts --simulate` (S34 wires it) | `--window <n>h\|<n>d` (required, ≤ 90d), `--start <RFC 3339>`, `--run-id <id>`, `--faults <file>`, `--seed <0…4294967295>`, `--project <dir>` | one stdout line; files in `.forge/sim/<run-id>/` | 0 completed (only fires with an injected fault may have failed) · 1 aborted · 2 refused input · 4 ran to the end, but fires without an injected fault failed (feature 012, slice 3) |
+| `node src/main.ts --simulate` (S34 wires it) | `--window <n>h\|<n>d` (required, ≤ 90d), `--start <RFC 3339>`, `--run-id <id>`, `--faults <file>`, `--seed <0…4294967295>`, `--project <dir>` | one stdout line; files in `.forge/sim/<run-id>/` | 0 completed (a failed fire is excused only when the injected fault itself caused it: the same step, the injected error; a kill or timeout at a write with replay `unsafe` that ends in the retried or resumed run's deliberate stop at that write counts too; a run in which no fire worked is never `completed`) · 1 aborted · 2 refused input · 4 ran to the end, but fires without an injected fault failed (feature 012, slice 3) |
 
 stdout on success: `simulation run-20261130T000000-a1b2c3 completed: 5 fires, 5 succeeded, 0 failed, 5 ledger entries in .forge/sim/run-20261130T000000-a1b2c3`.
 Every refusal or abort prints one `simulation: <message>` line to stderr and nothing to stdout. A failed run (exit 4) prints

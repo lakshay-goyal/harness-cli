@@ -84,6 +84,7 @@ export const processIo: SimulationIo = {
 const completedExitCode = 0;
 const abortedExitCode = 1;
 const runsFailedExitCode = 4;
+const maxErrorChainLength = 10;
 const simulateFlag = "--simulate";
 const valueFlags = ["--window", "--start", "--run-id", "--faults", "--seed", "--project"];
 const windowPattern = /^([1-9][0-9]{0,3})(h|d)$/;
@@ -664,23 +665,43 @@ function addAttemptNotes(failure: FailureDetails | undefined, notes: AttemptNote
 }
 
 // faultBehindFailure returns the injected fault that caused the failure: the attempt threw the injected error itself (or
-// gave up retrying on it), and the step that got the fault is the step that failed. Every other failure has none.
+// gave up retrying on it, or wrapped it as a cause), and the step that got the fault is the step that failed. A timeout
+// at a write with replay "unsafe" also counts when the retry stopped at that same write on purpose (D57). Every other
+// failure has none.
 function faultBehindFailure(notes: AttemptNotes, thrown: unknown): FailureFault | undefined {
-  const lastError = thrown instanceof RetryExhaustedError ? thrown.lastError : thrown;
-  const notedFault = notes.faults.find((noted) => noted.error === lastError);
-  if (notedFault === undefined || notedFault.fault.node_id !== notes.nodeFailure?.nodeId) {
+  const errorChain = errorChainOf(thrown);
+  const notedFault = notes.faults.find((noted) => errorChain.includes(noted.error) && noted.fault.node_id === notes.nodeFailure?.nodeId);
+  if (notedFault !== undefined) {
+    return notedFault.fault;
+  }
+  const unresolvedError = errorChain.find((error) => error instanceof IdempotencyError && error.reason === "unresolved") as IdempotencyError | undefined;
+  if (unresolvedError === undefined) {
     return undefined;
   }
-  return notedFault.fault;
+  const timeoutAtWrite = notes.faults.find((noted) => noted.fault.replay === "unsafe" && noted.fault.idempotency_key === unresolvedError.key);
+  return timeoutAtWrite !== undefined && timeoutAtWrite.fault.node_id === notes.nodeFailure?.nodeId ? timeoutAtWrite.fault : undefined;
+}
+
+// errorChainOf is the error and every error behind it: the last error of a retry that gave up, and each cause. The
+// walk is cut after a few links, so a cause that points back to itself cannot loop.
+function errorChainOf(error: unknown): unknown[] {
+  const errorChain: unknown[] = [];
+  let current: unknown = error;
+  while (current instanceof Error && errorChain.length < maxErrorChainLength && !errorChain.includes(current)) {
+    errorChain.push(current);
+    current = current instanceof RetryExhaustedError ? current.lastError : current.cause;
+  }
+  return errorChain;
 }
 
 // killBehindFailure returns the kill that caused the failure: it hit a write with replay "unsafe", and the restarted fire
 // stopped at that same write on purpose, so that nothing is sent twice (D41). Any other failure after a kill has none.
 function killBehindFailure(killedWrite: FailureFault | undefined, notes: AttemptNotes, thrown: unknown): FailureFault | undefined {
-  if (killedWrite === undefined || !(thrown instanceof IdempotencyError) || thrown.reason !== "unresolved") {
+  const unresolvedError = errorChainOf(thrown).find((error) => error instanceof IdempotencyError && error.reason === "unresolved") as IdempotencyError | undefined;
+  if (killedWrite === undefined || unresolvedError === undefined) {
     return undefined;
   }
-  if (thrown.key !== killedWrite.idempotency_key || killedWrite.node_id !== notes.nodeFailure?.nodeId) {
+  if (unresolvedError.key !== killedWrite.idempotency_key || killedWrite.node_id !== notes.nodeFailure?.nodeId) {
     return undefined;
   }
   return killedWrite;
@@ -751,6 +772,11 @@ function createAttemptInjector(run: SimulationRun, fireAttempt: FireAttempt, not
     onErrorInjected: (injected: InjectedError) => {
       const { connector, operation } = injected.site;
       const fault: FailureFault = { node_id: notes.runningNodeId, kind: injected.kind, connector, operation, message: injected.error.message };
+      if (injected.kind === "timeout" && injected.site.unsafeWriteKey !== undefined) {
+        // The write's result is unknown now, so a retry stops at it on purpose (D57).
+        fault.replay = "unsafe";
+        fault.idempotency_key = injected.site.unsafeWriteKey;
+      }
       notes.faults.push({ error: injected.error, fault });
     },
     onKilled: (killError: SimulatedKillError, site: CallSite) => {

@@ -104,3 +104,28 @@ func TestSecretHidingReaderReturnsErrorsWithoutOutputs(t *testing.T) {
 		})
 	}
 }
+
+// A text that the harness cut leaves only the start of a value: the reader hides that start too, in plain and JSON text.
+func TestSecretHidingReaderHidesTheStartOfAValueAtTheEndOfACutText(t *testing.T) {
+	outputs := &verifymodels.SimulationOutputs{
+		Summary:    verifymodels.SimulationSummary{Failures: []verifymodels.SimulationFailure{{Message: "bad key " + honestSecretText[:10]}}},
+		Ledger:     []verifymodels.LedgerEntry{{Payload: json.RawMessage(`{"text":"note ` + honestSecretText[:10] + `","other":"sk-liv is fine in the middle"}`)}},
+		Transcript: []verifymodels.TranscriptEvent{{Type: "fire_finished", Data: json.RawMessage(`{"error":"bad ` + honestSecretText[:8] + `"}`)}},
+	}
+	reader := simulate.NewSecretHidingReader(&secretHidingFakeReader{outputs: outputs}, &simulationFakeSecretService{environment: buildmodels.SecretEnvironment{SecretValues: []string{honestSecretText}}})
+
+	found, err := reader.FindOutputs("run-1")
+
+	if err != nil {
+		t.Fatalf("expected the outputs, got %v", err)
+	}
+	if found.Summary.Failures[0].Message != "bad key [REDACTED]" {
+		t.Errorf("expected the start hidden in the message, got %q", found.Summary.Failures[0].Message)
+	}
+	if string(found.Ledger[0].Payload) != `{"text":"note [REDACTED]","other":"sk-liv is fine in the middle"}` {
+		t.Errorf("expected the start hidden in the payload only at the end of its text, got %s", found.Ledger[0].Payload)
+	}
+	if string(found.Transcript[0].Data) != `{"error":"bad [REDACTED]"}` {
+		t.Errorf("expected the start hidden in the transcript, got %s", found.Transcript[0].Data)
+	}
+}

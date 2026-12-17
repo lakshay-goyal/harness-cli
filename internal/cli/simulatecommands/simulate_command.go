@@ -36,7 +36,7 @@ func NewSimulateCommand(simulationService types.SimulationService) *cobra.Comman
 		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Read the flags into a request and check its shape.
-			request := requests.SimulateRequest{Window: window, Faults: faults, Seed: seed}
+			request := requests.SimulateRequest{Window: window, Faults: faults, Seed: seed, ExplicitWindow: command.Flags().Changed("window")}
 			if err := request.Validate(); err != nil {
 				return err
 			}
@@ -55,7 +55,7 @@ func NewSimulateCommand(simulationService types.SimulationService) *cobra.Comman
 		},
 	}
 
-	simulateCommand.Flags().StringVar(&window, "window", requests.DefaultSimulationWindow, "how long to simulate: <n>h or <n>d, 1h to 90d")
+	simulateCommand.Flags().StringVar(&window, "window", requests.DefaultSimulationWindow, "how long to simulate: <n>h or <n>d, 1h to 90d (without it: a week, moved to start before the next planned run when the week holds none)")
 	simulateCommand.Flags().BoolVar(&faults, "faults", false, "inject the seeded fault plan (429s, timeouts, one kill)")
 	simulateCommand.Flags().Int64Var(&seed, "seed", defaultSimulationSeedFlag, "the seed of the fault plan, 0 to 4294967295")
 	simulateCommand.Flags().BoolVar(&printAsJSON, "json", false, "print the simulation as JSON")
@@ -90,7 +90,8 @@ func printSimulationRun(output io.Writer, simulationDTO simulatedtos.SimulationD
 }
 
 // printSimulationText prints the §4.8 forecast: header, counts, at most 50 timeline lines, the assertions,
-// the extra notes, a non-zero exit code of the generated project, the L3 line and, for a passing run, the next step. The mapper already cleaned every text.
+// the extra notes, a non-zero exit code of the generated project, the L3 line and, for a passing run, the next step.
+// The mapper already cleaned every text.
 func printSimulationText(output io.Writer, simulationDTO simulatedtos.SimulationDTO) {
 	fmt.Fprintf(output, "Simulation %s · window %s · zone %s · seed %d · faults %s\n",
 		simulationDTO.RunID, simulationDTO.Window, simulationDTO.TimeZone, simulationDTO.Seed, simulationFaultsText(simulationDTO.Faults))

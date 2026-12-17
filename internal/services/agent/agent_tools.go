@@ -427,6 +427,7 @@ func (toolbox *Toolbox) runSimulation(ctx context.Context, arguments json.RawMes
 	request := requests.SimulateRequest{Window: defaultSimulationWindow, Faults: true, Seed: simulate.DefaultSimulationSeed}
 	if strings.TrimSpace(input.Window) != "" {
 		request.Window = strings.TrimSpace(input.Window)
+		request.ExplicitWindow = true
 	}
 	if input.Faults != nil {
 		request.Faults = *input.Faults
