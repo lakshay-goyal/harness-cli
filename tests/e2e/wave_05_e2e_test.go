@@ -156,7 +156,7 @@ func waveFiveBuildDesignScript(t *testing.T, variantCBreaksLint bool) string {
 		"result": map[string]any{
 			"verdict": map[string]any{"findings": []any{map[string]any{
 				"severity": "minor", "node": "", "problem": "the summary does not mention the retry rule",
-				"fix": "name the retry rule in the summary"}}},
+				"fix": "name the retry rule in the summary", "evidence": "id: x-scheduled-posts"}}},
 			"model_family": "gpt", "fell_back": false, "usage": waveFiveUsage,
 		},
 	}}

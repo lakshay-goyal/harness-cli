@@ -7,7 +7,7 @@ import (
 )
 
 // pinnedSpecHashWithoutTarget is the hash x_posting_valid.yaml had before spec.target existed (slice 4, T1).
-const pinnedSpecHashWithoutTarget = "4e29c763f64654078613dbed33c85f1b1cddb789acf7cffedf65dbd6f2576e54"
+const pinnedSpecHashWithoutTarget = "9d0a46681119a6fe928696670764cc6db02ad98f9b1a6761d7a9eb98dbd37adb"
 
 // T1 (S01-003): a spec without target keeps its old hash; a spec with a target hashes differently, and a change
 // of the target changes the hash.

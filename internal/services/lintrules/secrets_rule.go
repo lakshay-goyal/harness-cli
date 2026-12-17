@@ -154,6 +154,8 @@ func collectNodeTexts(index int, node designmodels.SpecNode) []specText {
 		texts = appendSpecText(texts, nodeID, prefix+".human.when", node.Human.When)
 		texts = appendSpecText(texts, nodeID, prefix+".human.channel", node.Human.Channel)
 		texts = appendSpecText(texts, nodeID, prefix+".human.timeout", node.Human.Timeout)
+		texts = appendSpecText(texts, nodeID, prefix+".human.policy", node.Human.Policy)
+		texts = appendSpecTextList(texts, nodeID, prefix+".human.shows", node.Human.Shows)
 	}
 	texts = appendSpecText(texts, nodeID, prefix+".idempotency_key", node.IdempotencyKey)
 	texts = appendSpecText(texts, nodeID, prefix+".rate_limit", node.RateLimit)

@@ -149,7 +149,7 @@ func specReviewTestProfile() *sharedmodels.AgentProfile {
 func specReviewVerdictForSeverities(severities []string, labels []string) string {
 	findings := []string{}
 	for position, severity := range severities {
-		findings = append(findings, `{"severity":"`+severity+`","node":"","problem":"`+labels[position]+`","fix":"fix"}`)
+		findings = append(findings, `{"severity":"`+severity+`","node":"","problem":"`+labels[position]+`","fix":"fix","evidence":"id: job-search"}`)
 	}
 	return `{"findings":[` + strings.Join(findings, ",") + `]}`
 }
@@ -473,7 +473,7 @@ func TestReviewSpecMapsJudgeErrors(t *testing.T) {
 
 // T10 (R11; E38): one info line with counts, a warn per rejected verdict, an error line on failure, and never any spec text.
 func TestSpecReviewLogsCountsButNeverSpecText(t *testing.T) {
-	findingVerdict := `{"findings":[{"severity":"block","node":"fetch","problem":"PROBLEMTEXT","fix":"FIXTEXT"},{"severity":"minor","node":"","problem":"p","fix":"f"}]}`
+	findingVerdict := `{"findings":[{"severity":"block","node":"fetch","problem":"PROBLEMTEXT","fix":"FIXTEXT","evidence":"id: job-search"},{"severity":"minor","node":"","problem":"p","fix":"f","evidence":"id: job-search"}]}`
 	readLines := func(buffer *bytes.Buffer) []map[string]any {
 		lines := []map[string]any{}
 		for _, text := range strings.Split(strings.TrimSpace(buffer.String()), "\n") {

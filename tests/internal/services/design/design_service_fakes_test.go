@@ -697,22 +697,23 @@ func (store designFailingStore) FileExists(relativePath string) (bool, error) {
 
 // designTestHarness holds the real repositories' store and every fake the design service is built with.
 type designTestHarness struct {
-	memoryStore    *storage.MemoryFileStore
-	fileStore      designFailingStore
-	touches        int
-	callOrder      []string
-	phaseService   *designFakePhaseService
-	profileService *designFakeProfileService
-	coreAdapter    *designFakeCoreAdapter
-	lintService    *designFakeSpecLintService
-	reviewService  *designFakeSpecReviewService
-	costService    *designFakeCostService
-	scoringService *designFakeDesignScoringService
-	eventSink      *testutil.RecordingEventSink
-	lintRules      []types.Rule
-	clock          func() time.Time
-	randomSource   io.Reader
-	logBuffer      *bytes.Buffer
+	memoryStore      *storage.MemoryFileStore
+	fileStore        designFailingStore
+	touches          int
+	callOrder        []string
+	phaseService     *designFakePhaseService
+	profileService   *designFakeProfileService
+	coreAdapter      *designFakeCoreAdapter
+	lintService      *designFakeSpecLintService
+	reviewService    *designFakeSpecReviewService
+	costService      *designFakeCostService
+	scoringService   *designFakeDesignScoringService
+	eventSink        *testutil.RecordingEventSink
+	lintRules        []types.Rule
+	specBuildChecker types.SpecBuildChecker
+	clock            func() time.Time
+	randomSource     io.Reader
+	logBuffer        *bytes.Buffer
 	// frameworkChangeService checks the framework; nil skips the check.
 	frameworkChangeService types.FrameworkChangeService
 }
@@ -729,18 +730,19 @@ func newDesignTestHarness(t *testing.T) *designTestHarness {
 		t.Fatalf("arrange claims: %v", err)
 	}
 	harness := &designTestHarness{
-		memoryStore:    memoryStore,
-		profileService: newDesignFakeProfileService(),
-		coreAdapter:    newDesignFakeCoreAdapter(t),
-		lintService:    newDesignFakeSpecLintService(),
-		reviewService:  newDesignFakeSpecReviewService(),
-		costService:    newDesignFakeCostService(),
-		scoringService: newDesignFakeDesignScoringService(),
-		eventSink:      &testutil.RecordingEventSink{},
-		lintRules:      []types.Rule{lintrules.NewBindingsRule(), lintrules.NewDAGRule()},
-		clock:          testutil.FixedClock(),
-		randomSource:   designTestRandomBytes(),
-		logBuffer:      &bytes.Buffer{},
+		memoryStore:      memoryStore,
+		profileService:   newDesignFakeProfileService(),
+		coreAdapter:      newDesignFakeCoreAdapter(t),
+		lintService:      newDesignFakeSpecLintService(),
+		reviewService:    newDesignFakeSpecReviewService(),
+		costService:      newDesignFakeCostService(),
+		scoringService:   newDesignFakeDesignScoringService(),
+		eventSink:        &testutil.RecordingEventSink{},
+		lintRules:        []types.Rule{lintrules.NewBindingsRule(), lintrules.NewDAGRule()},
+		specBuildChecker: permissiveSpecBuildChecker{},
+		clock:            testutil.FixedClock(),
+		randomSource:     designTestRandomBytes(),
+		logBuffer:        &bytes.Buffer{},
 	}
 	harness.phaseService = &designFakePhaseService{callOrder: &harness.callOrder}
 	harness.fileStore = designFailingStore{
@@ -775,6 +777,7 @@ func (harness *designTestHarness) newService() types.DesignService {
 		EventSink:              harness.eventSink,
 		SpecLintService:        harness.lintService,
 		LintRules:              harness.lintRules,
+		SpecBuildChecker:       harness.specBuildChecker,
 		SpecReviewService:      harness.reviewService,
 		CostService:            harness.costService,
 		DesignScoringService:   harness.scoringService,

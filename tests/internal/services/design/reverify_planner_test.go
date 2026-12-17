@@ -503,7 +503,7 @@ func TestEveryFieldPathHasAClass(t *testing.T) {
 
 		reverifyPlannerAssertStrings(t, "node field paths", paths, []string{
 			"kind", "uses", "effects", "model", "prompt", "in", "out", "rules", "on_fail",
-			"human.when", "human.channel", "human.timeout", "idempotency_key", "replay", "retry",
+			"human.when", "human.channel", "human.timeout", "human.policy", "human.shows", "idempotency_key", "replay", "retry",
 			"rate_limit", "timeout", "step_cap", "tools", "data_egress", "covers", "verify",
 		})
 		changes := []designmodels.NodeChange{

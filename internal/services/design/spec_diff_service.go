@@ -233,6 +233,8 @@ func NodeFieldValues(node designmodels.SpecNode) []types.FieldValue {
 		{Path: nodeFieldHumanWhen, Text: textFieldText(humanGate.When)},
 		{Path: nodeFieldHumanChannel, Text: textFieldText(humanGate.Channel)},
 		{Path: nodeFieldHumanTimeout, Text: textFieldText(humanGate.Timeout)},
+		{Path: nodeFieldHumanPolicy, Text: textFieldText(humanGate.Policy)},
+		{Path: nodeFieldHumanShows, Text: listFieldText(humanGate.Shows)},
 		{Path: nodeFieldIdempotencyKey, Text: textFieldText(node.IdempotencyKey)},
 		{Path: nodeFieldReplay, Text: textFieldText(node.Replay)},
 		{Path: nodeFieldRetry, Text: objectFieldText(node.Retry)},

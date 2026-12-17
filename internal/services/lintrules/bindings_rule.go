@@ -133,8 +133,12 @@ func checkBoundSchema(spec *designmodels.WorkflowSpec, producer designmodels.Spe
 		return designmodels.LintSeverityError, fmt.Sprintf("%s binds %s: %s", opening, shownBinding, fieldProblem)
 	}
 	if !everyFieldRequired && !optionalBinding {
-		return designmodels.LintSeverityWarning, fmt.Sprintf("%s binds %s, which %s does not require; %s may receive no value",
-			opening, shownBinding, DisplayName(schemaName), DisplayName(consumerID))
+		severity := designmodels.LintSeverityError
+		if spec.Target == nil {
+			severity = designmodels.LintSeverityWarning
+		}
+		return severity, fmt.Sprintf("%s binds %s, which %s does not require and has no default; %s may receive no value; mark the binding optional with a trailing ? (for example %s?) or add a default",
+			opening, shownBinding, DisplayName(schemaName), DisplayName(consumerID), shownBinding)
 	}
 	return "", ""
 }
