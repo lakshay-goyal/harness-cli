@@ -176,6 +176,8 @@ sidecar usage (session_models = totals of the whole session, per model; reported
 - **Real or estimate.** `openrouter_cost` is a run whose every token has a real cost. `openrouter_list_price` and
   `claude_list_price` are estimates, for example when the SDK's page reading helper ran: its calls carry no cost. Every
   sum with one estimate in it is shown with "(estimate)".
+- **A page read can be estimated too low**, mostly by up to about 6 percent, once by 39.5 percent: the helper call can
+  go to a dearer provider than the main loop, and nothing Forge reads today says so (D49, D52).
 - **A web search has a fee** on top of its tokens: the fee of the price list, or 0.007 USD for a model that uses
   OpenRouter's own search (D46). It is an estimate.
 - **The session has its own source**, the weakest one of its runs. One unknown run makes the session total unknown; a
