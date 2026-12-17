@@ -76,7 +76,7 @@ func findUnsupportedParts(spec *designmodels.WorkflowSpec, intent *intakemodels.
 	// 4. The trigger node: its on_fail must have a known form.
 	for nodeIndex, node := range spec.Nodes {
 		if node.Kind == designmodels.NodeKindTrigger {
-			parts = definitions.AppendRefusal(parts, definitions.NodePath(nodeIndex)+".on_fail", definitions.CheckOnFailForm(node))
+			parts = definitions.AppendNewRefusal(parts, spec, definitions.NodePath(nodeIndex)+".on_fail", definitions.CheckOnFailForm(node))
 		}
 	}
 	// 5. A schedule or poll trigger needs a time zone.

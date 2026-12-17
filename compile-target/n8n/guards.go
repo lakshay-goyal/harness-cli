@@ -103,16 +103,18 @@ func findN8nUnsupported(spec *designmodels.WorkflowSpec) []designmodels.SpecVali
 	for nodeIndex, node := range spec.Nodes {
 		nodePath := definitions.NodePath(nodeIndex)
 		problems = append(problems, findN8nNodeProblems(node, nodePath)...)
-		problems = append(problems, findN8nOnFailProblems(node, nodePath)...)
+		problems = append(problems, findN8nOnFailProblems(spec, node, nodePath)...)
 	}
 	return append(problems, findN8nCycleProblems(spec)...)
 }
 
-// n8nProblemTexts returns the text of each problem, in order, for the error Compile returns.
+// n8nProblemTexts returns the text of each problem that is not a warning, in order, for the error Compile returns.
 func n8nProblemTexts(problems []designmodels.SpecValidationProblem) []string {
 	texts := []string{}
 	for _, problem := range problems {
-		texts = append(texts, problem.Message)
+		if !problem.Warning {
+			texts = append(texts, problem.Message)
+		}
 	}
 	return texts
 }
@@ -160,13 +162,16 @@ func findN8nNodeProblems(node designmodels.SpecNode, nodePath string) []designmo
 }
 
 // findN8nOnFailProblems refuses an on_fail text that is neither stop nor route(<node id>). n8n has no place for free
-// text, so without this check the instruction would be dropped and nobody would know.
-func findN8nOnFailProblems(node designmodels.SpecNode, nodePath string) []designmodels.SpecValidationProblem {
+// text, so without this check the instruction would be dropped and nobody would know. The rule is new in slice 8: for a
+// spec without a target the problem is only a warning.
+func findN8nOnFailProblems(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, nodePath string) []designmodels.SpecValidationProblem {
 	if definitions.HasKnownOnFailForm(node.OnFail) {
 		return nil
 	}
 	message := n8nNodeLabel(node) + "on_fail must be stop or route(<direct successor>); n8n would ignore any other text"
-	return []designmodels.SpecValidationProblem{n8nProblem(nodePath+".on_fail", message)}
+	problem := n8nProblem(nodePath+".on_fail", message)
+	problem.Warning = definitions.IsOlderSpec(spec)
+	return []designmodels.SpecValidationProblem{problem}
 }
 
 // n8nNodeLabel starts a problem text with the node it is about, for example `node "guard" (check): `.
