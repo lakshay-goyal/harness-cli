@@ -19,7 +19,7 @@ def load_helper():
 
 node_test_kit = load_helper()
 FORMATS = ["date", "date-time", "uri", "email"]
-BAD_VALUES = ["yesterday", "2026-13-45", "not a url", "not-an-email", "xk2q"]
+BAD_VALUES = ["yesterday", "2026-13-45", "not a url", "not-an-email", "xk2q", "2026-01-15\n", "2026-01-15T09:30:00Z\n", "https://example.com/a\n", "person@example.com\n"]
 
 
 def test_the_shared_json_file_holds_every_format():

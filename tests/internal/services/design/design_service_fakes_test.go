@@ -598,18 +598,23 @@ func designTestScore(specID string, total float64, costKnown bool) designmodels.
 }
 
 // designScriptedPrompter answers every question with the next scripted answer, or with one fixed answer,
-// and remembers the questions.
+// and remembers the questions. It can also fail one chosen question id.
 type designScriptedPrompter struct {
-	answer    string
-	answers   []string
-	err       error
-	questions []sharedmodels.Question
+	answer          string
+	answers         []string
+	err             error
+	errorQuestionID string
+	errorFor        error
+	questions       []sharedmodels.Question
 }
 
 func (prompter *designScriptedPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	prompter.questions = append(prompter.questions, question)
 	if prompter.err != nil {
 		return sharedmodels.Answer{}, prompter.err
+	}
+	if prompter.errorFor != nil && question.ID == prompter.errorQuestionID {
+		return sharedmodels.Answer{}, prompter.errorFor
 	}
 	value := prompter.answer
 	if len(prompter.answers) > 0 {
