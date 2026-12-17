@@ -233,3 +233,22 @@ func TestAStopDuringARepairOfAWorkingProductIsACancelledCommand(t *testing.T) {
 		t.Errorf("err = %v with exit %d, want a cancelled command with exit 10", err, sharederrors.ExitCodeFor(err))
 	}
 }
+
+// Minor: a stop during RepairProductEnvironment's initial check is a cancelled command (exit 10), not internal_error.
+func TestAStopDuringTheInitialCheckOfARepairIsACancelledCommand(t *testing.T) {
+	fixture, service := newReadyFixture(t, readyProducts[0], readyInstalls[0], "yes", readyForcedPythons[2])
+	ctx, stop := context.WithCancel(context.Background())
+	answer := fixture.runner.Handler
+	fixture.runner.Handler = func(request types.ProcessRequest) *testutil.FakeAnswer {
+		if isShortStart(request.Command) {
+			stop()
+		}
+		return answer(request)
+	}
+
+	_, err := service.RepairProductEnvironment(ctx, "crewai", nil)
+
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled || !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v with exit %d, want a cancelled command with exit 10", err, sharederrors.ExitCodeFor(err))
+	}
+}
