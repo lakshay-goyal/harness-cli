@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/cli/buildcommands"
 	"harness_cli/internal/cli/clitest"
 )
@@ -16,9 +18,15 @@ func TestBuildCommandPrintsBuiltNotRunForAnExportWithoutItsFramework(t *testing.
 	if err := json.Unmarshal([]byte(exportJSON), &notRunResult.Export); err != nil {
 		t.Fatalf("could not decode the export: %v", err)
 	}
-	buildService := &buildCommandFakeService{result: notRunResult}
+	notRunResult.GateApproved = false
+	notRunError := builderrors.NewErrBuiltNotRun("crewai", "exports/crewai/.venv", "python_environment.crewai")
+	buildService := &buildCommandFakeService{result: notRunResult, err: notRunError}
 
 	result := clitest.RunCommand(t, buildcommands.NewBuildCommand(buildService), "")
+
+	if result.ExitCode != sharederrors.ExitCodeBlocked || !strings.Contains(result.Stderr, "built, not run") || strings.Contains(result.Stdout, "forge verify") || !strings.Contains(result.Stdout, "gate build_compiled not approved") {
+		t.Errorf("exit = %d, stderr = %q, stdout = %q; want exit 7, an open gate and no next step", result.ExitCode, result.Stderr, result.Stdout)
+	}
 
 	if !strings.Contains(result.Stdout, "built, not run") || strings.Contains(result.Stdout, "load check passed") {
 		t.Errorf("expected \"built, not run\" and no \"load check passed\", got %q", result.Stdout)
