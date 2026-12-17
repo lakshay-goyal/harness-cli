@@ -17,3 +17,4 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 6 · red tests 2f89385, implementation started
 - 2026-12-17 · coordinator · slice 3 · 924e435 fixes F01 to F08; integration branch merged in (5ec3a72); second review and make verify started
 - 2026-12-17 · coordinator · slice 4 · d3d3db49 fixes F01 to F09; the status line of D62 and one more check of config writes are being added, then second review
+- 2026-12-17 · coordinator · slice 3 · make verify exit 0 at 5ec3a72 (4 TypeScript sidecar cases NOT RUN, as in the baseline); second review: 2 majors (reviews/slice-03-review-2.md), being fixed before the merge
