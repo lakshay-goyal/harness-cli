@@ -77,3 +77,29 @@ func TestStatusShowsTheProjectAndSaysThatTheRunIndexCannotBeRead(t *testing.T) {
 		t.Errorf("exit = %d, JSON = %s; want runs_error", asJSON.ExitCode, asJSON.Stdout)
 	}
 }
+
+// fakeFrameworkNotice returns a fixed framework notice.
+type fakeFrameworkNotice string
+
+func (notice fakeFrameworkNotice) FrameworkNotice() string { return string(notice) }
+
+// D62, D63: status shows one line when config.json does not agree with the signed framework, in text and in JSON, and
+// no line when everything agrees.
+func TestStatusShowsTheFrameworkNoticeOnlyWhenConfigDisagrees(t *testing.T) {
+	const notice = "Framework  typescript (signed) · config.json says python, used only after you sign again"
+	command := func(text string) *cobra.Command {
+		return sharedcommands.NewStatusCommandWithFramework(newTestProjectService(newStatusTestStore(t)), nil, fakeFrameworkNotice(text))
+	}
+
+	text := runCommandForTest(t, command(notice), "")
+	asJSON := runCommandForTest(t, command(notice), "", "--json")
+	agreeing := runCommandForTest(t, command(""), "")
+	agreeingJSON := runCommandForTest(t, command(""), "", "--json")
+
+	if !strings.Contains(text.Stdout, notice+"\n") || !strings.Contains(asJSON.Stdout, `"framework_notice": "`+notice+`"`) {
+		t.Errorf("text = %q, JSON = %s; want the notice", text.Stdout, asJSON.Stdout)
+	}
+	if strings.Contains(agreeing.Stdout, "Framework  ") || strings.Contains(agreeingJSON.Stdout, "framework_notice") {
+		t.Errorf("text = %q, JSON = %s; want no notice", agreeing.Stdout, agreeingJSON.Stdout)
+	}
+}

@@ -56,6 +56,12 @@ func NewStatusCommand(projectService types.ProjectService) *cobra.Command {
 // NewStatusCommandWithRuns builds `forge status [--json]`; it also shows the last run when that run was stopped before
 // it started. A nil run query service shows none.
 func NewStatusCommandWithRuns(projectService types.ProjectService, runQueryService types.RunQueryService) *cobra.Command {
+	return NewStatusCommandWithFramework(projectService, runQueryService, nil)
+}
+
+// NewStatusCommandWithFramework builds `forge status [--json]` that also shows one line when config.json does not
+// agree with the signed framework. A nil source shows none (it only decides what is shown, never a check).
+func NewStatusCommandWithFramework(projectService types.ProjectService, runQueryService types.RunQueryService, frameworkNotice types.FrameworkNoticeSource) *cobra.Command {
 	var printAsJSON bool
 
 	statusCommand := &cobra.Command{
@@ -77,6 +83,9 @@ func NewStatusCommandWithRuns(projectService types.ProjectService, runQueryServi
 			statusDTO.StoppedRun = sharedmappers.ToStoppedRunDTO(newestRuns)
 			if runsError != nil {
 				statusDTO.RunsError = runsError.Error()
+			}
+			if frameworkNotice != nil {
+				statusDTO.FrameworkNotice = frameworkNotice.FrameworkNotice()
 			}
 			if printAsJSON {
 				return PrintIndentedJSON(command.OutOrStdout(), statusDTO)
@@ -104,6 +113,9 @@ func printStatusText(output io.Writer, statusDTO shareddtos.ProjectStatusDTO) er
 	}
 	printBlockedAndRunningLines(output, statusDTO.Phases)
 	printStoppedRunLine(output, statusDTO.StoppedRun)
+	if statusDTO.FrameworkNotice != "" {
+		fmt.Fprintln(output, StatusPrintableText(statusDTO.FrameworkNotice))
+	}
 	if statusDTO.RunsError != "" {
 		fmt.Fprintf(output, "Runs:    could not be read: %s\n", StatusPrintableText(statusDTO.RunsError))
 	}

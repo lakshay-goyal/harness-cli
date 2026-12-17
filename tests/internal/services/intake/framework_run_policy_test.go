@@ -3,6 +3,7 @@ package intake_test
 import (
 	"bytes"
 	"context"
+	"strings"
 	"testing"
 
 	intake "harness_cli/internal/services/intake"
@@ -96,5 +97,31 @@ func TestAMissingFrameworkCheckServiceIsAnError(t *testing.T) {
 	}
 	if _, err := intake.FrameworkToSign(nil, &intakemodels.IntentContract{Target: &sharedmodels.ProductTarget{Framework: "n8n"}}); errorCodeOf(err) != "framework_check_missing" {
 		t.Errorf("FrameworkToSign: err = %v, want framework_check_missing", err)
+	}
+}
+
+// D62, D63: the notice for status is empty when config.json agrees or nothing is signed, and says what is wrong otherwise.
+func TestTheFrameworkNoticeSaysWhenConfigDisagrees(t *testing.T) {
+	harness := oldLiveProject(t)
+	notice := func() string { return newRunCheckService(harness).FrameworkNotice() }
+
+	editFrameworkInConfig(t, harness, "typescript")
+	if got := notice(); got != "" {
+		t.Errorf("agreeing: notice = %q, want none", got)
+	}
+	requireNoError(t, harness.memoryStore.DeleteFile("config.json"), "deleting config.json")
+	if got := notice(); got != "" {
+		t.Errorf("no framework in config.json: notice = %q, want none", got)
+	}
+	editFrameworkInConfig(t, harness, "python")
+	if got := notice(); !strings.Contains(got, "Framework  typescript") || !strings.Contains(got, "config.json says python") {
+		t.Errorf("different: notice = %q", got)
+	}
+	requireNoError(t, harness.memoryStore.WriteFile("config.json", []byte(`{"schema_version":1,`)), "breaking config.json")
+	if got := notice(); !strings.Contains(got, "Framework  typescript") || !strings.Contains(got, "cannot be read") {
+		t.Errorf("unreadable: notice = %q", got)
+	}
+	if got := newRunCheckService(newTestIntakeService(t, intakeTestOptions{withConfig: true})).FrameworkNotice(); got != "" {
+		t.Errorf("nothing signed: notice = %q, want none", got)
 	}
 }

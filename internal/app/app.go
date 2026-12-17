@@ -477,13 +477,14 @@ func addProjectServices(application *App, builtRepositories RepositorySet) error
 		application.Logger)
 	// The git runner has its own stateless process runner: App.ProcessRunner is built later (D63).
 	gitRunner := processadapters.NewGitRunner(processadapters.NewProcessRunner())
-	application.ConfigService = shared.NewProjectConfigService(builtRepositories.projectConfigRepository,
-		application.Logger, application.CurrentTime)
+	signedFramework := intake.NewSignedFrameworkSource(builtRepositories.intentRepository)
+	application.ConfigService = shared.NewProjectConfigServiceWithSignedContract(builtRepositories.projectConfigRepository,
+		signedFramework, application.Logger, application.CurrentTime)
 	application.ProjectService = shared.NewProjectServiceWithConfig(builtRepositories.projectRepository,
 		application.ForgeIndexService, application.ConfigService, gitRunner, projectDirectory, application.Logger, application.CurrentTime)
 	application.LoginService = shared.NewLoginServiceWithSignedContract(builtRepositories.credentialsRepository,
 		openrouteradapters.NewKeyChecker(config.LoadAgentConfig().APIBaseURL), application.ConfigService,
-		intake.NewSignedFrameworkSource(builtRepositories.intentRepository), application.Logger)
+		signedFramework, application.Logger)
 	application.PhaseService = shared.NewPhaseService(builtRepositories.projectRepository,
 		builtRepositories.auditRepository, application.Logger, application.CurrentTime)
 	return nil

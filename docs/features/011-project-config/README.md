@@ -90,6 +90,11 @@ forge ask_user / stages      → reads config.json and answers.json; every asked
 - A service that is built without the check service reports `framework_check_missing` (exit 1) when it is used. It
   never means "no check". The deploy that restores the version before an update uses the explicit
   `NewUncheckedFrameworkService`, because that restore is never blocked.
+- `forge status` and `project_status` add one line (`framework_notice` in JSON) when `config.json` names another
+  framework than the signed contract, or cannot be read: `Framework  typescript (signed) · config.json says python,
+  used only after you sign again`. Nothing is shown when they agree (D62, D63). With a signed contract, a blank
+  `framework` in `config.json` takes the signed one in memory, before any old `preferences` or `answers` copy, and
+  loading writes nothing. Only a project with nothing signed still saves the copy once.
 - `forge status` and `project_status` show the project even when the run index (`deploy/runs.jsonl`) cannot be read:
   they add `Runs: could not be read: <reason>` (`runs_error` in JSON).
 - After signing again for another framework, the runs of the workflow deployed before stop until the new one is

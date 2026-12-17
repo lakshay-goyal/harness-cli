@@ -4,8 +4,12 @@ import (
 	"strings"
 	"testing"
 
+	shared "harness_cli/internal/services/shared"
+
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
+	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
 )
 
@@ -148,5 +152,25 @@ func TestOldConfigWithBlankFrameworkTakesTheFirstCopyOnce(t *testing.T) {
 				t.Errorf("same framework again: %v", sameErr)
 			}
 		})
+	}
+}
+
+// F01 again: with a signed contract, a blank framework takes the signed one, never an old preferences copy, and loading
+// writes nothing. Without a signed contract the copy is used and saved (the test above).
+func TestSignedContractWinsOverAnOldCopyAndLoadingWritesNothing(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	oldFile := `{"schema_version":1,"preferences":{"framework":"python"},"answers":[{"slot":"framework","values":["n8n"]}]}`
+	if err := fileStore.WriteFile("config.json", []byte(oldFile)); err != nil {
+		t.Fatal(err)
+	}
+	service := shared.NewProjectConfigServiceWithSignedContract(sharedrepositories.NewProjectConfigRepository(fileStore), fakeSignedFramework("typescript"), testutil.DiscardLogger(), testutil.FixedClock())
+
+	config, err := service.LoadConfig()
+
+	if err != nil || config.Framework != "typescript" {
+		t.Fatalf("framework = %q, err %v; want the signed typescript", config.Framework, err)
+	}
+	if after, _ := fileStore.ReadFile("config.json"); string(after) != oldFile {
+		t.Errorf("loading changed config.json: %s", after)
 	}
 }
