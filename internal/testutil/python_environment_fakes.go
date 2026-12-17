@@ -27,7 +27,8 @@ func (finder *FakePythonFinder) FindPythonFor(_ context.Context, framework strin
 
 // FakeProductEnvironmentService returns fixed answers and keeps what it was called with.
 type FakeProductEnvironmentService struct {
-	Error      error // of PrepareProductEnvironment
+	Error      error                    // of PrepareProductEnvironment
+	Prepared   types.ProductEnvironment // answers PrepareProductEnvironment when its Status is set
 	Frameworks []string
 	Prompters  []types.Prompter
 	OnPrepare  func() // runs on every call; nil does nothing
@@ -90,6 +91,9 @@ func (service *FakeProductEnvironmentService) PrepareProductEnvironment(_ contex
 	service.Prompters = append(service.Prompters, prompter)
 	if service.OnPrepare != nil {
 		service.OnPrepare()
+	}
+	if service.Prepared.Status != "" {
+		return service.Prepared, service.Error
 	}
 	return types.ProductEnvironment{Status: types.ProductEnvironmentNotAllowed}, service.Error
 }

@@ -51,38 +51,42 @@ func agentSDKPinnedVersion() (string, error) {
 }
 
 // agentSDKPackageInstalled reports whether the export holds the pinned Agent SDK package and it loads.
-func (service *productEnvironmentService) agentSDKPackageInstalled(ctx context.Context) (bool, string) {
+func (service *productEnvironmentService) agentSDKPackageInstalled(ctx context.Context) (bool, string, error) {
 	content, err := service.dependencies.ProjectStore.ReadFile(agentSDKPackageManifestPath)
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, "its packages are not installed: " + agentSDKPackageManifestPath + " is missing"
+		return false, "its packages are not installed: " + agentSDKPackageManifestPath + " is missing", nil
 	}
 	if err != nil {
-		return false, "the Agent SDK package could not be checked: " + err.Error()
+		return false, "the Agent SDK package could not be checked: " + err.Error(), nil
 	}
 	var manifest struct {
 		Version string `json:"version"`
 	}
 	if err := json.Unmarshal(content, &manifest); err != nil {
-		return false, "the Agent SDK package manifest could not be read: " + err.Error()
+		return false, "the Agent SDK package manifest could not be read: " + err.Error(), nil
 	}
 	pinned, err := agentSDKPinnedVersion()
 	if err != nil {
-		return false, err.Error()
+		return false, err.Error(), nil
 	}
 	if manifest.Version != pinned {
-		return false, "its packages are the wrong version: exports/agent-sdk holds Agent SDK " + manifest.Version + ", not the pinned " + pinned
+		return false, "its packages are the wrong version: exports/agent-sdk holds Agent SDK " + manifest.Version + ", not the pinned " + pinned, nil
 	}
-	if loadReason := service.agentSDKPackageLoads(ctx); loadReason != "" {
-		return false, loadReason
+	loadReason, loadError := service.agentSDKPackageLoads(ctx)
+	if loadError != nil {
+		return false, "", loadError
 	}
-	return true, ""
+	if loadReason != "" {
+		return false, loadReason, nil
+	}
+	return true, "", nil
 }
 
 // agentSDKPackageLoads runs a short real node start that imports the SDK from the export folder. It returns why the
-// package does not load, or "" when it loads.
-func (service *productEnvironmentService) agentSDKPackageLoads(ctx context.Context) string {
+// package does not load, or "" when it loads; a cancelled context is returned as its error.
+func (service *productEnvironmentService) agentSDKPackageLoads(ctx context.Context) (string, error) {
 	if service.dependencies.ProcessRunner == nil {
-		return "the Agent SDK package could not be loaded: no process runner"
+		return "the Agent SDK package could not be loaded: no process runner", nil
 	}
 	result, runError := service.dependencies.ProcessRunner.Run(ctx, types.ProcessRequest{
 		Command:          []string{"node", "-e", agentSDKLoadCheckScript},
@@ -91,10 +95,10 @@ func (service *productEnvironmentService) agentSDKPackageLoads(ctx context.Conte
 		Timeout:          agentSDKLoadTimeout,
 	})
 	if ctx.Err() != nil {
-		return ctx.Err().Error()
+		return "", ctx.Err()
 	}
 	if runError != nil {
-		return "its packages are installed but the Agent SDK does not load: " + runError.Error()
+		return "its packages are installed but the Agent SDK does not load: " + runError.Error(), nil
 	}
 	if result.ExitCode != 0 {
 		detail := strings.TrimSpace(string(result.Stderr))
@@ -104,21 +108,30 @@ func (service *productEnvironmentService) agentSDKPackageLoads(ctx context.Conte
 		if detail == "" {
 			detail = "node exited with code " + strconv.Itoa(result.ExitCode)
 		}
-		return "its packages are installed but the Agent SDK does not load: " + detail
+		return "its packages are installed but the Agent SDK does not load: " + detail, nil
 	}
-	return ""
+	return "", nil
 }
 
 // checkAgentSDKEnvironment answers whether the Agent SDK product can run: its node_modules holds the SDK or it
 // cannot run yet. It installs and asks nothing.
 func (service *productEnvironmentService) checkAgentSDKEnvironment(ctx context.Context) (types.ProductEnvironment, error) {
-	installed, checkReason := service.agentSDKPackageInstalled(ctx)
+	if ctx.Err() != nil {
+		return types.ProductEnvironment{}, ctx.Err()
+	}
+	installed, checkReason, checkError := service.agentSDKPackageInstalled(ctx)
+	if checkError != nil {
+		return types.ProductEnvironment{}, checkError
+	}
 	if installed {
 		return types.ProductEnvironment{Status: types.ProductEnvironmentReady, Reused: true}, nil
 	}
 	reason := checkReason
 	if reason == "" {
 		reason = "its packages are not installed: exports/agent-sdk/node_modules/@anthropic-ai/claude-agent-sdk is missing"
+	}
+	if ctx.Err() != nil {
+		return types.ProductEnvironment{}, ctx.Err()
 	}
 	status := types.ProductEnvironmentNotAllowed
 	hasYes, err := service.hasRecordedYes(pythonEnvironmentQuestionPrefix + agentSDKFrameworkName)
@@ -138,7 +151,10 @@ func (service *productEnvironmentService) prepareAgentSDKEnvironment(ctx context
 	if err := service.guardFolderInstallUsesNoLink(agentSDKFrameworkName, installDirectory, ""); err != nil {
 		return types.ProductEnvironment{}, err
 	}
-	installed, _ := service.agentSDKPackageInstalled(ctx)
+	installed, _, checkError := service.agentSDKPackageInstalled(ctx)
+	if checkError != nil {
+		return types.ProductEnvironment{}, checkError
+	}
 	if installed {
 		return types.ProductEnvironment{Status: types.ProductEnvironmentReady, Reused: true}, nil
 	}
@@ -165,7 +181,11 @@ func (service *productEnvironmentService) prepareAgentSDKEnvironment(ctx context
 	}
 	defer service.releaseInstallLock(lockContent)
 	// Another Forge may have finished this install while the person was asked.
-	if installed, _ = service.agentSDKPackageInstalled(ctx); installed {
+	installed, _, checkError = service.agentSDKPackageInstalled(ctx)
+	if checkError != nil {
+		return types.ProductEnvironment{}, checkError
+	}
+	if installed {
 		return types.ProductEnvironment{Status: types.ProductEnvironmentReady, Reused: true}, nil
 	}
 	// The folder can have become a link while the person answered. Never write through it.
@@ -197,7 +217,10 @@ func (service *productEnvironmentService) prepareAgentSDKEnvironment(ctx context
 	if err := service.guardFolderInstallUsesNoLink(agentSDKFrameworkName, installDirectory, pythonInstallStartsReason); err != nil {
 		return types.ProductEnvironment{}, err
 	}
-	installed, reason := service.agentSDKPackageInstalled(ctx)
+	installed, reason, checkError := service.agentSDKPackageInstalled(ctx)
+	if checkError != nil {
+		return types.ProductEnvironment{}, checkError
+	}
 	if !installed {
 		return types.ProductEnvironment{}, builderrors.NewErrPythonEnvironmentFailed(agentSDKFrameworkName, agentSDKInstallStep, reason, nil)
 	}
