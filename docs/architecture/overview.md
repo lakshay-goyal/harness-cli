@@ -41,8 +41,10 @@ The sidecar hosts are explained in [`polyglot-sidecars.md`](polyglot-sidecars.md
 
 Builds use six `BuildStrategy` implementations over three runtime families (Node, Python, n8n), registered in
 `internal/app/app.go`; a missing strategy is `framework_has_no_strategy` and never a fallback to TypeScript.
-Verify, simulate and deploy get the product program from one `shared.ProductProgramFor(target)` instead of a
-fixed `src/main.ts` (ADR 0011).
+Verify, simulate and deploy get the product program from one `shared.ProductProgramFor(target)`. TypeScript and
+plain Python are built and tested directly; CrewAI, LangGraph, n8n and Agent SDK still use the legacy TypeScript
+path (reported as "converted, not tested") until slices 19 to 22, and deploy has an explicit legacy n8n branch
+that runs the verified TypeScript project until slice 19 (ADR 0011).
 
 A layer only calls the layer directly below it. A command never touches a repository, and a
 repository never logs.

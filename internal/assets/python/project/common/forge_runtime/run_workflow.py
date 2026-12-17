@@ -81,7 +81,7 @@ class WorkflowRun:
             "run_id": self.options.run_id,
             "version": self.workflow.version,
             "spec_hash": self.workflow.spec_hash,
-            "mode": "live",
+            "mode": getattr(self.options, "mode", "live"),
             "status": "running",
             "started_at": format_time(moment),
             "fired_at": format_time(self.fired_at),
@@ -182,7 +182,14 @@ class WorkflowRun:
             inputs = resolve_inputs(definition, self.outputs)
             context = create_node_context(self.options, node_id, self.outputs, self._surroundings_for(definition))
             context.llm = counting_client
-            output = run_node(definition, context, inputs, self.options.bodies.get(node_id), self.workflow.schemas)
+            if getattr(self.options, "sample_stubs", False) and definition.get("kind") != "trigger":
+                from .sample_data import stub_output_for
+                if definition.get("kind") == "human":
+                    output = inputs
+                else:
+                    output = stub_output_for(definition, self.workflow, self.options.clock.now())
+            else:
+                output = run_node(definition, context, inputs, self.options.bodies.get(node_id), self.workflow.schemas)
             require_output_shape(definition, context, output, self.workflow.schemas)
             self._require_direct_successors(definition, output)
         except Exception as error:
