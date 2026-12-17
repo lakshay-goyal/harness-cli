@@ -73,15 +73,21 @@ func buildN8nBlockNode(step BlockStep, definition definitions.BlockDefinition, s
 		result.Main.WebhookID = deterministicN8nID(step.Spec.ID+"-webhook", step.Node.ID)
 		return result, nil
 	case "feed.read":
-		params := map[string]any{"url": n8nSettingText(settings, "url"), "options": n8nSafeReadingOptions(step.Node.Settings)}
-		return blockN8nNode(step, definition, n8nTypeRssFeedRead, 1.2, params, nil, "", buildmodels.N8nNodeStatusMapped, nil), nil
+		params := map[string]any{"url": n8nSettingText(settings, "url")}
+		note := builderrors.NewErrN8nSafeReadingUnsupported("feed.read").Error()
+		return blockN8nNode(step, definition, n8nTypeRssFeedRead, 1.2, params, nil, "", buildmodels.N8nNodeStatusNeedsSetup, []string{note}), nil
 	case "http.read":
 		method := n8nSettingText(settings, "method")
 		if method == "" {
 			method = "GET"
 		}
-		params := map[string]any{"method": method, "url": n8nSettingText(settings, "url"), "options": n8nSafeReadingOptions(step.Node.Settings)}
-		return blockN8nNode(step, definition, n8nTypeHTTPRequest, 4.2, params, nil, "", buildmodels.N8nNodeStatusMapped, nil), nil
+		timeoutMilliseconds := 10000
+		if timeoutSeconds, ok := n8nNumberSetting(step.Node.Settings, "timeout_seconds"); ok {
+			timeoutMilliseconds = int(timeoutSeconds * 1000)
+		}
+		params := map[string]any{"method": method, "url": n8nSettingText(settings, "url"), "options": map[string]any{"timeout": timeoutMilliseconds}}
+		note := builderrors.NewErrN8nSafeReadingUnsupported("http.read").Error()
+		return blockN8nNode(step, definition, n8nTypeHTTPRequest, 4.2, params, nil, "", buildmodels.N8nNodeStatusNeedsSetup, []string{note}), nil
 	case "list.filter":
 		condition, err := n8nCondition(step.Node.Block, settings)
 		if err != nil {
@@ -190,19 +196,6 @@ func n8nCredentialMap(credentialType string, name string) map[string]buildmodels
 func n8nSettingText(settings map[string]any, key string) string {
 	value, _ := settings[key].(string)
 	return value
-}
-
-// n8nSafeReadingOptions writes explicit safe-reading limits for n8n read blocks.
-func n8nSafeReadingOptions(settings map[string]any) map[string]any {
-	timeoutSeconds := 10.0
-	if value, ok := n8nNumberSetting(settings, "timeout_seconds"); ok {
-		timeoutSeconds = value
-	}
-	maxBytes := 500000.0
-	if value, ok := n8nNumberSetting(settings, "max_bytes"); ok {
-		maxBytes = value
-	}
-	return map[string]any{"timeout": timeoutSeconds, "maxBytes": maxBytes, "refuseDoctype": true}
 }
 
 func n8nNumberSetting(settings map[string]any, key string) (float64, bool) {

@@ -7,6 +7,7 @@
 
 ## Limits
 - Not every block has an n8n writer yet (agent.task is not yet available).
+- Safe-reading blocks (`feed.read`, `http.read`) are marked `needs_setup`: n8n cannot enforce http/https-only, private or DNS-resolved local address blocking, response size, time limit or XML DOCTYPE refusal. Put the host behind an egress proxy or verify those rules in n8n before enabling the node.
 - `removeDuplicates` marks items seen when it runs, before the email send; retry the send and log titles/links on failure.
 - Retry policies, idempotency keys and data egress lists are reported as notes, not enforced by n8n.
 - Approval uses Gmail `sendAndWait`; set the wait limit in the node.

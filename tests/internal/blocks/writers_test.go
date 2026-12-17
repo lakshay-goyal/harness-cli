@@ -16,6 +16,7 @@ import (
 	typeScript "harness_cli/compile-target/typescript"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
+	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -333,6 +334,10 @@ func TestNewsEmailBlockDesignCompilesForAllSixFrameworks(t *testing.T) {
 				if _, err := store.ReadFile("n8n/workflow.json"); err != nil {
 					t.Fatalf("n8n workflow missing: %v", err)
 				}
+				reportText, _ := store.ReadFile("n8n/compile-report.json")
+				if !strings.Contains(string(reportText), `"status": "needs_setup"`) || !strings.Contains(string(reportText), "safe reading") {
+					t.Errorf("n8n report must mark safe-reading blocks needs_setup with clear text: %s", reportText)
+				}
 			} else if testCase.name != "agent-sdk" {
 				if _, err := store.ReadFile("src/nodes/send/node.ts"); err != nil {
 					if _, pyErr := store.ReadFile("nodes/send_body.py"); pyErr != nil {
@@ -480,9 +485,27 @@ func TestSafeReadingBlocksRefuseUnsafeURLsAndEmitLimitsForN8n(t *testing.T) {
 		if err := writer.Write(step, output); err != nil {
 			t.Fatalf("n8n %s: %v", blockName, err)
 		}
-		options, ok := output.N8nNodes[0].Main.Parameters["options"].(map[string]any)
-		if !ok || options["timeout"] == nil || options["maxBytes"] == nil || options["refuseDoctype"] != true {
-			t.Errorf("%s n8n options missing safe limits: %+v", blockName, output.N8nNodes[0].Main.Parameters)
+		produced := output.N8nNodes[0]
+		if produced.Report.Status != buildmodels.N8nNodeStatusNeedsSetup {
+			t.Errorf("%s n8n safe reading must be explicitly needs_setup, got %q", blockName, produced.Report.Status)
+		}
+		if !strings.Contains(produced.Main.Notes, "safe reading") || !strings.Contains(produced.Main.Notes, "DOCTYPE") ||
+			!strings.Contains(produced.Main.Notes, "private") || !strings.Contains(produced.Main.Notes, "size") || !strings.Contains(produced.Main.Notes, "time") {
+			t.Errorf("%s n8n notes do not clearly state the unenforced safe-reading rules: %q", blockName, produced.Main.Notes)
+		}
+		if _, has := produced.Main.Parameters["options"]; has {
+			options := produced.Main.Parameters["options"].(map[string]any)
+			if _, fake := options["maxBytes"]; fake {
+				t.Errorf("%s emitted fake n8n option maxBytes: %+v", blockName, options)
+			}
+			if _, fake := options["refuseDoctype"]; fake {
+				t.Errorf("%s emitted fake n8n option refuseDoctype: %+v", blockName, options)
+			}
+			if timeout, ok := options["timeout"]; ok && blockName == "http.read" {
+				if timeout != float64(10000) && timeout != 10000 {
+					t.Errorf("http.read n8n timeout must be milliseconds (10000), got %v", timeout)
+				}
+			}
 		}
 		unsafe := step
 		unsafe.Node.Settings = map[string]any{"url": "http://127.0.0.1/rss"}
