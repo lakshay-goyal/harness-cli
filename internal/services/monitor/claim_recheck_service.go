@@ -437,15 +437,18 @@ func (service *claimRecheckService) claimRecheckTaskCard(oldClaim researchmodels
 	if service.dependencies.IntentService != nil {
 		intent, _ = service.dependencies.IntentService.GetIntent()
 	}
-	requestText := oldClaim.Claim
-	if intent != nil && intent.Goal != "" {
-		requestText = intent.Goal
-	}
+	const task = "research_question: re-check one research claim with current primary sources"
+	const notPart = "changing the request, other claims or other facets"
+	const open = "no current source that supports the claim"
+	const returnText = "JSON with at most one claim"
 	framework := shared.FrameworkForTaskCard(intent, "")
+	if intent != nil && strings.TrimSpace(intent.Goal) != "" {
+		return shared.BuildTaskCardForIntent(task, framework, intent, notPart, open, returnText)
+	}
 	return shared.BuildTaskCard(shared.TaskCardInput{
-		Task: "research_question: re-check one research claim with current primary sources", Framework: framework,
-		Request: requestText, NotPartOfThisTask: "changing the request, other claims or other facets",
-		Open: "no current source that supports the claim", Return: "JSON with at most one claim",
+		Task: task, Framework: framework,
+		Request: oldClaim.Claim, NotPartOfThisTask: notPart,
+		Open: open, Return: returnText,
 	})
 }
 

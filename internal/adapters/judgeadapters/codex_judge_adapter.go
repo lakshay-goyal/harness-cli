@@ -72,7 +72,7 @@ func (adapter *codexJudgeAdapter) Judge(ctx context.Context, request types.Judge
 
 	// 3. Run codex with the exact command line and the prompt on stdin.
 	processRequest := types.ProcessRequest{
-		Command:          buildCodexCommand(adapter.codexCommand, folder, request.Model),
+		Command:          buildCodexCommand(adapter.codexCommand, folder, request.Model, request.ThinkingLevel),
 		WorkingDirectory: folder,
 		Stdin:            []byte(prompt),
 		Timeout:          codexJudgeTimeout,
@@ -175,18 +175,35 @@ func prepareCodexJudgeFolder(request types.JudgeRequest) (string, error) {
 	return folder, nil
 }
 
-// buildCodexCommand returns the exact codex command line (spec section 4.3).
-func buildCodexCommand(codexCommand string, folder string, model string) []string {
+// buildCodexCommand returns the exact codex command line (spec section 4.3). A thinking level becomes codex's
+// model_reasoning_effort config: off maps to none; a blank level adds no flag.
+func buildCodexCommand(codexCommand string, folder string, model string, thinkingLevel string) []string {
 	command := []string{
 		codexCommand, "exec", "--json", "--sandbox", "read-only", "--cd", folder,
-		"--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "--color", "never",
+		"--skip-git-repo-check", "--ephemeral", "--ignore-user-config",
+	}
+	if effort := codexReasoningEffort(thinkingLevel); effort != "" {
+		command = append(command, "-c", "model_reasoning_effort="+effort)
+	}
+	command = append(command, "--color", "never",
 		"--output-schema", filepath.Join(folder, verdictSchemaFileName),
 		"--output-last-message", filepath.Join(folder, verdictFileName),
-	}
+	)
 	if model != "" {
 		command = append(command, "--model", model)
 	}
 	return append(command, "-")
+}
+
+// codexReasoningEffort maps a Forge thinking level to codex's model_reasoning_effort value.
+func codexReasoningEffort(thinkingLevel string) string {
+	switch strings.ToLower(strings.TrimSpace(thinkingLevel)) {
+	case "off":
+		return "none"
+	case "low", "medium", "high":
+		return strings.ToLower(strings.TrimSpace(thinkingLevel))
+	}
+	return ""
 }
 
 // classifyCodexRun returns nil when codex ran and exited 0 without a failure event.

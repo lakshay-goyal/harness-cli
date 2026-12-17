@@ -137,8 +137,12 @@ type Session struct {
 	ID              string // the start time; episodes of this session carry it
 	Model           string
 	ReasoningEffort string
-	Messages        []ChatMessage
-	Usage           SessionUsage
+	// ReasoningEffortSetByUser is true after /effort chose the effort; difficulty changes then leave it alone.
+	ReasoningEffortSetByUser bool
+	// DifficultyNumber is the saved difficulty number the session's effort was last synced to.
+	DifficultyNumber int
+	Messages         []ChatMessage
+	Usage            SessionUsage
 	// LastPromptTokens is the prompt size the provider reported for the latest call; 0 after compaction.
 	LastPromptTokens int
 	// CompactionCount is how many times older messages were summarized to save context.

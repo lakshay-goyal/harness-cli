@@ -194,6 +194,66 @@ func TestCodexJudgeModelIsOneArgumentBeforeTheDash(t *testing.T) {
 	})
 }
 
+// S09-034 / slice 11: the fixed thinking level reaches codex exec as a config flag, and blank adds no flag.
+func TestCodexJudgeSendsThinkingLevelAsReasoningEffort(t *testing.T) {
+	testCases := []struct {
+		level string
+		want  string
+	}{
+		{"off", "model_reasoning_effort=none"},
+		{"low", "model_reasoning_effort=low"},
+		{"medium", "model_reasoning_effort=medium"},
+		{"high", "model_reasoning_effort=high"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.level, func(t *testing.T) {
+			runner := codexJudgeOkRunner()
+			request := codexJudgeValidRequest()
+			request.ThinkingLevel = testCase.level
+
+			_, err := judgeadapters.NewCodexJudgeAdapter("codex", runner).Judge(context.Background(), request)
+
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			command := runner.Requests[0].Command
+			want := []string{"-c", testCase.want}
+			if index := indexOfArgs(command, want); index < 0 {
+				t.Errorf("expected %v in command %q", want, command)
+			}
+		})
+	}
+	t.Run("blank adds no flag", func(t *testing.T) {
+		runner := codexJudgeOkRunner()
+
+		_, err := judgeadapters.NewCodexJudgeAdapter("codex", runner).Judge(context.Background(), codexJudgeValidRequest())
+
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if strings.Contains(strings.Join(runner.Requests[0].Command, " "), "model_reasoning_effort") {
+			t.Errorf("expected no reasoning effort flag, got %q", runner.Requests[0].Command)
+		}
+	})
+}
+
+// indexOfArgs returns the index where sequence starts in command, or -1.
+func indexOfArgs(command []string, sequence []string) int {
+	for index := 0; index+len(sequence) <= len(command); index++ {
+		matched := true
+		for offset, item := range sequence {
+			if command[index+offset] != item {
+				matched = false
+				break
+			}
+		}
+		if matched {
+			return index
+		}
+	}
+	return -1
+}
+
 // T12 (R09, D06, E11, E20): the prompt has the exact text, and the materials cannot close the data block early.
 func TestJudgePromptEscapesMaterials(t *testing.T) {
 	runner := codexJudgeOkRunner()

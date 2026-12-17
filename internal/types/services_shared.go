@@ -350,11 +350,12 @@ type UsePolicyService interface {
 
 // UsePolicySettings groups the embedded files and the model name the service needs.
 type UsePolicySettings struct {
-	RulesJSON         []byte // assets.UsePolicyRulesJSON
-	VerdictSchemaJSON []byte // assets.UsePolicyVerdictSchemaJSON
-	HelperModel       string // FORGE_HELPER_MODEL (S07 core config), default claude-haiku-5-5
-	WorkingDirectory  string // absolute project directory, sent as AgentRunRequest.WorkingDirectory (S17 R04)
-	Framework         string // the fixed framework for the task card, from login/config when known
+	RulesJSON         []byte       // assets.UsePolicyRulesJSON
+	VerdictSchemaJSON []byte       // assets.UsePolicyVerdictSchemaJSON
+	HelperModel       string       // FORGE_HELPER_MODEL (S07 core config), default claude-haiku-5-5
+	WorkingDirectory  string       // absolute project directory, sent as AgentRunRequest.WorkingDirectory (S17 R04)
+	Framework         string       // the fixed framework for the task card, from login/config when known
+	PhaseService      PhaseService // saves the per-model thinking fallback; nil keeps none
 }
 
 // PolicyRuleMatch is one rule (or regulated domain) whose phrases were found in the goal.
