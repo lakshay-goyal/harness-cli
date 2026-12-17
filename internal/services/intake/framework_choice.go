@@ -7,7 +7,6 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
-	"harness_cli/internal/types"
 )
 
 // KnownFrameworks lists every framework the framework slot offers, in the order intake shows them.
@@ -40,14 +39,19 @@ func FrameworkOf(intent *intakemodels.IntentContract) (string, error) {
 	if intent == nil {
 		return "", sharederrors.NewErrUnknownFramework("", KnownFrameworks())
 	}
+	return knownFramework(rawFrameworkOf(intent))
+}
+
+// rawFrameworkOf is the name FrameworkOf checks: the target, else the slot answer, else typescript.
+func rawFrameworkOf(intent *intakemodels.IntentContract) string {
 	if intent.Target != nil {
-		return knownFramework(intent.Target.Framework)
+		return intent.Target.Framework
 	}
 	assumption, found := FindAssumption(intent, intakemodels.FrameworkSlot)
 	if !found || IsBlank(assumption.Value) {
-		return intakemodels.FrameworkTypeScript, nil
+		return intakemodels.FrameworkTypeScript
 	}
-	return knownFramework(assumption.Value)
+	return assumption.Value
 }
 
 // knownFramework returns the name lower-cased and trimmed, or an error that lists the names Forge can build.
@@ -81,24 +85,4 @@ func IsKnownFramework(framework string) bool {
 func IsPythonFamilyFramework(framework string) bool {
 	return framework == intakemodels.FrameworkPython || framework == intakemodels.FrameworkCrewAI ||
 		framework == intakemodels.FrameworkLangGraph
-}
-
-// signedFrameworkSource reads the framework of the signed contract straight from intent.yaml.
-type signedFrameworkSource struct {
-	intentRepository types.IntentRepository
-}
-
-// NewSignedFrameworkSource builds the read-only source the login uses before it falls back to an old copy.
-func NewSignedFrameworkSource(intentRepository types.IntentRepository) types.SignedFrameworkSource {
-	return &signedFrameworkSource{intentRepository: intentRepository}
-}
-
-// SignedFramework returns the framework of the signed contract, or false when there is none or it cannot be read.
-func (source *signedFrameworkSource) SignedFramework() (string, bool) {
-	intent, err := source.intentRepository.FindIntent()
-	if err != nil || intent.Signature == nil {
-		return "", false
-	}
-	framework, err := FrameworkOf(intent)
-	return framework, err == nil
 }

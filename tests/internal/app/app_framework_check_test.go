@@ -15,6 +15,7 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/intakerepositories"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -96,5 +97,33 @@ func TestTheLiveChatToolsAskThePersonAboutAChangedFramework(t *testing.T) {
 	}
 	if len(person.questions) != 1 || person.questions[0].ID != intake.FrameworkChangeQuestionID {
 		t.Errorf("questions = %+v, want the one framework question", person.questions)
+	}
+}
+
+// R04: the real App wires the login to the one framework rule. A contract signed for n8n, no config.json and old
+// credentials that say python: the login answers n8n, and asking changed no file.
+func TestTheLiveLoginFindsTheSignedFrameworkBeforeAnOldCredentialsCopy(t *testing.T) {
+	forgeStore := storage.NewMemoryFileStore()
+	saveContractForN8n(t, forgeStore, "n8n")
+	if err := forgeStore.DeleteFile("config.json"); err != nil {
+		t.Fatal(err)
+	}
+	oldCredentials := testutil.LoggedInCredentials()
+	oldCredentials.Framework = "python"
+	if err := sharedrepositories.NewCredentialsRepository(storage.AsSecretFileStore(forgeStore)).SaveCredentials(oldCredentials); err != nil {
+		t.Fatal(err)
+	}
+	application, err := app.NewApplication(types.Config{ForgeDirectory: filepath.Join(t.TempDir(), ".forge")}, forgeStore, storage.NewMemoryFileStore(), testutil.DiscardLogger(), nil, testutil.FixedClock())
+	if err != nil {
+		t.Fatalf("could not build the application: %v", err)
+	}
+
+	framework, isFixed := application.LoginService.FixedFramework()
+
+	if !isFixed || framework != "n8n" {
+		t.Errorf("framework = %q fixed = %v, want the signed n8n", framework, isFixed)
+	}
+	if exists, _ := forgeStore.FileExists("config.json"); exists {
+		t.Error("asking for the framework wrote config.json")
 	}
 }

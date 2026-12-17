@@ -15,7 +15,6 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters/coreadapters"
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
@@ -170,15 +169,8 @@ func (service *researchFacetService) loadOrStartFacetProgress(intent *intakemode
 // sendNotice tells the person something Forge did on its own. A failed event is only logged: the research goes on.
 func (service *researchFacetService) sendNotice(text string, now time.Time) {
 	runID, err := NewResearchRunID(now)
-	if err != nil {
-		service.logger.Warn("could not make a run id for a notice", "error", err)
-		return
-	}
-	event, err := eventadapters.NewEvent(runID, eventadapters.EventTypeAssistantText, types.AssistantTextData{Text: text, Notice: true})
 	if err == nil {
-		event.At = now
-		event.SchemaVersion = eventadapters.CurrentEventSchemaVersion
-		err = service.eventSink.Emit(event)
+		err = intake.EmitNotice(service.eventSink, runID, now, text)
 	}
 	if err != nil {
 		service.logger.Warn("could not send a notice", "error", err)
