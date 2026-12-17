@@ -374,6 +374,11 @@ func checkN8nRunLevel(ctx context.Context, product n8nProduct, container types.N
 		level.Detail = fmt.Sprintf("the test copy ran %d time(s); the check needs two successful runs", len(run.RunExitCodes))
 		return level, N8nCheckNotCheckedStart + "the run check failed"
 	}
+	if n8nRunOutputMissing(run, 2) {
+		level.Status = N8nCheckFailed
+		level.Detail = "the test copy produced no readable execution output"
+		return level, N8nCheckNotCheckedStart + "the run check failed"
+	}
 	level.Status = N8nCheckPassed
 	level.Detail = "the test copy ran twice with sample data"
 	if !workflowUsesRemoveDuplicates(product.workflow) {
@@ -546,6 +551,10 @@ func checkN8nSharedBlockCases(ctx context.Context, container types.N8nContainerR
 			failures = append(failures, testCase.Block+" "+fmt.Sprintf("%q", testCase.Name)+": "+detail)
 			continue
 		}
+		if n8nRunOutputMissing(run, 1) {
+			failures = append(failures, testCase.Block+" "+fmt.Sprintf("%q", testCase.Name)+": the container produced no readable execution output")
+			continue
+		}
 		passed++
 	}
 	if len(failures) > 0 {
@@ -569,6 +578,20 @@ func removeDuplicatesMemoryFinding(run types.N8nContainerRun) string {
 		return "not kept: removeDuplicates sent again in the second run"
 	}
 	return N8nCheckNotCheckedStart + "removeDuplicates memory was not shown by this run"
+}
+
+// n8nRunOutputMissing reports whether the container did not capture readable execution output for expected runs.
+// An exit code 0 with no parsed execution output is never a pass.
+func n8nRunOutputMissing(run types.N8nContainerRun, expected int) bool {
+	if len(run.Runs) < expected {
+		return true
+	}
+	for index := 0; index < expected; index++ {
+		if len(run.Runs[index]) == 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // workflowUsesRemoveDuplicates reports whether the workflow has a removeDuplicates node.
