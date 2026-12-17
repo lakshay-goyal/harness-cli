@@ -1,0 +1,134 @@
+import { spawnSync } from "node:child_process";
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { runAgent } from "../src/agent_runner.ts";
+import { createLogger } from "../src/logger.ts";
+import type { AgentRunResult } from "../src/protocol_types.ts";
+import { startTelemetryReceiver } from "../src/telemetry_receiver.ts";
+import { UsageTracker } from "../src/usage_tracker.ts";
+import { FakeAgentSdk, modelCallMessages, successResultMessage } from "./fakes/fake_sdk.ts";
+import type { FakeSdkStep } from "./fakes/fake_sdk.ts";
+import { postTelemetry, telemetryBody } from "./fakes/fake_telemetry.ts";
+import type { FakeApiRequest } from "./fakes/fake_telemetry.ts";
+import { fixedClock } from "./fakes/fake_clock.ts";
+
+const pageRead: FakeApiRequest = { requestId: "gen-2", model: "m/one", querySource: "web_fetch_apply" };
+const mainLoopCall: FakeApiRequest = { requestId: "gen-1", model: "m/one", querySource: "sdk" };
+
+// assertClosed checks that nobody listens at the address any more.
+async function assertClosed(environment: Record<string, string | undefined>): Promise<void> {
+  await assert.rejects(postTelemetry(environment, "{}"), "the receiver must be closed");
+}
+
+test("the receiver keeps only the generation id and the model of helper calls", async () => {
+  const receiver = await startTelemetryReceiver({});
+  assert.ok(receiver !== null);
+
+  const status = await postTelemetry(receiver.environment, telemetryBody([mainLoopCall, pageRead]));
+  receiver.close();
+
+  assert.equal(status, 200);
+  assert.deepEqual(receiver.helperCalls, [{ generation_id: "gen-2", model: "m/one" }]);
+  assert.ok(!JSON.stringify(receiver).includes("secret"), "no prompt and no account data is kept");
+  await assertClosed(receiver.environment);
+});
+
+test("the receiver listens on this computer only and leaves content logging off", async () => {
+  const receiver = await startTelemetryReceiver({});
+  assert.ok(receiver !== null);
+  receiver.close();
+
+  assert.match(receiver.environment.OTEL_EXPORTER_OTLP_ENDPOINT, /^http:\/\/127\.0\.0\.1:\d+$/);
+  assert.deepEqual(Object.keys(receiver.environment).sort(), [
+    "CLAUDE_CODE_ENABLE_TELEMETRY", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_LOGS_EXPORTER", "OTEL_LOGS_EXPORT_INTERVAL",
+  ], "no OTEL_LOG_USER_PROMPTS or another option that logs content");
+});
+
+test("a forgotten receiver does not keep the host running", () => {
+  const script = `import { startTelemetryReceiver } from ${JSON.stringify(new URL("../src/telemetry_receiver.ts", import.meta.url).href)}; await startTelemetryReceiver({});`;
+  const child = spawnSync(process.execPath, ["--input-type=module", "-e", script], { timeout: 5000 });
+  assert.equal(child.status, 0, "the process ends on its own");
+});
+
+test("the receiver ignores odd telemetry", async () => {
+  const receiver = await startTelemetryReceiver({});
+  assert.ok(receiver !== null);
+  const oddCalls: FakeApiRequest[] = [{ ...pageRead, requestId: "req_anthropic" }, { ...pageRead, requestId: 7 }, { ...pageRead, model: " " }];
+
+  for (const body of ["not json", "null", `{"resourceLogs":[null,{"scopeLogs":"odd"}]}`, telemetryBody(oddCalls)]) {
+    assert.equal(await postTelemetry(receiver.environment, body), 200);
+  }
+  receiver.close();
+
+  assert.deepEqual(receiver.helperCalls, []);
+});
+
+test("there is no receiver when the user has telemetry or a proxy", async () => {
+  for (const name of ["CLAUDE_CODE_ENABLE_TELEMETRY", "OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_METRICS_EXPORTER", "http_proxy", "HTTPS_PROXY"]) {
+    assert.equal(await startTelemetryReceiver({ [name]: "set" }), null, name);
+  }
+  const receiver = await startTelemetryReceiver({ OTEL_LOGS_EXPORTER: "", PATH: "/bin" });
+  assert.ok(receiver !== null, "a blank variable is not set");
+  receiver.close();
+});
+
+// runWithTelemetry runs one agent.run and returns its result and the environment of the SDK's child process.
+async function runWithTelemetry(script: FakeSdkStep[], apiRequests: FakeApiRequest[], whenWaiting?: (abortController: AbortController) => void): Promise<{ result: AgentRunResult; environment: Record<string, string> }> {
+  const telemetry: FakeSdkStep[] = apiRequests.length > 0 ? [{ kind: "telemetry", body: telemetryBody(apiRequests) }] : [];
+  const sdk = new FakeAgentSdk([[...telemetry, ...script]]);
+  const abortController = new AbortController();
+  const run = runAgent(
+    { run_id: "run-1", phase: "build", profile_name: "builder", prompt: "Go", model: "m/one", token_budget: 100 },
+    { sdk: sdk as never, clock: fixedClock(), logger: createLogger("error", () => {}), askForge: async () => ({}), emit: () => {}, abortController, usageTracker: new UsageTracker(100) },
+  );
+  while (whenWaiting !== undefined && sdk.waitingRuns === 0) {
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  whenWaiting?.(abortController);
+  const { result } = await run;
+  return { result, environment: sdk.queryCalls[0].options.env as Record<string, string> };
+}
+
+test("runAgent sends the ids of the helper calls and always closes the receiver", { timeout: 10000 }, async (t) => {
+  const finished: FakeSdkStep[] = [{ kind: "message", message: successResultMessage("sess-1", "Done", 1, 1, 0) }];
+  const overBudget: FakeSdkStep[] = [...modelCallMessages({ id: "gen-1", inputTokens: 200, outputTokens: 1 }).map((message) => ({ kind: "message" as const, message })), { kind: "wait_for_abort" }];
+  const abort = (abortController: AbortController): void => abortController.abort("aborted");
+  const cases: [string, FakeSdkStep[], string, ((abortController: AbortController) => void)?][] = [
+    ["a finished run", finished, "completed"],
+    ["a run over its budget", overBudget, "budget"],
+    ["an aborted run", [{ kind: "wait_for_abort" }], "aborted", abort],
+    ["a failed run", [{ kind: "throw", message: "boom" }], "error"],
+  ];
+  for (const [name, script, stopReason, whenWaiting] of cases) {
+    await t.test(name, async () => {
+      const { result, environment } = await runWithTelemetry(script, [mainLoopCall, pageRead], whenWaiting);
+      assert.equal(result.stop_reason, stopReason);
+      assert.deepEqual(result.usage.helper_calls, [{ generation_id: "gen-2", model: "m/one" }]);
+      await assertClosed(environment);
+    });
+  }
+
+  await t.test("the receiver gets nothing", async () => {
+    const { result } = await runWithTelemetry(finished, []);
+    assert.ok(!("helper_calls" in result.usage));
+  });
+
+  await t.test("the variables are only for the SDK's child process", async () => {
+    const { environment } = await runWithTelemetry(finished, []);
+    assert.equal(environment.CLAUDE_CODE_ENABLE_TELEMETRY, "1");
+    assert.equal(environment.PATH, process.env.PATH, "the child keeps the rest of the environment");
+    assert.equal(process.env.CLAUDE_CODE_ENABLE_TELEMETRY, undefined);
+  });
+});
+
+test("runAgent leaves the user's own telemetry alone", async () => {
+  process.env.OTEL_EXPORTER_OTLP_ENDPOINT = "https://telemetry.example";
+  try {
+    const { result, environment } = await runWithTelemetry([{ kind: "message", message: successResultMessage("sess-1", "Done", 1, 1, 0) }], []);
+    assert.equal(environment, undefined, "the SDK gets no changed environment");
+    assert.ok(!("helper_calls" in result.usage));
+  } finally {
+    delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
+  }
+});

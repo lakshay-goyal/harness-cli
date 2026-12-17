@@ -200,21 +200,33 @@ type Usage struct {
 	SessionModels []SessionModelUsage `json:"session_models,omitempty"`
 	// ReportedCost is the cost the provider named in its answers during this run, or nil when it named none.
 	ReportedCost *ReportedCost `json:"reported_cost,omitempty"`
+	// HelperCalls are the calls the SDK made on its own, as the sidecar found them. The pricer asks for their real cost
+	// and then removes the ids.
+	HelperCalls []HelperCall `json:"helper_calls,omitempty"`
+	// HelperCosts are the real costs the pricer found for HelperCalls. They are never read from or written to JSON.
+	HelperCosts []ReportedCost `json:"-"`
 	// UnknownCostTokens are the tokens of this run, helper calls included, when CostSource is "unknown".
 	UnknownCostTokens int `json:"unknown_cost_tokens,omitempty"`
 	// OverBudgetTokens is how many tokens a finished run used above its token budget.
 	OverBudgetTokens int `json:"over_budget_tokens,omitempty"`
 }
 
-// ReportedCost is what the provider charged for some calls of one run, and the tokens of those calls. Helper calls of
-// the Agent SDK (page reading) are never in it.
+// ReportedCost is what the provider charged for some calls of one run, and the tokens of those calls.
 type ReportedCost struct {
-	Model            string  `json:"model"`
-	InputTokens      int     `json:"input_tokens"`
-	OutputTokens     int     `json:"output_tokens"`
-	CacheReadTokens  int     `json:"cache_read_tokens"`
-	CacheWriteTokens int     `json:"cache_write_tokens"`
-	CostUSD          float64 `json:"cost_usd"`
+	Model            string `json:"model"`
+	InputTokens      int    `json:"input_tokens"`
+	OutputTokens     int    `json:"output_tokens"`
+	CacheReadTokens  int    `json:"cache_read_tokens"`
+	CacheWriteTokens int    `json:"cache_write_tokens"`
+	// WebSearchRequests are the searches whose fee is already in CostUSD.
+	WebSearchRequests int     `json:"web_search_requests,omitempty"`
+	CostUSD           float64 `json:"cost_usd"`
+}
+
+// HelperCall is one call the Agent SDK made on its own, for example to read a web page for the model.
+type HelperCall struct {
+	GenerationID string `json:"generation_id"` // OpenRouter's id of the call
+	Model        string `json:"model"`
 }
 
 // SessionModelUsage is how many tokens one model used in a whole session.

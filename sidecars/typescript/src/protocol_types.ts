@@ -52,6 +52,9 @@ export type ReportedCost = {
   cost_usd: number;
 };
 
+// HelperCall is one call the SDK made on its own, such as reading a web page. Forge asks OpenRouter what it cost.
+export type HelperCall = { generation_id: string; model: string };
+
 // Usage is what one run cost. session_models is left out when the SDK reports no per-model totals, reported_cost when
 // the provider names no cost.
 export type Usage = {
@@ -63,6 +66,8 @@ export type Usage = {
   cost_usd: number;
   session_models?: SessionModelUsage[];
   reported_cost?: ReportedCost;
+  // Left out when the host saw no helper call.
+  helper_calls?: HelperCall[];
   // How many tokens a finished run used above its token budget. Left out for a run within its budget.
   over_budget_tokens?: number;
 };

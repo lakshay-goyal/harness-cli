@@ -25,7 +25,7 @@ func (pricer *sidecarCoreFakePricer) RecordForkedSession(_ string, forkedSession
 }
 
 // PriceReportedUsage fills the fixed price into the usage.
-func (pricer *sidecarCoreFakePricer) PriceReportedUsage(usage types.Usage, resumedSessionID string) types.Usage {
+func (pricer *sidecarCoreFakePricer) PriceReportedUsage(_ context.Context, usage types.Usage, resumedSessionID string) types.Usage {
 	pricer.reportedUsage = usage
 	pricer.resumedSessionID = resumedSessionID
 	usage.CostUSD = pricer.costUSD

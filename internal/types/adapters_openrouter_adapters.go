@@ -33,6 +33,13 @@ type ModelPriceFetcher interface {
 	FetchModelPrices(ctx context.Context) ([]ModelListPrice, error)
 }
 
+// GenerationCostReader asks OpenRouter what single calls to a model really cost.
+type GenerationCostReader interface {
+	// ReadGenerationCosts returns the cost of every call whose record exists, and waits some seconds for late ones. A
+	// missing record is left out, never an error. It stops at once when ctx ends.
+	ReadGenerationCosts(ctx context.Context, calls []HelperCall) []ReportedCost
+}
+
 // ModelListPrice is what one model costs, in US dollars per million tokens, and which list says so.
 type ModelListPrice struct {
 	Model                   string  `json:"model"`
