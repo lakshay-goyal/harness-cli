@@ -695,13 +695,23 @@ func (service *DesignServiceImpl) runDesignPlanCall(ctx context.Context, run des
 	}
 	plan, err := parseDesignBlockPlan(result.StructuredOutputJSON)
 	if err != nil {
-		return designmodels.DesignBlockPlan{}, PlanCheckResult{}, err
+		failedPoints := planInvalidProblems(err)
+		return designmodels.DesignBlockPlan{}, PlanCheckResult{FailedPoints: failedPoints, CoverageLine: formatCoverageLine(0, len(shared.RequestRequirementsForIntent(run.inputs.Intent)))}, err
 	}
 	if problems := CheckBlockPlanClosedList(plan, run.framework); len(problems) > 0 {
-		return designmodels.DesignBlockPlan{}, PlanCheckResult{}, designerrors.NewErrPlanInvalid(problems)
+		return plan, PlanCheckResult{FailedPoints: problems, CoverageLine: formatCoverageLine(0, len(shared.RequestRequirementsForIntent(run.inputs.Intent)))}, designerrors.NewErrPlanInvalid(problems)
 	}
 	check, checkErr := CheckPlanCoversRequest(plan.DesignPlan(), run.inputs.Intent)
 	return plan, check, checkErr
+}
+
+// planInvalidProblems returns the failed points of a typed invalid-plan error.
+func planInvalidProblems(err error) []string {
+	var invalid *designerrors.ErrPlanInvalid
+	if errors.As(err, &invalid) && len(invalid.Problems) > 0 {
+		return invalid.Problems
+	}
+	return []string{err.Error()}
 }
 
 // showPlanResult emits the coverage line and asks the user about every conflict; a conflict never changes a requirement.

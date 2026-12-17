@@ -12,8 +12,6 @@ from dataclasses import dataclass
 from forge_sidecar.protocol_types import AgentRunParams
 from forge_sidecar.tool_gate import GateDecision, ToolGate
 
-# Answer budget kept above the thinking token limit (S09 step 7).
-THINKING_ANSWER_ROOM_TOKENS = 1024
 
 
 @dataclass(frozen=True)
@@ -33,7 +31,6 @@ class QueryOptions:
     # The fixed thinking level as SDK options: thinking config and effort, or None when absent/off.
     thinking: dict | None = None
     effort: str | None = None
-    max_tokens: int | None = None
     # Variables added to the environment of the SDK's child process.
     environment: dict[str, str] | None = None
 
@@ -62,10 +59,8 @@ def thinking_options(level: str | None, token_limit: int | None = None) -> dict:
     if level == "off":
         return {"thinking": {"type": "disabled"}}
     if token_limit is not None and token_limit > 0:
-        return {
-            "thinking": {"type": "enabled", "budgetTokens": token_limit},
-            "max_tokens": token_limit + THINKING_ANSWER_ROOM_TOKENS,
-        }
+        # The pinned SDK has no output-token option; cap thinking with its declared budget only.
+        return {"thinking": {"type": "enabled", "budget_tokens": token_limit}}
     return {"thinking": {"type": "adaptive"}, "effort": level}
 
 

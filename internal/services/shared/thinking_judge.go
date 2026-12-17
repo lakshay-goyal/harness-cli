@@ -56,15 +56,16 @@ func (adapter *thinkingFallbackJudge) Judge(ctx context.Context, request types.J
 	if callRequest.ThinkingLevel != "" {
 		callRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, level)
 	}
-	timeLimit := effectiveThinkingTimeLimit(ctx, number, level)
 	task := judgeThinkingTask(request)
-	result, judgeError := runJudgeAttemptWithLimit(ctx, adapter.inner, callRequest, task, timeLimit)
+	result, judgeError := runJudgeAttemptWithLimit(ctx, adapter.inner, callRequest, task,
+		effectiveThinkingTimeLimit(ctx, number, levelOf(callRequest.ThinkingLevel)))
 	var refused *verifyerrors.ErrThinkingLevelRefused
 	if judgeError != nil && callRequest.ThinkingLevel == string(ThinkingLevelOff) && errors.As(judgeError, &refused) {
 		retryLevel := string(ThinkingLevelLow)
 		callRequest.ThinkingLevel = retryLevel
 		callRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, ThinkingLevelLow)
-		result, judgeError = runJudgeAttemptWithLimit(ctx, adapter.inner, callRequest, task, timeLimit)
+		result, judgeError = runJudgeAttemptWithLimit(ctx, adapter.inner, callRequest, task,
+			effectiveThinkingTimeLimit(ctx, number, ThinkingLevelLow))
 		if judgeError == nil && adapter.phaseService != nil {
 			saveThinkingFallback(adapter.phaseService, adapter.logger, model, retryLevel)
 		}
@@ -73,7 +74,8 @@ func (adapter *thinkingFallbackJudge) Judge(ctx context.Context, request types.J
 	if errors.As(judgeError, &limitError) && !limitError.ThoughtTooLong {
 		smaller := callRequest
 		smaller.TaskCard = SmallerTaskPromptLine + "\n" + smaller.TaskCard
-		result, judgeError = runJudgeAttemptWithLimit(ctx, adapter.inner, smaller, task, timeLimit)
+		result, judgeError = runJudgeAttemptWithLimit(ctx, adapter.inner, smaller, task,
+			effectiveThinkingTimeLimit(ctx, number, levelOf(callRequest.ThinkingLevel)))
 		if errors.As(judgeError, &limitError) && !limitError.ThoughtTooLong {
 			judgeError = limitError
 		}
@@ -105,6 +107,9 @@ func runJudgeAttemptWithLimit(ctx context.Context, inner types.JudgeAdapter, req
 	callContext, cancelCall := context.WithCancel(ctx)
 	defer cancelCall()
 	watchdog := startThinkingWatchdog(cancelCall, limit)
+	if watchdog != nil {
+		callContext = WithAssistantTextObserver(callContext, watchdog.sawAssistantText)
+	}
 	progress := startThinkingProgress(callContext)
 	defer progress.stop()
 	result, err := inner.Judge(callContext, request)

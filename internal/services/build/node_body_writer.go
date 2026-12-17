@@ -15,6 +15,7 @@ import (
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/types"
 )
@@ -79,6 +80,36 @@ func ParseNodeBodyOutput(raw json.RawMessage, node designmodels.SpecNode) (build
 	if problem := nodeBodyAnswerProblem(output, node); problem != "" {
 		return buildmodels.NodeBodyOutput{}, errors.New(problem)
 	}
+	if strings.TrimSpace(output.Unknown) != "" {
+		return output, nil
+	}
+	if len(bytes.TrimSpace(output.PlanJSON)) == 0 {
+		return buildmodels.NodeBodyOutput{}, errors.New("plan is required")
+	}
+	if _, problems := design.DecodeDesignPlanJSON(output.PlanJSON); len(problems) > 0 {
+		return buildmodels.NodeBodyOutput{}, errors.New(problems[0])
+	}
+	return output, nil
+}
+
+// ParseNodeBodyOutputWithIntent parses a builder answer and checks its short plan against the signed intent:
+// every requirement served, fixed values agree, sources known and no extra step.
+func ParseNodeBodyOutputWithIntent(raw json.RawMessage, node designmodels.SpecNode, intent *intakemodels.IntentContract) (buildmodels.NodeBodyOutput, error) {
+	output, err := ParseNodeBodyOutput(raw, node)
+	if err != nil || strings.TrimSpace(output.Unknown) != "" {
+		return output, err
+	}
+	plan, problems := design.DecodeDesignPlanJSON(output.PlanJSON)
+	if len(problems) > 0 {
+		return buildmodels.NodeBodyOutput{}, errors.New(problems[0])
+	}
+	result, planErr := design.CheckCodePlan(plan, intent)
+	if planErr != nil {
+		if len(result.FailedPoints) > 0 {
+			return buildmodels.NodeBodyOutput{}, errors.New(strings.Join(result.FailedPoints, "; "))
+		}
+		return buildmodels.NodeBodyOutput{}, planErr
+	}
 	return output, nil
 }
 
@@ -110,31 +141,13 @@ func decodeNodeBodyAnswer(raw json.RawMessage) (buildmodels.NodeBodyOutput, erro
 		}
 		unknown = strings.TrimSpace(*fields.Unknown)
 	}
-	if len(bytes.TrimSpace(fields.Plan)) > 0 {
-		if _, problems := design.DecodeDesignPlanJSON(fields.Plan); len(problems) > 0 {
-			return buildmodels.NodeBodyOutput{}, errors.New(problems[0])
-		}
+	if unknown != "" {
+		return buildmodels.NodeBodyOutput{Unknown: unknown}, nil
 	}
-	if unknown == "" {
-		if missingField := missingNodeBodyField(fields); missingField != "" {
-			return buildmodels.NodeBodyOutput{}, errors.New("missing field " + missingField)
-		}
-		return buildmodels.NodeBodyOutput{NodeID: *fields.NodeID, BodyTS: *fields.BodyTS, PromptMD: *fields.PromptMD, Notes: *fields.Notes}, nil
+	if missingField := missingNodeBodyField(fields); missingField != "" {
+		return buildmodels.NodeBodyOutput{}, errors.New("missing field " + missingField)
 	}
-	output := buildmodels.NodeBodyOutput{Unknown: unknown}
-	if fields.NodeID != nil {
-		output.NodeID = *fields.NodeID
-	}
-	if fields.BodyTS != nil {
-		output.BodyTS = *fields.BodyTS
-	}
-	if fields.PromptMD != nil {
-		output.PromptMD = *fields.PromptMD
-	}
-	if fields.Notes != nil {
-		output.Notes = *fields.Notes
-	}
-	return output, nil
+	return buildmodels.NodeBodyOutput{NodeID: *fields.NodeID, BodyTS: *fields.BodyTS, PromptMD: *fields.PromptMD, Notes: *fields.Notes, PlanJSON: fields.Plan}, nil
 }
 
 // missingNodeBodyField returns the first field that is missing or null, or "".

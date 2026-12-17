@@ -62,9 +62,9 @@ const (
 // The task rules of each interviewer call, one paragraph each (spec S29 §4.5).
 const (
 	intakeRulesProposeQuestions = "In `prefills`, give a value only for an open slot that the goal states outright, and copy the exact words of the goal into `evidence`. Never pre-fill framework, autonomy, irreversible_actions, owner_timezone, budget or failure_notify. If a source answer must be specific, an input prefills only a URL, feed, search phrase or a named system plus what to read. In `questions`, rewrite each open slot's question so a non-technical person understands it at once: plain everyday words, no jargon, at most 25 words, fitted to this goal, then a short example of a good answer (\"For example: ...\"); keep the meaning. For a follow-up you may give 2 to 4 short `options`."
-	intakeRulesListQuotes       = "List what the user asked for, one ask per line, with an exact quote copied from the goal or an answer. Good example: ask \"email a daily digest\", quote \"email me a digest every day\". Bad example: ask \"send updates\", quote \"high quality updates\" (the words are not in the request)."
+	intakeRulesListQuotes       = "List what the user asked for, one ask per line, with an exact quote copied from the goal or an answer. Good example: ask \"email a daily digest\", quote \"email me a digest every day\". Bad example: ask \"send updates\", quote \"high quality updates\" (the words are not in the request). Use only these source names: R1, R2 and later answers. If a value cannot be known, return \"unknown\": \"reason\"."
 	intakeRulesDraftCriteria    = "Write one check per quote, 1 to 8 criteria. Each quote from the quotes block gets its own check; do not merge two quotes into one check and do not invent a check with no quote. Each one must be checkable: `deterministic` with a number or a yes/no fact, `simulated-clock` for time and schedule behaviour, or `judge` with a `rubric` path such as `rubrics/tone.md`. Return `evidence` as the exact words from the request or an answer. Good example: text \"At most 1 digest is sent per day\", check deterministic, evidence \"email me a digest every day\". Bad example: text \"At most 2 actions per run\", evidence \"email me a digest every day\" (the number 2 is not the user's). Do not use vague words such as \"good\", \"high quality\" or \"engaging\". Use only these check names: deterministic, judge, simulated-clock. If a value cannot be known, return \"unknown\": \"reason\"."
-	intakeRulesRewriteCriteria  = "Rewrite each criterion so the reason no longer applies. Keep its id, its intent and its evidence."
+	intakeRulesRewriteCriteria  = "Rewrite each criterion so the reason no longer applies. Keep its id, its intent and its evidence. Use only these check names: deterministic, judge, simulated-clock. If a value cannot be known, return \"unknown\": \"reason\"."
 )
 
 // The reasons logged when an interviewer call is skipped (never model text, it may hold personal data).
@@ -841,7 +841,12 @@ type intakeFilledSlotData struct {
 // call is logged and ignored: the engine's own questions are then asked (D06).
 func (service *intakeService) requestQuestionProposal(ctx context.Context, intent *intakemodels.IntentContract, states []intakemodels.SlotState, progress *intakeProgress) error {
 	card := service.intakeTaskCard(intent, intakeTaskProposeQuestions+": ask the interview questions and pre-fill only what the goal states outright", "planning the workflow, building, research and choosing a framework", "a slot whose answer is not in the goal or saved answers", "JSON with prefills and reworded questions")
-	prompt, err := buildIntakePrompt(intakeTaskProposeQuestions, buildIntakeProposalData(intent, states), intakeRulesProposeQuestions, card)
+	slotNames := intakeSlotNames(states)
+	taskRules := intakeRulesProposeQuestions
+	if len(slotNames) > 0 {
+		taskRules += " " + shared.ClosedValuesPromptLine("slot", slotNames)
+	}
+	prompt, err := buildIntakePrompt(intakeTaskProposeQuestions, buildIntakeProposalData(intent, states), taskRules, card)
 	if err != nil {
 		return err
 	}
@@ -1395,7 +1400,79 @@ func (service *intakeService) listCriteriaQuotes(ctx context.Context, intent *in
 		service.warnInterviewerCallSkipped(intakeTaskListQuotes, intakeSkipUndecodable)
 		return nil, nil
 	}
-	return proposal.Quotes, nil
+	if proposal.Unknown != nil && strings.TrimSpace(*proposal.Unknown) == "" {
+		service.warnInterviewerCallSkipped(intakeTaskListQuotes, intakeSkipUndecodable)
+		return nil, nil
+	}
+	return service.keepSourcedQuotes(intent, proposal.Quotes), nil
+}
+
+// keepSourcedQuotes keeps only quotes whose words come from the goal or an answer, checked with the shared
+// sourced-answer validator against the requirement ids R1, R2, ...; invented quotes are dropped.
+func (service *intakeService) keepSourcedQuotes(intent *intakemodels.IntentContract, quotes []intakeQuote) []intakeQuote {
+	if intent == nil {
+		return []intakeQuote{}
+	}
+	sources := []struct {
+		id   string
+		text string
+	}{{id: "R1", text: intent.Goal}}
+	for _, assumption := range intent.Assumptions {
+		sources = append(sources, struct {
+			id   string
+			text string
+		}{id: fmt.Sprintf("R%d", len(sources)+1), text: assumption.Value})
+	}
+	knownIDs := map[string]bool{}
+	for _, source := range sources {
+		knownIDs[source.id] = true
+	}
+	catalog := shared.AnswerSourceCatalog{RequirementIDs: knownIDs}
+	kept := []intakeQuote{}
+	dropped := 0
+	for _, quote := range quotes {
+		sourceID := ""
+		for _, source := range sources {
+			if quoteWordsComeFrom(quote.Quote, source.text) {
+				sourceID = source.id
+				break
+			}
+		}
+		if sourceID == "" {
+			dropped++
+			continue
+		}
+		facts, problems := shared.ValidateSourcedAnswer(shared.SourcedAnswer{Facts: []shared.SourcedAnswerFact{{
+			Field: "quote", Value: quote.Quote, Source: sourceID,
+		}}}, catalog)
+		if len(problems) > 0 || len(facts) != 1 {
+			dropped++
+			continue
+		}
+		kept = append(kept, quote)
+	}
+	if dropped > 0 {
+		service.logger.Warn("unsourced quotes dropped", "count", dropped)
+	}
+	return kept
+}
+
+// quoteWordsComeFrom reports whether every word of quote occurs in source, ignoring case and spacing.
+func quoteWordsComeFrom(quote string, source string) bool {
+	sourceWords := map[string]bool{}
+	for _, word := range strings.Fields(strings.ToLower(source)) {
+		sourceWords[strings.Trim(word, ".,;:!?\"'()")] = true
+	}
+	quoteFields := strings.Fields(strings.ToLower(quote))
+	if len(quoteFields) == 0 {
+		return false
+	}
+	for _, word := range quoteFields {
+		if !sourceWords[strings.Trim(word, ".,;:!?\"'()")] {
+			return false
+		}
+	}
+	return true
 }
 
 // askForgeCriteria shows Forge's suggested criteria separately and keeps only the accepted ones.
@@ -1535,12 +1612,19 @@ func (service *intakeService) requestCriteria(ctx context.Context, intent *intak
 		return intakeCriteriaProposal{}, false, err
 	}
 	var proposal intakeCriteriaProposal
-	// A missing or null criteria list (the literal null included) is undecodable, as the schema requires it (D07).
-	if !decodeIntakeStructuredOutput(structuredOutput, &proposal) || proposal.Criteria == nil {
+	if !decodeIntakeStructuredOutput(structuredOutput, &proposal) {
 		service.warnInterviewerCallSkipped(task, intakeSkipUndecodable)
 		return intakeCriteriaProposal{}, false, nil
 	}
 	if proposal.Unknown != nil && strings.TrimSpace(*proposal.Unknown) == "" {
+		service.warnInterviewerCallSkipped(task, intakeSkipUndecodable)
+		return intakeCriteriaProposal{}, false, nil
+	}
+	if proposal.Unknown != nil && proposal.Criteria == nil {
+		return proposal, true, nil
+	}
+	// A missing or null criteria list (the literal null included) is undecodable, as the schema requires it (D07).
+	if proposal.Criteria == nil {
 		service.warnInterviewerCallSkipped(task, intakeSkipUndecodable)
 		return intakeCriteriaProposal{}, false, nil
 	}
@@ -2261,4 +2345,15 @@ func (service *intakeService) applyAssumptionScreenAnswer(ctx context.Context, i
 	}
 	service.logger.Info("assumption screen named an unknown slot", "slot", slotID)
 	return nil
+}
+
+// intakeSlotNames lists the slot ids that the propose call may name, in state order.
+func intakeSlotNames(states []intakemodels.SlotState) []string {
+	names := []string{}
+	for _, state := range states {
+		if strings.TrimSpace(state.Slot.ID) != "" {
+			names = append(names, state.Slot.ID)
+		}
+	}
+	return names
 }
