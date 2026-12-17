@@ -27,14 +27,16 @@ type AdoptDependencies struct {
 	SpecRepository   SpecRepository   // S05
 	IntentService    IntentService    // S04
 	IntentRepository IntentRepository // S04
-	VerifyService    VerifyService    // S54
-	ProfileService   ProfileService   // S08
-	CoreAdapter      CoreAdapter      // S07
-	EventSink        EventSink        // S07 EventLogService
-	SecretScanner    SecretScanner    // S13
-	ProjectFileStore FileStore        // reads the source, writes prompts/
-	ForgeFileStore   FileStore        // deletes intent.yaml and spec.yaml after a failed save
-	N8nNodeTypesJSON []byte           // assets.N8nNodeTypesJSON (S57)
-	Logger           *slog.Logger
-	CurrentTime      func() time.Time // measures the model calls; nil means time.Now
+	// FrameworkChangeService names the framework that signing will fix, so the adopted contract and spec get that target now.
+	FrameworkChangeService FrameworkChangeService
+	VerifyService          VerifyService  // S54
+	ProfileService         ProfileService // S08
+	CoreAdapter            CoreAdapter    // S07
+	EventSink              EventSink      // S07 EventLogService
+	SecretScanner          SecretScanner  // S13
+	ProjectFileStore       FileStore      // reads the source, writes prompts/
+	ForgeFileStore         FileStore      // deletes intent.yaml and spec.yaml after a failed save
+	N8nNodeTypesJSON       []byte         // assets.N8nNodeTypesJSON (S57)
+	Logger                 *slog.Logger
+	CurrentTime            func() time.Time // measures the model calls; nil means time.Now
 }

@@ -59,7 +59,7 @@ func NewDisclosedDesignCommand(designService types.DisclosingDesignService) *cob
 				}
 				return runError
 			}
-			printDesignResultText(command.OutOrStdout(), resultDTO.DesignResultDTO)
+			printDesignResultText(command.OutOrStdout(), resultDTO.DesignResultDTO, isTerminalPrompter(prompter))
 			printDataHandlingBlock(command.OutOrStdout(), resultDTO.DataHandling)
 			return runError
 		},

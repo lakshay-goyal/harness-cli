@@ -25,14 +25,14 @@ const runListLimitReason = "must be between 1 and 1000"
 type runQueryService struct {
 	runRepository types.RunRepository
 	secretScanner types.SecretScanner
-	modelPrices   types.ModelPriceLookup
+	costService   types.CostService
 	logger        *slog.Logger
 }
 
 // NewRunQueryService is the factory for RunQueryService.
-func NewRunQueryService(runRepository types.RunRepository, secretScanner types.SecretScanner, modelPrices types.ModelPriceLookup,
+func NewRunQueryService(runRepository types.RunRepository, secretScanner types.SecretScanner, costService types.CostService,
 	logger *slog.Logger) types.RunQueryService {
-	return &runQueryService{runRepository: runRepository, secretScanner: secretScanner, modelPrices: modelPrices, logger: logger}
+	return &runQueryService{runRepository: runRepository, secretScanner: secretScanner, costService: costService, logger: logger}
 }
 
 // ListRuns is `forge runs`: the current state of each run, newest first.
@@ -86,7 +86,7 @@ func (service *runQueryService) GetRunLog(runID string) (*deploymodels.RunLog, e
 		return nil, shared.LoadingDeployFilesError(service.logger, err)
 	}
 	for spanIndex := range spans {
-		spans[spanIndex] = shared.PriceSpan(spans[spanIndex], service.modelPrices)
+		spans[spanIndex] = shared.PriceSpan(spans[spanIndex], service.costService)
 		spans[spanIndex].Output = redactDeployJSONForDisplay(spans[spanIndex].Output, service.secretScanner)
 	}
 	return &deploymodels.RunLog{RunID: runID, Entries: entries, Record: record, Spans: spans, Output: shared.RedactText(output, service.secretScanner)}, nil

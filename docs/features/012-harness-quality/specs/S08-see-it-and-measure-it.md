@@ -113,6 +113,26 @@ Until this spec is done, compare **tokens, calls and minutes**, not dollars.
    - Limit: the calls of the SDK's page reading helper carry no cost, so Forge prices them like the other calls of the run.
      When OpenRouter sends such a call to a dearer provider the estimate is too low: a repeat of the page read gave
      0.000129872 / 0.000169006 (-23%). Such a run is always shown with "(estimate)". Runs without page reading are exact.
+   Third finding (2026-12-17): the old research gap, from the recorded events of the demo run (`.forge/events.jsonl`). It
+   corrects the first finding, which left out the search fees.
+   - The old figure is the SDK's own cost at Claude Opus 5.5 prices: runs without helper calls match to the cent. The six
+     research runs with web tools cost $4.679 by that figure. Their recorded tokens explain $1.587. The gap is $3.092, 2.4 to
+     3.4 times per run.
+   - **Search fees: at most $0.32, about 10 percent of the gap** (6 to 15 percent per run). The runs made 32 web searches,
+     30 of them with results, and the SDK's price table adds $0.01 for each.
+   - **Session titles: about $0.1 at most, 4 percent.** Research and interview runs without web tools were $0.005 to $0.018
+     above their recorded tokens.
+   - **Not explained by a record: about $2.65, 86 percent.** It fits the tokens of the SDK's helper calls, 53 page reads and 32
+     searches, at about $0.03 each (near 8,000 input tokens at the Opus price). This is a conclusion, not a measurement:
+     the demo's events hold neither the tokens nor the ids of these calls, nor the number of searches the SDK charged.
+     No full research run was repeated.
+   - In real money the fees weigh more. For Qwen, 32 searches at OpenRouter's $0.007 are about $0.22, and the recorded
+     tokens of the six runs are at most $0.023 at the list price. Forge now counts both, and reads the real cost of each
+     helper call (D50).
+   Fourth finding (2026-12-17, with the real cost of helper calls, D50): five page reads with `z-ai/glm-5.3-flash`, Forge /
+   OpenRouter's records of exactly these calls (USD). All five are equal, and none is an estimate any more:
+   - TypeScript host: 0.000123775 / 0.000123775, 0.000786595 / 0.000786595.
+   - Python host: 0.001973625 / 0.001973625, 0.000516870 / 0.000516870, 0.000156645 / 0.000156645.
 4. Save both numbers on each event: `run_cost_usd` (this run) and `session_cost_usd` (total of the session).
 5. Codex calls have no price. Count calls and tokens, and show them on their own line.
 

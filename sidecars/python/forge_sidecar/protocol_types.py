@@ -60,6 +60,13 @@ class ReportedCost(TypedDict):
     cost_usd: float
 
 
+class HelperCall(TypedDict):
+    """One call the SDK made on its own, such as reading a web page. Forge asks OpenRouter what it cost."""
+
+    generation_id: str
+    model: str
+
+
 class RunUsage(TypedDict):
     """Tokens and cost of one run.
 
@@ -75,6 +82,8 @@ class RunUsage(TypedDict):
     cost_usd: float
     session_models: NotRequired[list[SessionModelUsage]]
     reported_cost: NotRequired[ReportedCost]
+    helper_calls: NotRequired[list[HelperCall]]
+    has_unreadable_helper_calls: NotRequired[bool]
     over_budget_tokens: NotRequired[int]
 
 

@@ -75,3 +75,9 @@ wrote it (feature 012, decision D102). Every change of `state.json` now runs ins
   writes files itself.
 
 `NewLockedPhaseService` is the only user. The event log is not locked between processes, so a `seq` can still repeat.
+
+## Amendment 2026-12-17 (feature 012, D98)
+`shared.runUsagePricer` may own one `sync.Mutex`. It guards two flags of this process: whether the user was told about
+the wait for the real cost, and whether the last lookup ran out of time. Agent runs can end at the same time
+(`RunBounded`), so both are read and written by several goroutines. The pricer starts no goroutine and has no channel.
+No lock is held while waiting. Ratified by coordinator decision 2026-12-17 (D103), slice 1b review F06.

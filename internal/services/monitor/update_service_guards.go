@@ -13,6 +13,7 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
@@ -21,6 +22,8 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/build"
+	"harness_cli/internal/services/design"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 	"harness_cli/internal/validators"
 )
@@ -223,15 +226,16 @@ type updateProposal struct {
 }
 
 // checkUpdateProposal checks one architect result in the R11 order and collects every problem. It returns the
-// proposed spec only when there is no problem.
-func checkUpdateProposal(result types.AgentRunResult, liveSpecID string, specService types.SpecService) (*designmodels.WorkflowSpec, []string) {
+// proposed spec, with its schema names corrected like a design's, and the line about the corrected names only when
+// there is no problem.
+func checkUpdateProposal(result types.AgentRunResult, liveSpecID string, specService types.SpecService) (*designmodels.WorkflowSpec, string, []string) {
 	problems := []string{}
 	if result.StopReason != coreadapters.StopReasonCompleted {
 		problems = append(problems, "the run stopped: "+result.StopReason)
 	}
 	proposal, decodeProblem := decodeUpdateProposal(result.StructuredOutputJSON)
 	if decodeProblem != "" {
-		return nil, append(problems, decodeProblem)
+		return nil, "", append(problems, decodeProblem)
 	}
 	if proposal.SchemaVersion != updateProposalSchemaVersion {
 		problems = append(problems, "schema_version must be 1")
@@ -240,18 +244,41 @@ func checkUpdateProposal(result types.AgentRunResult, liveSpecID string, specSer
 		problems = append(problems, "summary must be 1 to 600 characters")
 	}
 	if proposal.Spec == nil {
-		return nil, append(problems, "spec is missing")
+		return nil, "", append(problems, "spec is missing")
 	}
 	if proposal.Spec.ID != liveSpecID {
 		problems = append(problems, fmt.Sprintf("spec id must stay %q", liveSpecID))
 	}
-	for _, specProblem := range specService.CheckSpec(proposal.Spec) {
+	correctedSpec, schemaRenames, schemaNameProblems := design.NormalizeSchemaNames(proposal.Spec)
+	for _, specProblem := range append(schemaNameProblems, specService.CheckSpec(correctedSpec)...) {
 		problems = append(problems, "spec: "+specProblem.Path+": "+specProblem.Message)
 	}
 	if len(problems) > 0 {
-		return nil, problems
+		return nil, "", problems
 	}
-	return proposal.Spec, nil
+	return correctedSpec, design.DescribeSchemaRenames(schemaRenames), nil
+}
+
+// lintCandidateSpec lints the saved candidate spec.yaml and returns one line per lint error, because the build or
+// the verification would refuse it later, after more paid work. Warnings do not stop an update: they come back as lines
+// for the user. The error means the lint could not run.
+func lintCandidateSpec(specLintService types.SpecLintService) ([]string, []string, error) {
+	report, err := specLintService.LintSpec(designmodels.DefaultSpecPath)
+	var lintFailed *designerrors.ErrLintFailed
+	if err != nil && !errors.As(err, &lintFailed) {
+		return nil, nil, err
+	}
+	problems := []string{}
+	warnings := []string{}
+	for _, finding := range report.Findings {
+		if finding.Severity == designmodels.LintSeverityError {
+			problems = append(problems, "lint: "+finding.RuleID+" "+finding.Path+": "+finding.Message)
+		}
+		if finding.Severity == designmodels.LintSeverityWarning {
+			warnings = append(warnings, shared.LintWarningLine(finding))
+		}
+	}
+	return problems, warnings, nil
 }
 
 // decodeUpdateProposal decodes the structured output strictly: present, at most 1 MiB, one object, no unknown

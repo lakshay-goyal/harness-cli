@@ -39,10 +39,33 @@ Assets stay in `internal/assets/` because `//go:embed` files must live inside th
 The build service in `internal/services/build/` still runs the build pipeline, writes node bodies, generates
 and runs tests, and handles framework exports; it calls the compile targets through `compiletarget.CompileService`.
 
+## What every target refuses
+
+- An `on_fail` text on any node that is not blank, `stop` or `route(<node id>)`. The runtimes could only ignore it.
+- A node id longer than 100 characters (`definitions.MaxNodeIDLength`), because ids become parts of file names.
+- A schema name that is not a type name such as `NewsItem`, and the name `Record`, which the generated TypeScript uses
+  itself. A name that arrives in a design, an update or an adoption is corrected before lint (`digest` becomes
+  `Digest`, `record` becomes `RecordData`), and the user reads one line about it. A picked or signed spec is never changed.
+
+These three refusals are errors only for a spec with a `target`. For an older spec without one they are warnings (D59):
+the build still builds it, as it did before slice 8, and lint, build, verify and update show the text of each warning.
+Everything that was refused before slice 8 stays an error for both kinds of spec.
+
+`forge adopt` also turns the plain text answer of an llm node into an object with the required field `text`, because an
+llm node must answer with an object.
+
+The correction changes only the fields that hold a schema name. An llm prompt or a `verify.assert` that mentions the old
+name in a sentence keeps it: no code reads a schema name out of these texts, and changing prose could change its meaning.
+
 ## Adding a target
 
 1. Add a package under `compile-target/<target>/` with a constructor returning `compiletarget.CompileTarget`
-   and a `Compile` method.
+   and two methods. `CheckSpec` lists every part of a design the target cannot build; it writes nothing and starts
+   nothing. `Compile` calls the same checks first. Lint rule L0-17 calls `CheckSpec`, so a design that passes lint is
+   never refused by the build: a new refusal belongs in `CheckSpec`, never only in `Compile`. A build refusal that
+   `CheckSpec` did not report is shown as a Forge bug (`build_check_missed_refusal`, exit 1).
+   `CompileService.CheckSpecForFramework` is what lint calls: it lists the spec rules first (`SpecService.CheckSpec`),
+   then the target's problems, then those of the TypeScript target, because the build always compiles TypeScript first.
 2. Add its embedded assets under `internal/assets/` with a `//go:embed` file.
 3. Register the constructor in `newCompileTargets` in `internal/app/app.go`.
 4. Add the target name constant to `internal/models/buildmodels/compile.go` if it is a new name.

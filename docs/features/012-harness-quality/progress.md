@@ -40,6 +40,7 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 1 · 41374a03 fixes R01, R02 and the minors; last re-check started
 - 2026-12-17 · coordinator · slice 4 · third attempt 5db92bf1: one finder for the framework (D75); its agent reports the full e2e package passed (199 passed, 1 skipped) and a 140-cell matrix; last re-check started
 - 2026-12-17 · coordinator · slice 1 · re-check of 41374a03: code right, three test rows and one printed line missing, being added; then the gate
+- 2026-12-17 · slice 1b · S08-076, S08-003 and S08-007 done on feature/012-slice-01-step-2-telemetry; five live page reads (2 TypeScript host, 3 Python host) cost 0.003557510 USD by Forge and by OpenRouter's record, difference 0; review not started
 - 2026-12-17 · coordinator · slice 1 · 39edba6a adds the missing test rows (T01) and the printed dollars (T02); make verify started at 0423b232
 - 2026-12-17 · coordinator · slice 6 · validation of a0f69b43 with real installs: 1 blocker, 5 majors (reviews/slice-06-validation.md), decisions D85 to D88, being fixed
 - 2026-12-17 · coordinator · slice 1 · make verify exit 2 at 0423b232: one sidecar test with a 200 ms limit failed in the race run under heavy load; cause being proven
@@ -62,3 +63,21 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 8 · F01 (D59) and F07 (D64) started on 36093044
 - 2026-12-17 · coordinator · slice 4b · N1 to N3 and the nit fixed in 8e65b8e4, diff read, no new finding; make verify started
 - 2026-12-17 · coordinator · slice 1b · fixes for M1 and N1 to N6 started (D98)
+- 2026-12-17 · coordinator · slice 6 · V01 to V12 fixed at ffb6e096 and target.version filled at signing (D96), per its agent with real installs; slices 1, 3, 4 and 4b merged in (22eaf086): 2 conflicts, go test ./... and lint pass; second validation started
+- 2026-12-17 · coordinator · slice 8 · F01 and F07 fixed at d42ce73c (D59, D64); slice 4b merged in (13fbded7), go test ./... and lint pass; second review started
+- 2026-12-17 · coordinator · slice 2a · three gaps of D97 closed at 106b9acb; slices 1, 3, 4 and 4b merged in (d5dec5fa): 7 conflicts, the framework check wraps the phase events, one test got the required framework check; go test ./... and lint pass; validation started
+- 2026-12-17 · coordinator · slice 4b · merged (f690b60c): make verify exit 0 at 346b16e0 (e2e 1027 s, 0 lint issues; 7 TypeScript sidecar cases NOT RUN without the SDK); the 12 tests named as evidence pass on the merged branch; S01-030, 044, 045, 046 DONE; S01-004 waits for the check at the end of each stage (slice 5), S01-022 for a full new design and build after a change (checkpoint A)
+- 2026-12-17 · coordinator · slice 8 · second review: 0 blockers, 0 majors, 5 minors; F01 and F07 closed; the minors and the adopt question go back once (D99), then the gate
+- 2026-12-17 · slice 1b agent · slice 1b · fix round for M1 and N1 to N6 (D98): no receiver next to telemetry of the user or an administrator, both hosts with the same list of places; a run without a seen helper cost is never exact; one message and a 2 second wait after a slow lookup
+- 2026-12-17 · coordinator · slice 1b · M1 and N1 to N6 fixed at bc127a3f, per its agent; one change goes back (D100, the saved copy of server-delivered settings), then the re-check and the code review
+- 2026-12-17 · slice 1b agent · slice 1b · D100: the saved copy of server-delivered settings is read like a managed file; Forge listens next to it only with its own address and key; the sidecar tests run in a clean environment
+- 2026-12-17 · slice 1b agent · slice 1b · first code review: F01 to F07 and the request limit test (D103); a signal while a sidecar ends no longer changes its exit code, in both hosts; a helper call that a host cannot read makes the run an estimate
+- 2026-12-17 · slice 1b agent · slice 1b · second validation, R1 to R3: Forge listens only when the child process has Forge's own address and key, with or without a copy of a server's settings; one more variable counts as a provider variable; each host has a test of its default policy places
+- 2026-12-17 · coordinator · slice 8 · R01 to R05 and the adopt target fixed at ef82863e, diff read; a dropped error in the warning check is returned now; make verify started
+- 2026-12-17 · coordinator · slice 6 · second validation: V01 to V12 closed with real installs; 3 new majors and 2 minors (D101), back to its agent
+- 2026-12-17 · coordinator · slice 1b · D100 built at c0bcaad8; re-check of M1 and the first code review started
+- 2026-12-17 · coordinator · slice 2a · validation at d5dec5fa: 1 blocker (the chat no longer asks about a changed framework, from the merge with slice 4), 2 majors, 7 minors; back to its agent (D102)
+- 2026-12-17 · coordinator · slice 1b · code review round 1: 0 blockers, 1 major (missing test), 6 minors; fixes started (D103); re-check of M1 still running
+- 2026-12-17 · coordinator · slice 1b · re-check at c0bcaad8: M1 and N1 to N6 closed, 3 new minors (R1 to R3) given to its agent
+- 2026-12-17 · coordinator · slice 5 · worktree cut from dea7c576 (D105); failing tests started
+- 2026-12-17 · coordinator · slice 8 · merged (d34849d8): make verify exit 0 at dea7c576 (e2e 1009 s, coverage 95.9 percent, 0 lint issues; 7 TypeScript sidecar cases NOT RUN without the SDK); the 31 tests named as evidence pass on the merged branch; all 20 rows of slice 8 DONE

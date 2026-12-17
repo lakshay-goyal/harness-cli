@@ -519,6 +519,11 @@ func newDesignFakeCostService() *designFakeCostService {
 	return &designFakeCostService{errorsBySpecID: map[string]error{}}
 }
 
+// FindModelPrice knows no price: the design tests price nothing.
+func (service *designFakeCostService) FindModelPrice(string) (types.ModelListPrice, bool) {
+	return types.ModelListPrice{}, false
+}
+
 func (service *designFakeCostService) PriceUsage(usage types.Usage) (float64, error) {
 	return usage.CostUSD, nil
 }

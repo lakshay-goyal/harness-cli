@@ -1252,7 +1252,7 @@ func (service *intakeService) writeTargetFromLogin(ctx context.Context, intent *
 	if err := service.confirmFrameworkAtSigning(ctx, intent, framework, isSaved, request); err != nil {
 		return err
 	}
-	setFramework(intent, framework)
+	SetFramework(intent, framework)
 	if isSaved {
 		return nil
 	}

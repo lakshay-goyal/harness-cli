@@ -62,8 +62,12 @@ async def serve(private_stdout: int, sdk_load: AgentSdkLoad, logger: logging.Log
     stdin_reader, stdin_transport = await open_stdin_reader(loop)
     services_factory = functools.partial(build_host_services, sdk_load.agent_sdk, logger)
     host = SidecarHost(services_factory, sdk_load, writer, logger)
-    # 2. Read stdin until shutdown, end of input, a signal or a lost stdout.
-    await read_until_stopped(stdin_reader, host, logger)
+    # 2. Read stdin until shutdown, end of input, a signal or a lost stdout. A later signal has nothing more to stop.
+    stop_reading_on_signals(loop, host)
+    try:
+        await read_until_stopped(stdin_reader, host, logger)
+    finally:
+        ignore_stop_signals()
     # 3. Abort what still runs, flush stdout and return the exit code.
     exit_code = await host.handle_end()
     await writer.close()
@@ -71,13 +75,31 @@ async def serve(private_stdout: int, sdk_load: AgentSdkLoad, logger: logging.Log
     return exit_code
 
 
+def stop_reading_on_signals(loop: asyncio.AbstractEventLoop, host: SidecarHost) -> None:
+    """Makes SIGTERM and SIGINT stop the reading of stdin.
+
+    This is not loop.add_signal_handler: a closing loop puts the system's handlers back, and a signal between that moment
+    and the end of the process would kill it with another exit code than 0.
+    """
+
+    def stop_reading() -> None:
+        if host.on_stop is not None:
+            host.on_stop()
+
+    for stop_signal in STOP_SIGNALS:
+        signal.signal(stop_signal, lambda _number, _frame: loop.call_soon_threadsafe(stop_reading))
+
+
+def ignore_stop_signals() -> None:
+    """Ignores SIGTERM and SIGINT until the process is gone, because it is ending already."""
+    for stop_signal in STOP_SIGNALS:
+        signal.signal(stop_signal, signal.SIG_IGN)
+
+
 async def read_until_stopped(stdin_reader: asyncio.StreamReader, host: SidecarHost, logger: logging.Logger) -> None:
-    """Reads stdin into the host; SIGTERM, SIGINT and a lost stdout stop the reading even while it waits (R23)."""
-    loop = asyncio.get_running_loop()
+    """Reads stdin into the host; host.on_stop (a signal or a lost stdout) stops the reading even while it waits (R23)."""
     reading = asyncio.create_task(read_lines_into_host(stdin_reader, host))
     host.on_stop = reading.cancel
-    for stop_signal in STOP_SIGNALS:
-        loop.add_signal_handler(stop_signal, reading.cancel)
     try:
         await reading
     except asyncio.CancelledError:
