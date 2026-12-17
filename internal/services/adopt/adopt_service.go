@@ -242,6 +242,16 @@ func (service *AdoptServiceImpl) giveContractAndSpecTheSigningTarget(intent *int
 	}
 	specTarget := *intent.Target
 	spec.Target = &specTarget
+	// A missing approval policy is filled from the signed level, the same as a new design.
+	policy := designmodels.HumanGatePolicyEveryRun
+	if intent.Autonomy == intakemodels.AutonomyApproveFirstRuns || intent.Autonomy == intakemodels.AutonomyAutomatic {
+		policy = designmodels.HumanGatePolicyFirstRuns
+	}
+	for index := range spec.Nodes {
+		if spec.Nodes[index].Kind == designmodels.NodeKindHuman && spec.Nodes[index].Human != nil && spec.Nodes[index].Human.Policy == "" {
+			spec.Nodes[index].Human.Policy = policy
+		}
+	}
 	return nil
 }
 

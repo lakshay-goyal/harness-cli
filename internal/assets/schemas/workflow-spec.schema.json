@@ -226,6 +226,15 @@
         },
         "timeout": {
           "$ref": "#/$defs/duration"
+        },
+        "policy": {
+          "enum": [
+            "every_run",
+            "first_runs"
+          ]
+        },
+        "shows": {
+          "$ref": "#/$defs/stringList"
         }
       }
     },
@@ -385,7 +394,7 @@
           },
           "additionalProperties": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9_]*\\.out(\\.[A-Za-z_][A-Za-z0-9_]*)?$"
+            "pattern": "^[a-z][a-z0-9_]*\\.out(?:\\.[A-Za-z_][A-Za-z0-9_]*)+(?:\\?)?$|^[a-z][a-z0-9_]*\\.out$"
           }
         },
         "out": {

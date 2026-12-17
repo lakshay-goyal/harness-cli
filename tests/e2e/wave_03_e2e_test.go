@@ -63,7 +63,7 @@ func TestLintCatchesEachSeededPolicyDefect(t *testing.T) {
 	cleanDirectory := t.TempDir()
 	seedXPostingProject(t, cleanDirectory, 15)
 	cleanOutput, cleanErrors, cleanExit := runForgeWithEnvironment(t, cleanDirectory, forgeEnvironment(cleanDirectory), "lint")
-	if cleanExit != 0 || !strings.Contains(cleanOutput, "PASS") || !strings.Contains(cleanOutput, "12 rules") {
+	if cleanExit != 0 || !strings.Contains(cleanOutput, "PASS") || !strings.Contains(cleanOutput, "18 rules") {
 		t.Fatalf("clean project: exit %d, stderr %q, stdout:\n%s", cleanExit, cleanErrors, cleanOutput)
 	}
 

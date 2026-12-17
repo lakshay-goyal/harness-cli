@@ -113,10 +113,18 @@ type NodeOutput struct {
 
 // HumanGate says when a person must approve, how they are asked, and how long Forge waits.
 type HumanGate struct {
-	When    string `yaml:"when,omitempty" json:"when,omitempty"`
-	Channel string `yaml:"channel,omitempty" json:"channel,omitempty"`
-	Timeout string `yaml:"timeout,omitempty" json:"timeout,omitempty"`
+	When    string   `yaml:"when,omitempty" json:"when,omitempty"`
+	Channel string   `yaml:"channel,omitempty" json:"channel,omitempty"`
+	Timeout string   `yaml:"timeout,omitempty" json:"timeout,omitempty"`
+	Policy  string   `yaml:"policy,omitempty" json:"policy,omitempty"` // every_run | first_runs
+	Shows   []string `yaml:"shows,omitempty" json:"shows,omitempty"`   // what the person sees, e.g. "compose.out.email"
 }
+
+// The approval policies of a human gate.
+const (
+	HumanGatePolicyEveryRun  = "every_run"
+	HumanGatePolicyFirstRuns = "first_runs"
+)
 
 // RetryPolicy says which failures are retried, how often and how long to wait.
 type RetryPolicy struct {

@@ -32,13 +32,11 @@
     },
     "title": {
       "type": "string",
-      "minLength": 1,
-      "maxLength": 80
+      "minLength": 1
     },
     "summary": {
       "type": "string",
-      "minLength": 1,
-      "maxLength": 600
+      "minLength": 1
     },
     "tradeoffs": {
       "type": "array",
@@ -46,8 +44,7 @@
       "maxItems": 5,
       "items": {
         "type": "string",
-        "minLength": 1,
-        "maxLength": 200
+        "minLength": 1
       }
     },
     "spec": {
@@ -245,6 +242,15 @@
         },
         "timeout": {
           "$ref": "#/$defs/duration"
+        },
+        "policy": {
+          "enum": [
+            "every_run",
+            "first_runs"
+          ]
+        },
+        "shows": {
+          "$ref": "#/$defs/stringList"
         }
       }
     },
@@ -404,7 +410,7 @@
           },
           "additionalProperties": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9_]*\\.out(\\.[A-Za-z_][A-Za-z0-9_]*)?$"
+            "pattern": "^[a-z][a-z0-9_]*\\.out(?:\\.[A-Za-z_][A-Za-z0-9_]*)+(?:\\?)?$|^[a-z][a-z0-9_]*\\.out$"
           }
         },
         "out": {
