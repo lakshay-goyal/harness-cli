@@ -949,7 +949,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S10-058 | S10 tests | Test: tool list of every role matches the table: crewai | 10 | DONE | tests/internal/services/research tool limits tests + e2e TestScriptedModelToolLimitsWriteWebActionsRefusalsAndToolLimitEvent; validation/re-check PASS |
 | S10-059 | S10 tests | Test: tool list of every role matches the table: langgraph | 10 | DONE | tests/internal/services/research tool limits tests + e2e TestScriptedModelToolLimitsWriteWebActionsRefusalsAndToolLimitEvent; validation/re-check PASS |
 | S10-060 | S10 tests | Test: tool list of every role matches the table: agent-sdk | 10 | DONE | tests/internal/services/research tool limits tests + e2e TestScriptedModelToolLimitsWriteWebActionsRefusalsAndToolLimitEvent; validation/re-check PASS |
-| S10-061 | S10 tests | Test: builder gets no refused calls in the demo request | 10 | TODO | |
+| S10-061 | S10 tests | Test: builder gets no refused calls in the demo request | 10 | DONE | test TestBuilderGetsNoRefusedCallsInDemoRequest in tests/internal/services/build/slice10_demo_builder_refused_test.go runs the fixed demo news-email spec through build fixture and checks every builder request has empty AllowedTools and no gate_decision deny for builder; test PASS |
 | S10-062 | S10 done when | Demo request uses at most 12 web actions; with a matching template at most 4 | 28 | TODO | |
 | S10-063 | S10 done when | At least 80 percent of kept facts are used in the design | 28 | TODO | |
 | S10-064 | S10 done when | Repeated and refused calls are 0 in the bench | 10 | TODO | |
