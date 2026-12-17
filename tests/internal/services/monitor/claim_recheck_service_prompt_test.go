@@ -11,9 +11,11 @@ import (
 	"harness_cli/internal/types"
 
 	"harness_cli/internal/assets"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/testutil"
 )
 
 // claimRecheckRunIDPattern is the run id contract for the fixed clock: run-<UTC yyyymmddThhmmss>-<6 hex>.
@@ -159,5 +161,41 @@ func TestBuildClaimRecheckRequestEscapesClaimTextThatClosesTheDataTag(t *testing
 	}
 	if fixture.core.claimIDs[0] != "C7" {
 		t.Errorf("expected the data line to still read back as claim C7, got %q", fixture.core.claimIDs[0])
+	}
+}
+
+// claimRecheckIntentService returns one fixed signed intent.
+type claimRecheckIntentService struct {
+	types.IntentService
+	intent *intakemodels.IntentContract
+}
+
+// GetIntent returns the fixed intent.
+func (service *claimRecheckIntentService) GetIntent() (*intakemodels.IntentContract, error) {
+	return service.intent, nil
+}
+
+// S09 T9: the claim re-check task card uses the signed intent, so the answers are R2 and later.
+func TestClaimRecheckTaskCardIncludesSignedIntentAnswers(t *testing.T) {
+	claim := claimRecheckTestDueClaim("C7", claimRecheckTestOldText)
+	fixture := newClaimRecheckFixture(t, []researchmodels.Claim{claim}, nil)
+	intent := testutil.NewXPostingIntent()
+	intent.Assumptions = []intakemodels.Assumption{{Slot: "approval", Value: "I approve each post before it goes out"}}
+	fixture.intent = &claimRecheckIntentService{intent: intent}
+
+	if _, err := fixture.service().RecheckClaims(context.Background(), types.ClaimRecheckRequest{}); err != nil {
+		t.Fatalf("expected the re-check to succeed, got %v", err)
+	}
+
+	prompt := fixture.core.requests[0].Prompt
+	expectedCard := shared.BuildTaskCardForIntent(
+		"research_question: re-check one research claim with current primary sources",
+		shared.FrameworkForTaskCard(intent, ""), intent,
+		"changing the request, other claims or other facets", "no current source that supports the claim", "JSON with at most one claim")
+	if !strings.HasPrefix(prompt, expectedCard) {
+		t.Errorf("prompt card does not match the signed intent card:\nwant prefix:\n%s\ngot:\n%s", expectedCard, prompt)
+	}
+	if !strings.Contains(prompt, `R2 "I approve each post before it goes out"`) {
+		t.Errorf("prompt is missing the signed answer R2:\n%s", prompt)
 	}
 }

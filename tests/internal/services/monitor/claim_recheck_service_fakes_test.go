@@ -438,6 +438,7 @@ type claimRecheckFixture struct {
 	sink       *testutil.RecordingEventSink
 	verifier   *claimRecheckFakeVerifier
 	specs      *claimRecheckFakeSpecService
+	intent     types.IntentService
 	store      *claimRecheckSwitchStore
 	repository *claimRecheckOrderRepository
 	settings   types.ClaimRecheckSettings
@@ -482,6 +483,7 @@ func (fixture *claimRecheckFixture) service() types.ClaimRecheckService {
 	logger := slog.New(slog.NewTextHandler(fixture.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	return monitor.NewClaimRecheckService(types.ClaimRecheckDependencies{
 		PhaseService:         fixture.phase,
+		IntentService:        fixture.intent,
 		ProfileService:       fixture.profiles,
 		CoreAdapter:          fixture.core,
 		EventSink:            fixture.sink,

@@ -12,6 +12,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/services/agent"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -120,5 +121,57 @@ func TestThinkingTextIsNeverSavedToAFile(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatalf("walk files: %v", err)
+	}
+}
+
+// S09 T8: a Go-read "use 4" saved during a turn changes the next chat call's effort and the active session.
+func TestUseDifficultyUpdatesActiveChatSessionEffort(t *testing.T) {
+	phaseService := newAgentPhaseServiceWithNumber(t, 2)
+	chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{{Response: testutil.AssistantText("done")}}}
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{Logger: testutil.DiscardLogger()}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+	service := agent.NewAgentService(types.AgentDependencies{
+		ChatClient: chatClient, Tools: toolbox, Logger: testutil.DiscardLogger(), CurrentTime: testutil.FixedClock(), PhaseService: phaseService,
+	})
+	session := service.NewSession("chat-model")
+	if session.ReasoningEffort != "low" {
+		t.Fatalf("number 2 chat effort = %q, want low", session.ReasoningEffort)
+	}
+	if err := intake.SetUserDifficulty(phaseService, 4); err != nil {
+		t.Fatalf("SetUserDifficulty: %v", err)
+	}
+
+	if err := service.RunTurn(context.Background(), session, "hi", &testutil.FakeQuestionPrompter{}, &recordingObserver{}); err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+
+	if len(chatClient.Requests) != 1 || chatClient.Requests[0].ReasoningEffort != "medium" {
+		t.Fatalf("chat request effort = %+v, want medium after use 4", chatClient.Requests)
+	}
+	if session.ReasoningEffort != "medium" {
+		t.Errorf("session effort = %q, want medium after use 4", session.ReasoningEffort)
+	}
+}
+
+// An explicit /effort override is not replaced when the difficulty number changes.
+func TestExplicitEffortOverrideSurvivesDifficultyChange(t *testing.T) {
+	phaseService := newAgentPhaseServiceWithNumber(t, 2)
+	chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{{Response: testutil.AssistantText("done")}}}
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{Logger: testutil.DiscardLogger()}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+	service := agent.NewAgentService(types.AgentDependencies{
+		ChatClient: chatClient, Tools: toolbox, Logger: testutil.DiscardLogger(), CurrentTime: testutil.FixedClock(), PhaseService: phaseService,
+	})
+	session := service.NewSession("chat-model")
+	session.ReasoningEffort = "high"
+	session.ReasoningEffortSetByUser = true
+	if err := intake.SetUserDifficulty(phaseService, 4); err != nil {
+		t.Fatalf("SetUserDifficulty: %v", err)
+	}
+
+	if err := service.RunTurn(context.Background(), session, "hi", &testutil.FakeQuestionPrompter{}, &recordingObserver{}); err != nil {
+		t.Fatalf("RunTurn: %v", err)
+	}
+
+	if len(chatClient.Requests) != 1 || chatClient.Requests[0].ReasoningEffort != "high" || session.ReasoningEffort != "high" {
+		t.Errorf("request/session effort = %+v/%q, want the /effort override high", chatClient.Requests, session.ReasoningEffort)
 	}
 }

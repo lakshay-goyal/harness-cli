@@ -2880,8 +2880,20 @@ func TestUpdateKeepsTheLiveTarget(t *testing.T) {
 	if savedSpec.Target == nil || savedSpec.Target.Framework != "crewai" {
 		t.Errorf("target = %+v, want crewai kept", savedSpec.Target)
 	}
-	if strings.Contains(kit.core.requests[0].Prompt, "this_computer") {
+	prompt := kit.core.requests[0].Prompt
+	if strings.Contains(prompt, "this_computer") {
 		t.Error("the architect's prompt shows the target")
+	}
+	start := strings.Index(prompt, "<current_spec>")
+	if start < 0 {
+		t.Fatalf("expected the live-spec block in the architect prompt: %s", prompt)
+	}
+	liveSpecBlock := prompt[start:]
+	if end := strings.Index(liveSpecBlock, "</current_spec>"); end >= 0 {
+		liveSpecBlock = liveSpecBlock[:end]
+	}
+	if strings.Contains(liveSpecBlock, `"target"`) || strings.Contains(liveSpecBlock, "crewai") {
+		t.Errorf("the live-spec block must omit the target, got %s", liveSpecBlock)
 	}
 }
 

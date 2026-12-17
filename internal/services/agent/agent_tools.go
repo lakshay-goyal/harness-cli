@@ -22,6 +22,7 @@ import (
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/simulate"
+	"harness_cli/internal/services/verify"
 	"harness_cli/internal/types"
 )
 
@@ -480,9 +481,13 @@ type runVerifyOutput struct {
 	Blocked any `json:"blocked,omitempty"`
 }
 
-// runVerify runs the ladder and lets the fix loop repair it within its budget.
-func (toolbox *Toolbox) runVerify(ctx context.Context, _ json.RawMessage, _ types.Prompter) (any, error) {
-	report, blockedReport, err := toolbox.dependencies.FixLoopService.VerifyUntilGreen(ctx, requests.VerifyRequest{})
+// runVerify runs the ladder and lets the fix loop repair it within its budget. The chat's prompter lets
+// Forge ask after two failed repairs whether to raise thinking.
+func (toolbox *Toolbox) runVerify(ctx context.Context, _ json.RawMessage, prompter types.Prompter) (any, error) {
+	outcome, err := toolbox.dependencies.FixLoopService.RunFixLoop(ctx, types.FixLoopRequest{
+		Verify: requests.VerifyRequest{}, MaxTries: verify.UseConfiguredFixTries, Prompter: prompter,
+	})
+	report, blockedReport := outcome.Verify.Report, outcome.Blocked
 	if err != nil && blockedReport == nil {
 		return nil, err
 	}

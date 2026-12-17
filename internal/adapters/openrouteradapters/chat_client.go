@@ -171,10 +171,18 @@ type chatStreamChunk struct {
 }
 
 // chatStreamUsage is what the call used. Cost is nil when OpenRouter sent none, which is not the same as free.
+// Reasoning tokens may arrive top-level or inside completion_tokens_details (OpenAI-compatible usage).
 type chatStreamUsage struct {
-	PromptTokens     int      `json:"prompt_tokens"`
-	CompletionTokens int      `json:"completion_tokens"`
-	Cost             *float64 `json:"cost"`
+	PromptTokens            int                          `json:"prompt_tokens"`
+	CompletionTokens        int                          `json:"completion_tokens"`
+	Cost                    *float64                     `json:"cost"`
+	ReasoningTokens         *int                         `json:"reasoning_tokens,omitempty"`
+	CompletionTokensDetails *chatCompletionTokensDetails `json:"completion_tokens_details,omitempty"`
+}
+
+// chatCompletionTokensDetails is the nested token breakdown OpenRouter or its providers may send.
+type chatCompletionTokensDetails struct {
+	ReasoningTokens *int `json:"reasoning_tokens,omitempty"`
 }
 
 type chatStreamFailure struct {

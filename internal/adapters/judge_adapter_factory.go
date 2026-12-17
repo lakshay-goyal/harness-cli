@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"log/slog"
 	"os/exec"
 	"time"
 
@@ -24,14 +25,22 @@ const noCoreForFallbackReason = "no agent core is configured"
 // Every judge sends its events and one model_call event per call to sink.
 func NewJudgeAdapterFromConfig(judgeConfig types.JudgeConfig, runner types.ProcessRunner, core types.CoreAdapter,
 	judgeProfile sharedmodels.AgentProfile, sink types.EventSink, clock func() time.Time) (types.JudgeAdapter, error) {
+	return NewJudgeAdapterFromConfigWithThinking(judgeConfig, runner, core, judgeProfile, sink, clock, nil, nil)
+}
+
+// NewJudgeAdapterFromConfigWithThinking is NewJudgeAdapterFromConfig with the phase service and logger that let a
+// judge remember a model's thinking fallback.
+func NewJudgeAdapterFromConfigWithThinking(judgeConfig types.JudgeConfig, runner types.ProcessRunner, core types.CoreAdapter,
+	judgeProfile sharedmodels.AgentProfile, sink types.EventSink, clock func() time.Time,
+	phaseService types.PhaseService, logger *slog.Logger) (types.JudgeAdapter, error) {
 	switch judgeConfig.Judge {
 	case config.JudgeCodex:
-		return newFallbackJudgeAdapter(judgeConfig, runner, core, judgeProfile, sink, clock), nil
+		return newFallbackJudgeAdapter(judgeConfig, runner, core, judgeProfile, sink, clock, phaseService, logger), nil
 	case config.JudgeCore:
 		if core == nil {
 			return nil, sharederrors.NewErrInvalidInput("core", "is required when FORGE_JUDGE is core")
 		}
-		return newReportedCoreJudge(core, judgeProfile, sink, clock), nil
+		return newReportedCoreJudge(core, judgeProfile, sink, clock, phaseService, logger), nil
 	case config.JudgeScripted:
 		scriptedJudge, err := scriptedadapters.NewScriptedJudgeAdapter(judgeConfig.ScriptPath)
 		if err != nil {
@@ -42,21 +51,22 @@ func NewJudgeAdapterFromConfig(judgeConfig types.JudgeConfig, runner types.Proce
 	return nil, sharederrors.NewErrInvalidInput(config.JudgeEnvName, "must be one of codex, core, scripted")
 }
 
-// newReportedCoreJudge builds the core judge with its model_call events.
-func newReportedCoreJudge(core types.CoreAdapter, judgeProfile sharedmodels.AgentProfile, sink types.EventSink, clock func() time.Time) types.JudgeAdapter {
-	coreJudge := judgeadapters.NewCoreJudgeAdapter(core, judgeProfile, sink)
-	return judgeadapters.NewEventEmittingJudgeAdapter(coreJudge, eventadapters.ModelProviderCore, sink, clock)
+// newReportedCoreJudge builds the core judge, which reports its own model_call events.
+func newReportedCoreJudge(core types.CoreAdapter, judgeProfile sharedmodels.AgentProfile, sink types.EventSink,
+	clock func() time.Time, phaseService types.PhaseService, logger *slog.Logger) types.JudgeAdapter {
+	return judgeadapters.NewCoreJudgeAdapterWithThinking(core, judgeProfile, sink, phaseService, logger, clock)
 }
 
 // newFallbackJudgeAdapter builds the codex judge with the core judge (on the fallback model) behind it. Each of the two
 // reports its own calls, so a fallback shows both.
 func newFallbackJudgeAdapter(judgeConfig types.JudgeConfig, runner types.ProcessRunner, core types.CoreAdapter,
-	judgeProfile sharedmodels.AgentProfile, sink types.EventSink, clock func() time.Time) types.JudgeAdapter {
+	judgeProfile sharedmodels.AgentProfile, sink types.EventSink, clock func() time.Time,
+	phaseService types.PhaseService, logger *slog.Logger) types.JudgeAdapter {
 	var fallback types.JudgeAdapter
 	if core != nil {
 		fallbackProfile := judgeProfile
 		fallbackProfile.Model = judgeConfig.FallbackModel
-		fallback = newReportedCoreJudge(core, fallbackProfile, sink, clock)
+		fallback = newReportedCoreJudge(core, fallbackProfile, sink, clock, phaseService, logger)
 	}
 	codexJudge := judgeadapters.NewCodexJudgeAdapter(judgeConfig.CodexCommand, runner)
 	return &fallbackJudgeAdapter{

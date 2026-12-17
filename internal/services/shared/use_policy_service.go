@@ -50,11 +50,12 @@ const (
 )
 
 type usePolicyService struct {
-	coreAdapter types.CoreAdapter
-	eventSink   types.EventSink
-	settings    types.UsePolicySettings
-	logger      *slog.Logger
-	currentTime func() time.Time
+	coreAdapter  types.CoreAdapter
+	eventSink    types.EventSink
+	settings     types.UsePolicySettings
+	phaseService types.PhaseService
+	logger       *slog.Logger
+	currentTime  func() time.Time
 }
 
 // classifierAnswer is the classifier's structured output (internal/assets/policy/use_policy_verdict.schema.json).
@@ -74,11 +75,12 @@ func NewUsePolicyService(
 	currentTime func() time.Time,
 ) types.UsePolicyService {
 	return &usePolicyService{
-		coreAdapter: coreAdapter,
-		eventSink:   eventSink,
-		settings:    settings,
-		logger:      logger,
-		currentTime: currentTime,
+		coreAdapter:  coreAdapter,
+		eventSink:    eventSink,
+		settings:     settings,
+		phaseService: settings.PhaseService,
+		logger:       logger,
+		currentTime:  currentTime,
 	}
 }
 
@@ -364,7 +366,7 @@ func (service *usePolicyService) runClassifier(ctx context.Context, ruleSet *sha
 
 	request := service.buildClassifierRequest(runID, ruleSet, goal)
 	result, runError := RunModelCall(classifierContext, service.coreAdapter, request, types.ModelRoleUsePolicy,
-		ThinkingTaskForm, service.eventSink, service.currentTime, nil, service.logger)
+		ThinkingTaskForm, service.eventSink, service.currentTime, service.phaseService, service.logger)
 
 	if ctx.Err() != nil {
 		return classifierAnswer{}, sharederrors.NewErrPolicyCheckCancelled(ctx.Err())
