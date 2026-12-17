@@ -151,10 +151,12 @@ func (e *ErrSimulationOutputUnreadable) Error() string {
 func (e *ErrSimulationOutputUnreadable) ExitCode() int     { return sharederrors.ExitCodeInternalError }
 func (e *ErrSimulationOutputUnreadable) ErrorCode() string { return "simulation_output_unreadable" }
 
-// ErrSimulationFailed means at least one ledger assertion failed.
+// ErrSimulationFailed means at least one ledger assertion failed. FailedRuns says which runs failed and why, when the
+// workflow's own runs failed.
 type ErrSimulationFailed struct {
 	RunID            string
 	FailedAssertions int
+	FailedRuns       string
 }
 
 // NewErrSimulationFailed creates an ErrSimulationFailed.
@@ -162,8 +164,17 @@ func NewErrSimulationFailed(runID string, failedAssertions int) error {
 	return &ErrSimulationFailed{RunID: runID, FailedAssertions: failedAssertions}
 }
 
+// NewErrSimulationRunsFailed creates an ErrSimulationFailed that also says which runs failed and why.
+func NewErrSimulationRunsFailed(runID string, failedAssertions int, failedRuns string) error {
+	return &ErrSimulationFailed{RunID: runID, FailedAssertions: failedAssertions, FailedRuns: failedRuns}
+}
+
 func (e *ErrSimulationFailed) Error() string {
-	return fmt.Sprintf("simulation %s failed %d ledger assertion(s)", e.RunID, e.FailedAssertions)
+	message := fmt.Sprintf("simulation %s failed %d ledger assertion(s)", e.RunID, e.FailedAssertions)
+	if e.FailedRuns == "" {
+		return message
+	}
+	return message + ". " + e.FailedRuns
 }
 
 func (e *ErrSimulationFailed) ExitCode() int     { return sharederrors.ExitCodeCheckFailed }

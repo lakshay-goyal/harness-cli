@@ -40,7 +40,7 @@ func newLoginServiceWithCredentialsStore(configStore types.FileStore, credential
 	credentialsRepository := sharedrepositories.NewCredentialsRepository(credentialsStore)
 	intentService := intake.NewIntentService(intakerepositories.NewIntentRepository(configStore), testutil.DiscardLogger())
 	frameworkFinder := intake.NewFrameworkFinder(configService, intentService, credentialsRepository)
-	return shared.NewLoginService(credentialsRepository, keyChecker, configService, frameworkFinder, testutil.DiscardLogger())
+	return shared.NewLoginService(credentialsRepository, keyChecker, configService, frameworkFinder, nil, testutil.DiscardLogger())
 }
 
 func TestLoginCommandSavesAnAcceptedKeyAndPrintsItMasked(t *testing.T) {

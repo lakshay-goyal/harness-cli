@@ -119,6 +119,36 @@ test("exact rules hit only their call on the first attempt and the first match w
   assert.equal(otherOperation, undefined);
 });
 
+// Feature 012, D34 c: a rule with from_fire hits no earlier fire, and it hits that fire and every later one.
+test("a rule with from_fire never hits an earlier fire", () => {
+  const plan = injectorPlan([{ kind: "429", probability: 1, fromFire: 3 }]);
+  const exactPlan = injectorPlan([{ kind: "kill", fire: 1, call: 1, fromFire: 2 }]);
+
+  const hitFires: number[] = [];
+  for (let fire = 1; fire <= 5; fire += 1) {
+    if (drawFault(plan, 42, fire, 1, 1, injectorWriteSite) !== undefined) {
+      hitFires.push(fire);
+    }
+  }
+
+  assert.deepEqual(hitFires, [3, 4, 5]);
+  assert.equal(drawFault(exactPlan, 42, 1, 1, 1, injectorWriteSite), undefined);
+});
+
+// Feature 012, D41: a kill that skips unsafe writes takes the first call from its number on that is not one.
+test("a kill rule with skipUnsafeWrites takes the next call that is not an unsafe write", () => {
+  const killRule: FaultRule = { kind: "kill", fire: 1, call: 2, skipUnsafeWrites: true };
+  const plan = injectorPlan([killRule]);
+  const unsafeWriteSite = { ...injectorWriteSite, unsafeWriteKey: "post-1" };
+
+  assert.equal(drawFault(plan, 42, 1, 1, 1, injectorReadSite), undefined);
+  assert.equal(drawFault(plan, 42, 1, 1, 2, unsafeWriteSite), undefined);
+  assert.equal(drawFault(plan, 42, 1, 1, 2, injectorWriteSite), killRule);
+  assert.equal(drawFault(plan, 42, 1, 1, 3, injectorReadSite), killRule);
+  assert.equal(drawFault(plan, 42, 1, 2, 3, injectorReadSite), undefined);
+  assert.equal(drawFault(plan, 42, 2, 1, 3, injectorReadSite), undefined);
+});
+
 // T12 · R16, R18 · E15: a 429 is a ConnectorError with Retry-After (0 is kept, absent is left out) and is recorded.
 test("injected 429 throws ConnectorError with Retry-After and records it", () => {
   const withRetryAfter = injectorBuild([{ kind: "429", fire: 1, call: 1, connector: "x", retryAfterSeconds: 30 }], 1, 1);

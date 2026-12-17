@@ -41,14 +41,16 @@ The FORGE.md and git rules are in [`../004-forge-md-index/README.md`](../004-for
 
 ## Data
 
-`.forge/state.json` is schema version 2 since feature 002 (S03 added the phases map, the gate records and the
-build cost). A version 1 file is upgraded on load by `internal/repositories/sharedrepositories/project_state_migrations.go`. The full
+`.forge/state.json` is schema version 3. Feature 002 (S03) added the phases map, the gate records and the build cost
+(version 2). Feature 012 added `legacy_build_cost_usd`, the cost an older Forge recorded, and `unknown_cost_tokens`, the
+tokens without a known price (version 3; both are always written, 0 when there is none). `unknown_cost_runs`, the count
+of runs with an unknown cost, is written only when above 0. An older file is upgraded on load by `internal/repositories/sharedrepositories/project_state_migrations.go`. The full
 format is in [`../002-forge-v1/06-contracts.md`](../002-forge-v1/06-contracts.md) section 2. A new project
 (shortened; the real file lists all eight phases):
 
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "name": "demo",
   "goal": "post to X",
   "phase": "intake",
@@ -58,6 +60,8 @@ format is in [`../002-forge-v1/06-contracts.md`](../002-forge-v1/06-contracts.md
   },
   "gates": [],
   "build_cost_usd": 0,
+  "legacy_build_cost_usd": 0,
+  "unknown_cost_tokens": 0,
   "created_at": "2026-11-28T09:00:00Z",
   "updated_at": "2026-11-28T09:00:00Z"
 }

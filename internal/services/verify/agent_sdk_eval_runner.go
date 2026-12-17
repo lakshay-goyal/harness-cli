@@ -104,14 +104,56 @@ func (runner *AgentSDKEvalRunner) RunAgentEval(ctx context.Context, spec *design
 	if err != nil {
 		return err
 	}
-	// 6. Compute the outcome checks from the final sandbox state, then put the events in the producer contract order.
+	// 6. Price the tokens the product saved; it has no price list of its own.
+	if output.Events, err = runner.priceRunFinishedEvents(runID, output.Events); err != nil {
+		return err
+	}
+	// 7. Compute the outcome checks from the final sandbox state, then put the events in the producer contract order.
 	checks := computeOutcomeChecks(definition, output)
 	orderedEvents, err := OrderAgentEvalEvents(runID, output, checks)
 	if err != nil {
 		return err
 	}
-	// 7. Append the events to the run log, one by one.
+	// 8. Append the events to the run log, one by one.
 	return runner.appendAgentEvalEvents(runID, orderedEvents)
+}
+
+// priceRunFinishedEvents gives every run_finished event the cost of its tokens and leaves the other events as they are.
+func (runner *AgentSDKEvalRunner) priceRunFinishedEvents(runID string, events []types.Event) ([]types.Event, error) {
+	pricedEvents := []types.Event{}
+	for _, event := range events {
+		if event.Type == eventadapters.EventTypeRunFinished {
+			pricedData, err := runner.priceRunFinished(runID, event.Data)
+			if err != nil {
+				return nil, err
+			}
+			event.Data = pricedData
+		}
+		pricedEvents = append(pricedEvents, event)
+	}
+	return pricedEvents, nil
+}
+
+// priceRunFinished prices the tokens of one run_finished payload. Each eval is a new session, so there is no saved
+// record. The dollars of a product built by an older Forge are the SDK's own and are dropped.
+func (runner *AgentSDKEvalRunner) priceRunFinished(runID string, data json.RawMessage) (json.RawMessage, error) {
+	var runFinished types.RunFinishedData
+	if err := json.Unmarshal(data, &runFinished); err != nil {
+		return nil, verifyerrors.NewErrAgentEvalRunFailed(runID, "the run_finished event cannot be read", err)
+	}
+	usage := runner.dependencies.RunCostService.PriceRun(runFinished.Usage, nil)
+	runFinished.Usage = usage
+	if usage.CostSource != types.CostSourceUnknown {
+		runFinished.RunCostUSD = &usage.CostUSD
+	}
+	if usage.SessionCostSource != types.CostSourceUnknown {
+		runFinished.SessionCostUSD = &usage.SessionCostUSD
+	}
+	pricedData, err := json.Marshal(runFinished)
+	if err != nil {
+		return nil, verifyerrors.NewErrAgentEvalRunFailed(runID, "could not encode the run_finished event", err)
+	}
+	return pricedData, nil
 }
 
 // buildAgentEvalDefinition builds the definition of one agent node run alone: manual trigger, no inputs (R33).

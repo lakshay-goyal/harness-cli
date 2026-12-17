@@ -131,7 +131,7 @@ func checkLogin(t *testing.T, state actionState) {
 	before := runStopsBefore(t, state)
 	credentialsRepository := sharedrepositories.NewCredentialsRepository(storage.AsSecretFileStore(harness.memoryStore))
 	finder := intake.NewFrameworkFinder(harness.config, harness.intentService, credentialsRepository)
-	login := shared.NewLoginService(credentialsRepository, testutil.AcceptingKeyChecker(), harness.config, finder, testutil.DiscardLogger())
+	login := shared.NewLoginService(credentialsRepository, testutil.AcceptingKeyChecker(), harness.config, finder, nil, testutil.DiscardLogger())
 	wantFramework, contractExists := state.expectedFramework()
 
 	_, isFixed := login.FixedFramework()

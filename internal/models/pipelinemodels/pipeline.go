@@ -71,20 +71,27 @@ type PipelineStepData struct {
 	Status       string  `json:"status"`
 	PhaseCostUSD float64 `json:"phase_cost_usd"`
 	TotalCostUSD float64 `json:"total_cost_usd"`
-	Message      string  `json:"message,omitempty"`
-	Hint         string  `json:"hint,omitempty"`
-	ExitCode     int     `json:"exit_code"`
-	ErrorCode    string  `json:"error_code,omitempty"`
+	// Tokens without a known price; they are not in the costs above.
+	PhaseUnknownCostTokens   int    `json:"phase_unknown_cost_tokens,omitempty"`
+	TotalUnknownCostTokens   int    `json:"total_unknown_cost_tokens,omitempty"`
+	PhaseHasUnknownCost      bool   `json:"phase_has_unknown_cost,omitempty"`
+	sharedmodels.CostQuality        // of the total
+	Message                  string `json:"message,omitempty"`
+	Hint                     string `json:"hint,omitempty"`
+	ExitCode                 int    `json:"exit_code"`
+	ErrorCode                string `json:"error_code,omitempty"`
 }
 
 // PipelineResult is what RunPipeline returns.
 type PipelineResult struct {
-	RunID        string
-	Mode         PipelineMode
-	Status       PipelineStatus
-	LastPhase    sharedmodels.ProjectPhase
-	TotalCostUSD float64
-	StartedAt    time.Time
-	FinishedAt   time.Time
-	Steps        []PipelineStepData
+	RunID                    string
+	Mode                     PipelineMode
+	Status                   PipelineStatus
+	LastPhase                sharedmodels.ProjectPhase
+	TotalCostUSD             float64
+	TotalUnknownCostTokens   int // tokens without a known price; not in TotalCostUSD
+	sharedmodels.CostQuality     // of TotalCostUSD
+	StartedAt                time.Time
+	FinishedAt               time.Time
+	Steps                    []PipelineStepData
 }

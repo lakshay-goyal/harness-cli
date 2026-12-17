@@ -8,6 +8,7 @@ type SimulationDTO struct {
 	Seed       int64                    `json:"seed"`
 	Faults     bool                     `json:"faults"`
 	Status     string                   `json:"status"`
+	ExitCode   int                      `json:"harness_exit_code"` // how the generated project ended: 0 completed, 1 aborted, 2 refused, 4 runs failed
 	Metrics    map[string]string        `json:"metrics"`
 	Timeline   []string                 `json:"timeline"` // "On Mon 30 Nov 09:00 it would call x.posts.create (node publish): {…}"
 	Assertions []SimulationAssertionDTO `json:"assertions"`

@@ -45,8 +45,10 @@ type PhaseService interface {
 	CompletePhase(phase sharedmodels.ProjectPhase) error
 	// BlockPhase stops a running phase with a reason.
 	BlockPhase(phase sharedmodels.ProjectPhase, reason string) error
-	// AddBuildCost adds an amount in US dollars to the project's build cost.
-	AddBuildCost(costUSD float64) error
+	// AddBuildCost adds an amount in US dollars to the project's build cost. isEstimate marks a list price.
+	AddBuildCost(costUSD float64, isEstimate bool) error
+	// AddUnknownCostTokens adds the tokens (0 or more) of a run whose cost is unknown, so status shows them instead of $0.
+	AddUnknownCostTokens(tokens int) error
 	// AppendAudit adds one entry to .forge/audit.jsonl.
 	AppendAudit(entry sharedmodels.AuditEntry) error
 	// ListAudit returns every audit entry, oldest first.
@@ -159,6 +161,43 @@ type CostService interface {
 	ProjectMonthlyCost(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (sharedmodels.CostProjection, error)
 }
 
+// ModelPriceLookup finds the list price of a model. It is the one place every cost in US dollars comes from.
+type ModelPriceLookup interface {
+	// FindModelPrice returns the price of a Forge or OpenRouter model id, or false when no list has it.
+	FindModelPrice(model string) (ModelListPrice, bool)
+}
+
+// ModelPriceService keeps the price list of OpenRouter up to date and looks prices up in it.
+type ModelPriceService interface {
+	ModelPriceLookup
+	// RefreshModelPrices downloads the list now. A failure keeps the saved list and is returned.
+	RefreshModelPrices(ctx context.Context) error
+	// RefreshModelPricesIfStale downloads the list only when there is none or it is older than 7 days.
+	RefreshModelPricesIfStale(ctx context.Context) error
+}
+
+// ModelPriceCatalog is the ModelPriceService plus the highest price it knows, which limits tokens without a price.
+type ModelPriceCatalog interface {
+	ModelPriceService
+	// HighestPricePerMillionUSD returns the highest list price of any known model, per million tokens.
+	HighestPricePerMillionUSD() float64
+}
+
+// RunCostService works out what one agent run cost from its tokens and the list prices.
+type RunCostService interface {
+	// PriceRun returns the usage with its run cost, session cost and cost source. savedRecord is the record of
+	// the session the run resumed, or nil for a new session.
+	PriceRun(usage Usage, savedRecord *SessionRecord) Usage
+}
+
+// RunUsagePricer prices the usage a core reported for one run. The sidecar core calls it before it reports the run.
+type RunUsagePricer interface {
+	// PriceReportedUsage returns the usage with its cost. resumedSessionID is "" for a new session.
+	PriceReportedUsage(usage Usage, resumedSessionID string) Usage
+	// RecordForkedSession notes that a forked session starts counting its tokens at zero.
+	RecordForkedSession(sourceSessionID string, forkedSessionID string)
+}
+
 // ProjectService creates a project and reads its status.
 type ProjectService interface {
 	// InitProject puts the folder under git, writes FORGE.md and saves state.json, in that order (D15).
@@ -199,7 +238,9 @@ type ForgeIndexService interface {
 
 // BuildCostRecorder adds a run's cost to the project's build cost. S03's PhaseService satisfies it.
 type BuildCostRecorder interface {
-	AddBuildCost(costUSD float64) error
+	AddBuildCost(costUSD float64, isEstimate bool) error
+	// AddUnknownCostTokens records the tokens of a run whose price is unknown.
+	AddUnknownCostTokens(tokens int) error
 }
 
 // EventRedactor removes secrets from event text. S13 supplies the real one through wiring.

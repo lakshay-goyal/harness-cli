@@ -119,6 +119,8 @@ type acceptedProposal struct {
 	sessionIdentifier string
 	attempts          int
 	costUSD           float64
+	unknownCostTokens int // tokens without a known price
+	costQuality       sharedmodels.CostQuality
 }
 
 // lintedProposal is an accepted proposal after its spec was saved as variants/<x>/spec.yaml and linted.
@@ -594,7 +596,9 @@ func (service *DesignServiceImpl) repairLintErrors(ctx context.Context, run desi
 		return linted, nil
 	}
 	repaired := acceptedProposal{proposal: proposal, sessionIdentifier: sessionToResume(result, request),
-		attempts: linted.accepted.attempts + 1, costUSD: linted.accepted.costUSD + result.Usage.CostUSD}
+		attempts: linted.accepted.attempts + 1, costUSD: linted.accepted.costUSD + result.Usage.CostUSD,
+		unknownCostTokens: linted.accepted.unknownCostTokens + shared.UnknownCostTokensOf(result.Usage),
+		costQuality:       shared.MergeCostQuality(linted.accepted.costQuality, shared.CostQualityOf(result.Usage))}
 	return service.saveAndLintProposal(run, letter, repaired)
 }
 
@@ -651,6 +655,8 @@ func (service *DesignServiceImpl) proposeVariant(ctx context.Context, run design
 	style := variantStyleForLetter(letter)
 	request := service.buildAgentRequest(run, run.runIdentifier+"-"+letter, buildVariantPrompt(letter, style), forkSessionIdentifier, assets.VariantProposalSchemaJSON)
 	totalCostUSD := 0.0
+	unknownCostTokens := 0
+	costQuality := sharedmodels.CostQuality{}
 	problems := []string{}
 	for attempt := 1; attempt <= proposalAttempts; attempt++ {
 		result, err := service.coreAdapter.Run(ctx, request, service.eventSink)
@@ -658,11 +664,14 @@ func (service *DesignServiceImpl) proposeVariant(ctx context.Context, run design
 			return acceptedProposal{}, err
 		}
 		totalCostUSD += result.Usage.CostUSD
+		unknownCostTokens += shared.UnknownCostTokensOf(result.Usage)
+		costQuality = shared.MergeCostQuality(costQuality, shared.CostQualityOf(result.Usage))
 		attemptSession := sessionToResume(result, request)
 		var proposal designmodels.VariantProposal
 		proposal, problems = service.checkProposal(result, letter, style)
 		if len(problems) == 0 {
-			return acceptedProposal{proposal: proposal, sessionIdentifier: attemptSession, attempts: attempt, costUSD: totalCostUSD}, nil
+			return acceptedProposal{proposal: proposal, sessionIdentifier: attemptSession, attempts: attempt,
+				costUSD: totalCostUSD, unknownCostTokens: unknownCostTokens, costQuality: costQuality}, nil
 		}
 		service.logger.Warn("design proposal rejected", "run_id", run.runIdentifier, "letter", letter, "attempt", attempt, "problems", len(problems))
 		repairPrompt, err := buildRepairPrompt(letter, problems)
@@ -932,21 +941,23 @@ func (service *DesignServiceImpl) scoreAndSaveVariant(letter string, spec *desig
 // buildVariantRecord fills variant.json from the accepted proposal and what was checked about it.
 func buildVariantRecord(run designRun, letter string, specPath string, specHash string, accepted acceptedProposal, costProjection *sharedmodels.CostProjection, costUnknownReason string) designmodels.VariantRecord {
 	return designmodels.VariantRecord{
-		SchemaVersion:     designmodels.CurrentVariantRecordSchemaVersion,
-		Letter:            letter,
-		Style:             variantStyleForLetter(letter),
-		Title:             accepted.proposal.Title,
-		Summary:           accepted.proposal.Summary,
-		Tradeoffs:         accepted.proposal.Tradeoffs,
-		DesignRunID:       run.runIdentifier,
-		SessionID:         accepted.sessionIdentifier,
-		SpecPath:          specPath,
-		SpecHash:          specHash,
-		Attempts:          accepted.attempts,
-		ProposalCostUSD:   accepted.costUSD,
-		CostProjection:    costProjection,
-		CostUnknownReason: costUnknownReason,
-		CreatedAt:         run.startedAt,
+		SchemaVersion:             designmodels.CurrentVariantRecordSchemaVersion,
+		Letter:                    letter,
+		Style:                     variantStyleForLetter(letter),
+		Title:                     accepted.proposal.Title,
+		Summary:                   accepted.proposal.Summary,
+		Tradeoffs:                 accepted.proposal.Tradeoffs,
+		DesignRunID:               run.runIdentifier,
+		SessionID:                 accepted.sessionIdentifier,
+		SpecPath:                  specPath,
+		SpecHash:                  specHash,
+		Attempts:                  accepted.attempts,
+		ProposalCostUSD:           accepted.costUSD,
+		ProposalUnknownCostTokens: accepted.unknownCostTokens,
+		CostQuality:               accepted.costQuality,
+		CostProjection:            costProjection,
+		CostUnknownReason:         costUnknownReason,
+		CreatedAt:                 run.startedAt,
 	}
 }
 

@@ -129,7 +129,7 @@ func TestStartReturnsUnavailableWhenSidecarFailsHandshake(t *testing.T) {
 		{name: "program not executable", changeSpec: setCommand(notExecutable), expectedReason: "could not start", expectedCause: fs.ErrPermission},
 		{name: "exits 1 before hello", extraEnv: fakeBeforeHelloEnvName + "=" + fakeExitOneBeforeHello, expectedReason: "exit status 1"},
 		{name: "exits 0 before hello", extraEnv: fakeBeforeHelloEnvName + "=" + fakeExitZeroBeforeHello, expectedReason: "exit status 0"},
-		{name: "never answers hello", extraEnv: fakeBeforeHelloEnvName + "=" + fakeSilentBeforeHello, expectedReason: "sidecar.hello"},
+		{name: "never answers hello", changeSpec: setHandshakeTimeout(200 * time.Millisecond), extraEnv: fakeBeforeHelloEnvName + "=" + fakeSilentBeforeHello, expectedReason: "sidecar.hello"},
 		{name: "answers hello with an error", extraEnv: fakeBeforeHelloEnvName + "=" + fakeHelloError, expectedReason: "sidecar.hello"},
 		{name: "capabilities is a string", extraEnv: fakeHelloResultEnvName + `={"protocol_version":1,"language":"typescript","sdk_version":"1","capabilities":"x"}`, expectedReason: "invalid hello result"},
 		{name: "protocol_version is a string", extraEnv: fakeHelloResultEnvName + `={"protocol_version":"1","language":"typescript","sdk_version":"1","capabilities":[]}`, expectedReason: "invalid hello result"},
@@ -141,7 +141,6 @@ func TestStartReturnsUnavailableWhenSidecarFailsHandshake(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			pidFilePath := newPIDFilePath(t)
 			spec := newFakeProcessSpec(t, fakePIDFileEnvName+"="+pidFilePath, testCase.extraEnv)
-			spec.HandshakeTimeout = 200 * time.Millisecond
 			if testCase.changeSpec != nil {
 				testCase.changeSpec(&spec)
 			}
@@ -173,6 +172,12 @@ func TestStartReturnsUnavailableWhenSidecarFailsHandshake(t *testing.T) {
 // setCommand returns a spec change that replaces the command with one program.
 func setCommand(program string) func(spec *types.ProcessSpec) {
 	return func(spec *types.ProcessSpec) { spec.Command = []string{program} }
+}
+
+// setHandshakeTimeout returns a spec change that waits only this long for the hello answer. Only a sidecar that never
+// answers needs a short limit: on a busy machine a sidecar that does answer may need longer than that to start.
+func setHandshakeTimeout(timeout time.Duration) func(spec *types.ProcessSpec) {
+	return func(spec *types.ProcessSpec) { spec.HandshakeTimeout = timeout }
 }
 
 // T09 (R05, E06, E07, E12, E13): a wrong protocol_version or language is ErrSidecarProtocolMismatch;
