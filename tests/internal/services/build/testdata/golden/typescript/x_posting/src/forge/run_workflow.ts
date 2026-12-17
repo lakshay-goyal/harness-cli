@@ -118,8 +118,24 @@ export async function runWorkflowOnce(workflow: WorkflowModule, options: NodeCon
     record.failures = existingRecord.failures;
   }
   writeRunRecord(recordPath, record);
-  // 3. Load finished steps and open their edges; a step loaded from disk is not run or skipped again.
+  // 3. Load finished steps and open their edges; a routed failure keeps its failure state and opens only its route.
   const summary: RunSummary = { run_id: options.runId, status: "succeeded", nodes_run: 0, nodes_skipped: 0 };
+  const savedFailures = existingRecord?.failures ?? [];
+  const failureByNode = new Map<string, RunFailure>();
+  for (const failure of savedFailures) {
+    failureByNode.set(failure.failed_node, failure);
+  }
+  let firstFailure: { nodeId: string; error: unknown } | undefined;
+  if (savedFailures.length > 0) {
+    const firstFailureRecord = savedFailures[0];
+    const restoredError = Object.assign(new Error(firstFailureRecord.message), firstFailureRecord.error_code === undefined ? {} : { code: firstFailureRecord.error_code });
+    firstFailure = { nodeId: firstFailureRecord.failed_node, error: restoredError };
+    summary.status = "failed";
+    summary.failed_node = firstFailureRecord.failed_node;
+    if (firstFailureRecord.error_code !== undefined) {
+      summary.error_code = firstFailureRecord.error_code;
+    }
+  }
   const outputs = new Map<string, unknown>();
   const activeEdges = new Set<string>();
   for (const nodeId of workflow.order) {
@@ -128,10 +144,16 @@ export async function runWorkflowOnce(workflow: WorkflowModule, options: NodeCon
       continue;
     }
     outputs.set(nodeId, saved.output);
+    if (failureByNode.has(nodeId)) {
+      const routeTarget = routeTargetOf(workflow.nodes[nodeId].definition);
+      if (routeTarget !== undefined) {
+        activeEdges.add(edgeKey(nodeId, routeTarget));
+      }
+      continue;
+    }
     activateOutgoingEdges(workflow, nodeId, saved.output, activeEdges);
   }
   // 4. Run each remaining node in order; a failure with route(x) opens only the edge to x and the run goes on.
-  let firstFailure: { nodeId: string; error: unknown } | undefined;
   for (const nodeId of workflow.order) {
     if (savedOutputs.has(nodeId)) {
       continue;

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "count": 63,
+  "count": 65,
   "cases": [
     "approval-file-without-a-hash-is-not-accepted-for-a-send.json",
     "approval-holds-the-payload-the-send-will-use-with-its-hash.json",
@@ -33,6 +33,7 @@
     "resume-after-a-kill-at-every-step-calls-nothing-twice.json",
     "resume-after-a-lost-output-file-never-writes-twice.json",
     "resume-after-approval-does-not-fetch-the-news-again.json",
+    "resume-after-kill-inside-a-routed-failure-step-stays-failed.json",
     "resume-ignores-a-temporary-file-left-by-a-kill-during-a-write.json",
     "resume-with-a-half-written-output-is-refused.json",
     "resume-with-a-missing-read-output-runs-that-step-again.json",
@@ -55,6 +56,7 @@
     "route-success-never-runs-the-failure-step.json",
     "route-transform-failure-runs-only-the-failure-step.json",
     "route-wait-failure-runs-only-the-failure-step.json",
+    "trigger-bad-time-zone-is-refused.json",
     "trigger-first-run-has-five-fields.json",
     "trigger-resumed-run-keeps-its-first-values.json",
     "trigger-run-date-follows-the-time-zone-over-midnight.json",
