@@ -40,3 +40,4 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · coordinator · slice 1 · cause proven: the test waited 200 ms also for sidecars that do answer (70 of 70 parallel copies failed, 0 of 70 after the fix, no assertion changed); make verify started again
 - 2026-12-17 · coordinator · slice 4 · re-check of 5db92bf1: all 124 upgrade cells right, 3 new majors at login, signing and intake (reviews/slice-04-review-2.md), last fix round (D90)
 - 2026-12-17 · coordinator · slice 2a · red tests 2f255f44, decision D91, implementation started
+- 2026-12-17 · coordinator · slice 3 · merged (9d222068): make verify exit 0 at 739da9a7 (e2e 698 s, coverage 95.9 percent, 0 lint issues; 4 TypeScript sidecar cases NOT RUN without the SDK, as in the baseline); 11 ledger rows DONE, S06-085 stays TODO until the other parts of S06 are built

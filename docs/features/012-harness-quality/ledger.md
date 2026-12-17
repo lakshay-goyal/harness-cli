@@ -541,7 +541,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S06-012 | S06 part A proof sheet | Proof sheet row: 24 hours passed with 24 of 24 | 18 | TODO | |
 | S06-013 | S06 part A proof sheet | Proof sheet row: one real email to the user shows not done yet and says send one test | 18 | TODO | |
 | S06-014 | S06 part A proof sheet | A test that did not run says not done and is never shown as passed | 18 | TODO | |
-| S06-015 | S06 part A what you will see | A failed simulation says Failed 0 of 24 runs worked and names the first problem step and cause | 3 | TODO | |
+| S06-015 | S06 part A what you will see | A failed simulation says Failed 0 of 24 runs worked and names the first problem step and cause | 3 | DONE | tests/internal/cli/simulatecommands/simulate_command_honest_test.go TestSimulateCommandShowsZeroOfTwentyFourAndTheHarnessExitCode; tests/internal/services/simulate/simulation_honest_test.go TestSimulatePhaseErrorNamesTheFirstProblem |
 | S06-016 | S06 part A what you will see | An approved email is exactly the email that is sent | 14 | TODO | |
 | S06-017 | S06 part A unchanged | A real email needs the user's clear yes and goes only to the user | 18 | TODO | |
 | S06-018 | S06 part A unchanged | Forge does not test speed or heavy use | 18 | TODO | |
@@ -568,13 +568,13 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S06-039 | S06 part B part 1 step 7 | Save the approval payload with a SHA-256 hash | 14 | TODO | |
 | S06-040 | S06 part B part 1 step 7 | The sending step must use the same payload; if the hash differs stop with approval_mismatch | 14 | TODO | |
 | S06-041 | S06 part B part 1 | Update runtime/, project/src/forge/, the Python runtime, their tests and golden files together; make test-runtime covers them | 14 | TODO | |
-| S06-042 | S06 part B part 2 | Add fourth built-in check runs_succeed: every planned run without an injected fault must succeed | 3 | TODO | |
-| S06-043 | S06 part B part 2 | A run waiting for approval is counted separately; in simulation decideApproval answers so waiting is also a failure | 3 | TODO | |
-| S06-044 | S06 part B part 2 | Write status failed when runs_succeed fails | 3 | TODO | |
-| S06-045 | S06 part B part 2 | Generated project returns new exit code 4 for ran but runs failed | 3 | TODO | |
-| S06-046 | S06 part B part 2 | Map exit code 4 to a normal failure in describeSimulationHarnessProblem while exit 1 stays aborted; update both sides in one change | 3 | TODO | |
-| S06-047 | S06 part B part 2 | Put the first failure in the message: step, error code and text | 3 | TODO | |
-| S06-048 | S06 part B part 2 | Group equal failures such as 24 runs failed for the same reason | 3 | TODO | |
+| S06-042 | S06 part B part 2 | Add fourth built-in check runs_succeed: every planned run without an injected fault must succeed | 3 | DONE | internal/assets/typescript/runtime/sim/run_simulation_honest.test.ts 'one failed planned run among 24 still fails the simulation', 'failures only in runs with injected faults still complete with exit 0'; tests/internal/services/simulate/simulation_honest_test.go TestSimulateCompletedLabelWithAFailedPlannedRunStillFailsRunsSucceed |
+| S06-043 | S06 part B part 2 | A run waiting for approval is counted separately; in simulation decideApproval answers so waiting is also a failure | 3 | DONE | internal/assets/typescript/runtime/sim/run_simulation_honest.test.ts 'an unanswered approval is counted apart and the simulation exits 4', 'an approved approval is not counted as waiting'; tests/internal/services/simulate/simulation_honest_test.go TestSimulateManyFailureReasonsAreCutAndApprovalsAreCounted |
+| S06-044 | S06 part B part 2 | Write status failed when runs_succeed fails | 3 | DONE | internal/assets/typescript/runtime/sim/run_simulation_honest.test.ts 'a workflow whose steps always fail exits 4 with status failed' |
+| S06-045 | S06 part B part 2 | Generated project returns new exit code 4 for ran but runs failed | 3 | DONE | internal/assets/typescript/runtime/sim/run_simulation_honest.test.ts 'a workflow whose steps always fail exits 4 with status failed' |
+| S06-046 | S06 part B part 2 | Map exit code 4 to a normal failure in describeSimulationHarnessProblem while exit 1 stays aborted; update both sides in one change | 3 | DONE | tests/internal/services/simulate/simulation_honest_test.go TestSimulatePhaseExitFourIsANormalPhaseFailure, TestSimulateExitCodesOneTwoAndOthersKeepTheirMeaning |
+| S06-047 | S06 part B part 2 | Put the first failure in the message: step, error code and text | 3 | DONE | internal/assets/typescript/runtime/sim/run_simulation_honest.test.ts 'a reported step failure gives the failure its step, code and text'; tests/internal/services/simulate/simulation_honest_test.go TestSimulateExitFourWithMatchingSummaryFailsRunsSucceedAndNamesTheFirstProblem |
+| S06-048 | S06 part B part 2 | Group equal failures such as 24 runs failed for the same reason | 3 | DONE | tests/internal/services/simulate/simulation_honest_test.go TestSimulateTwoFailureReasonsGiveTwoGroups |
 | S06-049 | S06 part B part 3 | After compiling and before the builder writes anything create example data for each step from its schema | 18 | TODO | |
 | S06-050 | S06 part B part 3 | For known blocks use the example shipped with the block | 18 | TODO | |
 | S06-051 | S06 part B part 3 | Run the workflow once with stub steps returning the examples, testing only bindings, edges, routes and approval, at no token cost | 18 | TODO | |
@@ -615,7 +615,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S06-086 | S06 part B risk | Saved step outputs stay in .forge outside git and follow the S08 cleanup rule | 14 | TODO | |
 | S06-087 | S06 part B open question | Decide: if nothing new in an hour send no email; suggested answer yes send nothing | 18 | TODO | |
 | S06-088 | S06 tests | The demo spec fails in Part 3 with fetch_news named and zero builder calls | 18 | TODO | |
-| S06-089 | S06 tests | A workflow whose steps always fail gives exit 4, 0 of 24 and a failed phase | 3 | TODO | |
+| S06-089 | S06 tests | A workflow whose steps always fail gives exit 4, 0 of 24 and a failed phase | 3 | DONE | internal/assets/typescript/runtime/sim/run_simulation_honest.test.ts 'a workflow whose steps always fail exits 4 with status failed', 'the printed line of a failed simulation says 0 of 24 runs worked'; tests/internal/services/simulate/simulation_honest_test.go TestSimulatePhaseExitFourIsANormalPhaseFailure |
 | S06-090 | S06 tests | Every scenario gives the same result in the Node and the Python runner | 18 | TODO | |
 | S06-091 | S06 tests | A CrewAI product whose AI step does not call CrewAI fails the proof | 20 | TODO | |
 | S06-092 | S06 tests | Approve, change the saved payload, resume gives approval_mismatch | 14 | TODO | |
@@ -630,7 +630,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S06-101 | S06 done when crewai | Demo workflow passes every proof sheet row except the real email in CrewAI | 20 | TODO | |
 | S06-102 | S06 done when langgraph | Demo workflow passes every proof sheet row except the real email in LangGraph | 21 | TODO | |
 | S06-103 | S06 done when agent-sdk | Demo workflow passes every proof sheet row except the real email in Agent SDK | 22 | TODO | |
-| S06-104 | S06 done when | No phase reports success when a planned run failed | 3 | TODO | |
+| S06-104 | S06 done when | No phase reports success when a planned run failed | 3 | DONE | tests/internal/services/simulate/simulation_honest_test.go TestSimulateCompletedLabelWithAFailedPlannedRunStillFailsRunsSucceed; internal/assets/typescript/runtime/sim/run_simulation_honest.test.ts 'a simulation in which no run worked fails even when every failure had a fault' |
 | S06-105 | S06 done when | A new check step needs no hand-written file | 15 | TODO | |
 | S07-001 | S07 part A how it works 1 | The model gets one small task, a sample input, a sample output and the tests | 30 | TODO | |
 | S07-002 | S07 part A how it works 2 | The model writes in the framework's language: Python for Python, CrewAI and LangGraph; TypeScript for TypeScript and Agent SDK | 30 | TODO | |
@@ -1008,7 +1008,7 @@ Count: `docs/features/012-harness-quality/ledger_count.sh`
 | S06-107 | S06 part B correction | Examples given by name are no longer created with inputs null (caseFixtureStub, mutantFixtureStub) | 15 | TODO | |
 | S06-108 | S06 part B correction | Examples given by path are now created | 15 | TODO | |
 | S06-109 | S06 part B correction | A check step that lists no bad examples no longer fails its first build | 15 | TODO | |
-| S06-110 | S06 part B part 2 | Exit 1 from the generated project still means aborted (infrastructure error) | 3 | TODO | |
+| S06-110 | S06 part B part 2 | Exit 1 from the generated project still means aborted (infrastructure error) | 3 | DONE | tests/internal/services/simulate/simulation_honest_test.go TestSimulateExitCodesOneTwoAndOthersKeepTheirMeaning |
 | S06-111 | S06 part B part 5 | ProofOutcome reports what the product tried to do (sends, failure logs), so each scenario can be judged | 18 | TODO | |
 | S06-112 | S06 part B part 5 | The one real test never runs in headless mode | 18 | TODO | |
 | S07-097 | S07 part B facts | Python step code is written directly in Python and run against Python tests, not ported from TypeScript (portOneBody) | 30 | TODO | |
