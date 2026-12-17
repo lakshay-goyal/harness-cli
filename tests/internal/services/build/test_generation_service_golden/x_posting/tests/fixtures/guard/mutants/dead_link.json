@@ -2,5 +2,18 @@
   "schema_version": 1,
   "node_id": "guard",
   "name": "dead_link",
-  "inputs": null
+  "origin": "generated",
+  "inputs": {
+    "draft": {
+      "link": "https://dead.invalid/post",
+      "text": "sample"
+    },
+    "row": {
+      "link": "https://example/aaaaaaaaaaaa",
+      "row_id": "sample",
+      "scheduled_for": "2026-01-15T09:30:00Z",
+      "status": "queued",
+      "text": "sample"
+    }
+  }
 }
