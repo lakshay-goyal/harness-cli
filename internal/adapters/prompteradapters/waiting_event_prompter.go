@@ -22,6 +22,9 @@ func NewWaitingEventPrompter(inner types.Prompter, sink types.EventSink, runID f
 	return &waitingEventPrompter{inner: inner, sink: sink, runID: runID, clock: clock}
 }
 
+// AsksPerson says what the inner prompter says: the wait is only measured, a person still answers.
+func (prompter *waitingEventPrompter) AsksPerson() bool { return AsksPerson(prompter.inner) }
+
 // Ask asks the inner prompter and returns its answer or error unchanged.
 func (prompter *waitingEventPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	// 1. Say that Forge waits for the user now.
