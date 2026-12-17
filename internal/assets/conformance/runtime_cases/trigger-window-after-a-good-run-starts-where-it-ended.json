@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "id": "trigger-window-after-a-good-run-starts-where-it-ended",
+  "about": "The window starts at the end of the last run that succeeded.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      }
+    ],
+    "edges": []
+  },
+  "runs": [
+    {
+      "name": "first run",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "succeeded"
+      }
+    },
+    {
+      "name": "second run, one and a half hours later",
+      "run_id": "run-20261128T100000-0b1c2d",
+      "now": "2026-11-28T10:30:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "span_outputs_contain": {
+          "trigger": {
+            "window_start": "2026-11-28T09:00:00.000Z",
+            "window_end": "2026-11-28T10:30:00.000Z"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "id": "trigger-run-date-over-an-autumn-clock-change",
+  "about": "London goes back to winter time on 2026-10-25: the local day stays the 25th for 25 hours.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "Europe/London"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      }
+    ],
+    "edges": []
+  },
+  "runs": [
+    {
+      "name": "00:30 summer time on the 25th",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-10-24T23:30:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "span_outputs_contain": {
+          "trigger": {
+            "run_date": "2026-10-25"
+          }
+        }
+      }
+    },
+    {
+      "name": "23:30 winter time on the 25th",
+      "run_id": "run-20261128T100000-0b1c2d",
+      "now": "2026-10-25T23:30:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "span_outputs_contain": {
+          "trigger": {
+            "run_date": "2026-10-25"
+          }
+        }
+      }
+    },
+    {
+      "name": "00:30 on the 26th",
+      "run_id": "run-20261128T110000-5d6e7f",
+      "now": "2026-10-26T00:30:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "span_outputs_contain": {
+          "trigger": {
+            "run_date": "2026-10-26"
+          }
+        }
+      }
+    }
+  ]
+}

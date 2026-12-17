@@ -1,0 +1,141 @@
+{
+  "schema_version": 1,
+  "id": "route-step-reachable-by-both-edges-runs-once",
+  "about": "log_failure is reached by the failure edge of under_test and by the normal edge of after: after a good run it runs once through after; after a failure it runs once through the route.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "under_test",
+        "kind": "action",
+        "effects": "read",
+        "connector": "src",
+        "operation": "get",
+        "on_fail": "route(log_failure)"
+      },
+      {
+        "id": "after",
+        "kind": "transform",
+        "inputs": {
+          "seen": {
+            "node": "under_test"
+          }
+        }
+      },
+      {
+        "id": "log_failure",
+        "kind": "transform"
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "under_test"
+      ],
+      [
+        "under_test",
+        "after"
+      ],
+      [
+        "under_test",
+        "log_failure"
+      ],
+      [
+        "after",
+        "log_failure"
+      ]
+    ]
+  },
+  "answers": {
+    "connectors": {
+      "src.get": [
+        {
+          "returns": {
+            "n": 1
+          }
+        },
+        {
+          "fails": {
+            "status": 400
+          }
+        }
+      ]
+    },
+    "steps": {
+      "after": [
+        {
+          "returns": {
+            "ok": true
+          }
+        }
+      ],
+      "log_failure": [
+        {
+          "returns": {
+            "logged": true
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "good run",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "ran": [
+          "trigger",
+          "under_test",
+          "after",
+          "log_failure"
+        ],
+        "calls": [
+          {
+            "target": "src.get"
+          },
+          {
+            "target": "step:after"
+          },
+          {
+            "target": "step:log_failure"
+          }
+        ]
+      }
+    },
+    {
+      "name": "failing run",
+      "run_id": "run-20261128T100000-0b1c2d",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "under_test",
+        "ran": [
+          "trigger",
+          "under_test",
+          "log_failure"
+        ],
+        "skipped": [
+          "after"
+        ],
+        "calls": [
+          {
+            "target": "src.get"
+          },
+          {
+            "target": "step:log_failure"
+          }
+        ]
+      }
+    }
+  ]
+}

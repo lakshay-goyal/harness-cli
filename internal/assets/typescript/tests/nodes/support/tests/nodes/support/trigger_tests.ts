@@ -14,13 +14,15 @@ import type { NodeModule, NodeTestPlan, PlanTrigger, PlanWindow } from "./node_t
 // describeTriggerNode registers the schedule tests and the fired_at test of a trigger node.
 export function describeTriggerNode(plan: NodeTestPlan, nodeModule: NodeModule, workflowTrigger: WorkflowTrigger): void {
   describeScheduleTests(plan, workflowTrigger);
-  test("trigger: run returns fired_at", async () => {
+  test("trigger: run returns the five fields of the TriggerOutput schema", async () => {
     const clock = new VirtualClock(new Date(firstExpectedInstant(plan.trigger) ?? testStartInstant));
     const testContext = createTestContext(nodeModule.definition, { mode: "simulate", clock });
 
     const output = await nodeModule.run(testContext.context, testContext.inputs);
 
-    assert.deepEqual(output, { fired_at: clock.now().toISOString() });
+    // The fields come from the published TriggerOutput schema (internal/assets/schemas/trigger_output.schema.json), not from a copy of the code.
+    assert.deepEqual(Object.keys(output as Record<string, unknown>).sort(), ["fired_at", "run_date", "run_id", "window_end", "window_start"]);
+    assert.equal((output as Record<string, unknown>).fired_at, clock.now().toISOString());
   });
 }
 

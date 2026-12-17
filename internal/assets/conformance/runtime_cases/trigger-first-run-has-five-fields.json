@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "id": "trigger-first-run-has-five-fields",
+  "about": "The first run has no earlier run: the window is one interval before fired_at.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      }
+    ],
+    "edges": []
+  },
+  "runs": [
+    {
+      "name": "first run",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "ran": [
+          "trigger"
+        ],
+        "span_outputs": {
+          "trigger": {
+            "fired_at": "2026-11-28T09:00:00.000Z",
+            "run_id": "run-20261128T090000-3fa9c1",
+            "run_date": "2026-11-28",
+            "window_start": "2026-11-28T08:00:00.000Z",
+            "window_end": "2026-11-28T09:00:00.000Z"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "id": "resume-with-a-half-written-output-is-refused",
+  "about": "An output file cut short has a different hash: it is refused like an edited file.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "fetch",
+        "kind": "action",
+        "effects": "read",
+        "connector": "news",
+        "operation": "list"
+      },
+      {
+        "id": "summarise",
+        "kind": "transform",
+        "inputs": {
+          "items": {
+            "node": "fetch",
+            "field": "items"
+          }
+        }
+      },
+      {
+        "id": "send",
+        "kind": "action",
+        "effects": "external_write",
+        "connector": "mail",
+        "operation": "send",
+        "inputs": {
+          "text": {
+            "node": "summarise",
+            "field": "text"
+          }
+        },
+        "idempotency_key": [
+          {
+            "run_id": true
+          }
+        ]
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "fetch"
+      ],
+      [
+        "fetch",
+        "summarise"
+      ],
+      [
+        "summarise",
+        "send"
+      ]
+    ]
+  },
+  "answers": {
+    "connectors": {
+      "news.list": [
+        {
+          "returns": {
+            "items": [
+              "a",
+              "b"
+            ]
+          }
+        }
+      ],
+      "mail.send": [
+        {
+          "returns": {
+            "id": "m-1"
+          }
+        }
+      ]
+    },
+    "steps": {
+      "summarise": [
+        {
+          "kill": true
+        },
+        {
+          "returns": {
+            "text": "a and b"
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "killed when summarise starts",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "killed"
+      }
+    },
+    {
+      "name": "resumed after the file was cut",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "before": [
+        {
+          "op": "truncate_file",
+          "path": "runs/{run_id}/outputs/fetch.json",
+          "keep_bytes": 5
+        }
+      ],
+      "expect": {
+        "throws": {
+          "code": "output_file_edited",
+          "message_contains": [
+            "outputs/fetch.json"
+          ]
+        },
+        "ran": [],
+        "calls": []
+      }
+    }
+  ]
+}
