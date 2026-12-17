@@ -987,7 +987,9 @@ func (service *gapService) askAdoptAll(prompter types.Prompter, gapList *researc
 	if refusedNumber < 1 || refusedNumber > len(openGapIndexes) {
 		return service.adoptAllAccepted(gapList, openGapIndexes, value)
 	}
-	refuseOneGap(gapList, openGapIndexes, refusedNumber)
+	if err := service.refuseOneGap(prompter, gapList, openGapIndexes, refusedNumber); err != nil {
+		return false, err
+	}
 	return true, service.saveDecidedGaps(gapList)
 }
 
@@ -1010,13 +1012,21 @@ func isAdoptAllAnswer(value string) bool {
 }
 
 // refuseOneGap rejects the gap at refusedNumber and adopts the others.
-func refuseOneGap(gapList *researchmodels.GapList, openGapIndexes []int, refusedNumber int) {
+func (service *gapService) refuseOneGap(prompter types.Prompter, gapList *researchmodels.GapList, openGapIndexes []int, refusedNumber int) error {
 	for position, gapIndex := range openGapIndexes {
 		gap := gapList.Gaps[gapIndex]
 		if position+1 == refusedNumber {
 			gap.Decision = researchmodels.GapDecisionRejected
 			gap.Reason = "refused on the assumption screen"
 			gap.Override = false
+			if gap.Severity == researchmodels.GapSeverityMust {
+				reason, override, err := service.askGapRejection(prompter, gap)
+				if err != nil {
+					return err
+				}
+				gap.Reason = reason
+				gap.Override = override
+			}
 			gapList.Gaps[gapIndex] = gap
 			continue
 		}
@@ -1025,6 +1035,7 @@ func refuseOneGap(gapList *researchmodels.GapList, openGapIndexes []int, refused
 		gap.Override = false
 		gapList.Gaps[gapIndex] = gap
 	}
+	return nil
 }
 
 // gapScreenLooksRight is the default answer of the gap assumption screen.

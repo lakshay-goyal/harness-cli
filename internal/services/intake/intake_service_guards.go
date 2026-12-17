@@ -374,7 +374,8 @@ func criterionNumbersAreProved(criterionText string, evidence string, trigger in
 	return true
 }
 
-// numberDerivesFromSchedule says whether the number comes from the schedule expression or its fire count.
+// numberDerivesFromSchedule says whether the number equals the schedule's fire count for the criterion's period.
+// Numbers written in the schedule expression do not prove a criterion: "every 2 hours" fires 12 times a day.
 func numberDerivesFromSchedule(number string, criterionText string, trigger intakemodels.IntentTrigger, now time.Time) bool {
 	expression := strings.TrimSpace(trigger.Every)
 	if expression == "" {
@@ -384,10 +385,6 @@ func numberDerivesFromSchedule(number string, criterionText string, trigger inta
 		return false
 	}
 	period, hasPeriod := criterionSchedulePeriod(criterionText)
-	if criterionHasScheduleContext(criterionText) &&
-		shared.IsOneOf(number, criterionNumberPattern.FindAllString(normalizeIntakeEvidence(expression), -1)) {
-		return true
-	}
 	if !hasPeriod {
 		return false
 	}
@@ -407,19 +404,6 @@ func numberDerivesFromSchedule(number string, criterionText string, trigger inta
 	return cron.CountFireTimes(schedule, time.UTC, from, until) == value
 }
 
-// criterionHasScheduleContext says whether the criterion talks about time or frequency, so a number from the schedule
-// expression can prove it.
-func criterionHasScheduleContext(criterionText string) bool {
-	lower := strings.ToLower(criterionText)
-	if strings.Contains(lower, ":") {
-		return true
-	}
-	if _, hasPeriod := criterionSchedulePeriod(criterionText); hasPeriod {
-		return true
-	}
-	return shared.HasAnyText(lower, []string{"every ", "per ", "each ", "within ", "by "})
-}
-
 // criterionSchedulePeriod reads an explicit period from the criterion text; without one, a fire count proves nothing.
 func criterionSchedulePeriod(criterionText string) (time.Duration, bool) {
 	lower := strings.ToLower(criterionText)
@@ -436,6 +420,17 @@ func criterionSchedulePeriod(criterionText string) (time.Duration, bool) {
 	return 0, false
 }
 
+// isForgeCriterionNote reports whether the criterion with the id is a Forge note kept by an --answers run.
+// Such notes never block signing; an accepted Forge criterion in an interactive run still does.
+func isForgeCriterionNote(criteria []intakemodels.SuccessCriterion, id string) bool {
+	for _, criterion := range criteria {
+		if criterion.ID == id {
+			return criterion.Origin == intakemodels.CriterionOriginForge && criterion.Note
+		}
+	}
+	return false
+}
+
 // collectSigningProblems lists everything that stops the intent from being signed (spec S29 §4.4):
 // the S04 rules, the untestable criteria, then the required slots that are still open.
 func (service *intakeService) collectSigningProblems(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe) []string {
@@ -445,6 +440,9 @@ func (service *intakeService) collectSigningProblems(intent *intakemodels.Intent
 		problems = append(problems, problem.Path+": "+problem.Message)
 	}
 	for _, untestable := range service.dependencies.SlotEngine.FindUntestableCriteria(unsigned) {
+		if isForgeCriterionNote(unsigned.SuccessCriteria, untestable.ID) {
+			continue
+		}
 		problem := "success_criteria " + untestable.ID + ": " + untestable.Reason
 		if !shared.IsOneOf(problem, problems) {
 			problems = append(problems, problem)
