@@ -62,7 +62,10 @@ func TestCheckMonitorsIsUnknownForARunWithAISpecAndNoPricedSpan(t *testing.T) {
 
 // D73: a product without AI steps that spends nothing is still fine.
 func TestCheckMonitorsStaysOkForARunWithoutAISteps(t *testing.T) {
-	costCheck := monitorEdgeCostCheck(t, false, monitorTestSpan("run-nov-a", "draft", "null", 0))
+	actionNode := designmodels.SpecNode{ID: "draft", Kind: designmodels.NodeKindAction}
+	costCheck := answerCheck(t, answerCase{spec: specReadable, nodes: []designmodels.SpecNode{actionNode}, runs: []answerRun{
+		{deploymodels.RunStatusSucceeded, []deploymodels.TraceSpan{monitorTestSpan("", "draft", "null", 0)}},
+	}})
 
 	if costCheck.Status != monitormodels.MonitorStatusOK {
 		t.Errorf("expected ok without AI steps, got %+v", costCheck)
