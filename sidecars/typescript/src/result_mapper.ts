@@ -47,6 +47,9 @@ export function stopReasonOf(resultMessage: SdkResultMessage | null, abortReason
   if (resultMessage === null) {
     return "error";
   }
+  if (isLengthFinish(resultMessage)) {
+    return "length";
+  }
   if (resultMessage.subtype === "success") {
     return resultMessage.is_error === true ? "error" : "completed";
   }
@@ -57,6 +60,15 @@ export function stopReasonOf(resultMessage: SdkResultMessage | null, abortReason
     return "budget";
   }
   return "error";
+}
+
+// isLengthFinish reports whether the result was cut at the output limit.
+function isLengthFinish(resultMessage: SdkResultMessage): boolean {
+  const subtype = resultMessage.subtype;
+  const finishReason = resultMessage.finish_reason;
+  const stopReason = resultMessage.stop_reason;
+  return subtype === "error_max_tokens" || subtype === "max_tokens" || subtype === "length" ||
+    finishReason === "length" || finishReason === "max_tokens" || stopReason === "length" || stopReason === "max_tokens";
 }
 
 // sessionIdOf takes the result's session id, else the init message's, else the resumed one, else "".

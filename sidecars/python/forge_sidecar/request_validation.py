@@ -61,6 +61,8 @@ def validate_agent_run_params(params: dict) -> RpcError | None:
         return invalid_params("working_directory", "must be an absolute path")
     if "thinking_level" in params and params["thinking_level"] not in ("off", "low", "medium", "high"):
         return invalid_params("thinking_level", "must be one of off, low, medium or high")
+    if "thinking_token_limit" in params and not is_positive_integer(params["thinking_token_limit"]):
+        return invalid_params("thinking_token_limit", "must be an integer greater than 0")
     return None
 
 

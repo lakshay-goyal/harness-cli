@@ -10,6 +10,7 @@ import (
 	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/adapters/openrouteradapters"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/types"
 )
 
@@ -22,21 +23,47 @@ func RunHelperModel(ctx context.Context, coreAdapter types.CoreAdapter, request 
 	return RunModelCall(ctx, coreAdapter, request, role, "", sink, clock, nil, nil)
 }
 
-// RunModelCall runs one core model call for a named task, sends its fixed thinking level and emits exactly one
-// model_call event. When a model refuses off it retries once at low, saves that per model and logs it once.
+// RunModelCall runs one core model call for a named task, sends its fixed thinking level and limits, and emits
+// exactly one model_call event. At the time limit it cancels the call, tries once with a smaller task at the same
+// level, then stops with ErrThinkingLimitReached. An empty answer with finish_reason length is "thought too long".
+// When a model refuses off it retries once at low, saves that per model and logs it once.
 func RunModelCall(ctx context.Context, coreAdapter types.CoreAdapter, request types.AgentRunRequest, role string,
 	task string, sink types.EventSink, clock func() time.Time, phaseService types.PhaseService, logger *slog.Logger) (types.AgentRunResult, error) {
-	// 1. Name the task's fixed thinking level.
+	// 1. Name the task's fixed thinking level and its token limit.
 	callRequest := request
 	if callRequest.ThinkingLevel == "" && task != "" {
 		callRequest.ThinkingLevel = ThinkingLevelForRequest(phaseService, task)
 	}
+	level := NormalizeThinkingLevel(callRequest.ThinkingLevel)
+	if level == "" {
+		level = ThinkingLevelOff
+	}
+	number := thinkingNumberOrDefault(phaseService)
+	if task != "" || callRequest.ThinkingLevel != "" {
+		callRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, level)
+	}
 
-	// 2. Make the call with the shared fallback rule for a model that refused off before.
+	// 2. Make the call with the shared fallback rule and the per-level time limit.
 	startedAt := clock()
-	result, callRequest, runError := RunCoreCallWithFallback(ctx, coreAdapter, callRequest, sink, phaseService, logger)
+	result, callRequest, runError := runCoreCallWithLimitAndFallback(ctx, coreAdapter, callRequest, sink, task, phaseService, logger)
 
-	// 3. Report the one finished call. A call that failed or was cancelled still writes its event.
+	// 3. At the time limit, cancel the call, do not repeat it, and try once with a smaller task at the same level.
+	var limitError *sharederrors.ErrThinkingLimitReached
+	if errors.As(runError, &limitError) && !limitError.ThoughtTooLong {
+		smallerRequest := smallerTaskRequest(callRequest)
+		smallerRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, levelOf(callRequest.ThinkingLevel))
+		result, callRequest, runError = runCoreCallWithLimitAndFallback(ctx, coreAdapter, smallerRequest, sink, task, phaseService, logger)
+		if errors.As(runError, &limitError) && !limitError.ThoughtTooLong {
+			runError = limitError
+		}
+	}
+
+	// 4. An empty answer with finish_reason length is a thinking error, never a format error.
+	if runError == nil && isThoughtTooLong(result) {
+		runError = sharederrors.NewErrThoughtTooLong(task)
+	}
+
+	// 5. Report the one finished call. A call that failed or was cancelled still writes its event.
 	eventadapters.EmitModelCall(sink, request.RunID, eventadapters.ModelCall{
 		Role:           role,
 		Provider:       eventadapters.ModelProviderCore,
@@ -54,22 +81,7 @@ func RunModelCall(ctx context.Context, coreAdapter types.CoreAdapter, request ty
 // the request as sent and the call error.
 func RunCoreCallWithFallback(ctx context.Context, coreAdapter types.CoreAdapter, request types.AgentRunRequest,
 	sink types.EventSink, phaseService types.PhaseService, logger *slog.Logger) (types.AgentRunResult, types.AgentRunRequest, error) {
-	callRequest := request
-	if callRequest.ThinkingLevel == string(ThinkingLevelOff) && phaseService != nil {
-		if savedLevel := savedThinkingFallback(phaseService, request.Model); savedLevel != "" {
-			callRequest.ThinkingLevel = savedLevel
-		}
-	}
-	result, runError := coreAdapter.Run(ctx, callRequest, sink)
-	if runError != nil && callRequest.ThinkingLevel == string(ThinkingLevelOff) && isThinkingLevelRefusal(runError) {
-		retryLevel := string(ThinkingLevelLow)
-		callRequest.ThinkingLevel = retryLevel
-		result, runError = coreAdapter.Run(ctx, callRequest, sink)
-		if runError == nil && phaseService != nil {
-			saveThinkingFallback(phaseService, logger, request.Model, retryLevel)
-		}
-	}
-	return result, callRequest, runError
+	return runCoreCallWithLimitAndFallback(ctx, coreAdapter, request, sink, "", phaseService, logger)
 }
 
 // savedThinkingFallback reads the model's saved lowest accepted level from state.json, or "".

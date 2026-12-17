@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"sync"
 
 	"harness_cli/internal/types"
 )
@@ -25,8 +26,9 @@ const (
 	jsonlLineEnd                = "\n"
 )
 
-// JSONLEventSink writes events and one final result as JSON lines. Not safe for concurrent use.
+// JSONLEventSink writes events and one final result as JSON lines. Its mutex serializes concurrent progress and core events.
 type JSONLEventSink struct {
+	mutex      sync.Mutex
 	writer     io.Writer
 	redactor   types.TextRedactor
 	sequence   int
@@ -40,6 +42,8 @@ func NewJSONLEventSink(writer io.Writer, redactor types.TextRedactor) *JSONLEven
 
 // Emit writes the event as one envelope line. A line the redactor breaks becomes an error event.
 func (sink *JSONLEventSink) Emit(event types.Event) error {
+	sink.mutex.Lock()
+	defer sink.mutex.Unlock()
 	sink.sequence++
 	line := types.ExecLine{SchemaVersion: CurrentExecLineSchemaVersion, Kind: ExecLineKindEvent, Sequence: sink.sequence, Event: &event}
 	redactedText, isValid := sink.encodeAndRedact(line)
@@ -53,6 +57,8 @@ func (sink *JSONLEventSink) Emit(event types.Event) error {
 // WriteResult writes the result as the last envelope line, with every nil list written as [].
 // A result the redactor breaks becomes the minimal result with error code result_redaction_failed.
 func (sink *JSONLEventSink) WriteResult(result types.ExecResult) error {
+	sink.mutex.Lock()
+	defer sink.mutex.Unlock()
 	sink.sequence++
 	filledResult := fillExecResultLists(result)
 	line := types.ExecLine{SchemaVersion: CurrentExecLineSchemaVersion, Kind: ExecLineKindResult, Sequence: sink.sequence, Result: &filledResult}
@@ -67,6 +73,8 @@ func (sink *JSONLEventSink) WriteResult(result types.ExecResult) error {
 
 // WriteError returns the first write error, or nil.
 func (sink *JSONLEventSink) WriteError() error {
+	sink.mutex.Lock()
+	defer sink.mutex.Unlock()
 	return sink.writeError
 }
 

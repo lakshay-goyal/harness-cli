@@ -309,8 +309,12 @@ func TestClassifyRequestCallsTheHelperModelWithNoTools(t *testing.T) {
 	if !coreAdapter.hadDeadline || coreAdapter.timeLeftAtStart <= 0 || coreAdapter.timeLeftAtStart > 60*time.Second {
 		t.Errorf("expected a deadline at most 60 s away, got %v (deadline set: %v)", coreAdapter.timeLeftAtStart, coreAdapter.hadDeadline)
 	}
-	if coreAdapter.sinks[0] != types.EventSink(eventSink) {
-		t.Error("expected the classifier run's events to go to the service's event sink")
+	if coreAdapter.sinks[0] == nil {
+		t.Fatal("expected a sink passed to the core")
+	}
+	before := len(eventSink.Events)
+	if err := coreAdapter.sinks[0].Emit(types.Event{RunID: request.RunID, Type: "test_marker"}); err != nil || len(eventSink.Events) != before+1 {
+		t.Errorf("expected the wrapped sink to forward events to the service event sink: %v", err)
 	}
 }
 

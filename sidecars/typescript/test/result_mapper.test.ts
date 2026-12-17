@@ -109,3 +109,16 @@ test("toAgentRunResult fails closed on unknown subtypes and odd usage and keeps 
     });
   }
 });
+
+// Feature 012 slice 27 fix: finish_reason length / max tokens maps to the length stop reason.
+test("toAgentRunResult maps length stop reasons", () => {
+  for (const message of [
+    resultMapperMessage("error_max_tokens"),
+    resultMapperMessage("length"),
+    resultMapperMessage("success", { finish_reason: "length" }),
+    resultMapperMessage("success", { stop_reason: "max_tokens" }),
+  ]) {
+    const mapped = resultMapperMap(message, resultMapperRunState());
+    assert.equal(mapped.json.stop_reason, "length");
+  }
+});
