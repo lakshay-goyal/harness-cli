@@ -71,11 +71,11 @@ func TestTheCheckAsksForWhatTheWorkflowNeeds(t *testing.T) {
 		want           string
 	}{
 		{name: "deployed outside, only the notice", spec: designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{codeNode}, OnError: notifiesSlack}, deployedPython: needsTestOutsidePython, want: "crewai:crewai --notice=mcp:mcp.client.stdio"},
-		{name: "deployed inside, only the notice", spec: designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{codeNode}, OnError: notifiesSlack}, deployedPython: ownPython, want: "crewai==1.15.52:crewai --notice=mcp==1.30.0:mcp.client.stdio"},
 		{name: "deployed, nothing uses it", spec: designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{codeNode}}, deployedPython: needsTestOutsidePython, want: "crewai:crewai"},
 		{name: "deployed, a step uses it", spec: designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{connectorNode}, OnError: notifiesSlack}, deployedPython: needsTestOutsidePython, want: "crewai:crewai mcp:mcp.client.stdio"},
-		{name: "new deploy, only the notice", spec: designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{codeNode}, OnError: notifiesSlack}, want: "crewai==1.15.52:crewai mcp==1.30.0:mcp.client.stdio"},
-		{name: "AI step", spec: designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{modelNode, connectorNode}}, want: "crewai==1.15.52:crewai mcp==1.30.0:mcp.client.stdio --late=openai"},
+		{name: "deployed inside, only the notice", spec: designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{codeNode}, OnError: notifiesSlack}, deployedPython: ownPython},
+		{name: "new deploy, only the notice", spec: designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{codeNode}, OnError: notifiesSlack}},
+		{name: "AI step", spec: designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{modelNode, connectorNode}}},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture, service := newNeedsFixture(t, &testCase.spec)
@@ -84,6 +84,15 @@ func TestTheCheckAsksForWhatTheWorkflowNeeds(t *testing.T) {
 
 			if err != nil || environment.Status != types.ProductEnvironmentReady {
 				t.Fatalf("environment = %+v, err = %v; want ready", environment, err)
+			}
+			if testCase.want == "" {
+				if len(fixture.runner.Requests) != 0 {
+					t.Errorf("ran %q, want no Python started for the project's own CrewAI environment", fixture.runner.CommandLines())
+				}
+				if environment.Warning != "" || environment.Reason != "" || environment.PythonVersion != "3.12.4" {
+					t.Errorf("environment = %+v, want no warning or reason and Python 3.12.4", environment)
+				}
+				return
 			}
 			if asked := strings.Join(fixture.runner.Requests[len(fixture.runner.Requests)-1].Command[4:], " "); asked != testCase.want {
 				t.Errorf("asked for %q, want %q", asked, testCase.want)
@@ -104,5 +113,114 @@ func TestAMissingNoticePackageIsAWarning(t *testing.T) {
 
 	if err != nil || environment.Status != types.ProductEnvironmentReady || environment.Warning != "mcp is not installed, so the notice of a failed run cannot be sent" {
 		t.Errorf("environment = %+v, err = %v; want ready with the warning", environment, err)
+	}
+}
+
+// F09: the file-only CrewAI check reports the warning or reason for missing packages without starting Python.
+func TestTheCrewAIOnlyCheckReportsMissingPackagesWithoutStartingPython(t *testing.T) {
+	notifiesSlack := &designmodels.SpecErrorPolicy{Notify: "slack:#ops"}
+	noticeSpec := &designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{{ID: "save", Kind: designmodels.NodeKindTransform}}, OnError: notifiesSlack}
+	aiSpec := &designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{{ID: "write", Kind: designmodels.NodeKindLLM}}}
+	ownPython := newEnvironmentFixture().venvPython()
+	for _, testCase := range []struct {
+		name           string
+		spec           *designmodels.WorkflowSpec
+		deployedPython string
+		remove         []string
+		wantStatus     string
+		wantWarning    string
+		wantReason     string
+	}{
+		{
+			name: "deployed inside, notice package missing", spec: noticeSpec, deployedPython: ownPython,
+			remove:      []string{"mcp-1.30.0.dist-info/METADATA", "mcp-1.30.0.dist-info/RECORD", "mcp/__init__.py", "mcp/client/__init__.py", "mcp/client/stdio.py"},
+			wantStatus:  types.ProductEnvironmentReady,
+			wantWarning: "mcp is not installed, so the notice of a failed run cannot be sent",
+		},
+		{
+			name: "AI step, late package missing", spec: aiSpec,
+			remove:     []string{"openai-2.0.0.dist-info/METADATA", "openai-2.0.0.dist-info/RECORD", "openai/__init__.py"},
+			wantStatus: types.ProductEnvironmentNotReady,
+			wantReason: "openai is not installed, and an AI step needs it",
+		},
+		{
+			name: "new deploy, notice connector package missing", spec: noticeSpec,
+			remove:     []string{"mcp-1.30.0.dist-info/METADATA", "mcp-1.30.0.dist-info/RECORD", "mcp/__init__.py", "mcp/client/__init__.py", "mcp/client/stdio.py"},
+			wantStatus: types.ProductEnvironmentNotReady,
+			wantReason: "mcp is not installed",
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture, service := newNeedsFixture(t, testCase.spec)
+			for _, relativePath := range testCase.remove {
+				removePackageFile(t, fixture.projectStore, "exports/crewai/.venv/packages/"+relativePath)
+			}
+
+			environment, err := service.CheckProductEnvironment(context.Background(), types.ProductEnvironmentRequest{Framework: "crewai", DeployedPython: testCase.deployedPython})
+
+			if err != nil || environment.Status != testCase.wantStatus {
+				t.Fatalf("environment = %+v, err = %v; want %s", environment, err, testCase.wantStatus)
+			}
+			if testCase.wantWarning != "" && environment.Warning != testCase.wantWarning {
+				t.Errorf("warning = %q, want %q", environment.Warning, testCase.wantWarning)
+			}
+			if testCase.wantReason != "" && !strings.Contains(environment.Reason, testCase.wantReason) {
+				t.Errorf("reason = %q, want %q", environment.Reason, testCase.wantReason)
+			}
+			if len(fixture.runner.Requests) != 0 {
+				t.Errorf("ran %q, want no Python started for the file-only check", fixture.runner.CommandLines())
+			}
+		})
+	}
+}
+
+// M3: a late package or one of its dependencies without a RECORD and with missing module files is not complete.
+func TestACrewAILatePackageWithoutRecordIsNotCompleteWhenItsModuleFilesAreMissing(t *testing.T) {
+	aiSpec := &designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{{ID: "write", Kind: designmodels.NodeKindLLM}}}
+	prefix := "exports/crewai/.venv/packages/"
+	for _, testCase := range []struct {
+		name  string
+		setup func(t *testing.T, fixture *environmentFixture)
+		want  string
+	}{
+		{
+			name: "late package missing RECORD and module file",
+			setup: func(t *testing.T, fixture *environmentFixture) {
+				removePackageFile(t, fixture.projectStore, prefix+"openai-2.0.0.dist-info/RECORD")
+				removePackageFile(t, fixture.projectStore, prefix+"openai/__init__.py")
+			},
+			want: "openai is not complete, and an AI step needs it",
+		},
+		{
+			name: "late package dependency missing RECORD and module file",
+			setup: func(t *testing.T, fixture *environmentFixture) {
+				metadata := "Metadata-Version: 2.1\nName: openai\nVersion: 2.0.0\nRequires-Dist: helperlib\n"
+				if err := fixture.projectStore.WriteFile(prefix+"openai-2.0.0.dist-info/METADATA", []byte(metadata)); err != nil {
+					t.Fatal(err)
+				}
+				if err := fixture.projectStore.WriteFile(prefix+"helperlib-1.0.0.dist-info/METADATA",
+					[]byte("Metadata-Version: 2.1\nName: helperlib\nVersion: 1.0.0\n")); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: "helperlib is not complete, and an AI step needs it",
+		},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture, service := newNeedsFixture(t, aiSpec)
+			testCase.setup(t, fixture)
+
+			environment, err := service.CheckProductEnvironment(context.Background(), types.ProductEnvironmentRequest{Framework: "crewai"})
+
+			if err != nil || environment.Status != types.ProductEnvironmentNotReady {
+				t.Fatalf("environment = %+v, err = %v; want not ready", environment, err)
+			}
+			if !strings.Contains(environment.Reason, testCase.want) {
+				t.Errorf("reason = %q, want %q", environment.Reason, testCase.want)
+			}
+			if len(fixture.runner.Requests) != 0 {
+				t.Errorf("ran %q, want no Python started for the file-only check", fixture.runner.CommandLines())
+			}
+		})
 	}
 }

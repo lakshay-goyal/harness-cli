@@ -38,6 +38,10 @@ func newLinkedFixture(t *testing.T, linkPath string) (*environmentFixture, strin
 			t.Fatal(err)
 		}
 	}
+	if err := fixture.projectStore.WriteFile("exports/crewai/.venv/pyvenv.cfg", []byte("version = 3.12.4\n")); err != nil {
+		t.Fatal(err)
+	}
+	writeLocalInstalledPackages(t, fixture.projectStore, "exports/crewai/.venv/packages")
 	return fixture, filepath.Join(projectDirectory, "exports", "crewai", ".venv", linkTestUserFile)
 }
 
@@ -124,6 +128,12 @@ func TestALinkedEnvironmentThatIsReadyIsUsed(t *testing.T) {
 	if _, err := os.Stat(userFile); err != nil {
 		t.Errorf("the user's file is gone: %v", err)
 	}
+}
+
+// writeLocalInstalledPackages writes the package files into a real disk store for the linked environment test.
+func writeLocalInstalledPackages(t *testing.T, store types.FileStore, prefix string) {
+	t.Helper()
+	writeInstalledPackageFiles(store, prefix, []string{"crewai==1.15.52", "mcp==1.30.0"})
 }
 
 // changingPrompter changes the project while it answers.
