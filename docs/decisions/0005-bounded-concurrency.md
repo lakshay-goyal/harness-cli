@@ -47,3 +47,9 @@ with `go test -race`. Production code stays limited to the table above. First us
 (`TestRedactingLoggerIsSafeForConcurrentUse`, S13). Reason: the redacting log handler is shared by every
 part of the process, and only real concurrent calls let the race detector prove it safe. Ratified by
 orchestrator decision 2026-12-09 (D44), S13 review F04.
+
+## Amendment 2026-12-17
+`internal/services/build/install_progress.go` may wait on one `time.Ticker` and one context with `select`, next to a
+running install, so that an install of several minutes says every 15 seconds that it still runs. It starts no goroutine
+itself: the install and the watch are two tasks of `RunBounded`, and the watch ends when the install does. Reason: the
+process runner blocks until the program ends, so nothing else could print in between (feature 012, finding V10).

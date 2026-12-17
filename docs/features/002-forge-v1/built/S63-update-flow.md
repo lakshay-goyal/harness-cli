@@ -4,7 +4,8 @@ A change to a deployed workflow goes through one path. The architect writes a wh
 Forge builds, verifies and simulates that spec in a copy of the live project. It then runs the copy beside the
 untouched live version in a shadow simulation. Only after that does it install the new version and start a canary.
 `forge update --check` promotes the canary or rolls it back. `forge update --abort` stops an update.
-`forge update --reinstall` puts back into production the version that `forge rollback` made live. The live version
+`forge update --reinstall` puts back into production the version that `forge rollback` made live. When that version is
+deployed already and only its Python packages are broken, it installs just those (feature 012). The live version
 keeps serving the whole time.
 
 ## What was built
