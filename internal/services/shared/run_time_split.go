@@ -7,12 +7,12 @@ import (
 	"harness_cli/internal/types"
 )
 
-// SplitRunTime divides the time of one run into waiting for the user and working. The total is the time of the run's
-// last event; the waiting is the sum of its ended waiting_for_user events.
+// SplitRunTime divides the time of one run into waiting for the user and working. A blank run id includes every
+// event. The total is the time of the run's last event; the waiting is the sum of its ended waiting_for_user events.
 func SplitRunTime(events []types.Event, runID string) types.RunTimeSplit {
 	split := types.RunTimeSplit{}
 	for _, event := range events {
-		if event.RunID != runID {
+		if runID != "" && event.RunID != runID {
 			continue
 		}
 		split.TotalMS = max(split.TotalMS, event.ElapsedMS)

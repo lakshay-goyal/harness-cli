@@ -30,6 +30,11 @@ type recursiveFileLister interface {
 	ListAllFiles(relativeDirectory string) ([]string, error)
 }
 
+// directoryLister is implemented by the local and memory stores without walking the files inside each folder.
+type directoryLister interface {
+	ListDirectories(relativeDirectory string) ([]string, error)
+}
+
 // NormalizeRunID trims a run id and turns an empty one into DefaultRunID.
 func NormalizeRunID(runID string) string {
 	trimmed := strings.TrimSpace(runID)
@@ -97,47 +102,155 @@ func RegisterRunID(fileStore types.FileStore, runID string) error {
 	return fileStore.WriteFile(indexPath, []byte(content+runID+"\n"))
 }
 
-// ListRunIDs returns the run ids present under runs/, newest names first. A missing folder gives none.
+// ListRunIDs returns the run ids under runs/ in recorded order (oldest first). When runs/index.jsonl exists it is
+// the source and no folder is walked; without it the store is listed and the ids are sorted.
 func ListRunIDs(fileStore types.FileStore) ([]string, error) {
+	runIDs, exists, err := readRunIndex(fileStore)
+	if err != nil {
+		return nil, err
+	}
+	if exists {
+		return runIDs, nil
+	}
+	return listRunFolders(fileStore, RunsDirectory)
+}
+
+// listRunFolders returns the run folder names directly inside runs/, sorted, without walking their files.
+func listRunFolders(fileStore types.FileStore, runsDirectory string) ([]string, error) {
+	if lister, canList := fileStore.(directoryLister); canList {
+		directories, err := lister.ListDirectories(runsDirectory)
+		if errors.Is(err, fs.ErrNotExist) {
+			return []string{}, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		prefix := runsDirectory + "/"
+		runIDs := []string{}
+		for _, directory := range directories {
+			runID := strings.TrimPrefix(directory, prefix)
+			if runID == directory || !IsSafeRunID(runID) {
+				continue
+			}
+			runIDs = append(runIDs, runID)
+		}
+		sort.Strings(runIDs)
+		return runIDs, nil
+	}
+	files, listErr := listRunFiles(fileStore, runsDirectory)
+	if listErr != nil {
+		return nil, listErr
+	}
+	return runIDsFromFiles(files), nil
+}
+
+// readRunIndex reads runs/index.jsonl in recorded order once per id.
+func readRunIndex(fileStore types.FileStore) ([]string, bool, error) {
+	indexPath := path.Join(RunsDirectory, runIndexFileName)
+	indexExists, indexExistsErr := fileStore.FileExists(indexPath)
+	if indexExistsErr != nil {
+		return nil, false, indexExistsErr
+	}
+	if !indexExists {
+		return []string{}, false, nil
+	}
+	indexData, err := fileStore.ReadFile(indexPath)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, true, err
+	}
 	seen := map[string]bool{}
 	runIDs := []string{}
-	add := func(runID string) {
-		if runID == "" || runID == "." || runID == ".." || strings.ContainsAny(runID, `/\`) || seen[runID] {
-			return
+	for _, line := range strings.Split(string(indexData), "\n") {
+		runID := strings.TrimSpace(line)
+		if !IsSafeRunID(runID) || seen[runID] {
+			continue
 		}
 		seen[runID] = true
 		runIDs = append(runIDs, runID)
 	}
-	indexPath := path.Join(RunsDirectory, runIndexFileName)
-	indexExists, indexExistsErr := fileStore.FileExists(indexPath)
-	if indexExistsErr != nil {
-		return nil, indexExistsErr
-	}
-	if indexExists {
-		indexData, err := fileStore.ReadFile(indexPath)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, err
-		}
-		for _, line := range strings.Split(string(indexData), "\n") {
-			add(strings.TrimSpace(line))
-		}
-	}
+	return runIDs, true, nil
+}
+
+// listRunFiles lists every file under a directory when the store supports recursive listing.
+func listRunFiles(fileStore types.FileStore, directory string) ([]string, error) {
 	lister, canList := fileStore.(recursiveFileLister)
-	if canList {
-		files, listErr := lister.ListAllFiles(RunsDirectory)
-		if listErr != nil && !errors.Is(listErr, fs.ErrNotExist) {
-			return nil, listErr
+	if !canList {
+		return []string{}, nil
+	}
+	files, err := lister.ListAllFiles(directory)
+	if errors.Is(err, fs.ErrNotExist) {
+		return []string{}, nil
+	}
+	return files, err
+}
+
+// runIDsFromFiles extracts the run id folders from files below runs/, sorted by id.
+func runIDsFromFiles(files []string) []string {
+	seen := map[string]bool{}
+	runIDs := []string{}
+	for _, filePath := range files {
+		rest := strings.TrimPrefix(filePath, RunsDirectory+"/")
+		runID, _, found := strings.Cut(rest, "/")
+		if !found || runID == "" || strings.ContainsAny(runID, `/\`) || seen[runID] {
+			continue
 		}
-		for _, filePath := range files {
-			rest := strings.TrimPrefix(filePath, RunsDirectory+"/")
-			runID, _, found := strings.Cut(rest, "/")
-			if found && runID != "" {
-				add(runID)
-			}
-		}
+		seen[runID] = true
+		runIDs = append(runIDs, runID)
 	}
 	sort.Strings(runIDs)
-	return runIDs, nil
+	return runIDs
+}
+
+// ListProjectRunIDs returns the project runs (ones with a summary, proof or work) in recorded order, excluding
+// event-only child folders and the default current folder.
+func ListProjectRunIDs(fileStore types.FileStore) ([]string, error) {
+	candidates, err := ListRunIDs(fileStore)
+	if err != nil {
+		return nil, err
+	}
+	additionalRunIDs, listErr := listRunFolders(fileStore, RunsDirectory)
+	if listErr != nil {
+		return nil, listErr
+	}
+	seen := map[string]bool{}
+	for _, runID := range candidates {
+		seen[runID] = true
+	}
+	for _, runID := range additionalRunIDs {
+		if !seen[runID] {
+			seen[runID] = true
+			candidates = append(candidates, runID)
+		}
+	}
+	projectRunIDs := []string{}
+	for _, runID := range candidates {
+		if runID == DefaultRunID {
+			continue
+		}
+		isProject, projectErr := isProjectRun(fileStore, runID)
+		if projectErr != nil {
+			return nil, projectErr
+		}
+		if isProject {
+			projectRunIDs = append(projectRunIDs, runID)
+		}
+	}
+	return projectRunIDs, nil
+}
+
+// isProjectRun reports whether a run folder holds anything beyond child events.jsonl.
+func isProjectRun(fileStore types.FileStore, runID string) (bool, error) {
+	for _, fileName := range []string{RunSummaryFileName, RunProofFileName} {
+		exists, err := fileStore.FileExists(RunFilePath(runID, fileName))
+		if err != nil || exists {
+			return exists, err
+		}
+	}
+	workFiles, err := listRunFiles(fileStore, RunWorkDirectory(runID))
+	if err != nil {
+		return false, err
+	}
+	return len(workFiles) > 0, nil
 }
 
 // ReadFileNewThenOld reads newPath and falls back to oldPath only when newPath does not exist.
@@ -172,32 +285,52 @@ func FileExistsNewOrOld(fileStore types.FileStore, newPath string, oldPath strin
 // work folder, then from the old top-level path. It returns the path it read and the bytes.
 func ReadRunWorkFile(fileStore types.FileStore, preferredRunID string, relativePath string, oldPath string) ([]byte, string, error) {
 	preferredPath := RunWorkPath(preferredRunID, relativePath)
-	data, readPath, err := ReadFileNewThenOld(fileStore, preferredPath, oldPath)
+	data, err := fileStore.ReadFile(preferredPath)
 	if err == nil {
-		return data, readPath, nil
+		return data, preferredPath, nil
 	}
 	if !errors.Is(err, fs.ErrNotExist) {
-		return nil, readPath, err
-	}
-	runIDs, listErr := ListRunIDs(fileStore)
-	if listErr != nil {
 		return nil, preferredPath, err
 	}
+	data, candidatePath, found, earlierErr := readEarlierRunWorkFile(fileStore, preferredRunID, relativePath)
+	if earlierErr != nil {
+		return nil, candidatePath, earlierErr
+	}
+	if found {
+		return data, candidatePath, nil
+	}
+	if oldPath != "" && oldPath != preferredPath {
+		oldData, oldErr := fileStore.ReadFile(oldPath)
+		if oldErr == nil {
+			return oldData, oldPath, nil
+		}
+		return nil, oldPath, oldErr
+	}
+	return nil, preferredPath, err
+}
+
+// readEarlierRunWorkFile reads relativePath from the newest earlier run work folder that has it.
+func readEarlierRunWorkFile(fileStore types.FileStore, preferredRunID string, relativePath string) ([]byte, string, bool, error) {
+	runIDs, err := ListRunIDs(fileStore)
+	if err != nil {
+		return nil, "", false, err
+	}
+	preferred := NormalizeRunID(preferredRunID)
 	for index := len(runIDs) - 1; index >= 0; index-- {
 		runID := runIDs[index]
-		if runID == NormalizeRunID(preferredRunID) {
+		if runID == preferred {
 			continue
 		}
 		candidatePath := RunWorkPath(runID, relativePath)
 		candidateData, candidateErr := fileStore.ReadFile(candidatePath)
 		if candidateErr == nil {
-			return candidateData, candidatePath, nil
+			return candidateData, candidatePath, true, nil
 		}
 		if !errors.Is(candidateErr, fs.ErrNotExist) {
-			return nil, candidatePath, candidateErr
+			return nil, candidatePath, false, candidateErr
 		}
 	}
-	return nil, oldPath, err
+	return nil, "", false, nil
 }
 
 // RunWorkFileExists reports whether ReadRunWorkFile would find the file, checking existence without reading.
@@ -207,24 +340,23 @@ func RunWorkFileExists(fileStore types.FileStore, preferredRunID string, relativ
 	if err != nil || exists {
 		return exists, err
 	}
-	if oldPath != "" {
-		exists, err = fileStore.FileExists(oldPath)
-		if err != nil || exists {
-			return exists, err
-		}
-	}
 	runIDs, listErr := ListRunIDs(fileStore)
 	if listErr != nil {
 		return false, listErr
 	}
-	for _, runID := range runIDs {
-		if runID == NormalizeRunID(preferredRunID) {
+	preferred := NormalizeRunID(preferredRunID)
+	for index := len(runIDs) - 1; index >= 0; index-- {
+		runID := runIDs[index]
+		if runID == preferred {
 			continue
 		}
 		exists, err = fileStore.FileExists(RunWorkPath(runID, relativePath))
 		if err != nil || exists {
 			return exists, err
 		}
+	}
+	if oldPath != "" && oldPath != preferredPath {
+		return fileStore.FileExists(oldPath)
 	}
 	return false, nil
 }

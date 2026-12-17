@@ -25,7 +25,7 @@ func NewRunCleanupService(forgeFileStore types.FileStore) types.RunCleanupServic
 // deployed run. It reports what it removed.
 func (service *runCleanupService) Clean() (types.RunCleanupResult, error) {
 	result := types.RunCleanupResult{RemovedWork: []string{}, KeptRuns: []string{}, Protected: []string{}}
-	runIDs, err := sharedrepositories.ListRunIDs(service.fileStore)
+	runIDs, err := sharedrepositories.ListProjectRunIDs(service.fileStore)
 	if err != nil {
 		return result, err
 	}
@@ -34,7 +34,6 @@ func (service *runCleanupService) Clean() (types.RunCleanupResult, error) {
 		return result, err
 	}
 	result.Protected = deployedIDs
-	sort.Strings(runIDs)
 	if len(runIDs) <= retainedRunCount {
 		result.KeptRuns = append(result.KeptRuns, runIDs...)
 		return result, nil

@@ -35,11 +35,17 @@ type numberedEventLine struct {
 type eventRepository struct {
 	fileStore     types.LastLineFileStore
 	baseFileStore types.FileStore
+	storageRunID  string
 }
 
-// NewEventRepository creates an EventRepository on top of any FileStore.
-func NewEventRepository(fileStore types.FileStore) types.EventRepository {
-	return &eventRepository{fileStore: storage.AsLastLineFileStore(fileStore), baseFileStore: fileStore}
+// NewEventRepository creates an EventRepository on top of any FileStore. The optional run id is the invocation
+// folder every event of this process is stored in; without one the folder is the event's own run id.
+func NewEventRepository(fileStore types.FileStore, storageRunID ...string) types.EventRepository {
+	configuredRunID := ""
+	if len(storageRunID) > 0 {
+		configuredRunID = strings.TrimSpace(storageRunID[0])
+	}
+	return &eventRepository{fileStore: storage.AsLastLineFileStore(fileStore), baseFileStore: fileStore, storageRunID: configuredRunID}
 }
 
 // AppendEvent writes the event as one line ending in "\n" in runs/<run-id>/events.jsonl. When the log ends
@@ -49,7 +55,16 @@ func (repository *eventRepository) AppendEvent(event types.Event) error {
 	if !IsSafeRunID(event.RunID) {
 		return &fs.PathError{Op: "append event", Path: event.RunID, Err: fs.ErrInvalid}
 	}
-	eventPath := runEventLogFile(event.RunID)
+	storageRunID := event.RunID
+	if repository.storageRunID != "" {
+		storageRunID = repository.storageRunID
+	}
+	if !IsSafeRunID(storageRunID) {
+		return &fs.PathError{Op: "append event", Path: storageRunID, Err: fs.ErrInvalid}
+	}
+	// The index only speeds up discovery; ListRunIDs still finds the log by listing runs/.
+	_ = RegisterRunID(repository.baseFileStore, storageRunID)
+	eventPath := runEventLogFile(storageRunID)
 	var line bytes.Buffer
 	lineCanStart, err := repository.fileStore.EndsWithLineBreak(eventPath)
 	if err != nil {
@@ -123,6 +138,27 @@ func (repository *eventRepository) listEvents(readable bool) ([]types.Event, int
 			return nil, 0, readErr
 		}
 	}
+	return repository.listEventsFromPaths(readable, paths)
+}
+
+// ListReadableEventsInRun reads the readable events stored in runs/<run-id>/events.jsonl only.
+func (repository *eventRepository) ListReadableEventsInRun(runID string) ([]types.Event, int, error) {
+	if !IsSafeRunID(runID) {
+		return nil, 0, &fs.PathError{Op: "list run events", Path: runID, Err: fs.ErrInvalid}
+	}
+	eventPath := runEventLogFile(runID)
+	exists, err := repository.baseFileStore.FileExists(eventPath)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !exists {
+		return []types.Event{}, 0, nil
+	}
+	return repository.listEventsFromPaths(true, []string{eventPath})
+}
+
+// listEventsFromPaths decodes the event files in order.
+func (repository *eventRepository) listEventsFromPaths(readable bool, paths []string) ([]types.Event, int, error) {
 	events := []types.Event{}
 	skippedLines := 0
 	for _, eventPath := range paths {
@@ -180,10 +216,35 @@ func (repository *eventRepository) readLines(fileName string) ([]string, error) 
 	return lines, nil
 }
 
+// sequenceLogFiles lists the logs whose last lines give the next sequence. A process with an invocation run id reads
+// only its own log (and the legacy top-level log); otherwise it reads every indexed run log.
+func (repository *eventRepository) sequenceLogFiles() ([]string, error) {
+	if repository.storageRunID == "" {
+		return repository.eventLogFiles()
+	}
+	paths := []string{}
+	legacyExists, err := repository.baseFileStore.FileExists(eventLogFileName)
+	if err != nil {
+		return nil, err
+	}
+	if legacyExists {
+		paths = append(paths, eventLogFileName)
+	}
+	runPath := runEventLogFile(repository.storageRunID)
+	runExists, err := repository.baseFileStore.FileExists(runPath)
+	if err != nil {
+		return nil, err
+	}
+	if runExists {
+		paths = append(paths, runPath)
+	}
+	return paths, nil
+}
+
 // FindLastSequence returns the highest seq of all event logs. It reads only the last line of each log, unless a
 // last line has no seq (an older Forge wrote it) or is only half there; then it looks through the log once.
 func (repository *eventRepository) FindLastSequence() (int64, error) {
-	paths, err := repository.eventLogFiles()
+	paths, err := repository.sequenceLogFiles()
 	if err != nil {
 		return 0, err
 	}
