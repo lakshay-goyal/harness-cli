@@ -16,8 +16,9 @@ import (
 // guardMismatch is the error a stage's framework guard returns for a forced mismatch.
 var guardMismatch = sharederrors.NewErrFrameworkMismatch("n8n", "python")
 
-// S01-009, S01-068: until slices 17 to 22 verify tests the TypeScript project, also for the five export frameworks.
-// The report says "converted, not tested" for them, and never says "tested" for them. TypeScript gets no such note.
+// S01-009, S01-068: since slice 17 TypeScript and Python are built directly and tested; the other four frameworks
+// keep today's TypeScript test product. The report says "converted, not tested" for them, and never says "tested" for
+// them. TypeScript and Python get no such note.
 func TestVerifySaysConvertedNotTestedForEveryExportFramework(t *testing.T) {
 	for _, framework := range intakemodels.FrameworkOptions() {
 		t.Run(framework, func(t *testing.T) {
@@ -30,9 +31,9 @@ func TestVerifySaysConvertedNotTestedForEveryExportFramework(t *testing.T) {
 				t.Fatal("verify saved no report")
 			}
 			notes := strings.Join(outcome.Report.Layers["L0"].Notes, "\n")
-			if framework == "typescript" {
+			if framework == "typescript" || framework == "python" {
 				if strings.Contains(notes, "converted, not tested") {
-					t.Errorf("notes = %q; typescript is tested", notes)
+					t.Errorf("notes = %q; %s is tested", notes, framework)
 				}
 				return
 			}

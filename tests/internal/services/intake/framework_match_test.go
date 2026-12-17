@@ -170,12 +170,12 @@ func otherThan(framework string) string {
 	return "python"
 }
 
-// Until slices 17 to 22, verify and simulate test the TypeScript project, also for the five export frameworks. The
-// text for them is "converted, not tested", never "tested".
-func TestOnlyTypeScriptCountsAsTestedUntilTheDirectBuilds(t *testing.T) {
+// Since slice 17 TypeScript and Python are built directly and tested; the other four frameworks still test the
+// TypeScript project and their text is "converted, not tested", never "tested".
+func TestOnlyTypeScriptAndPythonCountAsTestedUntilTheDirectBuilds(t *testing.T) {
 	for _, framework := range everyFrameworkName() {
 		want := "converted, not tested"
-		if framework == "typescript" {
+		if framework == "typescript" || framework == "python" {
 			want = "tested"
 		}
 		if got := intake.FrameworkTestStatus(framework); got != want {

@@ -154,7 +154,8 @@ func TestTypeScriptStrategyKeepsTheOldPathAndNeverCallsAnotherStrategy(t *testin
 	spy := &directBuildSpyStrategy{framework: "python", called: new(bool)}
 	dependencies := directBuildDependencies(fixture, nil, nil)
 	strategies := build.NewBuildStrategies(dependencies, fixture.settings, testutil.DiscardLogger(), fixture.clock)
-	dependencies.BuildStrategies = append(strategies, spy)
+	strategies = append(strategies, spy)
+	dependencies.BuildStrategies = strategies
 	result, err := directBuildRun(fixture, dependencies)
 	if err != nil {
 		t.Fatalf("expected the typescript build to pass, got %v", err)
@@ -450,7 +451,10 @@ func TestSharedNodeCasesGiveTheSameResultInNodeAndPython(t *testing.T) {
 	pythonCommand := pythonCommandOrSkip(t)
 	targets := oneCheckAllTargets(t)
 	spec := oldSpecWithTarget(newXPostingCompileSpec(), intakemodels.FrameworkPython)
-	spec.Nodes[2].Verify = designmodels.NodeVerify{Mutants: []string{"duplicate_post"}}
+	spec.Nodes[2].Verify = designmodels.NodeVerify{
+		Fixtures: []string{"tests/fixtures/guard/cases/good.json"},
+		Mutants:  []string{"duplicate_post"},
+	}
 
 	tsFolder := t.TempDir()
 	if _, err := targets[intakemodels.FrameworkTypeScript].Compile(oldSpecWithTarget(spec, intakemodels.FrameworkTypeScript), testutil.NewXPostingIntent(), storage.NewLocalFileStore(tsFolder)); err != nil {
@@ -471,12 +475,12 @@ func TestSharedNodeCasesGiveTheSameResultInNodeAndPython(t *testing.T) {
 	writeSharedFixture(t, pyFolder, "guard", "mutants", "duplicate_post.json", `{"schema_version":1,"node_id":"guard","name":"duplicate_post","inputs":{"draft":"duplicate"}}`)
 	writeFileForTest(t, pyFolder, "nodes/guard_body.py", "def body(inputs, context):\n    return {\"passed\": inputs.get(\"draft\") == \"ok\", \"failures\": []}\n")
 
-	nodeRun := exec.Command(nodeCommand, "--test", "tests/nodes/guard.test.ts")
+	nodeRun := exec.CommandContext(context.Background(), nodeCommand, "--test", "tests/nodes/guard.test.ts")
 	nodeRun.Dir = tsFolder
 	if output, err := nodeRun.CombinedOutput(); err != nil {
 		t.Fatalf("Node shared case test failed: %v\n%s", err, output)
 	}
-	pythonRun := exec.Command(pythonCommand, "main.py", "--test-node", "guard")
+	pythonRun := exec.CommandContext(context.Background(), pythonCommand, "main.py", "--test-node", "guard")
 	pythonRun.Dir = pyFolder
 	pythonRun.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
 	output, err := pythonRun.CombinedOutput()
@@ -489,7 +493,7 @@ func TestSharedNodeCasesGiveTheSameResultInNodeAndPython(t *testing.T) {
 	}
 	// The same file with a wrong expected value fails in Python too.
 	writeSharedFixture(t, pyFolder, "guard", "cases", "good.json", `{"schema_version":1,"node_id":"guard","name":"good","inputs":{"draft":"ok"},"expected":{"passed":false,"failures":[]}}`)
-	pythonRun = exec.Command(pythonCommand, "main.py", "--test-node", "guard")
+	pythonRun = exec.CommandContext(context.Background(), pythonCommand, "main.py", "--test-node", "guard")
 	pythonRun.Dir = pyFolder
 	pythonRun.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
 	if output, err := pythonRun.CombinedOutput(); err == nil {
@@ -510,7 +514,7 @@ func TestSharedNodeCasesGiveTheSameResultInNodeAndPython(t *testing.T) {
 	}
 	writeFileForTest(t, proofFolder, "nodes/shape_body.py", "def body(inputs, context):\n    return {\"ok\": True}\n")
 	writeFileForTest(t, proofFolder, "proof_case.json", `{"schema_version":1,"id":"one","expect":{"status":"succeeded"}}`)
-	proofRun := exec.Command(pythonCommand, "main.py", "--proof", filepath.Join(proofFolder, "proof_case.json"))
+	proofRun := exec.CommandContext(context.Background(), pythonCommand, "main.py", "--proof", filepath.Join(proofFolder, "proof_case.json"))
 	proofRun.Dir = proofFolder
 	proofRun.Env = append(os.Environ(), "PYTHONDONTWRITEBYTECODE=1")
 	if output, err := proofRun.CombinedOutput(); err != nil {
@@ -652,7 +656,7 @@ func TestNodeProductProofModeRunsTheSharedCase(t *testing.T) {
 	writeFileForTest(t, project, "src/nodes/shape/body.ts", "export async function body(inputs: Record<string, unknown>, _context: unknown): Promise<unknown> {\n  return { ok: true };\n}\n")
 	casePath := filepath.Join(project, "proof-case.json")
 	writeFileForTest(t, project, "proof-case.json", `{"schema_version":1,"id":"node-case","expect":{"status":"succeeded","nodes_run":2}}`)
-	run := exec.Command(nodeCommand, "src/main.ts", "--proof", casePath)
+	run := exec.CommandContext(context.Background(), nodeCommand, "src/main.ts", "--proof", casePath)
 	run.Dir = project
 	output, err := run.CombinedOutput()
 	if err != nil {
@@ -663,7 +667,7 @@ func TestNodeProductProofModeRunsTheSharedCase(t *testing.T) {
 	}
 	// Before the builder the same object accepts sample_stubs mode.
 	writeFileForTest(t, project, "proof-case.json", `{"schema_version":1,"id":"stub-case","sample_stubs":true,"expect":{"status":"succeeded"}}`)
-	run = exec.Command(nodeCommand, "src/main.ts", "--proof", casePath)
+	run = exec.CommandContext(context.Background(), nodeCommand, "src/main.ts", "--proof", casePath)
 	run.Dir = project
 	if output, err := run.CombinedOutput(); err != nil {
 		t.Fatalf("expected node --proof in sample_stubs mode to pass: %v\n%s", err, output)
@@ -745,7 +749,7 @@ func TestPythonBuildRunsWithThePreparedPythonAndScrubbedEnvironment(t *testing.T
 				t.Errorf("expected no %s in the scrubbed environment, got %v", forbidden, request.Environment)
 			}
 		}
-		if strings.Contains(joined, "PATH=/usr/bin") == false {
+		if !strings.Contains(joined, "PATH=/usr/bin") {
 			t.Errorf("expected PATH in %v", request.Environment)
 		}
 	}
