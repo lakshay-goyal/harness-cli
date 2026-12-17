@@ -93,6 +93,7 @@ type App struct {
 	EventLogService      types.EventLogService
 	PhaseRuns            types.PhaseRunReporter        // D97: ends the phases a command or a tool call left open, in the events
 	buildCostRecorder    types.BuildCostRecorder       // counts the model calls; a candidate App also counts for the live project
+	installNoticeSink    types.EventSink               // the live project's, in a candidate App; nil means EventLogService
 	EventObserver        types.ObservedEventLogService // ADR 0009: the agent's TUI watches every event
 	EventRunID           string                        // feature 012: run id of the events no agent run owns, such as phase_started
 	AgentService         types.AgentService            // ADR 0009: the interactive agent `forge` runs
@@ -131,7 +132,9 @@ type App struct {
 	SpecBuildChecker     types.SpecBuildChecker     // the same compile service, for lint rule L0-17
 	NodeConfig           types.NodeConfig           // S34; shared with later waves
 	PythonConfig         types.PythonConfig         // framework exports (D1671): python, crewai, langgraph
-	NodeRunner           types.NodeRunner           // S34; the one Node runner of the App
+	// ProductEnvironmentService installs a Python product's packages into exports/<framework>/.venv after one yes.
+	ProductEnvironmentService types.ProductEnvironmentService
+	NodeRunner                types.NodeRunner // S34; the one Node runner of the App
 	// Wave 5.
 	GapService            types.GapService            // S37
 	DesignService         types.DesignService         // S38
@@ -233,7 +236,7 @@ func NewApplication(appConfig types.Config, forgeFileStore types.FileStore, proj
 	if err != nil {
 		return nil, err
 	}
-	useLiveForgeIndex(application, sharedAdapters)
+	useLiveProjectOutputs(application, sharedAdapters)
 	wrapPhaseServiceToGrowForgeIndex(application, sharedAdapters)
 	addBuildCostRecorder(application, sharedAdapters)
 	addContractServices(application, builtRepositories)
@@ -300,6 +303,7 @@ func addForgeAgentService(application *App, builtRepositories RepositorySet, for
 		SavedAnswerService: application.SavedAnswerService, ConfigService: application.ConfigService,
 		MemoryService: memoryService, Logger: application.Logger,
 		FrameworkChangeService: application.FrameworkChangeService,
+		ProductPythonGuard:     application.ProductEnvironmentService, ProductEnvironmentService: application.ProductEnvironmentService,
 	}, types.ToolboxSettings{ProjectDirectory: application.AbsoluteProjectDirectory})
 	application.AgentToolbox = toolbox
 	chatClient := openrouteradapters.NewChatClient(agentConfig.APIBaseURL, application.LoginService.SavedOpenRouterAPIKey)
@@ -550,6 +554,13 @@ func useLiveLogin(application *App, sharedAdapters *types.AgentAdapters) error {
 	return nil
 }
 
+// useLiveProjectOutputs makes a candidate App read and tell the live project what only the live project has: its FORGE.md
+// and the place that shows the progress of an install.
+func useLiveProjectOutputs(application *App, sharedAdapters *types.AgentAdapters) {
+	useLiveForgeIndex(application, sharedAdapters)
+	useLiveInstallNotices(application, sharedAdapters)
+}
+
 // useLiveForgeIndex makes a candidate App's agents read the live project's FORGE.md (D91). It changes nothing for the
 // live App or for shared adapters without a ForgeIndexService (D96).
 func useLiveForgeIndex(application *App, sharedAdapters *types.AgentAdapters) {
@@ -557,6 +568,13 @@ func useLiveForgeIndex(application *App, sharedAdapters *types.AgentAdapters) {
 		return
 	}
 	application.ForgeIndexService = sharedAdapters.ForgeIndexService
+}
+
+// useLiveInstallNotices makes a candidate App show the progress of an install where the live project shows it.
+func useLiveInstallNotices(application *App, sharedAdapters *types.AgentAdapters) {
+	if sharedAdapters != nil {
+		application.installNoticeSink = sharedAdapters.InstallNoticeSink
+	}
 }
 
 // wrapPhaseServiceToGrowForgeIndex makes the live App's completed phases grow FORGE.md. A candidate App
@@ -868,6 +886,9 @@ const (
 func addWaveFourServices(application *App, builtRepositories RepositorySet) error {
 	projectDirectory := application.AbsoluteProjectDirectory // S28 D11: already absolute
 	addIntakeInterviewer(application, builtRepositories, projectDirectory)
+	if err := addPythonServices(application, builtRepositories); err != nil {
+		return err
+	}
 	addResearchHelpers(application, builtRepositories, projectDirectory)
 	err := addDesignHelpers(application)
 	if err != nil {
@@ -890,6 +911,57 @@ func addIntakeInterviewer(application *App, builtRepositories RepositorySet, pro
 	}, types.IntakeSettings{WorkingDirectory: projectDirectory}, application.Logger, application.CurrentTime)
 }
 
+// pythonInstallLockFile is the lock of an install, in the Forge folder. It is not inside .venv, which an install empties.
+const pythonInstallLockFile = "python-install.lock"
+
+// addPythonServices loads the Python settings and builds the finder and the installer of a product's Python. It runs
+// before research, which refuses to start when the chosen framework has no Python.
+func addPythonServices(application *App, builtRepositories RepositorySet) error {
+	pythonConfig, err := config.LoadPythonConfig()
+	if err != nil {
+		return sharederrors.NewErrBuildingApplication(config.PythonCommandEnvName, err)
+	}
+	application.PythonConfig = pythonConfig
+	forgeDirectory, err := absoluteForgeDirectory(application.Config)
+	if err != nil {
+		return err
+	}
+	projectStore := projectStoreWithFullPaths(application)
+	pythonFinder := build.NewPythonFinder(types.PythonFinderDependencies{
+		ProcessRunner: application.ProcessRunner, ProjectStore: projectStore,
+		ForcedCommand: pythonConfig.ForcedCommand, Environment: pythonConfig.InstallEnvironment,
+	})
+	application.ProductEnvironmentService = build.NewProductEnvironmentService(types.ProductEnvironmentDependencies{
+		PythonFinder: pythonFinder, ProcessRunner: application.ProcessRunner, ProjectStore: projectStore,
+		Config: application.ConfigService, Environment: pythonConfig.InstallEnvironment,
+		StartEnvironment: pythonConfig.StartEnvironment,
+		SpecService:      application.SpecService, IntentService: application.IntentService,
+		EventSink: installNoticeSink(application), CurrentTime: application.CurrentTime,
+		DeploymentRepository: builtRepositories.deploymentRepository, Logger: application.Logger,
+		InstallLock:      deployadapters.NewFileRunLock(filepath.Join(forgeDirectory, pythonInstallLockFile)),
+		InstallLockFile:  filepath.Join(forgeDirectory, pythonInstallLockFile),
+		IsProcessRunning: processadapters.IsProcessRunning,
+	})
+	return nil
+}
+
+// installNoticeSink is where the progress of an install goes: an update candidate tells the person of the live project.
+func installNoticeSink(application *App) types.EventSink {
+	if application.installNoticeSink != nil {
+		return application.installNoticeSink
+	}
+	return application.EventLogService
+}
+
+// projectStoreWithFullPaths is the project store with an absolute root, because an environment's python is started by
+// its path. Config.ProjectDirectory is "." by default. A store from a test is returned as it is.
+func projectStoreWithFullPaths(application *App) types.FileStore {
+	if application.ProjectFileStore.RootDirectory() != application.Config.ProjectDirectory {
+		return application.ProjectFileStore
+	}
+	return openLocalFileStore(application.AbsoluteProjectDirectory)
+}
+
 // addResearchHelpers builds the facet researcher (S30) and the quote verifier (S31). No command uses them yet.
 func addResearchHelpers(application *App, builtRepositories RepositorySet, projectDirectory string) {
 	application.ResearchFacetService = research.NewResearchFacetService(types.ResearchFacetDependencies{
@@ -897,6 +969,7 @@ func addResearchHelpers(application *App, builtRepositories RepositorySet, proje
 		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, ResearchRepository: builtRepositories.researchRepository,
 		FacetProgressRepository: builtRepositories.facetProgressRepository,
+		ProductPythonGuard:      application.ProductEnvironmentService,
 	}, types.ResearchFacetSettings{WorkingDirectory: projectDirectory}, application.Logger, application.CurrentTime)
 	webFetcher := webadapters.NewWebFetcher(webadapters.DefaultWebFetcherSettings(version.Version))
 	textExtractor := webadapters.NewTextExtractor(nil) // D05: Go extractor until S69 wires the Python sidecar
@@ -925,18 +998,15 @@ func addCompileService(application *App) error {
 	}
 	application.NodeConfig = nodeConfig
 	application.NodeRunner = processadapters.NewNodeRunner(nodeConfig.Command, application.ProcessRunner, application.CurrentTime)
-	pythonConfig, err := config.LoadPythonConfig()
-	if err != nil {
-		return sharederrors.NewErrBuildingApplication(config.PythonCommandEnvName, err)
-	}
-	application.PythonConfig = pythonConfig
+	pythonConfig := application.PythonConfig // loaded in addPythonServices
 	compileTargets, err := newCompileTargets(application)
 	if err != nil {
 		return err
 	}
 	compileService, err := compiletarget.NewCompileService(application.SpecService, application.IntentService,
 		compileTargets, application.ProjectFileStore, openLocalFileStore,
-		application.NodeRunner, types.PythonCheckSettings{ProcessRunner: application.ProcessRunner, Command: pythonConfig.Command, Environment: pythonConfig.CheckEnvironment},
+		application.NodeRunner, types.PythonCheckSettings{ProcessRunner: application.ProcessRunner, Command: pythonConfig.Command,
+			Environment: pythonConfig.CheckEnvironment, EnvironmentChecker: application.ProductEnvironmentService},
 		config.NodeCheckTimeout, application.Logger)
 	if err != nil {
 		return sharederrors.NewErrBuildingApplication(compileTargetsPart, err)
@@ -1131,7 +1201,8 @@ func addBuildService(application *App, builtRepositories RepositorySet, projectD
 		L1RunnerService: application.L1RunnerService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, EventRunID: application.eventRunID, ProjectFileStore: application.ProjectFileStore,
 		DeploymentRepository: builtRepositories.deploymentRepository, ExportService: exportService,
-		SecretEnvFileService: application.SecretEnvFileService,
+		SecretEnvFileService:      application.SecretEnvFileService,
+		ProductEnvironmentService: application.ProductEnvironmentService,
 	}, buildSettings, application.Logger, application.CurrentTime)
 }
 
@@ -1189,8 +1260,9 @@ func addDeployServices(application *App, builtRepositories RepositorySet, forgeF
 		RunLock:          deployadapters.NewFileRunLock(filepath.Join(forgeDirectory, "deploy", "run.lock")),
 		ProjectFileStore: application.ProjectFileStore, SecretScanner: application.SecretScanner,
 		LoginService: application.LoginService, SecretEnvFileService: application.SecretEnvFileService,
-		FrameworkChangeService: application.FrameworkChangeService,
-		Logger:                 application.Logger, CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
+		FrameworkChangeService:    application.FrameworkChangeService,
+		ProductEnvironmentChecker: application.ProductEnvironmentService,
+		Logger:                    application.Logger, CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
 	}
 	settings := NewDeploySettings(deployConfig, application.NodeConfig, application.PythonConfig, forgeDirectory, projectDirectory)
 	application.DeployService = deploy.NewDeployService(dependencies, settings)
@@ -1234,9 +1306,19 @@ func (service UnavailableDeployService) Deploy(ctx context.Context, target strin
 }
 
 // RestoreDeployment returns the settings error.
-func (service UnavailableDeployService) RestoreDeployment(ctx context.Context, target string,
-	framework string) (*deploymodels.Deployment, error) {
-	return nil, service.Reason
+func (service UnavailableDeployService) RestoreDeployment(ctx context.Context,
+	request types.RestoreDeploymentRequest) (types.RestoredDeployment, error) {
+	return types.RestoredDeployment{}, service.Reason
+}
+
+// KeepDeployedPython returns the settings error.
+func (service UnavailableDeployService) KeepDeployedPython(ctx context.Context) (string, error) {
+	return "", service.Reason
+}
+
+// DeployedProductWarning says that the settings are wrong.
+func (service UnavailableDeployService) DeployedProductWarning(ctx context.Context) string {
+	return service.Reason.Error()
 }
 
 // Undeploy returns the settings error.
@@ -1608,7 +1690,8 @@ func addUpdateService(application *App, builtRepositories RepositorySet, forgeFi
 		SharedAdapters: types.AgentAdapters{ProcessRunner: application.ProcessRunner, CoreAdapter: application.CoreAdapter,
 			JudgeAdapter: application.JudgeAdapter, LoginService: application.LoginService,
 			CredentialsDirectory: application.CredentialsDirectory, ForgeIndexService: application.ForgeIndexService,
-			BuildCostRecorder: application.PhaseService},
+			BuildCostRecorder: application.PhaseService,
+			InstallNoticeSink: application.EventLogService},
 		PhaseRuns: application.PhaseRuns,
 	}
 	updateService, err := monitor.NewUpdateService(NewUpdateDependencies(application, builtRepositories, forgeFileStore))
@@ -1638,7 +1721,7 @@ func NewUpdateDependencies(application *App, builtRepositories RepositorySet,
 		CandidateFactory:    application.CandidateServicesFactory,
 		ShadowRunService:    simulate.NewShadowRunService(application.Logger),
 		Logger:              application.Logger, CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
-		LiveProbeService: application.LiveProbeService,
+		LiveProbeService: application.LiveProbeService, ProductEnvironmentService: application.ProductEnvironmentService,
 	}
 }
 
@@ -1743,7 +1826,8 @@ func newPipelineDependencies(application *App, builtRepositories RepositorySet) 
 		AcceptanceService: application.AcceptanceService, EventLog: application.EventLogService,
 		SecretEnvFileService:   application.SecretEnvFileService,
 		FrameworkChangeService: application.FrameworkChangeService,
-		Logger:                 application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,
+		ProductPythonGuard:     application.ProductEnvironmentService, ProductEnvironmentService: application.ProductEnvironmentService,
+		Logger: application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,
 	}
 }
 

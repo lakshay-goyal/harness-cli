@@ -169,3 +169,40 @@ func makeTestSymlink(t *testing.T, targetPath string, linkPath string) {
 		t.Skipf("symlinks are not supported here: %v", err)
 	}
 }
+
+// N1: a folder above the deleted one can be a link to somewhere else. Nothing there is deleted. A link inside the store
+// is fine, and a link itself is removed without its target.
+func TestLocalFileStoreDeletesNothingOutsideThroughALink(t *testing.T) {
+	rootDirectory, outsideDirectory := t.TempDir(), t.TempDir()
+	outsideFile := filepath.Join(outsideDirectory, "crewai", "my-notes.txt")
+	for _, directory := range []string{filepath.Dir(outsideFile), filepath.Join(rootDirectory, "inside", "crewai")} {
+		if err := os.MkdirAll(directory, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeTestFile(t, outsideFile, "mine")
+	writeTestFile(t, filepath.Join(rootDirectory, "inside", "crewai", "main.py"), "code")
+	makeTestSymlink(t, outsideDirectory, filepath.Join(rootDirectory, "exports"))
+	makeTestSymlink(t, filepath.Join(rootDirectory, "inside"), filepath.Join(rootDirectory, "shortcut"))
+	store := storage.NewLocalFileStore(rootDirectory)
+
+	if err := store.DeleteFolder("exports/crewai"); !errors.Is(err, storage.ErrNotInsideStore) {
+		t.Errorf("err = %v, want ErrNotInsideStore", err)
+	}
+	if err := store.DeleteFolder("shortcut/crewai"); err != nil {
+		t.Errorf("err = %v, want a folder that stays inside deleted", err)
+	}
+	if err := store.DeleteFolder("exports"); err != nil {
+		t.Errorf("err = %v, want only the link removed", err)
+	}
+	if err := store.DeleteFolder("missing/crewai"); err != nil {
+		t.Errorf("err = %v, want nothing to do", err)
+	}
+
+	if _, err := os.Stat(outsideFile); err != nil {
+		t.Errorf("the file outside is gone: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(rootDirectory, "inside", "crewai")); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("err = %v, want the folder inside deleted", err)
+	}
+}

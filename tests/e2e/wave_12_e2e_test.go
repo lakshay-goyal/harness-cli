@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -1270,4 +1271,48 @@ func TestInterruptDuringBuildExitsWithTheCancelledCode(t *testing.T) {
 		t.Errorf("expected the build phase left running so forge build resumes it:\n%s", statusOutput)
 	}
 	cancelledPhasesCheckLastEnd(t, workingDirectory, "build")
+}
+
+// F13 (D115): SIGHUP (the terminal closed) during forge build cancels the command's context too, so the build ends
+// with exit 10 and its installer children are killed with the process group.
+func TestHangupDuringBuildExitsWithTheCancelledCode(t *testing.T) {
+	workingDirectory := t.TempDir()
+	waveSixRequireNode(t)
+	environment := waveSixDesignedProject(t, workingDirectory)
+	waveSixWriteFixtures(t, workingDirectory)
+	nodePath, err := exec.LookPath("node")
+	if err != nil {
+		t.Skip("node not available")
+	}
+	slowNodePath := filepath.Join(workingDirectory, "slow-node.sh")
+	if err := os.WriteFile(slowNodePath, []byte("#!/bin/sh\nsleep 30\nexec "+nodePath+" \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	command := exec.CommandContext(t.Context(), forgeBinaryPath, "build")
+	command.Dir = workingDirectory
+	command.Env = withInternalCommands(append(append([]string{}, environment...), "FORGE_NODE_COMMAND="+slowNodePath))
+	var standardOutput, errorOutput bytes.Buffer
+	command.Stdout = &standardOutput
+	command.Stderr = &errorOutput
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(2 * time.Second)
+
+	if err := command.Process.Signal(syscall.SIGHUP); err != nil {
+		t.Fatal(err)
+	}
+	waitError := command.Wait()
+
+	exitCode := 0
+	var exitError *exec.ExitError
+	if errors.As(waitError, &exitError) {
+		exitCode = exitError.ExitCode()
+	}
+	if exitCode != 10 {
+		t.Errorf("expected exit 10 after SIGHUP, got %d (%v)", exitCode, waitError)
+	}
+	if !strings.Contains(errorOutput.String(), "build cancelled") {
+		t.Errorf("expected the cancelled error printed, got %s", errorOutput.String())
+	}
 }

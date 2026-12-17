@@ -207,17 +207,17 @@ func (e *ErrFrameworkExportNotFound) ErrorCode() string { return "framework_expo
 // so every scheduled run would fail at its first step (review F04).
 type ErrFrameworkExportNotInstalled struct {
 	Framework   string
-	MissingPath string // the missing package folder, relative to the project
+	Reason      string // what is missing, for example "node_modules/… not found" or "pydantic is not installed"
 	InstallStep string // what the user runs, for example "npm install in exports/agent-sdk"
 }
 
 // NewErrFrameworkExportNotInstalled creates an ErrFrameworkExportNotInstalled.
-func NewErrFrameworkExportNotInstalled(framework string, missingPath string, installStep string) error {
-	return &ErrFrameworkExportNotInstalled{Framework: framework, MissingPath: missingPath, InstallStep: installStep}
+func NewErrFrameworkExportNotInstalled(framework string, reason string, installStep string) error {
+	return &ErrFrameworkExportNotInstalled{Framework: framework, Reason: reason, InstallStep: installStep}
 }
 
 func (e *ErrFrameworkExportNotInstalled) Error() string {
-	return fmt.Sprintf("the %s export is not installed (%s not found); run %s, then deploy again", e.Framework, e.MissingPath, e.InstallStep)
+	return fmt.Sprintf("the %s export is not ready to run (%s); run %s, then deploy again", e.Framework, e.Reason, e.InstallStep)
 }
 
 func (e *ErrFrameworkExportNotInstalled) ExitCode() int {

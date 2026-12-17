@@ -1,6 +1,7 @@
 """What main.py runs: --check and --run-once, with the same output lines and exit codes as `node src/main.ts`.
 
---check    prints {"check":"ok","framework":...,"nodes":N,"spec_hash":...,"framework_available":true|false}, exit 0
+--check    prints {"check":"ok","framework":...,"nodes":N,"spec_hash":...,"framework_available":true|false}, exit 0;
+           crewai and langgraph add "framework_version", the installed version ("" when not installed)
 --run-once prints the run summary as its last line; exit 0 succeeded, 3 waiting_approval, 1 failed
 Any other mode prints the usage to stderr, exit 2. An error before the run starts prints to stderr, exit 1.
 """
@@ -51,13 +52,17 @@ def check_project(project_directory, orchestrator):
     check_workflow(workflow, orchestrator.FRAMEWORK)
     require_prompt_files(workflow, project_directory)
     load_node_bodies(workflow, project_directory)
-    return {
+    check_line = {
         "check": "ok",
         "framework": workflow.framework,
         "nodes": len(workflow.order),
         "spec_hash": workflow.spec_hash,
         "framework_available": bool(orchestrator.framework_available()),
     }
+    # Plain python has no framework package, so it has no version to report.
+    if hasattr(orchestrator, "framework_version"):
+        check_line["framework_version"] = orchestrator.framework_version()
+    return check_line
 
 
 def run_once(project_directory, orchestrator, run_id=None, environment=None, clock=None, connector_factory=None, llm_client=None):

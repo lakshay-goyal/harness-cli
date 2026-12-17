@@ -35,6 +35,7 @@ type exportFakeCompileService struct {
 	errorsByCall   map[int]error
 	checkedTargets []string
 	checkError     error
+	builtNotRun    bool // what every compile says about the framework's packages
 }
 
 // Compile records the call and answers it.
@@ -44,7 +45,7 @@ func (fake *exportFakeCompileService) Compile(ctx context.Context, targetName st
 	if err := fake.errorsByCall[len(fake.targetNames)]; err != nil {
 		return buildmodels.CompileResult{}, err
 	}
-	return buildmodels.CompileResult{Target: targetName, Files: []string{"a", "b", "c"}, Checked: targetName != "n8n"}, nil
+	return buildmodels.CompileResult{Target: targetName, Files: []string{"a", "b", "c"}, Checked: targetName != "n8n", BuiltNotRun: fake.builtNotRun}, nil
 }
 
 // TargetNames is not used by the export.

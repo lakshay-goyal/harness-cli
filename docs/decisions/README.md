@@ -16,3 +16,4 @@ Copy [`_template.md`](_template.md) to `NNNN-short-title.md`.
 | 0007 | [Judges on codex exec, with a Claude fallback](0007-judges-on-codex-with-fallback.md) | accepted |
 | 0008 | [OpenRouter as the model provider, with each user's own key](0008-openrouter-with-per-user-keys.md) | accepted |
 | 0009 | [`forge` is an agent session: Bubble Tea screen, OpenRouter chat with tools](0009-forge-agent-session.md) | accepted |
+| 0010 | [Forge installs packages, but only inside the project folder and after one yes](0010-install-packages-in-the-project.md) | accepted |

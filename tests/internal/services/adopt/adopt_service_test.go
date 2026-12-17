@@ -33,6 +33,7 @@ import (
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -1431,9 +1432,13 @@ func TestAdoptReturnsCheckingTargetErrorWhenAnExistenceCheckFails(t *testing.T) 
 // 012 slice 8 review 2, R05: an adopted project is signed later, and signing gives the contract a target. The spec must
 // already carry the same target, or the first stage that works from the spec would refuse it (CheckSpecTarget).
 func TestAdoptGivesTheContractAndTheSpecTheSameTarget(t *testing.T) {
+	n8nVersion, err := shared.FrameworkVersionOf("n8n")
+	if err != nil || n8nVersion.Version == "" {
+		t.Fatalf("expected a pinned n8n version, got %+v, %v", n8nVersion, err)
+	}
 	frameworks := map[string]*sharedmodels.ProductTarget{
 		"typescript": {Framework: "typescript", Hosting: sharedmodels.HostingThisComputer},
-		"n8n":        {Framework: "n8n", Hosting: sharedmodels.HostingN8nSelfHosted},
+		"n8n":        {Framework: "n8n", Version: n8nVersion.Version, Hosting: sharedmodels.HostingN8nSelfHosted},
 	}
 	for framework, expectedTarget := range frameworks {
 		t.Run(framework, func(t *testing.T) {

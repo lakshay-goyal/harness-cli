@@ -20,6 +20,9 @@ type AgentAdapters struct {
 	// BuildCostRecorder is the live project's: a model call of a candidate costs the live project money (D112). With nil
 	// the App counts only for itself.
 	BuildCostRecorder BuildCostRecorder
+	// InstallNoticeSink shows the progress of a long install; a candidate uses the live one, so the person sees it. nil
+	// means the application's own event log.
+	InstallNoticeSink EventSink
 }
 
 // CandidateServicesFactory builds CandidateServices for a workspace. Wiring implements it (S68): a candidate App over
