@@ -1,0 +1,62 @@
+{
+  "block": "flow.condition",
+  "kind": "branch",
+  "effects": "none",
+  "says": "Choose a branch when a field matches.",
+  "settings": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "field"
+    ],
+    "properties": {
+      "field": {
+        "type": "string",
+        "minLength": 1
+      },
+      "equals": {},
+      "not_equals": {},
+      "contains": {
+        "type": "string"
+      },
+      "exists": {
+        "type": "boolean"
+      }
+    }
+  },
+  "out": {
+    "type": "object",
+    "required": [
+      "passed",
+      "take"
+    ],
+    "properties": {
+      "passed": {
+        "type": "boolean"
+      },
+      "take": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "example_settings": {
+    "field": "items",
+    "exists": true,
+    "true_node": "send",
+    "false_node": "skip"
+  },
+  "example_out": {
+    "passed": true,
+    "take": [
+      "send"
+    ]
+  },
+  "writers": [
+    "node",
+    "python",
+    "n8n"
+  ]
+}

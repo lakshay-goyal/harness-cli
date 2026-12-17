@@ -24,6 +24,7 @@ import (
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
 )
 
@@ -268,7 +269,8 @@ func TestReviewSpecSendsOnlyTheSpecWithTheFixedRubric(t *testing.T) {
 		t.Fatalf("expected 1 judge call, got %d", len(judge.requests))
 	}
 	request := judge.requests[0]
-	if request.RubricText != assets.SpecReviewRubric {
+	expectedRubric := shared.ProductLine("typescript") + "\n" + assets.SpecReviewRubric
+	if request.RubricText != expectedRubric {
 		t.Errorf("expected the rubric to equal the embedded rubric")
 	}
 	if !bytes.Equal(request.OutputSchemaJSON, assets.SpecReviewSchemaJSON) {
@@ -352,7 +354,7 @@ func TestReviewSpecReturnsTheTaggedRecord(t *testing.T) {
 	if len(profileService.names) != 1 || profileService.names[0] != "spec_reviewer" {
 		t.Errorf("expected the spec_reviewer profile, got %v", profileService.names)
 	}
-	rubricDigest := sha256.Sum256([]byte(assets.SpecReviewRubric))
+	rubricDigest := sha256.Sum256([]byte(shared.ProductLine("typescript") + "\n" + assets.SpecReviewRubric))
 	if review.SchemaVersion != 1 || review.Tag != "spec_review" || review.Reviewer != "spec_reviewer" {
 		t.Errorf("wrong tag fields: %+v", review)
 	}

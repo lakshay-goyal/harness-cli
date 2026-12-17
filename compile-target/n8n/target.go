@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"harness_cli/compile-target/blocks"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/buildmodels"
@@ -156,6 +157,12 @@ func (target *n8nTarget) mapEveryNode(spec *designmodels.WorkflowSpec, triggerNo
 
 // mapN8nTrigger maps the top-level trigger (rows 1 to 3 of the mapping table).
 func (target *n8nTarget) mapN8nTrigger(spec *designmodels.WorkflowSpec, triggerNode designmodels.SpecNode) n8nMappedNode {
+	if triggerNode.Block != "" {
+		mapped, err := target.mapN8nBlockNode(spec, triggerNode, "Trigger")
+		if err == nil {
+			return mapped
+		}
+	}
 	entry := target.catalog.Nodes[N8nCatalogKeyManualTrigger]
 	parameters := map[string]any{}
 	notes := []string{}
@@ -180,6 +187,13 @@ func (target *n8nTarget) mapN8nTrigger(spec *designmodels.WorkflowSpec, triggerN
 
 // mapN8nSpecNode maps one non-trigger spec node by its kind (rows 4 to 10 of the mapping table).
 func (target *n8nTarget) mapN8nSpecNode(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) n8nMappedNode {
+	if node.Block != "" {
+		mapped, err := target.mapN8nBlockNode(spec, node, node.ID)
+		if err == nil {
+			return mapped
+		}
+		return target.mapN8nCodeStubWithError(spec, node, err)
+	}
 	switch node.Kind {
 	case designmodels.NodeKindAction:
 		return target.mapN8nAction(spec, node)
@@ -302,6 +316,49 @@ func (target *n8nTarget) mapN8nStore(spec *designmodels.WorkflowSpec, node desig
 	return finishN8nNode(n8nMappedNode{mainNode: tableNode}, node, node.Kind, buildmodels.N8nNodeStatusNeedsSetup, []string{n8nNoteStoreSetup})
 }
 
+// mapN8nBlockNode maps one block node through the n8n block writer.
+func (target *n8nTarget) mapN8nBlockNode(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, reportNodeID string) (n8nMappedNode, error) {
+	writer, err := blocks.NewWriter("n8n")
+	if err != nil {
+		return n8nMappedNode{}, err
+	}
+	output := blocks.NewProductOutput("n8n")
+	step := blocks.BlockStep{Spec: spec, Node: node, Framework: "n8n"}
+	if err := writer.Write(step, output); err != nil {
+		return n8nMappedNode{}, err
+	}
+	if len(output.N8nNodes) == 0 {
+		return n8nMappedNode{}, builderrors.NewErrN8nConstructsUnsupported([]string{"node " + node.ID + " has no n8n mapping"})
+	}
+	produced := output.N8nNodes[0]
+	produced.Main.Name = reportNodeName(reportNodeID, node.ID, produced.Main.Name)
+	produced.Report.NodeID = reportNodeID
+	if produced.Report.N8nName == node.ID {
+		produced.Report.N8nName = produced.Main.Name
+	}
+	mapped := n8nMappedNode{mainNode: produced.Main, report: produced.Report}
+	if produced.Model != nil {
+		model := *produced.Model
+		mapped.modelNode = &model
+	}
+	return mapped, nil
+}
+
+// reportNodeName keeps the synthesized Trigger name for the trigger report.
+func reportNodeName(reportNodeID string, nodeID string, producedName string) string {
+	if reportNodeID == "Trigger" && nodeID != "Trigger" {
+		return nodeID
+	}
+	return producedName
+}
+
+// mapN8nCodeStubWithError maps a block the writer refused to a note carrying the refusal.
+func (target *n8nTarget) mapN8nCodeStubWithError(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, cause error) n8nMappedNode {
+	stub := "// Forge: block " + node.Block + " could not be mapped: " + cause.Error()
+	codeNode := newN8nNode(spec.ID, node.ID, target.catalog.Nodes[N8nCatalogKeyCode], map[string]any{"jsCode": stub})
+	return finishN8nNode(n8nMappedNode{mainNode: codeNode}, node, node.Kind, buildmodels.N8nNodeStatusNeedsSetup, []string{cause.Error()})
+}
+
 // newN8nNode builds an n8n node with a stable id; the position is set later.
 func newN8nNode(specID string, name string, entry buildmodels.N8nNodeType, parameters map[string]any) buildmodels.N8nNode {
 	return buildmodels.N8nNode{
@@ -381,10 +438,20 @@ func (target *n8nTarget) assembleWorkflow(spec *designmodels.WorkflowSpec, inten
 			nodes = append(nodes, modelNode)
 		}
 	}
+	connections := buildN8nConnections(spec, triggerName, rootNames)
+	for _, mapped := range mappedNodes {
+		if mapped.modelNode == nil {
+			continue
+		}
+		link := buildmodels.N8nConnection{Node: mapped.mainNode.Name, Type: buildmodels.N8nConnectionLanguageModel, Index: 0}
+		connections[mapped.modelNode.Name] = buildmodels.N8nNodeConnections{
+			buildmodels.N8nConnectionLanguageModel: {{link}},
+		}
+	}
 	return buildmodels.N8nWorkflow{
 		Name:        spec.ID,
 		Nodes:       nodes,
-		Connections: buildN8nConnections(spec, triggerName, rootNames),
+		Connections: connections,
 		Settings:    buildmodels.N8nSettings{Timezone: findN8nTimezone(spec, intent)},
 	}
 }

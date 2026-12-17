@@ -28,6 +28,8 @@ export type KeyPart = InputBinding | { run_id: true };
 export interface NodeDefinition {
   id: string;
   kind: NodeKind;
+  block?: string;
+  settings?: unknown;
   effects: "none" | "read" | "write" | "external_write";
   connector?: string;
   operation?: string;

@@ -1,0 +1,42 @@
+{
+  "block": "code.custom",
+  "kind": "transform",
+  "effects": "none",
+  "says": "Run a small piece of custom code as a last resort.",
+  "settings": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "source"
+    ],
+    "properties": {
+      "source": {
+        "type": "string",
+        "minLength": 1
+      },
+      "language": {
+        "type": "string",
+        "enum": [
+          "typescript",
+          "python",
+          "javascript"
+        ]
+      }
+    }
+  },
+  "out": {
+    "type": "object"
+  },
+  "example_settings": {
+    "source": "def body(inputs, context):\n    return {\"ok\": True}",
+    "language": "python"
+  },
+  "example_out": {
+    "ok": true
+  },
+  "writers": [
+    "node",
+    "python",
+    "n8n"
+  ]
+}

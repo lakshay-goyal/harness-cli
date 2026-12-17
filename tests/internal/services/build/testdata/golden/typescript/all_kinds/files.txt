@@ -3,6 +3,7 @@ package.json
 prompts/write_text.md
 src/eval_runner.ts
 src/forge/approval_payload.ts
+src/forge/blocks.ts
 src/forge/check_project.ts
 src/forge/connector_errors.ts
 src/forge/connectors.ts
@@ -35,6 +36,7 @@ src/nodes/write_text/body.ts
 src/nodes/write_text/node.ts
 src/probe.ts
 src/runtime/approvals.ts
+src/runtime/blocks.ts
 src/runtime/clock.ts
 src/runtime/connector_client.ts
 src/runtime/cron.ts

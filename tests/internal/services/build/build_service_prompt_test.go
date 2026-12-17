@@ -7,8 +7,10 @@ import (
 	build "harness_cli/internal/services/build"
 	"harness_cli/internal/types"
 
+	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
 )
 
@@ -71,7 +73,8 @@ func TestBuildNodePromptQuotesEveryInputAsData(t *testing.T) {
 
 		prompt := build.BuildNodePrompt(input)
 
-		if !strings.HasPrefix(prompt, buildPromptFixedInstruction) {
+		expectedPrefix := shared.ProductLine("typescript") + "\n" + assets.FrameworkPage("typescript") + buildPromptFixedInstruction
+		if !strings.HasPrefix(prompt, expectedPrefix) {
 			t.Errorf("expected the fixed instruction first, got %q", prompt[:min(len(prompt), 300)])
 		}
 		blockNames := []string{"node", "output_schema", "criteria", "current_body", "current_prompt", "earlier_failures", "answer_problem"}
@@ -127,7 +130,7 @@ func TestBuildNodePromptQuotesEveryInputAsData(t *testing.T) {
 		if !present || schemaText != "{}" {
 			t.Errorf("expected an output_schema block of {} for a node without out.schema, got %q (present %v)", schemaText, present)
 		}
-		if !strings.HasPrefix(prompt, `Write the body of workflow node "guard" (kind check).`) {
+		if !strings.Contains(prompt, `Write the body of workflow node "guard" (kind check).`) {
 			t.Errorf("unexpected instruction %q", prompt[:min(len(prompt), 120)])
 		}
 	})

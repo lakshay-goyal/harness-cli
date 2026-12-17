@@ -83,6 +83,8 @@ type SpecErrorPolicy struct {
 type SpecNode struct {
 	ID             string            `yaml:"id" json:"id"`
 	Kind           string            `yaml:"kind" json:"kind"`
+	Block          string            `yaml:"block,omitempty" json:"block,omitempty"`
+	Settings       map[string]any    `yaml:"settings,omitempty" json:"settings,omitempty"`
 	Uses           string            `yaml:"uses,omitempty" json:"uses,omitempty"`
 	Effects        string            `yaml:"effects,omitempty" json:"effects,omitempty"`
 	Model          string            `yaml:"model,omitempty" json:"model,omitempty"`

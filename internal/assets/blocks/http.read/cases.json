@@ -1,0 +1,83 @@
+{
+  "block": "http.read",
+  "cases": [
+    {
+      "name": "returns status, lower-case headers and body",
+      "settings": {
+        "url": "https://example.com/News"
+      },
+      "inputs": {},
+      "context": {
+        "fetch": {
+          "status": 200,
+          "headers": {
+            "Content-Type": "text/plain"
+          },
+          "body": "Hello 世界"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "headers": {
+          "content-type": "text/plain"
+        },
+        "body": "Hello 世界"
+      }
+    },
+    {
+      "name": "refuses localhost",
+      "settings": {
+        "url": "http://localhost:8080/a"
+      },
+      "inputs": {},
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses private addresses",
+      "settings": {
+        "url": "http://192.168.1.10/a"
+      },
+      "inputs": {},
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses https only",
+      "settings": {
+        "url": "ftp://example.com/a"
+      },
+      "inputs": {},
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses DOCTYPE",
+      "settings": {
+        "url": "https://example.com/a"
+      },
+      "inputs": {},
+      "context": {
+        "fetch": {
+          "status": 200,
+          "headers": {},
+          "body": "<!doctype html><html></html>"
+        }
+      },
+      "expect_error": "doctype_refused"
+    },
+    {
+      "name": "refuses oversized body",
+      "settings": {
+        "url": "https://example.com/a",
+        "max_bytes": 5
+      },
+      "inputs": {},
+      "context": {
+        "fetch": {
+          "status": 200,
+          "headers": {},
+          "body": "123456"
+        }
+      },
+      "expect_error": "response_too_large"
+    }
+  ]
+}

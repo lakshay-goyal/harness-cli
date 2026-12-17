@@ -1,0 +1,64 @@
+{
+  "block": "agent.task",
+  "kind": "agent",
+  "effects": "read",
+  "says": "Let an agent use listed tools to finish a task.",
+  "settings": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "prompt",
+      "tools"
+    ],
+    "properties": {
+      "prompt": {
+        "type": "string",
+        "minLength": 1
+      },
+      "tools": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        },
+        "minItems": 1
+      },
+      "model": {
+        "type": "string"
+      },
+      "system": {
+        "type": "string"
+      },
+      "step_cap": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 50
+      }
+    }
+  },
+  "out": {
+    "type": "object",
+    "required": [
+      "text"
+    ],
+    "properties": {
+      "text": {
+        "type": "string"
+      }
+    }
+  },
+  "example_settings": {
+    "prompt": "Find today's AI news.",
+    "tools": [
+      "web_search"
+    ],
+    "step_cap": 5
+  },
+  "example_out": {
+    "text": "Found three stories."
+  },
+  "writers": [
+    "node",
+    "python"
+  ]
+}

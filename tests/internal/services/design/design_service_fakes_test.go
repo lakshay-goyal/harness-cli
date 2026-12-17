@@ -153,19 +153,21 @@ func newDesignFakeCoreAdapter(t *testing.T) *designFakeCoreAdapter {
 
 // designCoreKeyOf names the scripted queue a prompt belongs to.
 func designCoreKeyOf(prompt string) string {
-	if strings.HasPrefix(prompt, designTestContextPrefix) {
+	if strings.Contains(prompt, designTestContextPrefix+" · run ") {
 		return "context"
 	}
-	firstLine, _, _ := strings.Cut(prompt, "\n")
-	afterPrefix := strings.TrimPrefix(firstLine, "variant: ")
-	if !strings.HasPrefix(firstLine, "variant: ") || afterPrefix == "" {
-		return "unknown"
+	for _, firstLine := range strings.Split(prompt, "\n") {
+		afterPrefix := strings.TrimPrefix(firstLine, "variant: ")
+		if !strings.HasPrefix(firstLine, "variant: ") || afterPrefix == "" {
+			continue
+		}
+		letter := afterPrefix[:1]
+		if strings.Contains(firstLine, "· "+designTestRepairWord) {
+			return letter + "-repair"
+		}
+		return letter
 	}
-	letter := afterPrefix[:1]
-	if strings.Contains(firstLine, "· "+designTestRepairWord) {
-		return letter + "-repair"
-	}
-	return letter
+	return "unknown"
 }
 
 // nextReply pops the next scripted reply of a key, keeping the last one.

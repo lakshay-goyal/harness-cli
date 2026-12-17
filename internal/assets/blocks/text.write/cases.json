@@ -1,0 +1,37 @@
+{
+  "block": "text.write",
+  "cases": [
+    {
+      "name": "returns the model text",
+      "settings": {
+        "prompt": "Summarise the news.",
+        "model": "tier:fast"
+      },
+      "inputs": {},
+      "context": {
+        "llm": {
+          "text": "- 第一の記事"
+        }
+      },
+      "expect": {
+        "text": "- 第一の記事"
+      }
+    },
+    {
+      "name": "uses a system prompt and returns text",
+      "settings": {
+        "prompt": "Say hi",
+        "system": "Be brief"
+      },
+      "inputs": {},
+      "context": {
+        "llm": {
+          "text": "Hi"
+        }
+      },
+      "expect": {
+        "text": "Hi"
+      }
+    }
+  ]
+}

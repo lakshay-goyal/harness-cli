@@ -1,0 +1,24 @@
+{
+  "block": "fields.set",
+  "cases": [
+    {
+      "name": "sets a field and keeps non-Latin text",
+      "settings": {
+        "fields": {
+          "summary": "Кратко"
+        }
+      },
+      "inputs": {
+        "item": {
+          "title": "日本語",
+          "link": "https://example.com/A"
+        }
+      },
+      "expect": {
+        "title": "日本語",
+        "link": "https://example.com/A",
+        "summary": "Кратко"
+      }
+    }
+  ]
+}

@@ -1,0 +1,75 @@
+package lintrules
+
+import (
+	"fmt"
+	"strings"
+
+	"harness_cli/compile-target/definitions"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/services/intake"
+	"harness_cli/internal/types"
+)
+
+// TargetSupportedRuleID is the id of the rule that checks every block is supported by the chosen framework.
+const TargetSupportedRuleID = "L0-11"
+
+// targetSupportedRuleTitle is the short name of L0-11.
+const targetSupportedRuleTitle = "target-supports-blocks"
+
+// targetSupportedRule is L0-11: every block in the design has a writer for the chosen framework. A block marked
+// "not yet" for that framework is refused with the block name and the frameworks that do support it.
+type targetSupportedRule struct{}
+
+// NewTargetSupportedRule returns rule L0-11.
+func NewTargetSupportedRule() types.Rule {
+	return targetSupportedRule{}
+}
+
+// ID returns "L0-11".
+func (rule targetSupportedRule) ID() string { return TargetSupportedRuleID }
+
+// Title returns "target-supports-blocks".
+func (rule targetSupportedRule) Title() string { return targetSupportedRuleTitle }
+
+// Check reports every block the chosen framework cannot build yet.
+func (rule targetSupportedRule) Check(input types.LintInput) []designmodels.LintFinding {
+	if input.Spec == nil {
+		return nil
+	}
+	hasBlocks := false
+	for _, node := range input.Spec.Nodes {
+		if node.Block != "" {
+			hasBlocks = true
+			break
+		}
+	}
+	if !hasBlocks {
+		return nil
+	}
+	framework, err := intake.FrameworkOf(input.Intent)
+	if err != nil {
+		return []designmodels.LintFinding{newLintFinding(TargetSupportedRuleID, designmodels.LintSeverityError, "", "intent.framework",
+			printableText("the design cannot be checked: "+err.Error()))}
+	}
+	catalogue, err := definitions.DefaultBlockCatalogue()
+	if err != nil {
+		return []designmodels.LintFinding{newLintFinding(TargetSupportedRuleID, designmodels.LintSeverityError, "", "blocks",
+			printableText("the block catalogue is broken: "+err.Error()))}
+	}
+	findings := []designmodels.LintFinding{}
+	for index, node := range input.Spec.Nodes {
+		if node.Block == "" {
+			continue
+		}
+		if _, found := catalogue.Definition(node.Block); !found {
+			findings = append(findings, newLintFinding(TargetSupportedRuleID, designmodels.LintSeverityError, node.ID,
+				nodePath(index)+".block", printableText(fmt.Sprintf("unknown block %q; known blocks: %s", node.Block, strings.Join(catalogue.Names(), ", ")))))
+			continue
+		}
+		if err := catalogue.SupportProblem(framework, node.Block); err != nil {
+			findings = append(findings, newLintFinding(TargetSupportedRuleID, designmodels.LintSeverityError, node.ID,
+				nodePath(index)+".block", printableText(err.Error())))
+		}
+	}
+	return findings
+}

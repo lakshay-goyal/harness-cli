@@ -730,6 +730,7 @@ func NewLintRules(costService types.CostService, secretScanner types.SecretScann
 		lintrules.NewTraceabilityRule(),                // L0-07 (S23)
 		lintrules.NewCostBudgetRule(costService),       // L0-08 (S22)
 		lintrules.NewDataEgressRule(),                  // L0-09 (S23)
+		lintrules.NewTargetSupportedRule(),             // L0-11 (feature 012, slice 16)
 		lintrules.NewCanBeBuiltRule(buildChecker),      // L0-17 (feature 012)
 	}
 }

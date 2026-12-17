@@ -206,7 +206,11 @@ def run_store_node(definition, context, inputs):
 
 
 def run_node(definition, context, inputs, body, schemas):
-    """Runs one node by its kind. body is the node's body function, or None for kinds without one."""
+    """Runs one node by its kind. A block node runs its generated body function."""
+    if definition.get("block"):
+        if body is None:
+            raise WorkflowError("not_built", definition["id"], f"node {definition['id']} has no block body")
+        return body(inputs, context)
     kind = definition["kind"]
     if kind == "trigger":
         return run_trigger_node(definition, context, inputs)

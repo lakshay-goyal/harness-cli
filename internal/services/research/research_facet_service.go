@@ -21,6 +21,7 @@ import (
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
@@ -446,7 +447,11 @@ func (service *researchFacetService) planFacetRuns(progress *researchmodels.Face
 			return nil, researcherrors.NewErrResearchInternal("run_id", err)
 		}
 		markFacetRunning(record, runID, now)
-		prompt := buildFacetPrompt(record.Facet, intentDataBlock, today)
+		framework, frameworkErr := intake.FrameworkOf(intent)
+		if frameworkErr != nil {
+			return nil, frameworkErr
+		}
+		prompt := buildFacetPrompt(record.Facet, intentDataBlock, today, framework)
 		request := service.buildFacetRequest(runID, prompt, researcher)
 		runs = append(runs, &FacetRun{service: service, Facet: record.Facet, recordIndex: index, request: request, retrievedDate: today, finished: finished})
 	}
@@ -500,8 +505,9 @@ func buildIntentDataBlock(intent *intakemodels.IntentContract) (string, error) {
 }
 
 // buildFacetPrompt writes the task prompt of one facet (spec S30 §4.6), one instruction per line.
-func buildFacetPrompt(facet string, intentDataBlock string, today string) string {
+func buildFacetPrompt(facet string, intentDataBlock string, today string, framework string) string {
 	lines := []string{
+		shared.ProductLine(framework),
 		"Research facet: " + facet + ". Objective: " + facetObjective(facet),
 		facetPromptBoundaryLine,
 		facetPromptDataWarningLine,
