@@ -1,22 +1,18 @@
 package shared
 
 import (
-	"log/slog"
-	"time"
-
-	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/types"
 )
 
 type runCostService struct {
-	modelPrices types.ModelPriceLookup
+	costService types.CostService
 }
 
 // NewRunCostService builds the one place that turns the tokens of an agent run into US dollars.
-func NewRunCostService(modelPrices types.ModelPriceLookup) types.RunCostService {
-	return &runCostService{modelPrices: modelPrices}
+func NewRunCostService(costService types.CostService) types.RunCostService {
+	return &runCostService{costService: costService}
 }
 
 // PriceRun works out the cost of one run and of its whole session. The cost OpenRouter named in its answers is used as
@@ -24,6 +20,7 @@ func NewRunCostService(modelPrices types.ModelPriceLookup) types.RunCostService 
 // it has Claude prices only, and it adds up over a resumed session.
 func (service *runCostService) PriceRun(usage types.Usage, savedRecord *types.SessionRecord) types.Usage {
 	// 1. Find the tokens per model of this run alone, and the cost of the session before this run.
+	usage = withHelperTokensOfAnEarlyEnd(usage)
 	runModels := runModelsOf(usage, savedRecord)
 	earlierCostUSD, earlierCostSource := service.earlierSessionCost(usage, runModels, savedRecord)
 
@@ -33,13 +30,17 @@ func (service *runCostService) PriceRun(usage types.Usage, savedRecord *types.Se
 	}
 
 	// 3. Price the run. One model without a price, or a run without any token, makes the whole cost unknown.
-	runCostUSD, costSource := service.priceRunModels(runModels, service.usableReportedCost(usage.ReportedCost))
+	mainLoopCost := service.usableReportedCost(usage.ReportedCost)
+	helperCosts := service.usableHelperCosts(usage.HelperCosts, runModels, mainLoopCost)
+	runCostUSD, costSource := service.priceRunModels(runModels, mainLoopCost, helperCosts)
 	if costSource == types.CostSourceUnknown {
 		return usageWithUnknownCost(usage, runModels)
 	}
 
-	// 4. A run that ended early reported no totals. A call that was still running is missing, so it is an estimate.
-	if len(usage.SessionModels) == 0 && costSource == types.CostSourceOpenRouterCost {
+	// 4. The sum is an estimate when a cost is missing in it: of a call that was still running when the run ended early
+	// (such a run reports no totals), or of a helper call that was seen (D98).
+	costIsMissing := len(usage.SessionModels) == 0 || len(helperCosts) < len(usage.HelperCalls) || usage.HasUnreadableHelperCalls
+	if costIsMissing && costSource == types.CostSourceOpenRouterCost {
 		costSource = types.CostSourceOpenRouterListPrice
 	}
 
@@ -96,7 +97,7 @@ func (service *runCostService) earlierSessionCost(usage types.Usage, runModels [
 	if savedRecord != nil && savedRecord.SessionCostUSD > 0 {
 		return savedRecord.SessionCostUSD, types.CostSourceOpenRouterListPrice // an older record: take it as an estimate
 	}
-	return service.priceRunModels(earlierModels, nil)
+	return service.priceRunModels(earlierModels, nil, nil)
 }
 
 // recordMissesEarlierRuns reports whether the record is one of an older Forge after several runs. It holds the usage of
@@ -114,7 +115,7 @@ func (service *runCostService) usableReportedCost(reportedCost *types.ReportedCo
 	if reportedCost == nil || reportedCost.CostUSD > 0 {
 		return reportedCost
 	}
-	price, found := service.modelPrices.FindModelPrice(reportedCost.Model)
+	price, found := service.costService.FindModelPrice(reportedCost.Model)
 	if !found || HighestPriceOf(price) > 0 {
 		return nil
 	}
@@ -213,36 +214,55 @@ func hasSmallerTotal(sessionModel types.SessionModelUsage, savedModel types.Sess
 		sessionModel.CacheWriteTokens < savedModel.CacheWriteTokens
 }
 
-// priceRunModels adds up the reported cost and the list price of every token it does not cover, and says where the cost
-// comes from. The source is "unknown" when such tokens have no list price, when there are no tokens at all, or when the
-// reported cost does not fit the models.
-func (service *runCostService) priceRunModels(models []types.SessionModelUsage, reportedCost *types.ReportedCost) (float64, string) {
+// priceRunModels adds up the real costs and the price of every token they do not cover, and says where the cost comes
+// from. The source is "unknown" when such tokens have no price, when there are no tokens at all, or when the reported
+// cost does not fit the models.
+func (service *runCostService) priceRunModels(models []types.SessionModelUsage, mainLoopCost *types.ReportedCost, helperCosts []types.ReportedCost) (float64, string) {
+	if mainLoopUsedTwoModels(models, mainLoopCost) {
+		return 0, types.CostSourceUnknown
+	}
+	// 1. Add the real costs.
+	realCosts := helperCosts
+	if mainLoopCost != nil {
+		realCosts = append([]types.ReportedCost{*mainLoopCost}, helperCosts...)
+	}
 	totalUSD := 0.0
 	costSource := types.CostSourceUnknown
-	if mainLoopUsedTwoModels(models, reportedCost) {
-		return totalUSD, costSource
-	}
-	if reportedCost != nil {
-		totalUSD = reportedCost.CostUSD
+	for _, realCost := range realCosts {
+		totalUSD += realCost.CostUSD
 		costSource = types.CostSourceOpenRouterCost
 	}
+	// 2. Add an estimate for the tokens of each model that no real cost covers.
 	for _, model := range models {
-		model = withoutReportedTokens(model, reportedCost)
+		for _, realCost := range realCosts {
+			model = withoutReportedTokens(model, &realCost)
+		}
 		if sessionModelTokens(model) == 0 {
 			continue
 		}
-		price, found := service.modelPrices.FindModelPrice(model.Model)
-		if !found {
+		estimateUSD, estimateSource := service.estimateCost(model, mainLoopCost)
+		if estimateSource == types.CostSourceUnknown {
 			return 0, types.CostSourceUnknown
 		}
-		totalUSD += listPriceOf(price, model) * realToListRatio(price, model.Model, reportedCost)
-		totalUSD += float64(model.WebSearchRequests) * webSearchFeeOf(price)
+		totalUSD += estimateUSD
 		// One model from the embedded list is enough to call the sum a Claude list price.
 		if costSource != types.CostSourceClaudeListPrice {
-			costSource = price.Source
+			costSource = estimateSource
 		}
 	}
 	return totalUSD, costSource
+}
+
+// estimateCost prices tokens without a real cost: the list price, corrected by what the main loop really paid, plus the
+// fee of each web search. It returns the list the price comes from, or "unknown" without a price.
+func (service *runCostService) estimateCost(model types.SessionModelUsage, mainLoopCost *types.ReportedCost) (float64, string) {
+	listUSD, err := service.costService.PriceUsage(usageOfModel(model))
+	price, found := service.costService.FindModelPrice(model.Model)
+	if err != nil || !found {
+		return 0, types.CostSourceUnknown
+	}
+	searchUSD := float64(model.WebSearchRequests) * webSearchFeeOf(price)
+	return listUSD*service.realToListRatio(model.Model, mainLoopCost) + searchUSD, price.Source
 }
 
 // mainLoopUsedTwoModels reports whether the reported cost covers more tokens of its model than that model used. The host
@@ -269,12 +289,12 @@ func withoutReportedTokens(model types.SessionModelUsage, reportedCost *types.Re
 
 // realToListRatio returns how much more or less than its list price the model really cost in this run. Every provider
 // of a model has its own price, so the calls without a cost are priced like the ones with a cost. It is 1 when unknown.
-func realToListRatio(price types.ModelListPrice, model string, reportedCost *types.ReportedCost) float64 {
+func (service *runCostService) realToListRatio(model string, reportedCost *types.ReportedCost) float64 {
 	if reportedCost == nil || !isSameModel(model, reportedCost.Model) {
 		return 1
 	}
-	reportedListUSD := listPriceOf(price, reportedModelOf(*reportedCost))
-	if reportedListUSD <= 0 || reportedCost.CostUSD <= 0 {
+	reportedListUSD, err := service.costService.PriceUsage(usageOfModel(reportedModelOf(*reportedCost)))
+	if err != nil || reportedListUSD <= 0 || reportedCost.CostUSD <= 0 {
 		return 1
 	}
 	return reportedCost.CostUSD / reportedListUSD
@@ -283,11 +303,12 @@ func realToListRatio(price types.ModelListPrice, model string, reportedCost *typ
 // reportedModelOf writes the tokens of a reported cost as one model's tokens.
 func reportedModelOf(reportedCost types.ReportedCost) types.SessionModelUsage {
 	return types.SessionModelUsage{
-		Model:            reportedCost.Model,
-		InputTokens:      reportedCost.InputTokens,
-		OutputTokens:     reportedCost.OutputTokens,
-		CacheReadTokens:  reportedCost.CacheReadTokens,
-		CacheWriteTokens: reportedCost.CacheWriteTokens,
+		Model:             reportedCost.Model,
+		InputTokens:       reportedCost.InputTokens,
+		OutputTokens:      reportedCost.OutputTokens,
+		CacheReadTokens:   reportedCost.CacheReadTokens,
+		CacheWriteTokens:  reportedCost.CacheWriteTokens,
+		WebSearchRequests: reportedCost.WebSearchRequests,
 	}
 }
 
@@ -342,45 +363,14 @@ func sessionModelOfUsage(usage types.Usage) types.SessionModelUsage {
 	}
 }
 
-type runUsagePricer struct {
-	runCostService    types.RunCostService
-	sessionRepository types.SessionRepository
-	logger            *slog.Logger
-	currentTime       func() time.Time
-}
-
-// NewRunUsagePricer builds the pricer the sidecar core calls: it loads the resumed session's record and prices the run.
-func NewRunUsagePricer(runCostService types.RunCostService, sessionRepository types.SessionRepository, logger *slog.Logger, currentTime func() time.Time) types.RunUsagePricer {
-	return &runUsagePricer{runCostService: runCostService, sessionRepository: sessionRepository, logger: logger, currentTime: currentTime}
-}
-
-// PriceReportedUsage prices one run. A resumed session whose record is missing or cannot be read has an unknown cost,
-// because nobody can say which tokens were counted before.
-func (pricer *runUsagePricer) PriceReportedUsage(usage types.Usage, resumedSessionID string) types.Usage {
-	if resumedSessionID == "" {
-		return pricer.runCostService.PriceRun(usage, nil)
-	}
-	savedRecord, err := pricer.sessionRepository.FindSession(resumedSessionID)
-	if err != nil {
-		pricer.logger.Warn("the resumed session record cannot be read; the run cost is unknown", "session_id", resumedSessionID, "error", err)
-		// The session totals may hold earlier runs, so only the main calls of this run are counted.
-		return usageWithUnknownCost(usage, []types.SessionModelUsage{sessionModelOfUsage(usage)})
-	}
-	return pricer.runCostService.PriceRun(usage, savedRecord)
-}
-
-// RecordForkedSession saves an empty record for a forked session, because the Agent SDK counts its tokens from zero.
-// Without a record its first run would have an unknown cost. A failure is only logged: it must not stop the work.
-func (pricer *runUsagePricer) RecordForkedSession(sourceSessionID string, forkedSessionID string) {
-	now := pricer.currentTime()
-	record := &types.SessionRecord{
-		SchemaVersion:        coreadapters.CurrentSessionRecordSchemaVersion,
-		SessionID:            forkedSessionID,
-		ResumedFromSessionID: sourceSessionID,
-		CreatedAt:            now,
-		UpdatedAt:            now,
-	}
-	if err := pricer.sessionRepository.SaveSession(record); err != nil {
-		pricer.logger.Warn("saving the record of a forked session failed; its first run has an unknown cost", "session_id", forkedSessionID, "error", err)
+// usageOfModel writes one model's tokens as a usage, the form PriceUsage takes.
+func usageOfModel(model types.SessionModelUsage) types.Usage {
+	return types.Usage{
+		Model:            model.Model,
+		InputTokens:      model.InputTokens,
+		OutputTokens:     model.OutputTokens,
+		ThinkingTokens:   model.ThinkingTokens,
+		CacheReadTokens:  model.CacheReadTokens,
+		CacheWriteTokens: model.CacheWriteTokens,
 	}
 }

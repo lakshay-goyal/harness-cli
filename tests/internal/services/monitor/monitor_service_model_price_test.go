@@ -63,7 +63,7 @@ func monitorModelPriceCheck(t *testing.T, testCase monitorModelPriceCase) monito
 	settings := monitorTestSettings()
 	settings.HighestPricePerMillionUSD = monitorDearestListPrice
 	settings.LoginModel = testCase.loginModel
-	service, err := monitor.NewMonitorService(harness.dependencies(), settings, monitor.DefaultMonitorThresholds())
+	service, err := monitor.NewMonitorService(harness.dependencies(t), settings, monitor.DefaultMonitorThresholds())
 	if err != nil {
 		t.Fatalf("expected the monitor service to build, got %v", err)
 	}

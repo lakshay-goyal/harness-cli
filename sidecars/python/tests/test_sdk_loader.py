@@ -5,13 +5,13 @@ import pathlib
 import re
 import sys
 import types
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import pytest
 
 from fakes.host_builder import build_test_services, memory_logger, run_params
 from forge_sidecar.options_mapper import to_query_options
-from forge_sidecar.sdk_loader import AgentSdkLoad, ClaudeAgentSession, GateCallbacks, load_agent_sdk
+from forge_sidecar.sdk_loader import AgentSdkLoad, ClaudeAgentSession, GateCallbacks, build_claude_agent_options, load_agent_sdk
 from forge_sidecar.tool_gate import GateDecision, ToolGate
 
 PACKAGE_FOLDER = pathlib.Path(__file__).resolve().parent.parent / "forge_sidecar"
@@ -56,6 +56,24 @@ def test_sdk_bridge_builds_claude_agent_options():
     assert hook_matcher.on_failure == "block"
     assert hook_matcher.timeout == 10
     assert len(hook_matcher.hooks) == 1
+
+
+def options_settings(environment: dict | None) -> dict:
+    """The settings the bridge gives to ClaudeAgentOptions, read with a stub of the SDK."""
+    sdk_module = types.SimpleNamespace(HookMatcher=dict, ClaudeAgentOptions=dict)
+    logger, _ = memory_logger()
+    services, _, _ = build_test_services()
+    gate = ToolGate(services, "run-1", "build", "builder", ignore_event)
+    options = replace(to_query_options(run_params(), gate, logger), environment=environment)
+    return build_claude_agent_options(options, sdk_module, GateCallbacks(options, sdk_module))
+
+
+# S08-076: the telemetry variables reach the SDK's child process, and only when a receiver is running.
+def test_sdk_bridge_gives_the_telemetry_environment_to_the_child_process():
+    telemetry_environment = {"CLAUDE_CODE_ENABLE_TELEMETRY": "1"}
+
+    assert options_settings(telemetry_environment)["env"] == telemetry_environment
+    assert "env" not in options_settings(None)
 
 
 # T41

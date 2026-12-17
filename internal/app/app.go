@@ -711,8 +711,11 @@ func newCoreAdapter(application *App, builtRepositories RepositorySet) (types.Cl
 	if err != nil {
 		return nil, err
 	}
-	runUsagePricer := shared.NewRunUsagePricer(shared.NewRunCostService(application.ModelPriceCatalog),
-		builtRepositories.sessionRepository, application.Logger, application.CurrentTime)
+	// The cost records are read at the address of the chat calls, so the key goes to no other place.
+	generationCostReader := openrouteradapters.NewGenerationCostReader(config.LoadAgentConfig().APIBaseURL,
+		application.LoginService.SavedOpenRouterAPIKey, openrouteradapters.GenerationCostRetryInterval, openrouteradapters.GenerationCostRequestLimit)
+	runUsagePricer := shared.NewRunUsagePricer(shared.NewRunCostService(application.CostService),
+		builtRepositories.sessionRepository, generationCostReader, application.EventLogService, application.Logger, application.CurrentTime)
 	return adapters.NewPricedCoreAdapterFromConfig(coreConfig, sidecarConfig, application.ToolGateService,
 		application.LoginService.SavedOpenRouterAPIKey, runUsagePricer, application.Logger)
 }
@@ -1118,7 +1121,7 @@ func addDeployServices(application *App, builtRepositories RepositorySet, forgeF
 	application.ApprovalService = deploy.NewApprovalService(builtRepositories.approvalRepository,
 		application.SecretScanner, application.Logger, application.CurrentTime)
 	application.RunQueryService = deploy.NewRunQueryService(builtRepositories.runRepository,
-		application.SecretScanner, application.ModelPriceCatalog, application.Logger)
+		application.SecretScanner, application.CostService, application.Logger)
 	deployConfig, err := config.LoadDeployConfig()
 	if err != nil {
 		unavailableService := UnavailableDeployService{Reason: err} // fail on first use, not at start-up
@@ -1289,7 +1292,7 @@ func newAgentEvalRunner(application *App, builtRepositories RepositorySet, proje
 		FixturesDirectory:   filepath.Join(projectDirectory, "tests", "fixtures"),
 		SDKModulesDirectory: filepath.Join(sidecarConfig.Home, "typescript", "node_modules"),
 		LoginService:        application.LoginService,
-		RunCostService:      shared.NewRunCostService(application.ModelPriceCatalog),
+		RunCostService:      shared.NewRunCostService(application.CostService),
 	})
 	if err != nil {
 		return nil, sharederrors.NewErrBuildingApplication(agentEvalRunnerPart, err)
@@ -1307,7 +1310,7 @@ func addMonitorService(application *App, builtRepositories RepositorySet) error 
 		AlertRepository:             builtRepositories.alertRepository,
 		RegressionFixtureRepository: builtRepositories.regressionFixtureRepository,
 		JudgeAdapter:                application.JudgeAdapter, SecretScanner: application.SecretScanner,
-		SpecRepository: builtRepositories.specRepository, ModelPrices: application.ModelPriceCatalog,
+		SpecRepository: builtRepositories.specRepository, CostService: application.CostService,
 		Clock: application.CurrentTime, Logger: application.Logger,
 	}, types.MonitorSettings{RunTimeout: monitorRunTimeout(), JudgeModel: "", LoginModel: application.LoginService.SavedAgentModel(),
 		HighestPricePerMillionUSD: application.ModelPriceCatalog.HighestPricePerMillionUSD()}, monitor.DefaultMonitorThresholds())

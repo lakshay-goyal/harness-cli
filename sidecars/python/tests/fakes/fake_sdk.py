@@ -5,11 +5,14 @@ A session runs a script. Each step is one of:
 - ToolCallStep: the SDK is about to call a tool, so it asks the gate hook and/or can_use_tool;
 - RaiseStep: the SDK raises an exception;
 - WaitForCancelStep: the SDK waits until the run task is cancelled;
+- TelemetryStep: the SDK's child process sends telemetry;
 - IgnoreCancelStep: the SDK ignores cancellation for a while, then ends without a result.
 """
 
 import asyncio
 from dataclasses import dataclass
+
+from fakes.fake_telemetry import post_telemetry
 
 
 class CLINotFoundError(Exception):
@@ -40,6 +43,13 @@ class RaiseStep:
 @dataclass
 class WaitForCancelStep:
     """The SDK waits until the run task is cancelled."""
+
+
+@dataclass
+class TelemetryStep:
+    """The SDK's child process sends body as telemetry."""
+
+    body: str
 
 
 @dataclass
@@ -95,6 +105,9 @@ class FakeAgentSession:
                 continue
             if isinstance(step, WaitForCancelStep):
                 await self.wait_for_cancel()
+                continue
+            if isinstance(step, TelemetryStep):
+                await asyncio.to_thread(post_telemetry, self.options.environment, step.body)
                 continue
             if isinstance(step, IgnoreCancelStep):
                 await ignore_cancel_for(step.seconds)
