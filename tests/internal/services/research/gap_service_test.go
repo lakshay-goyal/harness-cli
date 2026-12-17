@@ -157,7 +157,7 @@ func TestAnalyzeGapsSendsOnlyVerifiedClaimsAsDataWithNoTools(t *testing.T) {
 	if request.ProfileName != sharedmodels.ProfileResearcher || request.SystemPrompt != gapTestSystemPrompt {
 		t.Errorf("unexpected profile %q or system prompt %q", request.ProfileName, request.SystemPrompt)
 	}
-	if request.Model != gapTestProfileModel || request.MaxTurns != gapTestProfileMaxTurns || request.TokenBudget != gapTestProfileBudget {
+	if request.Model != gapTestProfileModel || request.MaxTurns != 7 || request.TokenBudget != gapTestProfileBudget {
 		t.Errorf("expected model, turns and budget from the profile, got %+v", request)
 	}
 	if request.AllowedTools == nil || len(request.AllowedTools) != 0 || request.WriteAllowlist == nil || len(request.WriteAllowlist) != 0 {

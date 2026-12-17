@@ -76,10 +76,10 @@ func TestBuildClaimRecheckRequestUsesResearcherProfileAndMarksDataUntrusted(t *t
 	if request.ProfileName != sharedmodels.ProfileResearcher || request.SystemPrompt != claimRecheckTestSystemPrompt || request.Model != claimRecheckTestModel {
 		t.Errorf("profile fields wrong: %q %q %q", request.ProfileName, request.SystemPrompt, request.Model)
 	}
-	if request.MaxTurns != claimRecheckTestMaxTurns || request.TokenBudget != claimRecheckTestProfileBudget {
-		t.Errorf("expected max turns %d and the profile's budget %d, got %d and %d", claimRecheckTestMaxTurns, claimRecheckTestProfileBudget, request.MaxTurns, request.TokenBudget)
+	if request.MaxTurns != 7 || request.TokenBudget != claimRecheckTestProfileBudget {
+		t.Errorf("expected max turns 7 (5 rounds + 2) and the profile's budget %d, got %d and %d", claimRecheckTestProfileBudget, request.MaxTurns, request.TokenBudget)
 	}
-	wantTools := []string{"Read", "Grep", "WebSearch", "WebFetch"}
+	wantTools := []string{"WebSearch", "WebFetch"}
 	if !reflect.DeepEqual(request.AllowedTools, wantTools) {
 		t.Errorf("expected tools %v without Write, Edit, NotebookEdit, got %v", wantTools, request.AllowedTools)
 	}

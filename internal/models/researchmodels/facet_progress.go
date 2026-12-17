@@ -71,6 +71,8 @@ type FacetRecord struct {
 	sharedmodels.CostQuality            // of CostUSD
 	FailureCode              string     `json:"failure_code,omitempty"`
 	FailureReason            string     `json:"failure_reason,omitempty"`
+	WebCallsUsed             int        `json:"web_calls_used,omitempty"`
+	ToolCallsUsed            int        `json:"tool_calls_used,omitempty"`
 }
 
 // FacetOutput is research/facet_outputs/<facet>.json: the accepted claims of one facet run, before ids are given.

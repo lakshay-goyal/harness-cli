@@ -1,0 +1,263 @@
+package shared
+
+import (
+	"fmt"
+	"strings"
+	"unicode"
+
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
+)
+
+// The tasks of the S10 step 2 table. Request builders name the task their run does.
+const (
+	TaskQuestions                   = "questions"
+	TaskDesign                      = "design"
+	TaskBlockSettings               = "block_settings"
+	TaskResearchWithOfficialLink    = "research_with_official_link"
+	TaskResearchWithoutOfficialLink = "research_without_official_link"
+	TaskBuilderNewStep              = "builder_new_step"
+	TaskBuilderRepair               = "builder_repair"
+	TaskReviewerFactCheck           = "reviewer_fact_check"
+	TaskGapAnalysis                 = "gap_analysis"
+	TaskHelper                      = "helper"
+	CodeDefaultMaxTurns             = 6 // the largest task default, for the builder repair profile
+	CodeDefaultMaxToolCalls         = 4 // the builder repair default
+	CodeDefaultResearchWebCalls     = 3
+	CodeDefaultResearchRounds       = 5
+	CodeDefaultInterviewerRounds    = 2
+	CodeDefaultArchitectRounds      = 3
+	CodeDefaultReviewerRounds       = 2
+	CodeDefaultBuilderNewRounds     = 3
+	CodeDefaultBuilderRepairRounds  = 6
+	CodeDefaultBuilderRepairCalls   = 4
+	CodeDefaultBuilderNewCalls      = 0
+	deepResearchWord                = "deep"
+	researchWord                    = "research"
+)
+
+// ProfileLimits are the three limits one embedded profile holds.
+type ProfileLimits struct {
+	MaxTurns     int
+	MaxToolCalls int
+	MaxWebCalls  int
+}
+
+// TaskLimits are the effective limits of one run: rounds, total tool calls and web calls.
+type TaskLimits struct {
+	MaxRounds    int
+	MaxToolCalls int
+	MaxWebCalls  int
+}
+
+// DefaultProfileLimits returns the code defaults of one of the seven profiles. They equal the embedded profiles.
+func DefaultProfileLimits(profileName string) ProfileLimits {
+	switch profileName {
+	case sharedmodels.ProfileInterviewer:
+		return ProfileLimits{MaxTurns: CodeDefaultInterviewerRounds, MaxToolCalls: 0, MaxWebCalls: 0}
+	case sharedmodels.ProfileResearcher:
+		return ProfileLimits{MaxTurns: CodeDefaultResearchRounds, MaxToolCalls: CodeDefaultResearchWebCalls, MaxWebCalls: CodeDefaultResearchWebCalls}
+	case sharedmodels.ProfileArchitect:
+		return ProfileLimits{MaxTurns: CodeDefaultArchitectRounds, MaxToolCalls: 0, MaxWebCalls: 0}
+	case sharedmodels.ProfileSpecReviewer:
+		return ProfileLimits{MaxTurns: CodeDefaultReviewerRounds, MaxToolCalls: 0, MaxWebCalls: 0}
+	case sharedmodels.ProfileBuilder:
+		return ProfileLimits{MaxTurns: CodeDefaultBuilderRepairRounds, MaxToolCalls: CodeDefaultBuilderRepairCalls, MaxWebCalls: 0}
+	case sharedmodels.ProfileVerifier:
+		return ProfileLimits{MaxTurns: 30, MaxToolCalls: 0, MaxWebCalls: 0}
+	case sharedmodels.ProfileJudge:
+		return ProfileLimits{MaxTurns: 20, MaxToolCalls: 0, MaxWebCalls: 0}
+	}
+	return ProfileLimits{}
+}
+
+// DefaultTaskLimits returns the S10 step 6 limits of one task before a profile lowers them.
+func DefaultTaskLimits(task string) TaskLimits {
+	switch task {
+	case TaskQuestions:
+		return TaskLimits{MaxRounds: CodeDefaultInterviewerRounds, MaxToolCalls: 0, MaxWebCalls: 0}
+	case TaskDesign, TaskBlockSettings:
+		return TaskLimits{MaxRounds: CodeDefaultArchitectRounds, MaxToolCalls: 0, MaxWebCalls: 0}
+	case TaskResearchWithOfficialLink, TaskResearchWithoutOfficialLink:
+		return TaskLimits{MaxRounds: CodeDefaultResearchRounds, MaxToolCalls: CodeDefaultResearchWebCalls, MaxWebCalls: CodeDefaultResearchWebCalls}
+	case TaskBuilderNewStep:
+		return TaskLimits{MaxRounds: CodeDefaultBuilderNewRounds, MaxToolCalls: CodeDefaultBuilderNewCalls, MaxWebCalls: 0}
+	case TaskBuilderRepair:
+		return TaskLimits{MaxRounds: CodeDefaultBuilderRepairRounds, MaxToolCalls: CodeDefaultBuilderRepairCalls, MaxWebCalls: 0}
+	case TaskReviewerFactCheck:
+		return TaskLimits{MaxRounds: CodeDefaultReviewerRounds, MaxToolCalls: 0, MaxWebCalls: 0}
+	case TaskGapAnalysis:
+		return TaskLimits{MaxRounds: CodeDefaultResearchRounds, MaxToolCalls: 0, MaxWebCalls: 0}
+	}
+	return TaskLimits{MaxRounds: CodeDefaultArchitectRounds, MaxToolCalls: 0, MaxWebCalls: 0}
+}
+
+// EffectiveTaskLimits is the task's default lowered by the profile, and raised only by explicit deep research.
+func EffectiveTaskLimits(task string, profile sharedmodels.AgentProfile, deepResearch bool) TaskLimits {
+	limits := DefaultTaskLimits(task)
+	if profile.MaxTurns > 0 && profile.MaxTurns < limits.MaxRounds {
+		limits.MaxRounds = profile.MaxTurns
+	}
+	if profile.MaxToolCalls > 0 && profile.MaxToolCalls < limits.MaxToolCalls {
+		limits.MaxToolCalls = profile.MaxToolCalls
+	}
+	if profile.MaxWebCalls > 0 && isResearchTask(task) && profile.MaxWebCalls < limits.MaxWebCalls {
+		limits.MaxWebCalls = profile.MaxWebCalls
+	}
+	if deepResearch && isResearchTask(task) {
+		limits.MaxWebCalls = toolBudgetDeepPerQuestion
+		limits.MaxToolCalls = toolBudgetDeepPerQuestion
+	}
+	return limits
+}
+
+// isResearchTask reports whether the task searches and reads web pages.
+func isResearchTask(task string) bool {
+	return task == TaskResearchWithOfficialLink || task == TaskResearchWithoutOfficialLink
+}
+
+// ToolsForTask returns the S10 step 2 tool list of one task, filtered by what the profile allows.
+func ToolsForTask(task string, profileTools []string) []string {
+	needed := neededToolsForTask(task)
+	tools := []string{}
+	for _, toolName := range needed {
+		if listContainsText(profileTools, toolName) {
+			tools = append(tools, toolName)
+		}
+	}
+	return tools
+}
+
+// ToolsForTaskForFramework is ToolsForTask for a named framework. S10's table is the same for all six frameworks.
+func ToolsForTaskForFramework(framework string, task string, profileTools []string) []string {
+	return ToolsForTask(task, profileTools)
+}
+
+// neededToolsForTask lists the SDK tools the table names for a task, in table order.
+func neededToolsForTask(task string) []string {
+	switch task {
+	case TaskResearchWithOfficialLink:
+		return []string{ToolBudgetWebFetchTool}
+	case TaskResearchWithoutOfficialLink:
+		return []string{ToolBudgetWebSearchTool, ToolBudgetWebFetchTool}
+	case TaskBuilderRepair:
+		return []string{"Read"}
+	}
+	return []string{}
+}
+
+// listContainsText reports whether values holds wanted.
+func listContainsText(values []string, wanted string) bool {
+	for _, value := range values {
+		if value == wanted {
+			return true
+		}
+	}
+	return false
+}
+
+// TaskBudgetOptions builds the budget of one task.
+type TaskBudgetOptions struct {
+	Task         string
+	Role         string
+	Question     string
+	Profile      sharedmodels.AgentProfile
+	DeepResearch bool
+	SharedWeb    *WebCallLimiter
+	InitialState ToolBudgetState
+}
+
+// NewTaskToolBudget makes one task's counter with the step 6 limits and step 3 per-tool defaults.
+func NewTaskToolBudget(options TaskBudgetOptions) *ToolBudget {
+	limits := EffectiveTaskLimits(options.Task, options.Profile, options.DeepResearch)
+	if isResearchTask(options.Task) && options.SharedWeb != nil && options.SharedWeb.PerQuestion() > 0 && options.SharedWeb.PerQuestion() < limits.MaxWebCalls {
+		limits.MaxWebCalls = options.SharedWeb.PerQuestion()
+	}
+	maxCallsByTool := map[string]int{}
+	if isResearchTask(options.Task) {
+		maxCallsByTool[ToolBudgetProductSearchTool] = toolBudgetDefaultSearchCalls
+		readLimit := toolBudgetDefaultReadCalls
+		if options.DeepResearch {
+			readLimit = toolBudgetDeepPerQuestion
+		}
+		maxCallsByTool[ToolBudgetProductReadTool] = readLimit
+	}
+	if options.Task == TaskBuilderRepair && limits.MaxToolCalls > 0 {
+		maxCallsByTool["Read"] = limits.MaxToolCalls
+	}
+	return NewToolBudget(ToolBudgetOptions{
+		Role: options.Role, Question: options.Question, MaxCallsByTool: maxCallsByTool,
+		MaxWebCalls: limits.MaxWebCalls, MaxRounds: limits.MaxRounds, MaxToolCalls: limits.MaxToolCalls,
+		SharedWeb: options.SharedWeb, InitialState: options.InitialState,
+	})
+}
+
+// TaskPolicyOptions applies the task tool list, the rounds + 2 max_turns and the tool budget to a request.
+type TaskPolicyOptions struct {
+	Task         string
+	Role         string
+	Question     string
+	Profile      sharedmodels.AgentProfile
+	DeepResearch bool
+	SharedWeb    *WebCallLimiter
+	InitialState ToolBudgetState
+}
+
+// ApplyTaskPolicy sets a request's tools and max_turns = rounds + 2, and attaches a fresh ToolBudget.
+func ApplyTaskPolicy(request *types.AgentRunRequest, options TaskPolicyOptions) *ToolBudget {
+	limits := EffectiveTaskLimits(options.Task, options.Profile, options.DeepResearch)
+	request.AllowedTools = ToolsForTask(options.Task, options.Profile.AllowedTools)
+	request.MaxTurns = limits.MaxRounds + 2
+	budget := NewTaskToolBudget(TaskBudgetOptions{
+		Task: options.Task, Role: options.Role, Question: options.Question, Profile: options.Profile,
+		DeepResearch: options.DeepResearch, SharedWeb: options.SharedWeb, InitialState: options.InitialState,
+	})
+	request.ToolBudget = budget
+	return budget
+}
+
+// DeepResearchRequested reports whether text has the explicit two-word request "deep research".
+func DeepResearchRequested(text string) bool {
+	fields := strings.Fields(strings.ToLower(text))
+	for index := range fields {
+		fields[index] = strings.TrimFunc(fields[index], func(character rune) bool {
+			return !unicode.IsLetter(character) && !unicode.IsDigit(character)
+		})
+	}
+	for index := 0; index+1 < len(fields); index++ {
+		if fields[index] == deepResearchWord && fields[index+1] == researchWord {
+			return true
+		}
+	}
+	return false
+}
+
+// ValidateProfileLimits refuses a profile limit that goes above the embedded default or below zero.
+func ValidateProfileLimits(profile sharedmodels.AgentProfile) []string {
+	problems := []string{}
+	defaults := DefaultProfileLimits(profile.Name)
+	if profile.MaxTurns <= 0 {
+		problems = append(problems, fmt.Sprintf("max_turns must be > 0 (got %d)", profile.MaxTurns))
+	} else if profile.MaxTurns > defaults.MaxTurns {
+		problems = append(problems, limitAboveText("max_turns", profile.MaxTurns, defaults.MaxTurns))
+	}
+	problems = append(problems, checkOptionalLimit("max_tool_calls", profile.MaxToolCalls, defaults.MaxToolCalls)...)
+	problems = append(problems, checkOptionalLimit("max_web_calls", profile.MaxWebCalls, defaults.MaxWebCalls)...)
+	return problems
+}
+
+// checkOptionalLimit checks a zero-or-more limit that may not go above its default.
+func checkOptionalLimit(fieldName string, value int, maximum int) []string {
+	if value < 0 {
+		return []string{fieldName + " must be 0 or more"}
+	}
+	if value > maximum {
+		return []string{limitAboveText(fieldName, value, maximum)}
+	}
+	return nil
+}
+
+// limitAboveText writes the message for a limit the profile tried to raise.
+func limitAboveText(fieldName string, value int, maximum int) string {
+	return fmt.Sprintf("%s is above the default limit %d (got %d)", fieldName, maximum, value)
+}

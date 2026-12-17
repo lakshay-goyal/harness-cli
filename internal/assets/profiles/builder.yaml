@@ -13,6 +13,8 @@ read_denylist:
   - .forge/acceptance/**
   - .forge/sessions/**
   - evals/**
-max_turns: 60
+max_turns: 6
+max_tool_calls: 4
+max_web_calls: 0
 token_budget: 300000
 external_writes: capture

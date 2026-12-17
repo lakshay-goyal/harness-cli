@@ -45,6 +45,8 @@ type AgentProfile struct {
 	WriteAllowlist   []string `yaml:"write_allowlist" json:"write_allowlist"`
 	ReadDenylist     []string `yaml:"read_denylist" json:"read_denylist"`
 	MaxTurns         int      `yaml:"max_turns" json:"max_turns"`
+	MaxToolCalls     int      `yaml:"max_tool_calls,omitempty" json:"max_tool_calls,omitempty"`
+	MaxWebCalls      int      `yaml:"max_web_calls,omitempty" json:"max_web_calls,omitempty"`
 	TokenBudget      int      `yaml:"token_budget" json:"token_budget"`
 	ExternalWrites   string   `yaml:"external_writes" json:"external_writes"`
 	Source           string   `yaml:"-" json:"source"` // set by the repository, never read from the file
