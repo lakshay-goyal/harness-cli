@@ -130,6 +130,7 @@ func (fixture *environmentFixture) answer(request types.ProcessRequest) *testuti
 		if fixture.failInstall {
 			return &testutil.FakeAnswer{Result: types.ProcessResult{ExitCode: 1, Stderr: []byte("ERROR: no matching distribution")}}
 		}
+		writeInstalledPackageFiles(fixture.projectStore, "exports/crewai/.venv/packages", packageLinesOfCommand(request.Command))
 		return &testutil.FakeAnswer{}
 	}
 	return &testutil.FakeAnswer{}
@@ -153,6 +154,74 @@ func (fixture *environmentFixture) service() types.ProductEnvironmentService {
 		Environment:      fixture.environment,
 		StartEnvironment: fixture.startEnvironment,
 	})
+}
+
+// packageLinesOf returns the non-comment pinned lines of a requirements text.
+func packageLinesOf(requirements string) []string {
+	lines := []string{}
+	for _, line := range strings.Split(requirements, "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" && !strings.HasPrefix(line, "#") {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+// packageLinesOfCommand returns the pinned package arguments of an install command.
+func packageLinesOfCommand(command []string) []string {
+	lines := []string{}
+	for _, word := range command {
+		if strings.Contains(word, "==") {
+			lines = append(lines, word)
+		}
+	}
+	return lines
+}
+
+// writeInstalledPackageFiles puts the metadata and module files of the given pinned packages into a memory
+// environment, the way a finished install leaves them.
+func writeInstalledPackageFiles(store types.FileStore, prefix string, packages []string) {
+	modules := map[string][]string{
+		"crewai":    {"crewai/__init__.py"},
+		"mcp":       {"mcp/__init__.py", "mcp/client/__init__.py", "mcp/client/stdio.py"},
+		"langgraph": {"langgraph/__init__.py", "langgraph/graph.py"},
+		"openai":    {"openai/__init__.py"},
+		"pydantic":  {"pydantic/__init__.py"},
+	}
+	writePackage := func(name, version string) {
+		metadata := "Metadata-Version: 2.1\nName: " + name + "\nVersion: " + version + "\n"
+		if name == "crewai" {
+			metadata += "Requires-Dist: pydantic>=2.0\n"
+		}
+		if err := store.WriteFile(prefix+"/"+name+"-"+version+".dist-info/METADATA", []byte(metadata)); err != nil {
+			panic(err)
+		}
+		for _, modulePath := range modules[name] {
+			if err := store.WriteFile(prefix+"/"+modulePath, nil); err != nil {
+				panic(err)
+			}
+		}
+	}
+	for _, line := range packages {
+		name, version, found := strings.Cut(line, "==")
+		if !found {
+			continue
+		}
+		writePackage(name, version)
+		if name == "crewai" {
+			writePackage("pydantic", "2.0.0")
+			writePackage("openai", "2.0.0")
+		}
+	}
+}
+
+// removePackageFile removes one file from the memory project store, failing the test on any error.
+func removePackageFile(t *testing.T, store types.FileStore, path string) {
+	t.Helper()
+	if err := store.DeleteFile(path); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // installCommands returns the recorded commands that install packages.

@@ -1,14 +1,38 @@
 package design_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/storage"
 )
+
+// crewAIDemoIntent is the news-email demo request signed for CrewAI.
+func crewAIDemoIntent() *intakemodels.IntentContract {
+	return &intakemodels.IntentContract{
+		SchemaVersion: intakemodels.CurrentIntentSchemaVersion,
+		Goal:          "Every hour, read the news feed, keep new items, write a summary email, ask me to approve it and send it",
+		OwnerTimezone: "Europe/London",
+		Trigger:       intakemodels.IntentTrigger{Type: intakemodels.IntentTriggerSchedule, Cron: "0 * * * *"},
+		Autonomy:      intakemodels.AutonomyApproveEach,
+		IrreversibleActions: []intakemodels.IrreversibleAction{
+			{Action: "send the email", Financial: false},
+		},
+		SuccessCriteria: []intakemodels.SuccessCriterion{
+			{ID: "SC1", Text: "one email is sent for new items", Check: intakemodels.CriterionCheckDeterministic},
+			{ID: "SC2", Text: "no item is sent twice", Check: intakemodels.CriterionCheckDeterministic},
+		},
+		Target:        &sharedmodels.ProductTarget{Framework: "crewai", Hosting: sharedmodels.HostingThisComputer},
+		Budget:        intakemodels.IntentBudget{LLMUSDPerMonth: 15},
+		FailurePolicy: intakemodels.FailurePolicy{Notify: "email", On: []string{"auth_error"}},
+	}
+}
 
 // crewAINewsEmailSpec is the demo news-email design for CrewAI with the same blocks.
 func crewAINewsEmailSpec() *designmodels.WorkflowSpec {
@@ -40,6 +64,50 @@ func TestCrewAIDemoDesignIsValidWithTheSameBlocks(t *testing.T) {
 	}
 	if got := spec.Nodes[3].Role; got != "News editor" {
 		t.Errorf("role = %q, want News editor", got)
+	}
+}
+
+// T6 (S05-103): the design service produces a valid CrewAI design from the demo news-email intent with the same
+// blocks and the CrewAI role fields.
+func TestCrewAIDesignFromDemoIntentIsValidWithTheSameBlocks(t *testing.T) {
+	harness := newDesignTestHarness(t)
+	intent := crewAIDemoIntent()
+	requireNoError(t, intakerepositories.NewIntentRepository(harness.memoryStore).SaveIntent(intent), "saving the demo intent")
+	proposal := designmodels.VariantProposal{
+		SchemaVersion: designmodels.CurrentVariantProposalSchemaVersion,
+		Variant:       designmodels.VariantLetterA,
+		Style:         designmodels.VariantStyleSimplest,
+		Title:         "News email",
+		Summary:       "Read the feed every hour and email a summary after approval.",
+		Tradeoffs:     []string{"needs an approval each run"},
+		Spec:          crewAINewsEmailSpec(),
+	}
+	harness.coreAdapter.defaultProposals[designmodels.VariantLetterA] = designTestProposalJSON(t, proposal)
+
+	variants, err := harness.newService().ProposeVariants(context.Background(), 1)
+	requireNoError(t, err, "ProposeVariants")
+
+	saved, loadErr := newTestSpecService(harness.memoryStore).GetSpec(variants[0].Record.SpecPath)
+	requireNoError(t, loadErr, "loading the designed spec")
+	if saved.Target == nil || saved.Target.Framework != "crewai" {
+		t.Fatalf("saved target = %+v, want crewai", saved.Target)
+	}
+	blocks := []string{}
+	for _, node := range saved.Nodes {
+		blocks = append(blocks, node.Block)
+	}
+	if strings.Join(blocks, ",") != "trigger.schedule,feed.read,list.new_only,text.write,approval.ask,email.send" {
+		t.Errorf("blocks = %v, want the demo blocks", blocks)
+	}
+	if saved.Nodes[3].Role != "News editor" {
+		t.Errorf("role = %q, want News editor", saved.Nodes[3].Role)
+	}
+	if problems := newTestSpecService(harness.memoryStore).CheckSpec(saved); len(problems) != 0 {
+		t.Errorf("expected the designed CrewAI spec to pass CheckSpec, got %+v", problems)
+	}
+	contextRequests := harness.coreAdapter.requestsWithKey("context")
+	if len(contextRequests) == 0 || !strings.Contains(contextRequests[0].Prompt, "# CrewAI") {
+		t.Errorf("expected the CrewAI framework page in the design prompt")
 	}
 }
 

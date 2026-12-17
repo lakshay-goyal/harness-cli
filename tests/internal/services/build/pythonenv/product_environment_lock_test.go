@@ -111,6 +111,7 @@ func TestAnInstallThatFinishedDuringTheQuestionIsKept(t *testing.T) {
 		if err := fixture.projectStore.WriteFile(environmentTestPythonRelativePath, []byte("#!python\n")); err != nil {
 			return err
 		}
+		writeInstalledPackageFiles(fixture.projectStore, "exports/crewai/.venv/packages", []string{"crewai==1.15.52", "mcp==1.30.0"})
 		return fixture.projectStore.WriteFile(environmentTestReadyMarkPath, []byte("crewai==1.15.52\nmcp==1.30.0\n"))
 	}}
 

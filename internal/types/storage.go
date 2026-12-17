@@ -32,6 +32,14 @@ type FileStore interface {
 	RootDirectory() string
 }
 
+// DirectoryListingFileStore is a FileStore that can list the folders directly inside a folder. Only the Python
+// environment readiness check needs it, to read installed package metadata without starting Python.
+type DirectoryListingFileStore interface {
+	// ListDirectories returns the folders directly inside relativeDirectory as root-relative paths, sorted.
+	// A missing folder gives an empty list. A path that names a file returns ErrNotDirectory.
+	ListDirectories(relativeDirectory string) ([]string, error)
+}
+
 // FolderDeletingStore is a FileStore that can also remove a whole folder. Only a Python environment needs it: an
 // install fills a folder with thousands of files that no list names.
 type FolderDeletingStore interface {
