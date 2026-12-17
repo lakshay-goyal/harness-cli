@@ -223,6 +223,12 @@ func (service *fixLoopFakePhaseService) SetDifficulty(score sharedmodels.Complex
 	return nil
 }
 
+// SetUserDifficulty returns and remembers the user's number like the real phase service.
+func (service *fixLoopFakePhaseService) SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error) {
+	score := sharedmodels.ComplexityScore{Number: number, SetBy: sharedmodels.ComplexitySetByUser}
+	return score, service.SetDifficulty(score)
+}
+
 // AppendAudit records the entry and returns the canned error.
 func (service *fixLoopFakePhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	service.auditEntries = append(service.auditEntries, entry)

@@ -264,18 +264,52 @@ func (service *phaseService) SetDifficulty(score sharedmodels.ComplexityScore) e
 
 // SetThinkingFallback remembers for one model the lowest thinking level it accepted when it refused off.
 func (service *phaseService) SetThinkingFallback(model string, level string) error {
+	_, err := service.RecordThinkingFallback(model, level)
+	return err
+}
+
+// RecordThinkingFallback saves the fallback and reports whether the saved value changed.
+func (service *phaseService) RecordThinkingFallback(model string, level string) (bool, error) {
 	if strings.TrimSpace(model) == "" || strings.TrimSpace(level) == "" {
-		return sharederrors.NewErrInvalidInput("thinking_fallback", "must not be blank")
+		return false, sharederrors.NewErrInvalidInput("thinking_fallback", "must not be blank")
 	}
 	state, err := service.loadExistingState()
 	if err != nil {
-		return err
+		return false, err
 	}
 	if state.ThinkingFallbacks == nil {
 		state.ThinkingFallbacks = map[string]string{}
 	}
+	if state.ThinkingFallbacks[model] == level {
+		return false, nil
+	}
 	state.ThinkingFallbacks[model] = level
-	return service.saveState(state, service.currentTime())
+	if err := service.saveState(state, service.currentTime()); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// SetUserDifficulty saves the user's number and keeps the existing reasons, all in one state change.
+func (service *phaseService) SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error) {
+	if number < 1 || number > 5 {
+		return sharedmodels.ComplexityScore{}, sharederrors.NewErrInvalidInput("difficulty", "must be from 1 to 5")
+	}
+	state, err := service.loadExistingState()
+	if err != nil {
+		return sharedmodels.ComplexityScore{}, err
+	}
+	score := sharedmodels.ComplexityScore{Number: number, Points: 0, Reasons: []sharedmodels.ComplexityReason{}, SetBy: sharedmodels.ComplexitySetByUser}
+	if state.Difficulty != nil {
+		score = *state.Difficulty
+		score.Number = number
+		score.SetBy = sharedmodels.ComplexitySetByUser
+	}
+	state.Difficulty = &score
+	if err := service.saveState(state, service.currentTime()); err != nil {
+		return sharedmodels.ComplexityScore{}, err
+	}
+	return score, nil
 }
 
 // AppendAudit adds a decision made by another part of Forge (for example a gap override) to the audit log.

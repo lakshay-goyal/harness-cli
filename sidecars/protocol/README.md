@@ -60,11 +60,12 @@ Required fields are **bold**. Raw JSON fields (`output_schema_json`, `structured
 `working_directory`, `max_turns` and `token_budget` may be left out; a host then uses its own default.
 A host drops the top-level `$schema` key of `output_schema_json` before handing it to the SDK: Claude Code checks
 the schema with a validator that knows no draft 2020-12 meta-schema, and fails the run when one is declared.
-`usage.session_models` is a list of {model, input_tokens, output_tokens, thinking_tokens, cache_read_tokens,
-cache_write_tokens, web_search_requests?}: the totals of the whole session per model, from the SDK's `modelUsage` (TypeScript) or
-`model_usage` (Python). A host leaves the key out when the SDK gives none. Forge subtracts the totals it saved for the
-session before, and prices the rest itself; it never trusts `cost_usd` for that. `web_search_requests` is left out when
-it is 0; OpenRouter charges a fee for each search.
+`usage.session_models` is a list of {model, input_tokens, output_tokens, thinking_tokens, thinking_tokens_known,
+cache_read_tokens, cache_write_tokens, web_search_requests?}: the totals of the whole session per model, from the SDK's
+`modelUsage` (TypeScript) or `model_usage` (Python). `thinking_tokens_known` is true only when the SDK reported
+`thinkingTokens` for that model, so a missing count stays unknown instead of a measured 0. A host leaves the key out when
+the SDK gives none. Forge subtracts the totals it saved for the session before, and prices the rest itself; it never
+trusts `cost_usd` for that. `web_search_requests` is left out when it is 0; OpenRouter charges a fee for each search.
 `usage.reported_cost` is {model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd}: the cost
 OpenRouter names in the last stream event of each answer (`message_delta`, `usage.cost`), added up over this run, with
 the tokens of those answers. Helper calls of the SDK (page reading) are not streamed, so their tokens are in

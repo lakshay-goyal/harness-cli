@@ -190,6 +190,29 @@ func newJudgeThinkingPhaseService(t *testing.T) (types.PhaseService, types.FileS
 	return sharedservices.NewLockedPhaseService(phaseService, storage.AsLockingFileStore(store), testutil.DiscardLogger()), store
 }
 
+// F1: the core adapter makes one attempt and returns a typed thinking-refusal error; retry belongs to a service wrapper.
+func TestCoreJudgeReturnsTypedThinkingRefusalAndMakesOneAttempt(t *testing.T) {
+	core := &scriptedJudgeCore{run: func(request types.AgentRunRequest) (types.AgentRunResult, error) {
+		return types.AgentRunResult{}, errors.New("HTTP 400: thinking off is not supported by this model")
+	}}
+	sink := &testutil.RecordingEventSink{}
+	request := codexJudgeValidRequest()
+	request.ThinkingLevel = "off"
+
+	_, err := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile(), sink).Judge(context.Background(), request)
+
+	var refused *verifyerrors.ErrThinkingLevelRefused
+	if !errors.As(err, &refused) {
+		t.Fatalf("expected ErrThinkingLevelRefused, got %v", err)
+	}
+	if !reflect.DeepEqual(core.levels, []string{"off"}) {
+		t.Errorf("thinking levels = %v, want one attempt at off", core.levels)
+	}
+	if calls := judgeModelCalls(t, sink); len(calls) != 0 {
+		t.Errorf("the core adapter must not emit model_call events, got %+v", calls)
+	}
+}
+
 // S09 T3: the core judge retries off once at low, saves the fallback, logs it once and reports the final level.
 func TestCoreJudgeRetriesOffSavesFallbackAndLogsOnce(t *testing.T) {
 	phaseService, _ := newJudgeThinkingPhaseService(t)
@@ -202,7 +225,8 @@ func TestCoreJudgeRetriesOffSavesFallbackAndLogsOnce(t *testing.T) {
 	var logs bytes.Buffer
 	logger := slog.New(slog.NewTextHandler(&logs, nil))
 	sink := &testutil.RecordingEventSink{}
-	judge := judgeadapters.NewCoreJudgeAdapterWithThinking(core, codexJudgeProfile(), sink, phaseService, logger, testutil.FixedClock())
+	inner := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile(), sink)
+	judge := sharedservices.NewThinkingFallbackJudge(inner, codexJudgeProfile().Model, sink, testutil.FixedClock(), phaseService, logger)
 	request := codexJudgeValidRequest()
 	request.ThinkingLevel = "off"
 	request.Role = "spec_review"

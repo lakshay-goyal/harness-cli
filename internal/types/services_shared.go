@@ -65,8 +65,12 @@ type PhaseService interface {
 	ListAudit() ([]sharedmodels.AuditEntry, error)
 	// SetDifficulty saves the request's difficulty score in state.json.
 	SetDifficulty(score sharedmodels.ComplexityScore) error
+	// SetUserDifficulty saves the user's difficulty number, keeping the existing reasons, in one locked change.
+	SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error)
 	// SetThinkingFallback remembers the lowest thinking level one model accepted instead of off.
 	SetThinkingFallback(model string, level string) error
+	// RecordThinkingFallback saves the fallback and reports whether the saved value changed, in one locked change.
+	RecordThinkingFallback(model string, level string) (bool, error)
 }
 
 // PhaseRunReporter makes sure that every phase_started event gets its phase_finished event, also when a command or a tool

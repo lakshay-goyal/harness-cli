@@ -420,4 +420,10 @@ func TestForgeIndexingPhaseServiceNeverLogsForgeIndexText(t *testing.T) {
 func (service *phaseDecoratorTestPhaseService) SetDifficulty(sharedmodels.ComplexityScore) error {
 	return nil
 }
+func (service *phaseDecoratorTestPhaseService) SetUserDifficulty(int) (sharedmodels.ComplexityScore, error) {
+	return sharedmodels.ComplexityScore{}, nil
+}
 func (service *phaseDecoratorTestPhaseService) SetThinkingFallback(string, string) error { return nil }
+func (service *phaseDecoratorTestPhaseService) RecordThinkingFallback(string, string) (bool, error) {
+	return false, nil
+}

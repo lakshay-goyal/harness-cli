@@ -53,22 +53,23 @@ func BuildTaskCard(input TaskCardInput) string {
 	if len(requirements) == 0 {
 		requirements = taskCardRequirements(input.Request, input.Answers)
 	}
+	escapedTask := EscapePromptText(task)
 	lines := []string{
-		"TASK: " + task,
-		"FRAMEWORK: " + framework + ". Do not propose another one.",
+		"TASK: " + escapedTask,
+		"FRAMEWORK: " + EscapePromptText(framework) + ". Do not propose another one.",
 		"THE USER ASKED FOR:",
 	}
 	for _, requirement := range requirements {
 		if strings.TrimSpace(requirement.ID) == "" {
 			continue
 		}
-		lines = append(lines, fmt.Sprintf("  %s \"%s\"", requirement.ID, EscapePromptText(requirement.Text)))
+		lines = append(lines, fmt.Sprintf("  %s \"%s\"", EscapePromptText(strings.TrimSpace(requirement.ID)), EscapePromptText(requirement.Text)))
 	}
 	lines = append(lines,
-		"NOT PART OF THIS TASK: "+strings.TrimSpace(input.NotPartOfThisTask),
-		"OPEN: "+strings.TrimSpace(input.Open),
-		"RETURN: "+strings.TrimSpace(input.Return),
-		"TASK: "+task,
+		"NOT PART OF THIS TASK: "+EscapePromptText(strings.TrimSpace(input.NotPartOfThisTask)),
+		"OPEN: "+EscapePromptText(strings.TrimSpace(input.Open)),
+		"RETURN: "+EscapePromptText(strings.TrimSpace(input.Return)),
+		"TASK: "+escapedTask,
 	)
 	return strings.Join(lines, "\n") + "\n"
 }

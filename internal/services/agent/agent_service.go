@@ -229,31 +229,33 @@ func (service *AgentServiceImpl) streamChatWithEvent(ctx context.Context, sessio
 	onDelta func(types.ChatDelta)) (types.ChatResponse, error) {
 	startedAt := service.dependencies.CurrentTime()
 	reasoningStart := time.Time{}
-	lastDelta := time.Time{}
+	reasoningEnd := time.Time{}
 	wrappedDelta := func(delta types.ChatDelta) {
 		now := service.dependencies.CurrentTime()
 		if delta.ReasoningText != "" {
 			if reasoningStart.IsZero() {
 				reasoningStart = now
 			}
-			lastDelta = now
-		}
-		if delta.ContentText != "" && !reasoningStart.IsZero() && lastDelta.IsZero() {
-			lastDelta = now
+			if delta.ContentText != "" && reasoningEnd.IsZero() {
+				reasoningEnd = now
+			}
+		} else if !reasoningStart.IsZero() && reasoningEnd.IsZero() && delta.ContentText != "" {
+			reasoningEnd = now
 		}
 		onDelta(delta)
 	}
 	response, err := service.dependencies.ChatClient.StreamChat(ctx, request, wrappedDelta)
 	usage := usageOfChatCall(response.Usage, err)
 	if !reasoningStart.IsZero() {
-		thinkingEnd := lastDelta
-		if thinkingEnd.IsZero() || thinkingEnd.Before(reasoningStart) {
-			thinkingEnd = service.dependencies.CurrentTime()
+		if reasoningEnd.IsZero() {
+			reasoningEnd = service.dependencies.CurrentTime()
 		}
-		if elapsed := thinkingEnd.Sub(reasoningStart); elapsed > 0 {
-			usage.ThinkingMS = elapsed.Milliseconds()
-			usage.ThinkingMSKnown = true
+		elapsed := reasoningEnd.Sub(reasoningStart)
+		if elapsed < 0 {
+			elapsed = 0
 		}
+		usage.ThinkingMS = elapsed.Milliseconds()
+		usage.ThinkingMSKnown = true
 	}
 	usage.ThinkingTokensKnown = response.Usage.ThinkingTokensKnown
 	usage.ThinkingTokens = response.Usage.ThinkingTokens

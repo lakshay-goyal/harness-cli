@@ -332,6 +332,8 @@ type SessionModelUsage struct {
 	ThinkingTokens   int    `json:"thinking_tokens"` // already part of OutputTokens
 	CacheReadTokens  int    `json:"cache_read_tokens"`
 	CacheWriteTokens int    `json:"cache_write_tokens"`
+	// ThinkingTokensKnown is true only when the SDK reported thinking_tokens for this model.
+	ThinkingTokensKnown bool `json:"thinking_tokens_known,omitempty"`
 	// WebSearchRequests are the model's web searches. Each one has a fee on top of its tokens.
 	WebSearchRequests int `json:"web_search_requests,omitempty"`
 }

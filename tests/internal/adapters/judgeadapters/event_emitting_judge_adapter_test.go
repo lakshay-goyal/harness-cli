@@ -208,9 +208,8 @@ func TestCoreJudgeWithASinkPassesItToTheCore(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if len(sink.Events) != 2 || sink.Events[0].Type != eventadapters.EventTypeAssistantText ||
-		sink.Events[1].Type != eventadapters.EventTypeModelCall {
-		t.Errorf("expected the core's event and one model_call in the sink, got %+v", sink.Events)
+	if len(sink.Events) != 1 || sink.Events[0].Type != eventadapters.EventTypeAssistantText {
+		t.Errorf("expected the core's event in the sink, got %+v", sink.Events)
 	}
 }
 

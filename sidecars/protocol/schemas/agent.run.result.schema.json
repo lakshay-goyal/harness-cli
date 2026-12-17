@@ -30,6 +30,7 @@
               "input_tokens": {"type": "integer", "minimum": 0, "description": "Input tokens that were not read from or written to the cache."},
               "output_tokens": {"type": "integer", "minimum": 0, "description": "Output tokens, thinking tokens included."},
               "thinking_tokens": {"type": "integer", "minimum": 0, "description": "The part of the output tokens spent on thinking; 0 when the SDK does not say."},
+              "thinking_tokens_known": {"type": "boolean", "description": "True when the SDK reported thinking_tokens for this model; false when it did not say."},
               "cache_read_tokens": {"type": "integer", "minimum": 0, "description": "Input tokens read from the prompt cache."},
               "cache_write_tokens": {"type": "integer", "minimum": 0, "description": "Input tokens written to the prompt cache."},
               "web_search_requests": {"type": "integer", "minimum": 1, "description": "Web searches, which have a fee of their own. Absent when the SDK counts none."}

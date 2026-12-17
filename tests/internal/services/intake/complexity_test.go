@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/intake"
@@ -189,5 +190,57 @@ func TestHeadlessIntakeKeepsCalculatedNumber(t *testing.T) {
 	state := loadStoredState(t, harness.memoryStore)
 	if state.Difficulty == nil || state.Difficulty.SetBy != sharedmodels.ComplexitySetByForge {
 		t.Errorf("headless run must keep the calculated number, got %+v", state.Difficulty)
+	}
+}
+
+// F5: the complexity facts call uses the interviewer's remaining token budget and adds its tokens to progress.
+func TestComplexityFactsCallUsesRemainingBudgetAndCountsItsTokens(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{})
+	harness.profiles.profile.TokenBudget = 10000
+
+	_, err := harness.runIntake(intakeTestRequest())
+	requireNoError(t, err, "RunIntake")
+
+	const tokensPerCall = 150 // intakeStructuredResult uses 100 input + 50 output tokens
+	complexityIndex := -1
+	for index, request := range harness.core.requests {
+		if intakeTaskOfPrompt(request.Prompt) == "complexity_facts" {
+			complexityIndex = index
+			break
+		}
+	}
+	if complexityIndex < 0 {
+		t.Fatal("expected a complexity_facts call")
+	}
+	expectedBudget := 10000 - complexityIndex*tokensPerCall
+	if got := harness.core.requests[complexityIndex].TokenBudget; got != expectedBudget {
+		t.Errorf("complexity TokenBudget = %d, want remaining %d", got, expectedBudget)
+	}
+	if complexityIndex+1 >= len(harness.core.requests) {
+		t.Fatalf("expected an interviewer call after complexity to observe its tokens")
+	}
+	if got := harness.core.requests[complexityIndex+1].TokenBudget; got != expectedBudget-tokensPerCall {
+		t.Errorf("next TokenBudget = %d, want %d after adding complexity usage", got, expectedBudget-tokensPerCall)
+	}
+}
+
+// F5: cancelling during the complexity facts call returns ErrIntakeCancelled instead of saving and continuing.
+func TestComplexityFactsCallReturnsCancellationWithoutContinuing(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{})
+	ctx, cancel := context.WithCancel(context.Background())
+	harness.core.cancelOnTask = "complexity_facts"
+	harness.core.cancelFunction = cancel
+
+	_, err := harness.service.RunIntake(ctx, intakeTestRequest(), harness.prompter)
+
+	var cancelled *intakeerrors.ErrIntakeCancelled
+	if !errors.As(err, &cancelled) {
+		t.Fatalf("expected ErrIntakeCancelled, got %v", err)
+	}
+	if exists, existsErr := harness.memoryStore.FileExists(intakeTestIntentFileName); existsErr != nil || exists {
+		t.Errorf("a cancelled complexity call must not finish and save intent.yaml: exists=%v err=%v", exists, existsErr)
+	}
+	if strings.Contains(harness.logOutput.String(), "difficulty calculated") {
+		t.Errorf("a cancelled complexity call must not save the calculated difficulty:\n%s", harness.logOutput.String())
 	}
 }

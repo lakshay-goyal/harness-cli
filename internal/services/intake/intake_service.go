@@ -138,7 +138,7 @@ func (service *intakeService) RunIntake(ctx context.Context, request requests.In
 		return nil, err
 	}
 	// 8. Score the request right after the prompt with what Go knows, so intake already has a number.
-	if err := service.saveProvisionalComplexity(intent, progress); err != nil {
+	if err := service.saveProvisionalComplexity(); err != nil {
 		return nil, err
 	}
 	// 9. Interview the user, round by round (with --use-defaults, every default is taken first), then take the
@@ -701,7 +701,7 @@ type intakeFilledSlotData struct {
 // requestQuestionProposal asks the interviewer once for prefills and better wording. A failed or unusable
 // call is logged and ignored: the engine's own questions are then asked (D06).
 func (service *intakeService) requestQuestionProposal(ctx context.Context, intent *intakemodels.IntentContract, states []intakemodels.SlotState, progress *intakeProgress) error {
-	card := service.intakeTaskCard(intent, intakeTaskProposeQuestions+": ask the interview questions and pre-fill only what the goal states outright", "planning the workflow, building, research and choosing a framework", "a slot whose answer is not in the goal or saved answers", "JSON with prefills and reworded questions", progress)
+	card := service.intakeTaskCard(intent, intakeTaskProposeQuestions+": ask the interview questions and pre-fill only what the goal states outright", "planning the workflow, building, research and choosing a framework", "a slot whose answer is not in the goal or saved answers", "JSON with prefills and reworded questions")
 	prompt, err := buildIntakePrompt(intakeTaskProposeQuestions, buildIntakeProposalData(intent, states), intakeRulesProposeQuestions, card)
 	if err != nil {
 		return err
@@ -818,6 +818,14 @@ func (service *intakeService) rewordQuestion(question sharedmodels.Question, pro
 // output may be used; a model failure is logged and returns false (D06); cancellation and a broken
 // install (profile errors) are returned as errors.
 func (service *intakeService) runInterviewerCall(ctx context.Context, task string, prompt string, schemaJSON []byte, progress *intakeProgress) (json.RawMessage, bool, error) {
+	return service.runInterviewerModelCall(ctx, task, prompt, schemaJSON, types.ModelRoleInterviewer, true, progress)
+}
+
+// runInterviewerModelCall is the one interviewer call path: it loads the profile, stops when the shared token budget
+// is spent, runs with the remaining budget and counts the result's tokens in progress. Cancellation is returned as
+// an error, never swallowed; other model failures fall back as skipped.
+func (service *intakeService) runInterviewerModelCall(ctx context.Context, task string, prompt string, schemaJSON []byte,
+	role string, profileTools bool, progress *intakeProgress) (json.RawMessage, bool, error) {
 	// 1. Load the interviewer profile and its system prompt.
 	profile, err := service.dependencies.ProfileService.GetProfile(sharedmodels.ProfileInterviewer)
 	if err != nil {
@@ -828,7 +836,11 @@ func (service *intakeService) runInterviewerCall(ctx context.Context, task strin
 		return nil, false, err
 	}
 	// 2. Skip the call when the interview's tokens are spent.
-	tokensLeft := profile.TokenBudget - progress.tokensUsed
+	tokensUsed := 0
+	if progress != nil {
+		tokensUsed = progress.tokensUsed
+	}
+	tokensLeft := profile.TokenBudget - tokensUsed
 	if tokensLeft <= 0 {
 		service.warnInterviewerCallSkipped(task, intakeSkipTokenBudgetSpent)
 		return nil, false, nil
@@ -839,11 +851,17 @@ func (service *intakeService) runInterviewerCall(ctx context.Context, task strin
 	}
 	// 3. Run it with its own time limit; the caller's cancellation always wins.
 	request := service.buildInterviewerRequest(profile, systemPrompt, prompt, schemaJSON, runIdentifier, tokensLeft)
+	if !profileTools {
+		request.AllowedTools = []string{}
+		request.WriteAllowlist = []string{}
+	}
 	callContext, cancelCall := context.WithTimeout(ctx, service.interviewerCallTimeout())
 	defer cancelCall()
-	result, runError := shared.RunModelCall(callContext, service.dependencies.CoreAdapter, request, types.ModelRoleInterviewer,
+	result, runError := shared.RunModelCall(callContext, service.dependencies.CoreAdapter, request, role,
 		shared.ThinkingTaskForm, service.dependencies.EventSink, service.currentTime, service.dependencies.PhaseService, service.logger)
-	progress.tokensUsed += result.Usage.InputTokens + result.Usage.OutputTokens
+	if progress != nil {
+		progress.tokensUsed += result.Usage.InputTokens + result.Usage.OutputTokens
+	}
 	if err := isIntakeCancelled(ctx); err != nil {
 		return nil, false, err
 	}
@@ -1140,7 +1158,7 @@ func (service *intakeService) replaceRewrittenCriteria(intent *intakemodels.Inte
 
 // requestCriteria makes one criteria call and decodes its answer. It returns false when the answer is unusable.
 func (service *intakeService) requestCriteria(ctx context.Context, intent *intakemodels.IntentContract, task string, data any, taskRules string, progress *intakeProgress) (intakeCriteriaProposal, bool, error) {
-	card := service.intakeTaskCard(intent, task+": write checkable success criteria", "planning the workflow, research, building and testing it", "a vague wish that is not a checkable criterion", "JSON with criteria that pass the schema", progress)
+	card := service.intakeTaskCard(intent, task+": write checkable success criteria", "planning the workflow, research, building and testing it", "a vague wish that is not a checkable criterion", "JSON with criteria that pass the schema")
 	prompt, err := buildIntakePrompt(task, data, taskRules, card)
 	if err != nil {
 		return intakeCriteriaProposal{}, false, err
