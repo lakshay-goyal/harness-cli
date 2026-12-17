@@ -10,12 +10,13 @@ import (
 
 // sidecarCoreFakePricer answers a fixed price and records what it was asked.
 type sidecarCoreFakePricer struct {
-	costUSD          float64
-	sessionCostUSD   float64
-	costSource       string
-	reportedUsage    types.Usage
-	resumedSessionID string
-	forkedSessionIDs []string
+	costUSD           float64
+	sessionCostUSD    float64
+	costSource        string
+	reportedUsage     types.Usage
+	resumedSessionID  string
+	forkedSessionIDs  []string
+	sessionCostSource string // blank: the same as costSource
 }
 
 // RecordForkedSession keeps the id of the new session.
@@ -30,6 +31,10 @@ func (pricer *sidecarCoreFakePricer) PriceReportedUsage(usage types.Usage, resum
 	usage.CostUSD = pricer.costUSD
 	usage.SessionCostUSD = pricer.sessionCostUSD
 	usage.CostSource = pricer.costSource
+	usage.SessionCostSource = pricer.sessionCostSource
+	if usage.SessionCostSource == "" {
+		usage.SessionCostSource = pricer.costSource
+	}
 	return usage
 }
 
@@ -86,6 +91,17 @@ func TestRunWithoutAPricerKeepsTheReportedCost(t *testing.T) {
 	}
 }
 
+// V05: a run in a session with an unknown cost still has its own cost in run_finished; only the session cost is null.
+func TestRunFinishedKeepsTheRunCostOfAnUnknownSession(t *testing.T) {
+	pricer := &sidecarCoreFakePricer{costUSD: 0.5, costSource: types.CostSourceOpenRouterCost, sessionCostSource: types.CostSourceUnknown}
+
+	_, finished := runSidecarCoreWithPricer(t, pricer)
+
+	if finished.RunCostUSD == nil || *finished.RunCostUSD != 0.5 || finished.SessionCostUSD != nil {
+		t.Errorf("expected run cost 0.5 and no session cost, got %v and %v", finished.RunCostUSD, finished.SessionCostUSD)
+	}
+}
+
 // Validation finding 1: a cancelled run takes the usage counted so far from the answer to agent.abort, because Forge no
 // longer waits for the run's own answer. An odd usage is ignored.
 func TestCancelledRunKeepsTheUsageOfTheAbortAnswer(t *testing.T) {
@@ -98,6 +114,7 @@ func TestCancelledRunKeepsTheUsageOfTheAbortAnswer(t *testing.T) {
 			abortResult: `{"aborted":true,"usage":{"model":"qwen/qwen4","input_tokens":150000,"output_tokens":15000,"cache_read_tokens":0,"cache_write_tokens":0,"cost_usd":0,"reported_cost":{"model":"qwen/qwen4","input_tokens":150000,"output_tokens":15000,"cache_read_tokens":0,"cache_write_tokens":0,"cost_usd":0.75}}}`},
 		{name: "no usage", abortResult: `{"aborted":true}`},
 		{name: "negative tokens", abortResult: `{"aborted":true,"usage":{"model":"qwen/qwen4","input_tokens":-5,"output_tokens":0}}`},
+		{name: "negative overrun", abortResult: `{"aborted":true,"usage":{"model":"qwen/qwen4","input_tokens":5,"output_tokens":0,"over_budget_tokens":-1}}`},
 		{name: "negative reported cost", abortResult: `{"aborted":true,"usage":{"model":"qwen/qwen4","input_tokens":5,"output_tokens":0,"reported_cost":{"model":"qwen/qwen4","cost_usd":-1}}}`},
 	}
 	for _, testCase := range testCases {

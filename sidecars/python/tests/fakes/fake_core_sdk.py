@@ -90,6 +90,7 @@ def model_usage_for_session_models(session_models: list[dict]) -> dict:
             "inputTokens": session_model["input_tokens"],
             "outputTokens": session_model["output_tokens"],
             "thinkingTokens": session_model["thinking_tokens"],
+            "webSearchRequests": session_model.get("web_search_requests"),
             "cacheReadInputTokens": session_model["cache_read_tokens"],
             "cacheCreationInputTokens": session_model["cache_write_tokens"],
         }

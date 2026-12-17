@@ -7,6 +7,9 @@ import { isPlainObject } from "./json_rpc.ts";
 import type { ReportedCost, Usage } from "./protocol_types.ts";
 import type { SdkAssistantMessage, SdkMessage } from "./sdk_types.ts";
 
+// structuredOutputToolName is the tool the SDK uses for the answer of a run with an output schema.
+const structuredOutputToolName = "StructuredOutput";
+
 // CountedCall is what one call to the model used so far. costUsd is null until the provider names a cost.
 type CountedCall = { inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens: number; costUsd: number | null };
 
@@ -15,6 +18,9 @@ export class UsageTracker {
   private tokenBudget: number | undefined;
   private calls = new Map<string, CountedCall>();
   private streamedCallId = "";
+  // What the answer being streamed did so far.
+  private streamedToolNames: string[] = [];
+  private streamedAnswerIsFinished = false;
 
   // tokenBudget is undefined for a run without a budget.
   constructor(tokenBudget: number | undefined) {
@@ -42,12 +48,24 @@ export class UsageTracker {
       return;
     }
     if (event.type === "message_start" && isPlainObject(event.message)) {
+      this.streamedToolNames = [];
+      this.streamedAnswerIsFinished = false;
       this.streamedCallId = typeof event.message.id === "string" ? event.message.id : this.callIdWithoutMessageId();
       this.updateCall(this.streamedCallId, event.message.usage);
     }
+    if (event.type === "content_block_start" && isPlainObject(event.content_block) && event.content_block.type === "tool_use") {
+      this.streamedToolNames.push(String(event.content_block.name));
+    }
     if (event.type === "message_delta") {
       this.updateCall(this.streamedCallId, event.usage);
+      this.streamedAnswerIsFinished = isPlainObject(event.delta) && this.isFinalStopReason(event.delta.stop_reason);
     }
+  }
+
+  // isFinalStopReason is true when the model has nothing left to do: it ended its text, or it gave its structured output.
+  private isFinalStopReason(stopReason: unknown): boolean {
+    const gaveStructuredOutput = this.streamedToolNames.length > 0 && this.streamedToolNames.every((name) => name === structuredOutputToolName);
+    return stopReason === "end_turn" || (stopReason === "tool_use" && gaveStructuredOutput);
   }
 
   // usedTokens is the number of tokens counted so far, cache tokens left out.
@@ -69,6 +87,17 @@ export class UsageTracker {
     return this.tokenBudget !== undefined && this.usedTokens() > this.tokenBudget;
   }
 
+  // mustStop is true when the run is over its budget and wants to do more. An answer that passed the budget only with
+  // its last numbers is finished and paid, so it is kept.
+  mustStop(): boolean {
+    return this.isOverBudget() && !this.streamedAnswerIsFinished;
+  }
+
+  // overBudgetTokens is how many tokens the run used above its budget, 0 within the budget.
+  overBudgetTokens(): number {
+    return this.isOverBudget() ? this.usedTokens() - (this.tokenBudget ?? 0) : 0;
+  }
+
   // hasCalls is true once any call to the model was counted.
   hasCalls(): boolean {
     return this.calls.size > 0;
@@ -85,8 +114,11 @@ export class UsageTracker {
   }
 
   // reportedCost adds up the calls whose cost the provider named, with their tokens, or is null when there are none.
+  // A cost of 0 next to calls that cost money is a missing number, so Forge prices that call itself.
   reportedCost(model: string): ReportedCost | null {
-    const pricedCalls = [...this.calls.values()].filter((call) => call.costUsd !== null);
+    const namedCalls = [...this.calls.values()].filter((call) => call.costUsd !== null);
+    const paidCalls = namedCalls.filter((call) => call.costUsd !== 0);
+    const pricedCalls = paidCalls.length > 0 ? paidCalls : namedCalls;
     if (pricedCalls.length === 0) {
       return null;
     }

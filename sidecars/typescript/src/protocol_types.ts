@@ -38,6 +38,8 @@ export type SessionModelUsage = {
   thinking_tokens: number;
   cache_read_tokens: number;
   cache_write_tokens: number;
+  // Web searches have a fee of their own. Left out when the SDK counts none.
+  web_search_requests?: number;
 };
 
 // ReportedCost is the cost the provider named in its answers during this run, and the tokens of those answers.
@@ -61,6 +63,8 @@ export type Usage = {
   cost_usd: number;
   session_models?: SessionModelUsage[];
   reported_cost?: ReportedCost;
+  // How many tokens a finished run used above its token budget. Left out for a run within its budget.
+  over_budget_tokens?: number;
 };
 
 // StopReason says why a run ended.

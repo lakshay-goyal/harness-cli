@@ -7,3 +7,4 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-17 · slice-01 · done · true cost: run and session cost from tokens and list prices, unknown and legacy cost kept apart, price list downloaded at login; live proof not run (validator)
 - 2026-12-17 · slice-01 · validation fixes · 7 findings handled: real cost from OpenRouter's answers, cost of early ends, span prices and the new monitor limit (D40), unknown for a missing session record; five live runs within 1.3 percent, a repeated page read 23 percent too low (D52)
 - 2026-12-17 · slice-01 · live spend · about 0.003 USD
+- 2026-12-17 · slice-01 · second validation, step 1 · search fees (D46), session source and cost of 0 (D47), finished answers over the budget (D48), amounts under a cent, title call off in Agent SDK products; live proof follows with step 2

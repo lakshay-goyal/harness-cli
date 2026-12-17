@@ -93,6 +93,10 @@ function usageOf(resultMessage: SdkResultMessage | null, runState: RunState): Us
   if (reportedCost !== null) {
     usage.reported_cost = reportedCost;
   }
+  const overBudgetTokens = runState.usageTracker?.overBudgetTokens() ?? 0;
+  if (overBudgetTokens > 0) {
+    usage.over_budget_tokens = overBudgetTokens;
+  }
   return usage;
 }
 
@@ -107,19 +111,24 @@ function sessionModelsOf(modelUsage: unknown): SessionModelUsage[] {
     if (model.trim() === "" || typeof totals !== "object" || totals === null) {
       continue;
     }
-    sessionModels.push({
+    const sessionModel: SessionModelUsage = {
       model,
       input_tokens: tokenCountOrZero(totals.inputTokens),
       output_tokens: tokenCountOrZero(totals.outputTokens),
       thinking_tokens: tokenCountOrZero(totals.thinkingTokens),
       cache_read_tokens: tokenCountOrZero(totals.cacheReadInputTokens),
       cache_write_tokens: tokenCountOrZero(totals.cacheCreationInputTokens),
-    });
+    };
+    const webSearchRequests = tokenCountOrZero(totals.webSearchRequests);
+    if (webSearchRequests > 0) {
+      sessionModel.web_search_requests = webSearchRequests;
+    }
+    sessionModels.push(sessionModel);
   }
   return sessionModels;
 }
 
-// tokenCountOrZero returns the value when it is a whole number of at least 0, else 0.
+// tokenCountOrZero (also for the number of web searches) returns the value when it is a whole number of at least 0, else 0.
 function tokenCountOrZero(value: unknown): number {
   if (typeof value === "number" && Number.isInteger(value) && value >= 0) {
     return value;

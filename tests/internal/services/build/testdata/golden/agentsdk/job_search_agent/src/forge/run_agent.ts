@@ -280,15 +280,20 @@ function usageOf(result: Record<string, unknown> | undefined, model: string): Ru
   };
 }
 
-// modelUsageOf reads the SDK's token totals of one model, helper models included.
+// modelUsageOf reads the SDK's token totals and web searches of one model, helper models included.
 function modelUsageOf(model: string, totals: Record<string, unknown>): ModelUsage {
-  return {
+  const modelUsage: ModelUsage = {
     model,
     input_tokens: finiteOrZero(totals.inputTokens),
     output_tokens: finiteOrZero(totals.outputTokens),
     cache_read_tokens: finiteOrZero(totals.cacheReadInputTokens),
     cache_write_tokens: finiteOrZero(totals.cacheCreationInputTokens),
   };
+  const webSearchRequests = finiteOrZero(totals.webSearchRequests);
+  if (webSearchRequests > 0) {
+    modelUsage.web_search_requests = webSearchRequests;
+  }
+  return modelUsage;
 }
 
 // recordOrEmpty returns the value when it is an object, else an empty one.

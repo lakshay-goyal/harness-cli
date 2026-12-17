@@ -31,7 +31,8 @@
               "output_tokens": {"type": "integer", "minimum": 0, "description": "Output tokens, thinking tokens included."},
               "thinking_tokens": {"type": "integer", "minimum": 0, "description": "The part of the output tokens spent on thinking; 0 when the SDK does not say."},
               "cache_read_tokens": {"type": "integer", "minimum": 0, "description": "Input tokens read from the prompt cache."},
-              "cache_write_tokens": {"type": "integer", "minimum": 0, "description": "Input tokens written to the prompt cache."}
+              "cache_write_tokens": {"type": "integer", "minimum": 0, "description": "Input tokens written to the prompt cache."},
+              "web_search_requests": {"type": "integer", "minimum": 1, "description": "Web searches, which have a fee of their own. Absent when the SDK counts none."}
             },
             "additionalProperties": false
           }
@@ -49,7 +50,8 @@
             "cost_usd": {"type": "number", "minimum": 0, "description": "US dollars as billed by the provider."}
           },
           "additionalProperties": false
-        }
+        },
+        "over_budget_tokens": {"type": "integer", "minimum": 1, "description": "How many tokens a finished run used above its token budget. Absent within the budget."}
       },
       "additionalProperties": false
     },

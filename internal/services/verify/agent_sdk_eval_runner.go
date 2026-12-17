@@ -145,6 +145,8 @@ func (runner *AgentSDKEvalRunner) priceRunFinished(runID string, data json.RawMe
 	runFinished.Usage = usage
 	if usage.CostSource != types.CostSourceUnknown {
 		runFinished.RunCostUSD = &usage.CostUSD
+	}
+	if usage.SessionCostSource != types.CostSourceUnknown {
 		runFinished.SessionCostUSD = &usage.SessionCostUSD
 	}
 	pricedData, err := json.Marshal(runFinished)

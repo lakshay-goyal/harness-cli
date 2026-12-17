@@ -73,10 +73,16 @@ func runLogSpanText(span deploydtos.SpanDTO) string {
 	return sharedcommands.StatusPrintableText(text)
 }
 
+// smallestLogsCostUSD is the smallest cost that does not round to $0.0000.
+const smallestLogsCostUSD = 0.00005
+
 // runLogSpanCostText is the cost of one span. A price from a list is marked as an estimate, and a model call without a
 // known price shows "unknown (1200 tokens)", after the dollars of the calls that have one.
 func runLogSpanCostText(span deploydtos.SpanDTO) string {
 	dollarText := fmt.Sprintf("$%.4f", span.CostUSD)
+	if span.CostUSD > 0 && span.CostUSD < smallestLogsCostUSD {
+		dollarText = "<$0.0001"
+	}
 	if span.CostSource == "" {
 		return dollarText // no model call, or a span of an older Forge
 	}

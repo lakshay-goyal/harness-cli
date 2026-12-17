@@ -580,16 +580,16 @@ func closingEvents(request types.AgentRunRequest, outcome runOutcome, abortError
 		eventPayload{eventType: eventadapters.EventTypeRunFinished, payload: types.RunFinishedData{
 			ProfileName: request.ProfileName, SessionID: outcome.recordedSessionID, ResumedFromSessionID: request.ResumeSessionID,
 			StopReason: outcome.result.StopReason, NumTurns: outcome.result.NumTurns, Usage: outcome.result.Usage,
-			RunCostUSD:     knownCostOrNil(outcome.result.Usage, outcome.result.Usage.CostUSD),
-			SessionCostUSD: knownCostOrNil(outcome.result.Usage, outcome.result.Usage.SessionCostUSD),
+			RunCostUSD:     knownCostOrNil(outcome.result.Usage.CostUSD, outcome.result.Usage.CostSource),
+			SessionCostUSD: knownCostOrNil(outcome.result.Usage.SessionCostUSD, outcome.result.Usage.SessionCostSource),
 		}},
 	)
 	return eventsOf(request.RunID, payloads)
 }
 
-// knownCostOrNil returns the cost of a priced usage, or nil (null in the event) when nobody knows the price.
-func knownCostOrNil(usage types.Usage, costUSD float64) *float64 {
-	if usage.CostSource == "" || usage.CostSource == types.CostSourceUnknown {
+// knownCostOrNil returns the cost Forge worked out, or nil (null in the event) when nobody knows it.
+func knownCostOrNil(costUSD float64, costSource string) *float64 {
+	if costSource == "" || costSource == types.CostSourceUnknown {
 		return nil
 	}
 	return &costUSD

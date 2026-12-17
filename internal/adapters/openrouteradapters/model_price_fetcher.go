@@ -63,6 +63,7 @@ type modelListEntry struct {
 		Completion      string `json:"completion"`
 		InputCacheRead  string `json:"input_cache_read"`
 		InputCacheWrite string `json:"input_cache_write"`
+		WebSearch       string `json:"web_search"` // US dollars per search
 	} `json:"pricing"`
 }
 
@@ -119,21 +120,29 @@ func listPriceOf(entry modelListEntry) (types.ModelListPrice, bool) {
 	if !hasCacheWritePrice {
 		cacheWritePrice = inputPrice
 	}
+	webSearchPrice, _ := usablePrice(entry.Pricing.WebSearch) // 0 when the model has no search of its own
 	return types.ModelListPrice{
 		Model:                   entry.ID,
 		InputPerMillionUSD:      inputPrice,
 		OutputPerMillionUSD:     outputPrice,
 		CacheReadPerMillionUSD:  cacheReadPrice,
 		CacheWritePerMillionUSD: cacheWritePrice,
+		WebSearchUSD:            webSearchPrice,
 		Source:                  types.CostSourceOpenRouterListPrice,
 	}, true
 }
 
 // pricePerMillion reads a price per token and returns it per million tokens; false for text that is not a price.
 func pricePerMillion(pricePerTokenText string) (float64, bool) {
-	pricePerToken, err := strconv.ParseFloat(pricePerTokenText, priceTextBits)
-	if err != nil || math.IsNaN(pricePerToken) || math.IsInf(pricePerToken, 0) || pricePerToken < 0 {
+	pricePerToken, isUsable := usablePrice(pricePerTokenText)
+	return pricePerToken * tokensPerPricedUnit, isUsable
+}
+
+// usablePrice reads a price in US dollars; false, with 0, for text that is not a price.
+func usablePrice(priceText string) (float64, bool) {
+	priceUSD, err := strconv.ParseFloat(priceText, priceTextBits)
+	if err != nil || math.IsNaN(priceUSD) || math.IsInf(priceUSD, 0) || priceUSD < 0 {
 		return 0, false
 	}
-	return pricePerToken * tokensPerPricedUnit, true
+	return priceUSD, true
 }

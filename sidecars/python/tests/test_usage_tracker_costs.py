@@ -2,6 +2,8 @@
 
 import asyncio
 
+import pytest
+
 from fakes.fake_sdk import FakeAgentSdk, FakeAgentSession, RaiseStep, assistant_message, init_message, model_call_messages, result_message
 from fakes.host_builder import ALLOW_ANSWER, build_test_services, run_params
 from forge_sidecar.agent_runner import RunOutcome, run_agent
@@ -69,3 +71,42 @@ def test_run_agent_adds_the_reported_cost_to_a_normal_result():
 
     assert outcome.result["usage"]["cost_usd"] == 9.0
     assert outcome.result["usage"]["reported_cost"] == {**COUNTED_TOKENS, "cost_usd": 0.75}
+
+
+def test_usage_tracker_ignores_a_cost_of_0_next_to_calls_that_cost_money():
+    """V04: some answers name a cost of 0 although the model is not free. Only Forge knows whether a model is free."""
+    free = model_call_messages("msg_1", 10, 1, cost_usd=0.0)
+
+    mixed = counted(free + model_call_messages("msg_2", 20, 2, cost_usd=0.5)).reported_cost(MODEL)
+    all_free = counted(free).reported_cost(MODEL)
+
+    assert (mixed["input_tokens"], mixed["cost_usd"]) == (20, 0.5)
+    assert (all_free["input_tokens"], all_free["cost_usd"]) == (10, 0.0)
+
+
+def final_call(stop_reason: str, tool_name: str | None = None) -> list[dict]:
+    """One streamed call that is over the budget of 100 only with its last numbers."""
+    start, delta = model_call_messages("msg_1", 100, 20)
+    delta["event"]["delta"] = {"stop_reason": stop_reason}
+    tool_start = {"type": "stream_event", "event": {"type": "content_block_start", "content_block": {"type": "tool_use", "name": tool_name}}}
+    return [start, delta] if tool_name is None else [start, tool_start, delta]
+
+
+@pytest.mark.parametrize("messages", [final_call("end_turn"), final_call("tool_use", "StructuredOutput")])
+def test_run_agent_keeps_a_finished_answer_that_passes_the_budget_with_its_last_numbers(messages):
+    """V07: the last numbers of an answer arrive when it is already finished and paid."""
+    outcome = run_script([*messages, result_message()], token_budget=100)
+
+    assert outcome.error is None
+    assert outcome.result["stop_reason"] == "completed"
+    assert outcome.result["usage"]["over_budget_tokens"] == 20
+
+
+@pytest.mark.parametrize("messages", [
+    final_call("tool_use", "Read"),
+    final_call("end_turn") + model_call_messages("msg_2", 1, 1)[:1],
+])
+def test_run_agent_stops_over_budget_before_a_tool_or_the_next_call(messages):
+    outcome = run_script([*messages, result_message()], token_budget=100)
+
+    assert outcome.result["stop_reason"] == "budget"

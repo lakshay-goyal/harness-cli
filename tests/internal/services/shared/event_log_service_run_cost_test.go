@@ -205,3 +205,22 @@ func TestStoppedRunAddsItsTokensToTheSavedSessionTotals(t *testing.T) {
 		})
 	}
 }
+
+// V05 and V06: the saved record says where the session cost comes from, so the next run can tell a real total from an
+// estimate and from an unknown one.
+func TestRunFinishedSavesTheSourceOfTheSessionCost(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	service := newTestEventLogService(fileStore, &testutil.RecordingBuildCostRecorder{}, shared.NewPassThroughEventRedactor())
+	data := legalRunFinishedData()
+	data.SessionID = "sess-1"
+	data.Usage = types.Usage{Model: "qwen/qwen4-35b-a3b", InputTokens: 10, CostUSD: 0.5, CostSource: types.CostSourceOpenRouterCost, SessionCostSource: types.CostSourceUnknown}
+
+	if err := service.Emit(runFinishedEvent(t, data)); err != nil {
+		t.Fatalf("emit: %v", err)
+	}
+
+	record, err := service.FindSession("sess-1")
+	if err != nil || record.SessionCostSource != types.CostSourceUnknown {
+		t.Errorf("expected the unknown session cost saved, got %+v (error %v)", record, err)
+	}
+}

@@ -134,3 +134,13 @@ func TestCheckMonitorsLimitsUnpricedTokensWithTheWorkflowsOwnModels(t *testing.T
 		})
 	}
 }
+
+// V03: a small spend is not shown as nothing.
+func TestCheckMonitorsNeverShowsASmallSpendAsZero(t *testing.T) {
+	costCheck := monitorModelPriceCheck(t, monitorModelPriceCase{
+		modelCalls: []deploymodels.ModelCall{{Model: monitorCheapModel, InputTokens: 1000}}})
+
+	if !strings.HasPrefix(costCheck.Value, "<$0.01 of $15.00") {
+		t.Errorf("expected <$0.01 of $15.00, got %q", costCheck.Value)
+	}
+}

@@ -167,14 +167,20 @@ answer named a cost for. There is one lookup and one pricer (feature 012, slice 
 sidecar usage (session_models = totals of the whole session, per model; reported_cost = what the answers named)
   → SidecarCoreAdapter → RunUsagePricer: run tokens = session totals − totals saved with the resumed session
   → run cost = reported cost + list price of the other tokens × (reported cost / its list price, same model)
+               + one fee per web search of a model that has other tokens
   → ModelPriceService: OpenRouter list, then the Claude list inside Forge
-  → Usage{cost_usd, session_cost_usd, cost_source} → run_finished event → build cost in state.json
+  → Usage{cost_usd, cost_source, session_cost_usd, session_cost_source} → run_finished event → build cost in state.json
 ```
 
 - **The SDK's `total_cost_usd` is not used.** It has Claude prices only and adds up over a resumed session.
 - **Real or estimate.** `openrouter_cost` is a run whose every token has a real cost. `openrouter_list_price` and
   `claude_list_price` are estimates, for example when the SDK's page reading helper ran: its calls carry no cost. Every
   sum with one estimate in it is shown with "(estimate)".
+- **A web search has a fee** on top of its tokens: the fee of the price list, or 0.007 USD for a model that uses
+  OpenRouter's own search (D46). It is an estimate.
+- **The session has its own source**, the weakest one of its runs. One unknown run makes the session total unknown; a
+  later run still has its own cost (D47).
+- **A cost of 0** is "not reported", unless the model's list price is 0.
 - **An early end keeps its cost.** A run stopped by its budget, a time-out or an abort sends the tokens and the cost
   counted so far. It is an estimate, because a call that was still running is missing.
 - **Unknown is not free.** Without a price, without any token, or when the saved record of a resumed session is missing,

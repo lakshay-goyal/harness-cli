@@ -105,3 +105,46 @@ test("runAgent asks for stream events and adds the reported cost to a normal res
   assert.equal(outcome.result.usage.cost_usd, 9, "the SDK's figure stays as it is");
   assert.deepEqual(outcome.result.usage.reported_cost, { model: "m/one", input_tokens: 10, output_tokens: 5, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: 0.125 });
 });
+
+// V04: some answers name a cost of 0 although the model is not free.
+test("UsageTracker ignores a cost of 0 next to calls that cost money", () => {
+  const free = { id: "msg_1", inputTokens: 10, outputTokens: 1, costUsd: 0 };
+
+  const mixed = countedCalls([free, { id: "msg_2", inputTokens: 20, outputTokens: 2, costUsd: 0.5 }]).reportedCost("m/one");
+  const allFree = countedCalls([free]).reportedCost("m/one");
+
+  assert.deepEqual([mixed?.input_tokens, mixed?.cost_usd], [20, 0.5], "the call with cost 0 is priced by Forge");
+  assert.deepEqual([allFree?.input_tokens, allFree?.cost_usd], [10, 0], "only Forge knows whether the model is free");
+});
+
+// V07: the last numbers of an answer arrive when it is already finished and paid.
+test("runAgent keeps a finished answer that passes the token budget with its last numbers", { timeout: 5000 }, async (t) => {
+  // finalCall is one streamed call that is over the budget of 100 only with its last numbers.
+  const finalCall = (stopReason: string, toolName?: string): Record<string, unknown>[] => {
+    const [start, delta] = modelCallMessages({ id: "msg_1", inputTokens: 100, outputTokens: 20 });
+    (delta.event as Record<string, unknown>).delta = { stop_reason: stopReason };
+    const toolStart = { type: "stream_event", event: { type: "content_block_start", content_block: { type: "tool_use", name: toolName } } };
+    return toolName === undefined ? [start, delta] : [start, toolStart, delta];
+  };
+  const result = successResultMessage("sess-1", "Done", 100, 20, 0);
+
+  for (const [name, messages] of [["a text answer", finalCall("end_turn")], ["a structured answer", finalCall("tool_use", "StructuredOutput")]] as const) {
+    await t.test(name, async () => {
+      const { outcome } = await runWithScript(stepsOf([...messages, result]), 100);
+      assert.equal(outcome.error, null);
+      assert.equal(outcome.result.final_text, "Done");
+      assert.equal(outcome.result.usage.over_budget_tokens, 20, "the overrun is recorded");
+    });
+  }
+
+  await t.test("an answer that wants a tool is stopped", async () => {
+    const { outcome } = await runWithScript([...stepsOf(finalCall("tool_use", "Read")), { kind: "wait_for_abort" }], 100);
+    assert.equal(outcome.result.stop_reason, "budget");
+  });
+
+  await t.test("the next call is stopped", async () => {
+    const nextCall = modelCallMessages({ id: "msg_2", inputTokens: 1, outputTokens: 1 });
+    const { outcome } = await runWithScript([...stepsOf([...finalCall("end_turn"), nextCall[0]]), { kind: "wait_for_abort" }], 100);
+    assert.equal(outcome.result.stop_reason, "budget");
+  });
+});
