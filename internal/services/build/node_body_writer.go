@@ -73,35 +73,38 @@ func BuilderMarkerLine(nodeID string, specHash string) string {
 
 // ParseNodeBodyOutput decodes and checks a builder answer (R11). The error text is the rule that broke.
 func ParseNodeBodyOutput(raw json.RawMessage, node designmodels.SpecNode) (buildmodels.NodeBodyOutput, error) {
+	output, _, err := parseNodeBodyOutput(raw, node)
+	return output, err
+}
+
+// parseNodeBodyOutput decodes the answer once and returns it with its decoded plan (zero for unknown).
+func parseNodeBodyOutput(raw json.RawMessage, node designmodels.SpecNode) (buildmodels.NodeBodyOutput, designmodels.DesignPlan, error) {
 	output, err := decodeNodeBodyAnswer(raw)
 	if err != nil {
-		return buildmodels.NodeBodyOutput{}, errors.New(nodeBodyDecodeProblemPrefix + err.Error())
+		return buildmodels.NodeBodyOutput{}, designmodels.DesignPlan{}, errors.New(nodeBodyDecodeProblemPrefix + err.Error())
 	}
 	if problem := nodeBodyAnswerProblem(output, node); problem != "" {
-		return buildmodels.NodeBodyOutput{}, errors.New(problem)
+		return buildmodels.NodeBodyOutput{}, designmodels.DesignPlan{}, errors.New(problem)
 	}
 	if strings.TrimSpace(output.Unknown) != "" {
-		return output, nil
+		return output, designmodels.DesignPlan{}, nil
 	}
 	if len(bytes.TrimSpace(output.PlanJSON)) == 0 {
-		return buildmodels.NodeBodyOutput{}, errors.New("plan is required")
+		return buildmodels.NodeBodyOutput{}, designmodels.DesignPlan{}, errors.New("plan is required")
 	}
-	if _, problems := design.DecodeDesignPlanJSON(output.PlanJSON); len(problems) > 0 {
-		return buildmodels.NodeBodyOutput{}, errors.New(problems[0])
+	plan, problems := design.DecodeDesignPlanJSON(output.PlanJSON)
+	if len(problems) > 0 {
+		return buildmodels.NodeBodyOutput{}, designmodels.DesignPlan{}, errors.New(problems[0])
 	}
-	return output, nil
+	return output, plan, nil
 }
 
 // ParseNodeBodyOutputWithIntent parses a builder answer and checks its short plan against the signed intent:
 // every requirement served, fixed values agree, sources known and no extra step.
 func ParseNodeBodyOutputWithIntent(raw json.RawMessage, node designmodels.SpecNode, intent *intakemodels.IntentContract) (buildmodels.NodeBodyOutput, error) {
-	output, err := ParseNodeBodyOutput(raw, node)
+	output, plan, err := parseNodeBodyOutput(raw, node)
 	if err != nil || strings.TrimSpace(output.Unknown) != "" {
 		return output, err
-	}
-	plan, problems := design.DecodeDesignPlanJSON(output.PlanJSON)
-	if len(problems) > 0 {
-		return buildmodels.NodeBodyOutput{}, errors.New(problems[0])
 	}
 	result, planErr := design.CheckCodePlan(plan, intent)
 	if planErr != nil {

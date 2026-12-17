@@ -56,3 +56,16 @@ func (e *ErrPlanInvalid) Error() string {
 
 func (e *ErrPlanInvalid) ExitCode() int     { return sharederrors.ExitCodeCheckFailed }
 func (e *ErrPlanInvalid) ErrorCode() string { return "plan_invalid" }
+
+// ErrPlanMissingIntent means a custom-code plan check was called without the signed intent.
+type ErrPlanMissingIntent struct{}
+
+// NewErrPlanMissingIntent creates an ErrPlanMissingIntent.
+func NewErrPlanMissingIntent() error { return &ErrPlanMissingIntent{} }
+
+func (e *ErrPlanMissingIntent) Error() string {
+	return "the plan cannot be checked without the signed intent"
+}
+
+func (e *ErrPlanMissingIntent) ExitCode() int     { return sharederrors.ExitCodeInvalidInput }
+func (e *ErrPlanMissingIntent) ErrorCode() string { return "plan_missing_intent" }

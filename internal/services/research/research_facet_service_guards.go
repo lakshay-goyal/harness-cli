@@ -304,11 +304,17 @@ func decodeFacetClaimsOutput(structuredOutput []byte) (facetClaimsOutput, string
 
 // checkFacetClaimsOutput returns the first broken §4.5 rule as "<path>: <problem>", or "" when every rule holds.
 func checkFacetClaimsOutput(output facetClaimsOutput, askedFacet string) string {
+	if output.Unknown != nil {
+		if strings.TrimSpace(*output.Unknown) == "" {
+			return "unknown: needs a reason"
+		}
+		if output.Facet != "" && output.Facet != askedFacet {
+			return fmt.Sprintf("facet: expected %s, got %s", askedFacet, output.Facet)
+		}
+		return ""
+	}
 	if output.Facet != askedFacet {
 		return fmt.Sprintf("facet: expected %s, got %s", askedFacet, output.Facet)
-	}
-	if output.Unknown != nil && strings.TrimSpace(*output.Unknown) == "" {
-		return "unknown: needs a reason"
 	}
 	if output.Claims == nil {
 		return "claims: is required"

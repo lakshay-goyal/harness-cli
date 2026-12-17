@@ -29,17 +29,6 @@ const SmallerTaskPromptLine = "SMALLER TASK: Return only the shortest complete a
 // PlanningDesignLabel is the progress label shown while the design plan is made.
 const PlanningDesignLabel = "Planning the design"
 
-// ThinkingAnswerRoomTokens is the answer budget kept above a thinking token limit.
-const ThinkingAnswerRoomTokens = 1024
-
-// ThinkingTokenBudgetWithAnswerRoom returns the output budget that leaves room for the answer above thinking.
-func ThinkingTokenBudgetWithAnswerRoom(thinkingTokenLimit int) int {
-	if thinkingTokenLimit <= 0 {
-		return 0
-	}
-	return thinkingTokenLimit + ThinkingAnswerRoomTokens
-}
-
 // clampThinkingNumber keeps a difficulty number between 1 and 5.
 func clampThinkingNumber(number int) int {
 	if number < 1 {

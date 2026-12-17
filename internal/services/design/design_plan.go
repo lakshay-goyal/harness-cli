@@ -114,6 +114,12 @@ func requirementIDPattern(text string) bool {
 // (1) every R is served by a step, (2) every step serves an R or is a known safety step,
 // (3) fixed values agree with the intent, and (4) a conflict becomes a user question and never changes a requirement.
 func CheckPlanCoversRequest(plan designmodels.DesignPlan, intent *intakemodels.IntentContract) (PlanCheckResult, error) {
+	return checkPlanCoversRequest(plan, intent, true)
+}
+
+// checkPlanCoversRequest is CheckPlanCoversRequest with an option to skip only the approval requirement check
+// (used for a custom-code task plan that writes one function under an approval intent).
+func checkPlanCoversRequest(plan designmodels.DesignPlan, intent *intakemodels.IntentContract, requireApproval bool) (PlanCheckResult, error) {
 	result := PlanCheckResult{Plan: plan, NotAskedFor: []string{}, FailedPoints: []string{}, Questions: []string{}}
 	if problems := ValidateDesignPlan(plan); len(problems) > 0 {
 		result.FailedPoints = append(result.FailedPoints, problems...)
@@ -167,8 +173,10 @@ func CheckPlanCoversRequest(plan designmodels.DesignPlan, intent *intakemodels.I
 		cleaned = append(cleaned, step)
 	}
 	result.Plan.Plan = cleaned
-	if problem, _ := approvalPlanProblem(cleaned, intent, requirements); problem != "" {
-		result.FailedPoints = append(result.FailedPoints, problem)
+	if requireApproval {
+		if problem, _ := approvalPlanProblem(cleaned, intent, requirements); problem != "" {
+			result.FailedPoints = append(result.FailedPoints, problem)
+		}
 	}
 	missingProblem := ""
 	missingID, missingText := "", ""
@@ -798,12 +806,9 @@ func CheckBlockPlanClosedList(plan designmodels.DesignBlockPlan, framework strin
 // approval step (the build task writes one function, not the workflow gate). Extra steps are refused.
 func CheckCodePlan(plan designmodels.DesignPlan, intent *intakemodels.IntentContract) (PlanCheckResult, error) {
 	if intent == nil {
-		problems := ValidateDesignPlan(plan)
-		return PlanCheckResult{Plan: plan, FailedPoints: problems}, designerrors.NewErrPlanInvalid(problems)
+		return PlanCheckResult{Plan: plan, FailedPoints: []string{"the signed intent is required"}}, designerrors.NewErrPlanMissingIntent()
 	}
-	clone := *intent
-	clone.Autonomy = intakemodels.AutonomyAutomatic
-	result, err := CheckPlanCoversRequest(plan, &clone)
+	result, err := checkPlanCoversRequest(plan, intent, false)
 	if err != nil {
 		return result, err
 	}
