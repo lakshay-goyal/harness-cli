@@ -30,30 +30,23 @@ type SdkModule = { query?: unknown; forkSession?: unknown };
 // loadAgentSdk imports the SDK as installed under <packageRoot>/node_modules (never from the working directory)
 // and checks that it exports query and forkSession. It never throws.
 export async function loadAgentSdk(packageRoot: string): Promise<AgentSdkLoad> {
-  let sdkModule: SdkModule;
+  let entryPath: string;
   try {
     const requireFromPackage = createRequire(join(packageRoot, "package.json"));
-    const entryPath = requireFromPackage.resolve(sdkPackageName);
+    entryPath = requireFromPackage.resolve(sdkPackageName);
+  } catch (error) {
+    return { sdk: null, reason: `cannot find ${sdkPackageName}: ${errorText(error)}`, code: "sdk_not_installed" };
+  }
+  let sdkModule: SdkModule;
+  try {
     sdkModule = (await import(pathToFileURL(entryPath).href)) as SdkModule;
   } catch (error) {
-    return { sdk: null, reason: `cannot import ${sdkPackageName}: ${errorText(error)}`, code: sdkImportUnavailableCode(error) };
+    return { sdk: null, reason: `cannot import ${sdkPackageName}: ${errorText(error)}`, code: "sdk_incomplete" };
   }
   if (typeof sdkModule.query !== "function" || typeof sdkModule.forkSession !== "function") {
     return { sdk: null, reason: `${sdkPackageName} does not export query and forkSession functions`, code: "sdk_incomplete" };
   }
   return { sdk: wrapSdkModule(sdkModule, readSdkVersion(packageRoot)) };
-}
-
-// sdkImportUnavailableCode separates a missing package from one that is present but broken.
-function sdkImportUnavailableCode(error: unknown): SdkUnavailableCode {
-  const code = typeof error === "object" && error !== null && "code" in error ? String((error as { code: unknown }).code) : "";
-  if (code === "MODULE_NOT_FOUND" || code === "ERR_MODULE_NOT_FOUND" || code === "ENOENT") {
-    return "sdk_not_installed";
-  }
-  if (error instanceof Error && /Cannot find (?:package|module)/.test(error.message)) {
-    return "sdk_not_installed";
-  }
-  return "sdk_incomplete";
 }
 
 // wrapSdkModule turns the imported module into an AgentSdk.

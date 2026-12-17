@@ -42,16 +42,18 @@ func (e *ErrSetupIncomplete) ErrorCode() string { return "setup_incomplete" }
 // ErrHelperRepairFailed means npm ci in the helper folder could not run or failed.
 type ErrHelperRepairFailed struct {
 	Detail string
+	Cause  error
 }
 
-// NewErrHelperRepairFailed creates an ErrHelperRepairFailed with a short safe detail (no raw program output).
-func NewErrHelperRepairFailed(detail string) error {
-	return &ErrHelperRepairFailed{Detail: detail}
+// NewErrHelperRepairFailed creates an ErrHelperRepairFailed with a short safe detail and the optional cause.
+func NewErrHelperRepairFailed(detail string, cause error) error {
+	return &ErrHelperRepairFailed{Detail: detail, Cause: cause}
 }
 
 func (e *ErrHelperRepairFailed) Error() string {
 	return "could not install Forge's AI helper: " + e.Detail
 }
 
+func (e *ErrHelperRepairFailed) Unwrap() error     { return e.Cause }
 func (e *ErrHelperRepairFailed) ExitCode() int     { return ExitCodeDependencyUnavailable }
 func (e *ErrHelperRepairFailed) ErrorCode() string { return "helper_repair_failed" }

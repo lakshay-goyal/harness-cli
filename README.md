@@ -6,10 +6,12 @@ The product spec is [`docs/reference/architecture.html`](docs/reference/architec
 ## Requirements
 
 - **Go** 1.24 or newer, to build Forge.
-- **Node 26.8** (Node 22.18 or newer is needed) for Forge's AI helper, which is a small TypeScript program on Node.
-- **Python 3.11 or newer** for the `python`, `crewai` and `langgraph` frameworks. Python is the language of the
-  **finished workflow**; it does not make Forge a Python-only tool. Forge still needs Node for its helper.
-- **n8n 2.50.14** only to run an n8n workflow.
+- **Node 22.18 or newer** for Forge's AI helper, which is a small TypeScript program on Node, and for TypeScript
+  and Agent SDK workflows. **n8n 2.50.14 needs Node 24 or newer.**
+- **Python 3.11 or newer** for plain Python workflows; **Python 3.11 to below 3.14 (3.11–3.13)** for `crewai` and
+  `langgraph`. Python is the language of the **finished workflow**; it does not make Forge a Python-only tool.
+  Forge still needs Node for its helper.
+- **n8n 2.50.14** (with Node 24 or newer) only to run an n8n workflow.
 
 A **Go-only installation is not possible today**: research, design and code writing run in Forge's AI helper. The
 helper runs on Node; the settings below can switch it to the Python version. The check at the start of Forge
@@ -31,7 +33,9 @@ mkdir hn-digest && cd hn-digest
 make verify               # every check: format, vet, build, tests, e2e, coverage, lint
 ```
 
-Use the full path of the running program (as above), because another tool named `forge` may be installed.
+The examples use `../bin/forge` because the quick start made a project folder next to the repository; always run the
+full path of the running program (for example `/path/to/harness-cli/bin/forge login`), because another tool named
+`forge` may be installed.
 
 The only user-facing commands are `forge` and `forge login`. The agent runs intake, research, design, build,
 verify, simulate and report itself; there are no phase subcommands to type. In the chat, `/setup` runs the setup

@@ -49,3 +49,25 @@ func TestSecretPurposesComeFromTheConnectorOrTheStep(t *testing.T) {
 		t.Errorf("JSON = %s (%v), want purpose and openrouter_key", encoded, err)
 	}
 }
+
+// F4: when a secret belongs to an unknown connector, the purpose names the step that uses it, not the connector.
+func TestUnknownConnectorSecretPurposeNamesTheStep(t *testing.T) {
+	spec := &designmodels.WorkflowSpec{
+		Secrets: []string{"CUSTOM_SVC_TOKEN"},
+		Nodes: []designmodels.SpecNode{
+			{ID: "call_custom", Kind: designmodels.NodeKindAction, Uses: "mcp:custom-svc/call"},
+		},
+	}
+	specService := &buildServiceFakeSpecService{callLog: &buildServiceCallLog{}, spec: spec}
+	service := build.NewSecretEnvFileService(specService, buildrepositories.NewSecretEnvFileRepository(storage.NewMemoryFileStore()),
+		types.SecretEnvFileSettings{}, testutil.DiscardLogger())
+
+	result, err := service.WriteSecretEnvFiles(spec)
+
+	if err != nil {
+		t.Fatalf("WriteSecretEnvFiles: %v", err)
+	}
+	if result.Purpose["CUSTOM_SVC_TOKEN"] != "used by step call_custom" {
+		t.Errorf("purpose = %q, want the step ID call_custom", result.Purpose["CUSTOM_SVC_TOKEN"])
+	}
+}

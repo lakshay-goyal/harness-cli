@@ -216,10 +216,23 @@ func secretPurposeOf(spec *designmodels.WorkflowSpec, secretName string) string 
 			if purpose, known := knownConnectorPurpose(connector); known {
 				return purpose
 			}
-			return "used by step " + connector
+			if nodeID := nodeIDForConnector(spec, connector); nodeID != "" {
+				return "used by step " + nodeID
+			}
+			return "uses " + connector
 		}
 	}
 	return "used by your workflow"
+}
+
+// nodeIDForConnector returns the first node whose uses names the connector, or "".
+func nodeIDForConnector(spec *designmodels.WorkflowSpec, connector string) string {
+	for _, node := range spec.Nodes {
+		if connectorNameOfNode(node) == connector {
+			return node.ID
+		}
+	}
+	return ""
 }
 
 // nodeMentionsSecret reports whether the node's text names the secret.
@@ -304,15 +317,6 @@ func connectorAliases(connector string) []string {
 		return []string{"slack"}
 	}
 	return nil
-}
-
-// connectorPurpose describes a connector in plain words for a person.
-func connectorPurpose(connector string) string {
-	purpose, known := knownConnectorPurpose(connector)
-	if known {
-		return purpose
-	}
-	return "uses " + connector
 }
 
 // knownConnectorPurpose lists the plain-words purpose of the connectors Forge knows.
