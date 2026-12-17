@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	agentsdk "harness_cli/compile-target/agent-sdk"
+	n8n "harness_cli/compile-target/n8n"
 	python "harness_cli/compile-target/python"
 	typeScript "harness_cli/compile-target/typescript"
 	"harness_cli/internal/assets"
@@ -292,4 +294,35 @@ func TestBlockApprovalPayloadCoversEmailSend(t *testing.T) {
 			}
 		})
 	}
+}
+
+func compileNewsCodeCustom(t *testing.T, framework string, spec *designmodels.WorkflowSpec) string {
+	t.Helper()
+	dir := t.TempDir()
+	store := storage.NewLocalFileStore(dir)
+	var target types.CompileTarget
+	var err error
+	switch framework {
+	case "typescript":
+		target, err = typeScript.NewTarget(assets.TypeScriptTemplateFiles, assets.TypeScriptRuntimeFiles, blockTestHashSpec)
+	case "agent-sdk":
+		agentsdkTarget, agentsdkErr := agentsdk.NewTarget(assets.AgentSDKTemplateFiles, blockTestHashSpec)
+		target, err = agentsdkTarget, agentsdkErr
+	case "python", "crewai", "langgraph":
+		target, err = python.NewTarget(framework, assets.PythonProjectFiles, assets.PythonNodeBodyStubTemplate, blockTestHashSpec)
+	case "n8n":
+		target, err = n8n.NewTarget(assets.N8nNodeTypesJSON, blockTestHashSpec)
+	default:
+		t.Fatalf("unsupported framework %s", framework)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if problems := target.CheckSpec(spec, intentForFramework(framework)); len(problems) > 0 {
+		t.Fatalf("%s CheckSpec refused code.custom example: %+v", framework, problems)
+	}
+	if _, err := target.Compile(spec, intentForFramework(framework), store); err != nil {
+		t.Fatalf("%s Compile failed: %v", framework, err)
+	}
+	return dir
 }

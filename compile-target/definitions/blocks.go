@@ -18,15 +18,16 @@ import (
 
 // BlockDefinition is one block's block.json: the only block file a model sees.
 type BlockDefinition struct {
-	Block           string         `json:"block"`
-	Kind            string         `json:"kind"`
-	Effects         string         `json:"effects"`
-	Says            string         `json:"says"`
-	Settings        map[string]any `json:"settings"`
-	Out             map[string]any `json:"out"`
-	ExampleSettings map[string]any `json:"example_settings"`
-	ExampleOut      map[string]any `json:"example_out"`
-	Writers         []string       `json:"writers"`
+	Block             string                    `json:"block"`
+	Kind              string                    `json:"kind"`
+	Effects           string                    `json:"effects"`
+	Says              string                    `json:"says"`
+	Settings          map[string]any            `json:"settings"`
+	Out               map[string]any            `json:"out"`
+	ExampleSettings   map[string]any            `json:"example_settings"`
+	FrameworkExamples map[string]map[string]any `json:"framework_examples,omitempty"`
+	ExampleOut        map[string]any            `json:"example_out"`
+	Writers           []string                  `json:"writers"`
 }
 
 // BlockCatalogue is every block the embedded assets hold, keyed by block name, plus the fixed writer files.
@@ -124,6 +125,22 @@ func readBlockDefinition(files fs.FS, name string) (BlockDefinition, error) {
 	for _, problem := range validateSettingSafety(definition.ExampleSettings, "") {
 		return BlockDefinition{}, builderrors.NewErrBlockCatalogueInvalid(name, "example_settings."+problem.Setting+" "+problem.Reason)
 	}
+	for framework, exampleSettings := range definition.FrameworkExamples {
+		if !containsString(blockFrameworkOrder, framework) {
+			return BlockDefinition{}, builderrors.NewErrBlockCatalogueInvalid(name, "framework_examples names unknown framework "+framework)
+		}
+		for _, problem := range validateBlockValue(exampleSettings, definition.Settings, "") {
+			return BlockDefinition{}, builderrors.NewErrBlockCatalogueInvalid(name, "framework_examples."+framework+"."+problem.Setting+" "+problem.Reason)
+		}
+		for _, problem := range validateSettingSafety(exampleSettings, "") {
+			return BlockDefinition{}, builderrors.NewErrBlockCatalogueInvalid(name, "framework_examples."+framework+"."+problem.Setting+" "+problem.Reason)
+		}
+		if name == "code.custom" {
+			if err := CodeCustomLanguageProblem(framework, exampleSettings); err != nil {
+				return BlockDefinition{}, builderrors.NewErrBlockCatalogueInvalid(name, "framework_examples."+framework+": "+err.Error())
+			}
+		}
+	}
 	casesContent, err := fs.ReadFile(files, path.Join("blocks", name, "cases.json"))
 	if err != nil {
 		return BlockDefinition{}, builderrors.NewErrBlockCatalogueInvalid(name, "cases.json is missing")
@@ -178,6 +195,23 @@ func (catalogue BlockCatalogue) Names() []string {
 func (catalogue BlockCatalogue) Definition(blockName string) (BlockDefinition, bool) {
 	definition, found := catalogue.byName[blockName]
 	return definition, found
+}
+
+// ExampleSettingsFor returns the example settings for one framework, falling back to example_settings.
+func (catalogue BlockCatalogue) ExampleSettingsFor(blockName string, framework string) map[string]any {
+	definition, found := catalogue.byName[blockName]
+	if !found {
+		return map[string]any{}
+	}
+	source := definition.ExampleSettings
+	if example, hasExample := definition.FrameworkExamples[framework]; hasExample {
+		source = example
+	}
+	copied := map[string]any{}
+	for key, value := range source {
+		copied[key] = value
+	}
+	return copied
 }
 
 // File returns a block's support file (node.ts, python.py or cases.json).
@@ -235,7 +269,10 @@ func (catalogue BlockCatalogue) BlocksForFramework(framework string) []BlockDefi
 		if !catalogue.FrameworkSupports(framework, name) {
 			continue
 		}
-		blocks = append(blocks, catalogue.byName[name])
+		definition := catalogue.byName[name]
+		definition.ExampleSettings = catalogue.ExampleSettingsFor(name, framework)
+		definition.FrameworkExamples = nil
+		blocks = append(blocks, definition)
 	}
 	return blocks
 }

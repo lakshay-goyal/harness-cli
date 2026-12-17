@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -212,7 +214,11 @@ func TestN8nBlockWriterMapsTheNewsBlocks(t *testing.T) {
 			continue
 		}
 		definition, _ := catalogue.Definition(name)
-		step := blocks.BlockStep{Spec: spec, Node: designmodels.SpecNode{ID: "node_" + strings.ReplaceAll(name, ".", "_"), Kind: definition.Kind, Block: name, Settings: settingsByBlock[name]}, Framework: "n8n"}
+		settings := settingsByBlock[name]
+		if name == "code.custom" {
+			settings = catalogue.ExampleSettingsFor(name, "n8n")
+		}
+		step := blocks.BlockStep{Spec: spec, Node: designmodels.SpecNode{ID: "node_" + strings.ReplaceAll(name, ".", "_"), Kind: definition.Kind, Block: name, Settings: settings}, Framework: "n8n"}
 		output := blocks.NewProductOutput("n8n")
 		if err := writer.Write(step, output); err != nil {
 			t.Fatalf("n8n Write(%s): %v", name, err)
@@ -384,7 +390,7 @@ func TestEveryBlockHasAWriterOrAnExplicitNotYetForEachFramework(t *testing.T) {
 			}
 			step := blocks.BlockStep{
 				Spec:      &designmodels.WorkflowSpec{Version: 1, ID: "demo", Nodes: []designmodels.SpecNode{{ID: "step", Kind: block.Kind, Block: blockName}}},
-				Node:      designmodels.SpecNode{ID: "step", Kind: block.Kind, Block: blockName, Settings: block.ExampleSettings},
+				Node:      designmodels.SpecNode{ID: "step", Kind: block.Kind, Block: blockName, Settings: catalogue.ExampleSettingsFor(blockName, framework)},
 				Framework: framework,
 			}
 			output := blocks.NewProductOutput(runtimeName)
@@ -617,6 +623,11 @@ func TestCodeCustomLanguageMustMatchFramework(t *testing.T) {
 		{"typescript source under typescript", "typescript", "node", map[string]any{"source": "export async function body(inputs, context) { return inputs; }", "language": "typescript"}, false},
 		{"python source under python", "python", "python", map[string]any{"source": "def body(inputs, context):\n    return inputs\n", "language": "python"}, false},
 		{"javascript source under n8n", "n8n", "n8n", map[string]any{"source": "return items;", "language": "javascript"}, false},
+		{"missing language under typescript", "typescript", "node", map[string]any{"source": source}, true},
+		{"empty language under typescript", "typescript", "node", map[string]any{"source": source, "language": ""}, true},
+		{"missing language under python", "python", "python", map[string]any{"source": "def body(inputs, context):\n    return {}"}, true},
+		{"empty language under python", "python", "python", map[string]any{"source": "def body(inputs, context):\n    return {}", "language": ""}, true},
+		{"typescript source under agent-sdk", "agent-sdk", "node", map[string]any{"source": "def body(inputs, context):\n    return {}", "language": "python"}, true},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -690,11 +701,7 @@ func TestGeneratedBlockWriterOutputHandlesSharedCases(t *testing.T) {
 				}
 				settings := blockCase.Settings
 				if blockName == "code.custom" {
-					if framework == "typescript" {
-						settings = map[string]any{"source": "export async function body(inputs, context) { return inputs; }", "language": "typescript"}
-					} else {
-						settings = map[string]any{"source": "def body(inputs, context):\n    return inputs\n", "language": "python"}
-					}
+					settings = catalogue.ExampleSettingsFor(blockName, framework)
 				}
 				step := blocks.BlockStep{
 					Spec:      &designmodels.WorkflowSpec{Version: 1, ID: "demo"},
@@ -709,5 +716,85 @@ func TestGeneratedBlockWriterOutputHandlesSharedCases(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// Final validation: code.custom requires an explicit language, has per-framework examples, and generated projects check.
+func TestCodeCustomExampleSettingsAndLanguageValidation(t *testing.T) {
+	catalogue, err := definitions.DefaultBlockCatalogue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantLanguage := map[string]string{
+		"typescript": "typescript", "agent-sdk": "typescript",
+		"python": "python", "crewai": "python", "langgraph": "python", "n8n": "javascript",
+	}
+	for framework, wanted := range wantLanguage {
+		settings := catalogue.ExampleSettingsFor("code.custom", framework)
+		if settings["language"] != wanted {
+			t.Errorf("%s example language = %v, want %s", framework, settings["language"], wanted)
+		}
+		if strings.TrimSpace(settings["source"].(string)) == "" {
+			t.Errorf("%s example has no source", framework)
+		}
+		if problems := catalogue.ValidateSettings("code.custom", settings); len(problems) != 0 {
+			t.Errorf("%s example settings invalid: %+v", framework, problems)
+		}
+		spec := &designmodels.WorkflowSpec{Version: 1, ID: "custom-demo", Intent: ".forge/intent.yaml",
+			Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual},
+			Nodes:   []designmodels.SpecNode{{ID: "custom", Kind: designmodels.NodeKindTransform, Block: "code.custom", Settings: settings}},
+		}
+		if problems := definitions.BlockProblems(spec, framework); len(problems) != 0 {
+			t.Errorf("%s BlockProblems refused its own example: %+v", framework, problems)
+		}
+	}
+	for _, missing := range []map[string]any{
+		{"source": "return 1"},
+		{"source": "return 1", "language": ""},
+	} {
+		spec := &designmodels.WorkflowSpec{Version: 1, ID: "bad-language", Nodes: []designmodels.SpecNode{{ID: "custom", Kind: designmodels.NodeKindTransform, Block: "code.custom", Settings: missing}}}
+		if problems := definitions.BlockProblems(spec, "typescript"); len(problems) == 0 || !strings.Contains(problems[0].Refusal.Error(), "language") {
+			t.Errorf("expected missing/empty language refused, got %+v", problems)
+		}
+	}
+}
+
+// Final validation: the per-framework examples compile and the Node/Python projects pass --check; n8n gets JS code.
+func TestCodeCustomExampleCompilesAndChecksForAllSixFrameworks(t *testing.T) {
+	catalogue, err := definitions.DefaultBlockCatalogue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, framework := range []string{"typescript", "agent-sdk", "python", "crewai", "langgraph", "n8n"} {
+		t.Run(framework, func(t *testing.T) {
+			spec := &designmodels.WorkflowSpec{Version: 1, ID: "news-custom", Intent: ".forge/intent.yaml",
+				Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual},
+				Nodes:   []designmodels.SpecNode{{ID: "custom", Kind: designmodels.NodeKindTransform, Block: "code.custom", Settings: catalogue.ExampleSettingsFor("code.custom", framework)}},
+			}
+			dir := compileNewsCodeCustom(t, framework, spec)
+			switch framework {
+			case "typescript", "agent-sdk":
+				command := exec.Command("node", "src/main.ts", "--check")
+				command.Dir = dir
+				if output, err := command.CombinedOutput(); err != nil {
+					t.Fatalf("node --check failed: %v\n%s", err, output)
+				}
+			case "python", "crewai", "langgraph":
+				command := exec.Command("python3", "main.py", "--check")
+				command.Dir = dir
+				if output, err := command.CombinedOutput(); err != nil {
+					t.Fatalf("python --check failed: %v\n%s", err, output)
+				}
+			case "n8n":
+				content, err := os.ReadFile(dir + "/n8n/workflow.json")
+				if err != nil {
+					t.Fatal(err)
+				}
+				example := catalogue.ExampleSettingsFor("code.custom", framework)
+				if !strings.Contains(string(content), "jsCode") || !strings.Contains(string(content), strings.Split(example["source"].(string), "\n")[0]) {
+					t.Errorf("n8n workflow misses code.custom source: %s", content)
+				}
+			}
+		})
 	}
 }
