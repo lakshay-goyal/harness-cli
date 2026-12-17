@@ -301,3 +301,22 @@ func TestProofSheetRefusesTheRealEmailTestAndKeepsTheN8n24HourNote(t *testing.T)
 		t.Errorf("unexpected 24-hour n8n note %q", note)
 	}
 }
+
+// F13: a runner error with no text still says "not done" without a trailing colon and space.
+func TestProofNotDoneWithAnEmptyErrorTextHasNoTrailingColon(t *testing.T) {
+	runner := proofFakeRunner{run: func(scenario simulate.ProofScenario) (simulate.ProofOutcome, error) {
+		return simulate.ProofOutcome{}, errors.New("")
+	}}
+	sheet, err := simulate.RunProofScenarios(context.Background(), proofTestSpec(), proofTestIntent("typescript"), "typescript", runner, simulate.ProofScenarios())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range sheet.Rows {
+		if row.ID == verifymodels.ProofRowRealEmail {
+			continue
+		}
+		if strings.HasSuffix(strings.TrimSpace(row.Detail), "not done:") || row.Detail == "not done: " {
+			t.Errorf("row %s has trailing punctuation in %q", row.ID, row.Detail)
+		}
+	}
+}
