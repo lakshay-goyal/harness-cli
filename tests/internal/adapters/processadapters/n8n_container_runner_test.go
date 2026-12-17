@@ -64,6 +64,9 @@ func TestN8nContainerRunnerUsesPinnedImageNoNetworkAndTemporaryFolder(t *testing
 		if !strings.Contains(line, expectedUser) {
 			t.Errorf("container run must use the host user ids so the mounted workflow and data folder are readable and writable, want %q in %q", expectedUser, line)
 		}
+		if !strings.Contains(line, "-e HOME=/home/node") {
+			t.Errorf("container run must set HOME=/home/node so the real n8n image writes its config into the mounted n8n-data folder, got %q", line)
+		}
 		if strings.Contains(line, ":/work") && tempDirectory == "" {
 			index := strings.Index(line, "-v ")
 			rest := line[index+len("-v "):]
