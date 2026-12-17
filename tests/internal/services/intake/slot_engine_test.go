@@ -73,7 +73,7 @@ func TestOpenSlotsWithoutRecipeReturnsBaseSlotsInOrder(t *testing.T) {
 
 	states := engine.OpenSlots(slotEngineNewIntent(), nil)
 
-	want := []string{"framework", "autonomy", "irreversible_actions", "accounts", "goal", "schedule", "outputs", "inputs", "budget", "owner_timezone", "failure_notify", "constraints"}
+	want := []string{"framework", "autonomy", "irreversible_actions", "accounts", "goal", "schedule", "hosting", "outputs", "install_packages", "processing", "inputs", "budget", "owner_timezone", "failure_notify", "constraints"}
 	if !reflect.DeepEqual(slotEngineStateIDs(states), want) {
 		t.Errorf("ids = %v, want %v", slotEngineStateIDs(states), want)
 	}
@@ -90,10 +90,10 @@ func TestOpenSlotsAppendsNewRecipeSlotsAfterBaseSlots(t *testing.T) {
 	states := engine.OpenSlots(slotEngineNewIntent(), recipe)
 
 	ids := slotEngineStateIDs(states)
-	if len(ids) != 14 || ids[12] != "account_tier" || ids[13] != "approvals" {
+	if len(ids) != 17 || ids[15] != "account_tier" || ids[16] != "approvals" {
 		t.Errorf("ids = %v", ids)
 	}
-	if ids[0] != "framework" || ids[11] != "constraints" {
+	if ids[0] != "framework" || ids[14] != "constraints" {
 		t.Errorf("base slots moved: %v", ids)
 	}
 }
@@ -107,7 +107,7 @@ func TestOpenSlotsRecipeOverrideNeverMakesARequiredSlotOptional(t *testing.T) {
 
 	states := engine.OpenSlots(slotEngineNewIntent(), recipe)
 
-	if len(states) != 12 {
+	if len(states) != 15 {
 		t.Fatalf("a replaced slot must not add a state, got %d", len(states))
 	}
 	slot := slotEngineFindState(t, states, "autonomy").Slot
@@ -134,8 +134,8 @@ func TestOpenSlotsSkipsBlankAndRepeatedRecipeSlotIDs(t *testing.T) {
 
 	states := engine.OpenSlots(slotEngineNewIntent(), recipe)
 
-	if len(states) != 13 {
-		t.Fatalf("want 13 states, got %v", slotEngineStateIDs(states))
+	if len(states) != 16 {
+		t.Fatalf("want 16 states, got %v", slotEngineStateIDs(states))
 	}
 	if slotEngineFindState(t, states, "account_tier").Slot.Question != "First?" {
 		t.Errorf("the first repeated recipe slot must win")
@@ -226,8 +226,8 @@ func TestOpenSlotsWithNilIntentLeavesEverySlotOpen(t *testing.T) {
 
 	states := engine.OpenSlots(nil, nil)
 
-	if len(states) != 12 {
-		t.Fatalf("want 12 states, got %d", len(states))
+	if len(states) != 15 {
+		t.Fatalf("want 15 states, got %d", len(states))
 	}
 	for _, state := range states {
 		if state.Filled || state.Assumed || state.Confidence != intakemodels.SlotConfidenceLow {
@@ -257,17 +257,17 @@ func TestAmbiguityScoreCountsRequiredSlotsThatAreOpenOrLowConfidence(t *testing.
 		change func(*intakemodels.SlotState)
 		want   int
 	}{
-		{"all open", "goal", func(*intakemodels.SlotState) {}, 9},
-		{"required filled high", "goal", func(state *intakemodels.SlotState) { state.Filled = true; state.Confidence = "high" }, 8},
-		{"optional filled low is not counted", "constraints", func(state *intakemodels.SlotState) { state.Filled = true; state.Confidence = "low" }, 9},
-		{"optional open is not counted", "inputs", func(state *intakemodels.SlotState) { state.Filled = false }, 9},
-		{"required filled low counts", "goal", func(state *intakemodels.SlotState) { state.Filled = true; state.Confidence = "low" }, 9},
-		{"required filled blank confidence counts", "goal", func(state *intakemodels.SlotState) { state.Filled = true; state.Confidence = "" }, 9},
+		{"all open", "goal", func(*intakemodels.SlotState) {}, 10},
+		{"required filled high", "goal", func(state *intakemodels.SlotState) { state.Filled = true; state.Confidence = "high" }, 9},
+		{"optional filled low is not counted", "constraints", func(state *intakemodels.SlotState) { state.Filled = true; state.Confidence = "low" }, 10},
+		{"optional open is not counted", "constraints", func(state *intakemodels.SlotState) { state.Filled = false }, 10},
+		{"required filled low counts", "goal", func(state *intakemodels.SlotState) { state.Filled = true; state.Confidence = "low" }, 10},
+		{"required filled blank confidence counts", "goal", func(state *intakemodels.SlotState) { state.Filled = true; state.Confidence = "" }, 10},
 		{"assumed counts as filled", "goal", func(state *intakemodels.SlotState) {
 			state.Filled = true
 			state.Assumed = true
 			state.Confidence = "high"
-		}, 8},
+		}, 9},
 	}
 	for _, testCase := range cases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -471,11 +471,11 @@ func TestAssumeDefaultsFillsOnlySlotsThatHaveDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	want := []string{"framework", "autonomy", "irreversible_actions", "inputs", "owner_timezone"}
+	want := []string{"framework", "autonomy", "irreversible_actions", "hosting", "install_packages", "processing", "inputs", "budget", "owner_timezone", "failure_notify"}
 	if !reflect.DeepEqual(assumed, want) {
 		t.Errorf("assumed = %v, want %v", assumed, want)
 	}
-	if len(intent.Assumptions) != 5 {
+	if len(intent.Assumptions) != 10 {
 		t.Fatalf("assumptions = %+v", intent.Assumptions)
 	}
 	for _, assumption := range intent.Assumptions {
@@ -486,8 +486,8 @@ func TestAssumeDefaultsFillsOnlySlotsThatHaveDefaults(t *testing.T) {
 	if intent.Autonomy != intakemodels.AutonomyApproveEach || intent.OwnerTimezone != "UTC" {
 		t.Errorf("fields not written: %+v", intent)
 	}
-	if score := engine.AmbiguityScore(engine.OpenSlots(intent, nil)); score != 5 {
-		t.Errorf("score = %d, want 5", score)
+	if score := engine.AmbiguityScore(engine.OpenSlots(intent, nil)); score != 4 {
+		t.Errorf("score = %d, want 4", score)
 	}
 }
 
@@ -534,8 +534,8 @@ func TestOpenSlotsTreatsRecipeIDsThatDifferByCaseAsNewSlots(t *testing.T) {
 
 	states := engine.OpenSlots(slotEngineNewIntent(), recipe)
 
-	if len(states) != 14 {
-		t.Fatalf("exact id match only: want 14 states, got %v", slotEngineStateIDs(states))
+	if len(states) != 17 {
+		t.Fatalf("exact id match only: want 17 states, got %v", slotEngineStateIDs(states))
 	}
 	if slotEngineFindState(t, states, "autonomy").Slot.Question == "Upper?" {
 		t.Errorf("base autonomy must not be replaced")
@@ -660,7 +660,7 @@ func TestAssumeDefaultsTwiceDoesNotAssumeAgain(t *testing.T) {
 	if err != nil || len(secondAssumed) != 0 {
 		t.Errorf("second call: got %v, %v", secondAssumed, err)
 	}
-	if len(intent.Assumptions) != 5 {
+	if len(intent.Assumptions) != 10 {
 		t.Errorf("assumptions duplicated: %+v", intent.Assumptions)
 	}
 }

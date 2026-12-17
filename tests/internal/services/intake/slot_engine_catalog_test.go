@@ -115,7 +115,7 @@ func TestEmbeddedIntentSlotCatalogLoadsWithTheBaseSlots(t *testing.T) {
 	if err != nil {
 		t.Fatalf("embedded catalog must load: %v", err)
 	}
-	wantIDs := []string{"framework", "autonomy", "irreversible_actions", "accounts", "goal", "schedule", "outputs", "inputs", "budget", "owner_timezone", "failure_notify", "constraints"}
+	wantIDs := []string{"framework", "autonomy", "irreversible_actions", "accounts", "goal", "schedule", "hosting", "outputs", "install_packages", "processing", "inputs", "budget", "owner_timezone", "failure_notify", "constraints"}
 	gotIDs := []string{}
 	for _, slot := range catalog.Slots {
 		gotIDs = append(gotIDs, slot.ID)
@@ -128,19 +128,24 @@ func TestEmbeddedIntentSlotCatalogLoadsWithTheBaseSlots(t *testing.T) {
 	}
 }
 
-// T04 (R03): the framework question comes first, then autonomy, irreversible_actions and accounts.
-func TestEmbeddedCatalogAsksFrameworkThenAutonomyIrreversibleActionsAndAccountsFirst(t *testing.T) {
+// T04 (S03): the framework is never asked; autonomy comes first, then accounts, goal, schedule and outputs.
+func TestEmbeddedCatalogAsksAutonomyFirstAndNeverFramework(t *testing.T) {
 	engine := slotEngineNewEngine(t)
 
 	questions := engine.NextQuestions(engine.OpenSlots(nil, nil), intake.RoundOneQuestionBudget)
 
-	if len(questions) < 4 {
-		t.Fatalf("want at least 4 questions, got %d", len(questions))
+	if len(questions) < 5 {
+		t.Fatalf("want at least 5 questions, got %d", len(questions))
 	}
-	wantFirstFour := []string{"framework", "autonomy", "irreversible_actions", "accounts"}
-	for position, wantID := range wantFirstFour {
+	wantFirstFive := []string{"autonomy", "accounts", "goal", "schedule", "outputs"}
+	for position, wantID := range wantFirstFive {
 		if questions[position].ID != wantID {
 			t.Errorf("question %d = %q, want %q", position, questions[position].ID, wantID)
+		}
+	}
+	for _, question := range questions {
+		if question.ID == "framework" || question.ID == "irreversible_actions" || question.ID == "owner_timezone" {
+			t.Errorf("slot %s must never be asked", question.ID)
 		}
 	}
 }

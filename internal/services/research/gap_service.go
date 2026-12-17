@@ -965,26 +965,81 @@ func isMustGapRejectedWithoutOverride(gap researchmodels.Gap) bool {
 	return gap.Severity == researchmodels.GapSeverityMust && gap.Decision == researchmodels.GapDecisionRejected && !gap.Override
 }
 
-// askAdoptAll asks "Adopt all <n> gaps?" when two or more gaps are open; on yes it adopts them and saves.
+// askAdoptAll shows all open gaps with their effect in one screen: "looks right" adopts them all, and the user can
+// refuse one by its number in the list; the others stay adopted.
 func (service *gapService) askAdoptAll(prompter types.Prompter, gapList *researchmodels.GapList, openGapIndexes []int) (bool, error) {
 	if len(openGapIndexes) < 2 {
 		return false, nil
 	}
 	question := sharedmodels.Question{
-		ID:   adoptAllQuestionID,
-		Text: fmt.Sprintf("Adopt all %d gaps?", len(openGapIndexes)),
-		Kind: sharedmodels.QuestionKindConfirm,
+		ID: adoptAllQuestionID, Text: gapAssumptionScreenText(gapList, openGapIndexes),
+		Kind: sharedmodels.QuestionKindFreeText, Default: gapScreenLooksRight, Recommended: gapScreenLooksRight,
 	}
-	answer, err := service.askGapChoice(prompter, question)
-	if err != nil || answer != sharedmodels.ConfirmAnswerYes {
-		return false, err
+	answer, err := prompter.Ask(question)
+	if err != nil {
+		return false, service.logGapFailure("asking the gap assumption screen failed", err)
 	}
-	for _, gapIndex := range openGapIndexes {
-		gapList.Gaps[gapIndex].Decision = researchmodels.GapDecisionAdopted
-		gapList.Gaps[gapIndex].Reason = ""
-		gapList.Gaps[gapIndex].Override = false
+	value := strings.ToLower(strings.TrimSpace(firstGapAnswerValue(answer)))
+	if answer.UsedDefault || value == "" {
+		value = gapScreenLooksRight
+	}
+	refusedNumber := refusedGapNumber(value)
+	if refusedNumber < 1 || refusedNumber > len(openGapIndexes) {
+		if value == gapScreenLooksRight || value == "yes" || value == "adopt all" || value == "adopt" || value == "ok" || value == "keep" {
+			for _, gapIndex := range openGapIndexes {
+				gapList.Gaps[gapIndex].Decision = researchmodels.GapDecisionAdopted
+				gapList.Gaps[gapIndex].Reason = ""
+				gapList.Gaps[gapIndex].Override = false
+			}
+			return true, service.saveDecidedGaps(gapList)
+		}
+		return false, nil
+	}
+	for position, gapIndex := range openGapIndexes {
+		gap := gapList.Gaps[gapIndex]
+		if position+1 == refusedNumber {
+			gap.Decision = researchmodels.GapDecisionRejected
+			gap.Reason = "refused on the assumption screen"
+			gap.Override = false
+			gapList.Gaps[gapIndex] = gap
+			continue
+		}
+		gap.Decision = researchmodels.GapDecisionAdopted
+		gap.Reason = ""
+		gap.Override = false
+		gapList.Gaps[gapIndex] = gap
 	}
 	return true, service.saveDecidedGaps(gapList)
+}
+
+// gapScreenLooksRight is the default answer of the gap assumption screen.
+const gapScreenLooksRight = "looks right"
+
+// gapAssumptionScreenText lists each open gap by number with its effect.
+func gapAssumptionScreenText(gapList *researchmodels.GapList, openGapIndexes []int) string {
+	lines := []string{}
+	for position, gapIndex := range openGapIndexes {
+		gap := gapList.Gaps[gapIndex]
+		lines = append(lines, fmt.Sprintf("%d. %s (%s): do %q instead of %q",
+			position+1, gap.ID, gap.Severity, researchmappers.ToPlainGapText(gap.PracticeSays), researchmappers.ToPlainGapText(gap.RequestSays)))
+	}
+	return "I will adopt these research gaps: " + strings.Join(lines, "; ") + ". Type looks right, or refuse <number> to refuse one by its number."
+}
+
+// refusedGapNumber reads "refuse 2", "reject 2" or a bare number; 0 when the answer names no gap.
+func refusedGapNumber(value string) int {
+	cleaned := strings.TrimSpace(value)
+	for _, prefix := range []string{"refuse ", "reject ", "drop "} {
+		if strings.HasPrefix(cleaned, prefix) {
+			cleaned = strings.TrimSpace(strings.TrimPrefix(cleaned, prefix))
+			break
+		}
+	}
+	number, err := strconv.Atoi(strings.Trim(cleaned, ".,#"))
+	if err != nil {
+		return 0
+	}
+	return number
 }
 
 // askGapDecision asks about one gap, asks the reason (and the override) on a reject, and saves the list.

@@ -52,6 +52,8 @@ type ScorecardTask struct {
 	HiddenRequirementRecall ScorecardRate `json:"hidden_requirement_recall"`
 	RecalledRequirementIDs  []string      `json:"recalled_requirement_ids"`
 	QuestionsAsked          int           `json:"questions_asked"`
+	MustAskMissed           []string      `json:"must_ask_missed,omitempty"`
+	MustNotAskAsked         []string      `json:"must_not_ask_asked,omitempty"`
 	GapRecall               ScorecardRate `json:"gap_recall"`
 	FoundGapIDs             []string      `json:"found_gap_ids"`
 	GapPrecision            ScorecardRate `json:"gap_precision"`
