@@ -298,9 +298,10 @@ func checkUnknownLLMCost(check monitormodels.MonitorCheck, monthCost monitorMont
 	if limitPrice.perMillionUSD > 0 {
 		tokenLimit = budgetUSD / limitPrice.perMillionUSD * monitorTokensPerPricedUnit
 	}
-	if tokenLimit > 0 && float64(monthCost.unknownTokens) > tokenLimit {
+	// Both shares count against one limit (D74): known dollars of the budget, plus unpriced tokens of the token limit.
+	if tokenLimit > 0 && monthCost.knownUSD/budgetUSD+float64(monthCost.unknownTokens)/tokenLimit > 1+monitorFloatTolerance {
 		check.Status = monitormodels.MonitorStatusTripped
-		check.Message = fmt.Sprintf("tokens without a known price are above %.0f, the budget at the price of %s ($%.2f per million)", tokenLimit, limitPrice.modelText, limitPrice.perMillionUSD)
+		check.Message = fmt.Sprintf("the known spend and the tokens without a known price are together above the budget; the tokens are limited to %.0f, the budget at the price of %s ($%.2f per million)", tokenLimit, limitPrice.modelText, limitPrice.perMillionUSD)
 		return check
 	}
 	if tokenLimit <= 0 || monthCost.hasCallsWithoutTokens {
