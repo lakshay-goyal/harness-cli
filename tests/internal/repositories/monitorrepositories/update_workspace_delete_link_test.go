@@ -9,7 +9,6 @@ import (
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/repositories/monitorrepositories"
 	"harness_cli/internal/storage"
-	"harness_cli/internal/types"
 )
 
 // folderDeletingFaultyStore returns deleteError from DeleteFolder.
@@ -50,5 +49,4 @@ func TestUpdateWorkspaceCleanupReturnsOtherErrors(t *testing.T) {
 	if !errors.Is(err, storage.ErrNotInsideStore) {
 		t.Errorf("err = %v, want ErrNotInsideStore", err)
 	}
-	var _ types.UpdateWorkspaceRepository = repository
 }

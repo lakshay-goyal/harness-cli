@@ -27,7 +27,7 @@ func pythonCommandOrSkip(t *testing.T) string {
 	if strings.TrimSpace(pythonCommand) == "" {
 		pythonCommand = "python3"
 	}
-	if err := exec.Command(pythonCommand, "-c", "import pytest").Run(); err != nil {
+	if err := exec.CommandContext(t.Context(), pythonCommand, "-c", "import pytest").Run(); err != nil {
 		t.Skip("python3 with pytest not available")
 	}
 	return pythonCommand

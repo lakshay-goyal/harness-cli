@@ -63,32 +63,49 @@ func (service *eventLogService) prepareLongTextData(event types.Event) (json.Raw
 	normalizeTextTooLong(fields)
 	var fullText *string
 	if json.Unmarshal(rawFullText, &fullText) != nil || fullText == nil {
-		encodedData, err := json.Marshal(fields)
-		if err != nil {
-			return nil, false
-		}
-		return encodedData, true
+		return marshalTextFields(fields)
 	}
+	if !service.applyLongText(event, fields, *fullText) {
+		return nil, false
+	}
+	return marshalTextFields(fields)
+}
 
-	cleanedFullText := service.redactor.RedactText(*fullText)
-	cutText, _ := json.Marshal(cutEventText(cleanedFullText))
-	fields["text"] = cutText
-	if len(cleanedFullText) > MaxFullTextBytes {
-		fields["text_too_long"] = json.RawMessage("true")
-	} else if service.eventTextRepository != nil {
-		hash := eventTextHash(cleanedFullText)
-		if err := service.eventTextRepository.SaveEventText(event.RunID, hash, cleanedFullText); err != nil {
-			service.logger.Warn("saving the full text of an event failed", "run_id", event.RunID, "type", event.Type, "error", err)
-		} else {
-			encodedHash, _ := json.Marshal(hash)
-			fields["text_hash"] = encodedHash
-		}
-	}
+// marshalTextFields encodes the cleaned fields of one event.
+func marshalTextFields(fields map[string]json.RawMessage) (json.RawMessage, bool) {
 	encodedData, err := json.Marshal(fields)
 	if err != nil {
 		return nil, false
 	}
 	return encodedData, true
+}
+
+// applyLongText cleans the full text, cuts the event text and saves the full text once.
+func (service *eventLogService) applyLongText(event types.Event, fields map[string]json.RawMessage, fullText string) bool {
+	cleanedFullText := service.redactor.RedactText(fullText)
+	cutText, err := json.Marshal(cutEventText(cleanedFullText))
+	if err != nil {
+		return false
+	}
+	fields["text"] = cutText
+	if len(cleanedFullText) > MaxFullTextBytes {
+		fields["text_too_long"] = json.RawMessage("true")
+		return true
+	}
+	if service.eventTextRepository == nil {
+		return true
+	}
+	hash := eventTextHash(cleanedFullText)
+	if err := service.eventTextRepository.SaveEventText(event.RunID, hash, cleanedFullText); err != nil {
+		service.logger.Warn("saving the full text of an event failed", "run_id", event.RunID, "type", event.Type, "error", err)
+		return true
+	}
+	encodedHash, err := json.Marshal(hash)
+	if err != nil {
+		return false
+	}
+	fields["text_hash"] = encodedHash
+	return true
 }
 
 // deleteUntrustedTextKeys removes a sidecar-supplied text_hash and malformed full_text fields. The boolean
@@ -139,7 +156,10 @@ func eventTextForRedaction(redactor types.EventRedactor, event types.Event) []by
 	normalizeTextTooLong(fields)
 	var fullText *string
 	if json.Unmarshal(rawFullText, &fullText) == nil && fullText != nil {
-		cutText, _ := json.Marshal(cutEventText(redactor.RedactText(*fullText)))
+		cutText, marshalError := json.Marshal(cutEventText(redactor.RedactText(*fullText)))
+		if marshalError != nil {
+			return removeNonSavedText(event.Data)
+		}
 		fields["text"] = cutText
 	}
 	encoded, err := json.Marshal(fields)
@@ -171,33 +191,47 @@ func removeNonSavedText(data []byte) []byte {
 // removeTextKeys removes every thinking text key and the full_text key from a decoded JSON value. The second
 // result says whether a key was removed.
 func removeTextKeys(value any) (any, bool) {
-	switch typed := value.(type) {
-	case map[string]any:
-		changed := false
-		for key, child := range typed {
-			if key == "thinking" || key == "thinking_text" || key == "reasoning" || key == "full_text" {
-				delete(typed, key)
-				changed = true
-				continue
-			}
-			cleaned, childChanged := removeTextKeys(child)
-			if childChanged {
-				typed[key] = cleaned
-				changed = true
-			}
-		}
-		return typed, changed
-	case []any:
-		changed := false
-		for index, child := range typed {
-			cleaned, childChanged := removeTextKeys(child)
-			if childChanged {
-				typed[index] = cleaned
-				changed = true
-			}
-		}
-		return typed, changed
-	default:
-		return value, false
+	if object, isObject := value.(map[string]any); isObject {
+		return removeTextKeysFromObject(object)
 	}
+	if list, isList := value.([]any); isList {
+		return removeTextKeysFromList(list)
+	}
+	return value, false
+}
+
+// removeTextKeysFromObject removes text keys from one decoded JSON object.
+func removeTextKeysFromObject(object map[string]any) (any, bool) {
+	changed := false
+	for key, child := range object {
+		if isRemovedTextKey(key) {
+			delete(object, key)
+			changed = true
+			continue
+		}
+		cleaned, childChanged := removeTextKeys(child)
+		if childChanged {
+			object[key] = cleaned
+			changed = true
+		}
+	}
+	return object, changed
+}
+
+// removeTextKeysFromList removes text keys from every item of one decoded JSON list.
+func removeTextKeysFromList(list []any) (any, bool) {
+	changed := false
+	for index, child := range list {
+		cleaned, childChanged := removeTextKeys(child)
+		if childChanged {
+			list[index] = cleaned
+			changed = true
+		}
+	}
+	return list, changed
+}
+
+// isRemovedTextKey reports whether a JSON key holds model thinking or raw full text that is never stored.
+func isRemovedTextKey(key string) bool {
+	return key == "thinking" || key == "thinking_text" || key == "reasoning" || key == "full_text"
 }
