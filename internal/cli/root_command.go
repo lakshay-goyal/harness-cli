@@ -95,7 +95,7 @@ func registerInternalCommands(rootCommand *cobra.Command, application *app.App) 
 		simulatecommands.NewSimulateCommand(application.SimulationService),
 		buildcommands.NewBuildCommand(application.BuildService),
 		verifycommands.NewAcceptCommand(application.AcceptanceService),
-		monitorcommands.NewReportCommand(application.ReportRenderService),
+		monitorcommands.NewReportCommand(application.ReportCommandRenderService),
 		deploycommands.NewUndeployCommand(application.DeployService),
 		monitorcommands.NewLogsCommand(application.RunQueryService),
 		deploycommands.NewApprovalsCommand(application.ApprovalService),

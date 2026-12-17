@@ -158,6 +158,33 @@ Each is loaded by the owning spec's `internal/config/<domain>_config.go`.
 There is no environment variable for a model API key. Every model call goes to OpenRouter with the key the user
 saved with `forge login` in `<FORGE_DIR>/credentials.json` ([ADR 0008](../decisions/0008-openrouter-with-per-user-keys.md)).
 
+## The framework check
+
+The signed contract names one framework. Fixed code, never a model, checks at the start and the end of every stage that
+everything the stage works with is for that framework (feature 012, slice 5). No setting or flag switches it off.
+
+1. `GuardFrameworkMatches` (`internal/services/intake/framework_change_service_guards.go`) is the one check. It asks a
+   person once when `config.json` names another framework, compares `spec.yaml`, and then compares the evidence.
+2. The evidence comes in through `intake.FrameworkEvidenceSource`, because `intake` may not import `compile-target`.
+   `compile-target/framework_evidence_source.go` reads it: research files, the build check of the design, the name of the
+   compile target, the product itself and `deployment.json`.
+3. `DetectFramework` (`compile-target/detect_framework.go`) reads the product folder. Every condition of a framework must
+   hold: its label, the hash of the current spec, and the files and imports only that framework has.
+
+| Who calls it | Stages |
+|---|---|
+| `NewFrameworkCheckedPhaseService`, around the phase service | every phase that starts, goes on or completes |
+| the services of research, design, verify, acceptance and deploy | the steps that do not start or complete a phase themselves |
+| `DeployService` | each deploy and each run of the live workflow |
+| the tool `render_report` | the report, which also prints the saved checks of all stages |
+
+- **A failed check stops the stage** with exit code 6. Nothing is repaired and no product file changes.
+- **Missing proof is a failure** (`framework_not_proven`). Only a run of a product that was deployed before this check
+  existed goes on without a label or a hash, with a warning; it stops when the product is for another framework.
+- **A check that cannot be saved** stops the stage too (exit code 1), so the event log has every check that passed.
+- **"Converted, not tested".** Verify and simulate run the TypeScript project. For every other framework their result
+  says so, until the tests run the export itself.
+
 ## The event log
 
 `.forge/events.jsonl` is the record of what happened in a project: one JSON line per event, written while the work goes
@@ -178,7 +205,8 @@ on. Every event goes through `EventLogService`, the only writer (feature 012, sl
 | `model_call` | `NewEventEmittingJudgeAdapter`, around every judge; `RunHelperModel`, for every helper call of the core; `callHelperModel`, for the chat's own helper calls | role, provider, model, tokens, time, result and cost; `cost_usd` is null when nobody knows the cost |
 | `repair` | the fix loop, design, update and adopt | what is wrong, at most 200 characters, and which repair this is |
 | `waiting_for_user` | `NewWaitingEventPrompter`, around the agent session's prompter | the question, when the wait starts and when it ends |
-| `framework_check`, `tool_limit` | nothing yet | reserved for later slices |
+| `framework_check` | `GuardFrameworkMatches`, at the start and the end of every stage | `stage`, `moment` (`start` or `end`), `expected`, `found`, `source` (the files that were compared) and `result`: `ok`, `warning`, `mismatch` or `not_proven` |
+| `tool_limit` | nothing yet | reserved for a later slice |
 
 - **A lost event.** A failed write of a `progress`, `phase_…`, `repair`, `model_call` or `waiting_for_user` event stops
   nothing. A failed write of a run's own events, such as `run_finished` with its cost, still stops the phase.
