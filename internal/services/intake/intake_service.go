@@ -1268,6 +1268,11 @@ func (service *intakeService) draftCriteria(ctx context.Context, intent *intakem
 		}
 		keptForge = accepted
 	}
+	if progress.answersRun {
+		for index := range keptForge {
+			keptForge[index].Note = true
+		}
+	}
 	acceptedCriteria := append(userCriteria, keptForge...)
 	if len(acceptedCriteria) > maxSuccessCriteria {
 		acceptedCriteria = acceptedCriteria[:maxSuccessCriteria]
@@ -1389,6 +1394,7 @@ func (service *intakeService) replaceRewrittenCriteria(intent *intakemodels.Inte
 		if criterion.Origin == intakemodels.CriterionOriginForge && original.Origin != intakemodels.CriterionOriginForge {
 			continue
 		}
+		criterion.Note = original.Note && criterion.Origin == intakemodels.CriterionOriginForge
 		for index := range intent.SuccessCriteria {
 			if intent.SuccessCriteria[index].ID == rewrite.ID {
 				criterion.ID = rewrite.ID

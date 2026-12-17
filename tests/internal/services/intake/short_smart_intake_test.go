@@ -1252,12 +1252,14 @@ func TestAnswersFileAppliesCanaryRunsOpenedByAutonomy(t *testing.T) {
 	}
 }
 
-// m4: loose words like each, within and by do not prove a number from the schedule expression.
+// m4: loose words like each, within and by do not prove a number from the schedule expression; a number in the
+// expression is not the number of fires per criterion period.
 func TestCriterionLooseClauseDoesNotDeriveNumberFromSchedule(t *testing.T) {
 	for _, criterionText := range []string{
 		"At most 2 actions each run",
 		"At most 2 actions within a minute",
 		"At most 2 actions by hand",
+		"At most 2 actions daily",
 	} {
 		t.Run(criterionText, func(t *testing.T) {
 			harness := newTestIntakeService(t, intakeTestOptions{})
@@ -1304,5 +1306,26 @@ func TestAnswersRunUntestableForgeNoteDoesNotBlockSigning(t *testing.T) {
 	}
 	if !foundNote {
 		t.Errorf("forge note was not kept in the answers run: %+v", intent.SuccessCriteria)
+	}
+}
+
+// m6: an accepted forge criterion that stays untestable after rewriting still blocks an interactive signing.
+func TestInteractiveAcceptedUntestableForgeCriterionStillBlocksSigning(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{})
+	harness.prompter.answers["forge_criteria"] = []string{"accept all"}
+	vagueCriterion := intakeCriteriaJSON(
+		intakeTestCriterion{ID: "SC1", Text: "posts are engaging", Check: "deterministic", Evidence: "not in the request"},
+	)
+	harness.core.script(intakeTestTaskDraft, intakeReply(vagueCriterion))
+	harness.core.script(intakeTestTaskRewrite, intakeReply(vagueCriterion))
+
+	_, err := harness.runIntake(intakeTestRequest())
+	incomplete := intakeRequireDraftIncomplete(t, err)
+	if intakeProblemWithPrefix(incomplete.Problems, "success_criteria SC1:") == "" {
+		t.Errorf("expected untestable criterion problem, got %v", incomplete.Problems)
+	}
+	_, signErr := harness.signIntent()
+	if !errors.As(signErr, new(*intakeerrors.ErrIntentNotSignable)) {
+		t.Errorf("expected signing refused for accepted forge criterion, got %v", signErr)
 	}
 }
