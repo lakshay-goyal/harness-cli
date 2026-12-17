@@ -36,6 +36,7 @@ func proofTestSpec() *designmodels.WorkflowSpec {
 			{ID: "start", Kind: designmodels.NodeKindTrigger},
 			{ID: "fetch_news", Kind: designmodels.NodeKindAction, Block: "feed.read"},
 		},
+		Edges: [][2]string{{"start", "fetch_news"}},
 	}
 }
 
@@ -72,6 +73,10 @@ func proofPassingOutcome(scenario simulate.ProofScenario, framework string) simu
 			runs[index] = run
 		}
 		outcome.Runs = runs
+	}
+	if framework == "langgraph" {
+		outcome.GraphNodes = []string{"start", "fetch_news"}
+		outcome.GraphEdges = [][]string{{"start", "fetch_news"}}
 	}
 	return outcome
 }
@@ -335,6 +340,12 @@ func TestLangGraphProofNeedsDesignEdgesBranchAndApprovalResume(t *testing.T) {
 		wantDetail string
 	}{
 		{"graph matches design, branch and resume", func(o *simulate.ProofOutcome) {}, false, ""},
+		{"no graph evidence at all", func(o *simulate.ProofOutcome) {
+			o.GraphNodes = nil
+			o.GraphEdges = nil
+			o.Branches = nil
+			o.ResumedAfterApproval = false
+		}, true, "no graph evidence"},
 		{"edge missing from graph", func(o *simulate.ProofOutcome) {
 			o.GraphEdges = o.GraphEdges[:3]
 		}, true, "missing edge"},

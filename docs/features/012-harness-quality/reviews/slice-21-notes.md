@@ -41,3 +41,10 @@
   LangGraph package proof with branch and approval resume) and `tests/internal/services/build/langgraph_direct_test.go`
   (direct build strategy, pinned requirements/edges/hash/blocks, CheckSpec, detector S01-057, accepted specs compile,
   docs/glossary, load check). Existing tests updated for LangGraph tested status and new graph edges.
+- Review fixes: `build_graph` records the compiled graph's nodes, edges and each conditional route target in
+  `framework_metrics`; `--proof` emits and the judge checks that recorded evidence (no graph/branch evidence fails a
+  full run; approval specs require resume evidence). `agent.task` refuses non-read tool/operation names in
+  `ValidateSettings` and at runtime (`tool_not_allowed`), so a send/write tool never reaches a connector. The
+  LangGraph detector strips Python strings, docstrings and inline comments and requires executable
+  `workflow.edges` plus `add_conditional_edges`. Skipped steps after a terminal stop match the sequential runtime.
+  Dead langgraph route constants/helper and the unused `start_nodes` parameter are removed.

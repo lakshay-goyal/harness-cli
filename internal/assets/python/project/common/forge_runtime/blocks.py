@@ -718,11 +718,58 @@ def _run_text_write(settings, inputs, context, node_id):
     return {"text": _answer_text(response)}
 
 
+_READ_TOOL_WORDS = frozenset({
+    "call", "check", "count", "describe", "download", "fetch", "find", "get", "inspect", "list", "load",
+    "lookup", "query", "read", "retrieve", "scan", "search", "show", "view",
+})
+_WRITE_TOOL_WORDS = frozenset({
+    "add", "append", "apply", "approve", "archive", "cancel", "change", "clear", "comment", "copy",
+    "create", "delete", "disable", "drop", "edit", "enable", "execute", "forward", "insert", "invite",
+    "mark", "modify", "move", "mutate", "patch", "post", "publish", "put", "reject", "remove", "rename",
+    "replace", "reply", "reset", "run", "save", "schedule", "send", "set", "share", "store", "submit",
+    "transfer", "trash", "trigger", "truncate", "update", "upload", "write",
+})
+_TOOL_WORD_PATTERN = re.compile(r"[A-Za-z0-9]+")
+
+
+def _tool_words(text):
+    words = []
+    for part in _TOOL_WORD_PATTERN.findall(text or ""):
+        words.extend(piece.lower() for piece in re.findall(r"[A-Z]+(?=[A-Z][a-z]|$)|[A-Z]?[a-z]+|[0-9]+", part))
+    return words
+
+
+def _read_only_operation_problem(operation):
+    words = _tool_words(operation)
+    if any(word in _WRITE_TOOL_WORDS for word in words):
+        return f"operation {operation!r} changes data; agent.task tools may only read"
+    if not words or not any(word in _READ_TOOL_WORDS for word in words):
+        return f"operation {operation!r} is not a read operation; agent.task tools may only read"
+    return ""
+
+
+def _agent_tool_config_problem(tool_name):
+    if "." in tool_name:
+        _connector, operation = tool_name.split(".", 1)
+        problem = _read_only_operation_problem(operation)
+        if problem:
+            return f"agent.task tool {tool_name!r} is refused: {problem}"
+        return ""
+    words = _tool_words(tool_name)
+    if any(word in _WRITE_TOOL_WORDS for word in words):
+        return f"agent.task tool {tool_name!r} is not read-only; agent.task tools may only read"
+    return ""
+
+
 def _run_agent_task(settings, inputs, context, node_id):
     llm = getattr(context, "llm", None)
     if llm is None:
         raise _error("llm_not_configured", node_id, "this block needs a model client")
     tools = [str(tool) for tool in settings.get("tools", []) if isinstance(tool, str) and tool]
+    for tool in tools:
+        problem = _agent_tool_config_problem(tool)
+        if problem:
+            raise _error("tool_not_allowed", node_id, problem)
     step_cap = settings.get("step_cap")
     if isinstance(step_cap, bool) or not isinstance(step_cap, int) or step_cap < 1:
         step_cap = max(1, len(tools) or 5)
@@ -758,6 +805,9 @@ def _call_agent_tool(tool_name, tool_input, context, node_id):
     connector_name = tool_name
     if "." in tool_name:
         connector_name, operation = tool_name.split(".", 1)
+    problem = _read_only_operation_problem(operation)
+    if problem:
+        raise _error("tool_not_allowed", node_id, f"agent.task tool {tool_name!r} is refused: {problem}")
     connectors = getattr(context, "connectors", None)
     if connectors is None:
         return {"tool": tool_name, "error": "tool is not available in this offline environment"}

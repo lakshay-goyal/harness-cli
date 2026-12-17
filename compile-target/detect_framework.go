@@ -199,23 +199,68 @@ func (product productFolder) failedPythonConditions(framework string) []failedCo
 	return failed
 }
 
-// orchestratorBuildsGraphFromEdges reports whether orchestrator.py reads workflow.edges, so its graph comes from
-// the design's edges rather than a straight-line run order.
+// orchestratorBuildsGraphFromEdges reports whether orchestrator.py reads workflow.edges and adds conditional
+// edges in executable code, so its graph comes from the design's edges rather than a straight-line run order.
 func (product productFolder) orchestratorBuildsGraphFromEdges() bool {
-	text := stripPythonComments(product.readText(pythonOrchestrator))
-	return strings.Contains(text, "workflow.edges")
+	text := stripPythonCommentsAndStrings(product.readText(pythonOrchestrator))
+	return strings.Contains(text, "workflow.edges") && strings.Contains(text, "add_conditional_edges")
 }
 
-// stripPythonComments removes full-line comments so a condition cannot pass on a comment alone.
-func stripPythonComments(text string) string {
-	lines := []string{}
-	for _, line := range strings.Split(text, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+// stripPythonCommentsAndStrings removes comments, string literals and docstrings so a condition cannot pass on a
+// token that only appears in documentation or a comment. It is a small Python lexer, not a full parser.
+func stripPythonCommentsAndStrings(text string) string {
+	runes := []rune(text)
+	stripped := make([]rune, 0, len(runes))
+	for index := 0; index < len(runes); {
+		character := runes[index]
+		if character == '#' {
+			for index < len(runes) && runes[index] != '\n' {
+				stripped = append(stripped, ' ')
+				index++
+			}
 			continue
 		}
-		lines = append(lines, line)
+		if character == '"' || character == '\'' {
+			quote := character
+			triple := index+2 < len(runes) && runes[index+1] == quote && runes[index+2] == quote
+			width := 1
+			if triple {
+				width = 3
+			}
+			for range width {
+				stripped = append(stripped, ' ')
+			}
+			index += width
+			for index < len(runes) {
+				if runes[index] == '\\' && index+1 < len(runes) {
+					stripped = append(stripped, ' ', ' ')
+					index += 2
+					continue
+				}
+				if triple {
+					if index+2 < len(runes) && runes[index] == quote && runes[index+1] == quote && runes[index+2] == quote {
+						stripped = append(stripped, ' ', ' ', ' ')
+						index += 3
+						break
+					}
+				} else if runes[index] == quote {
+					stripped = append(stripped, ' ')
+					index++
+					break
+				} else if runes[index] == '\n' {
+					stripped = append(stripped, '\n')
+					index++
+					break
+				}
+				stripped = append(stripped, ' ')
+				index++
+			}
+			continue
+		}
+		stripped = append(stripped, character)
+		index++
 	}
-	return strings.Join(lines, "\n")
+	return string(stripped)
 }
 
 // failedRequirementConditions: plain Python installs neither framework; CrewAI and LangGraph install their own.

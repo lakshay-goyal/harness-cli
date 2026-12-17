@@ -322,3 +322,58 @@ func TestLangGraphLoadCheckNeedsFrameworkAvailableTrueAndPinnedVersion(t *testin
 		})
 	}
 }
+
+// M3: an agent.task never gets a send or write tool: CheckSpec refuses a write tool and accepts a read one.
+func TestLangGraphAgentTaskRefusesWriteToolsInCheckSpec(t *testing.T) {
+	target, err := python.NewTarget("langgraph", assets.PythonProjectFiles, assets.PythonNodeBodyStubTemplate, typeScriptTargetFixedHash)
+	if err != nil {
+		t.Fatalf("could not build the LangGraph target: %v", err)
+	}
+	for _, tool := range []string{"gmail.send", "gmail.delete_file", "send_email", "http.write"} {
+		spec := langGraphBlockSpec()
+		for index := range spec.Nodes {
+			if spec.Nodes[index].ID == "research" {
+				spec.Nodes[index].Settings["tools"] = []any{tool}
+			}
+		}
+		problems := target.CheckSpec(spec, testutil.NewJobSearchIntent())
+		if len(problems) == 0 || !strings.Contains(problems[0].Message, "read") || !strings.Contains(problems[0].Path, "settings.tools[0]") {
+			t.Errorf("tool %q should be refused as not read-only, got %+v", tool, problems)
+		}
+	}
+	for _, tool := range []string{"gmail.list_messages", "web_search", "http_read"} {
+		spec := langGraphBlockSpec()
+		for index := range spec.Nodes {
+			if spec.Nodes[index].ID == "research" {
+				spec.Nodes[index].Settings["tools"] = []any{tool}
+			}
+		}
+		if problems := target.CheckSpec(spec, testutil.NewJobSearchIntent()); len(problems) != 0 {
+			t.Errorf("read tool %q should be accepted, got %+v", tool, problems)
+		}
+	}
+}
+
+// M2: a LangGraph orchestrator that only mentions workflow.edges and add_conditional_edges in a docstring, string
+// or inline comment is not detected as a LangGraph product.
+func TestLangGraphDetectorIgnoresEdgeTokensInDocstringsAndComments(t *testing.T) {
+	for name, source := range map[string]string{
+		"docstring only": "'''workflow.edges add_conditional_edges'''\nFRAMEWORK = \"langgraph\"\n",
+		"string literal": "FRAMEWORK = \"langgraph\"\nNOTE = \"workflow.edges add_conditional_edges\"\n",
+		"inline comment": "FRAMEWORK = \"langgraph\"\nx = 1  # workflow.edges add_conditional_edges\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			product := compileFrameworkProduct(t, "langgraph")
+			if err := product.store.WriteFile(product.filePath("orchestrator.py"), []byte(source)); err != nil {
+				t.Fatal(err)
+			}
+
+			detection := product.detect()
+
+			if detection.Framework != "" {
+				t.Errorf("a product with the edge tokens only in a %s was still detected as %q", name, detection.Framework)
+			}
+			requireReasonNaming(t, detection, "orchestrator.py", "graph", "edges")
+		})
+	}
+}

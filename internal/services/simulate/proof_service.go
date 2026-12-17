@@ -60,9 +60,9 @@ type ProofOutcome struct {
 	FrameworkSteps       int
 	Agents               []string            // agent roles that ran inside the framework (CrewAI)
 	Tokens               int                 // tokens the framework reported as used (CrewAI)
-	Branches             map[string][]string // branch steps and the successors they took (LangGraph)
-	GraphNodes           []string            // the graph's nodes from forge_workflow.json (LangGraph)
-	GraphEdges           [][]string          // the graph's edges from forge_workflow.json (LangGraph)
+	Branches             map[string][]string // conditional branch routes the compiled graph took (LangGraph)
+	GraphNodes           []string            // nodes the compiled graph registered (LangGraph)
+	GraphEdges           [][]string          // conditional graph edges the compiled graph registered (LangGraph)
 	ResumedAfterApproval bool                // the graph paused for approval and continued later (LangGraph)
 	RerunSteps           []string            // finished steps that ran again after approval (LangGraph)
 	NodesRun             int
@@ -330,15 +330,14 @@ func judgeCrewAIProof(spec *designmodels.WorkflowSpec, scenario ProofScenario, o
 	return true, ""
 }
 
-// judgeLangGraphProof checks the extra LangGraph full-run proof: the graph matches the design edges, a branch was
-// taken, and an approval paused the graph and continued later without running finished steps again. Older or fake
-// outcomes with no graph evidence are judged by the shared rules only.
+// judgeLangGraphProof checks the extra LangGraph full-run proof: the compiled graph matches the design edges, a
+// branch was taken, and an approval paused the graph and continued later without running finished steps again.
 func judgeLangGraphProof(spec *designmodels.WorkflowSpec, scenario ProofScenario, outcome ProofOutcome) (bool, string) {
 	if scenario.ID != "full_run" {
 		return true, ""
 	}
-	if len(outcome.GraphNodes) == 0 && len(outcome.GraphEdges) == 0 && len(outcome.Branches) == 0 && !outcome.ResumedAfterApproval {
-		return true, ""
+	if len(outcome.GraphNodes) == 0 || len(outcome.GraphEdges) == 0 {
+		return false, "the run reported no graph evidence"
 	}
 	if detail := langGraphGraphMismatch(spec, outcome); detail != "" {
 		return false, detail
@@ -349,7 +348,7 @@ func judgeLangGraphProof(spec *designmodels.WorkflowSpec, scenario ProofScenario
 	if detail := langGraphBranchMismatch(spec, outcome); detail != "" {
 		return false, detail
 	}
-	if specHasApprovalStep(spec) && outcome.Status == "succeeded" && !outcome.ResumedAfterApproval {
+	if specHasApprovalStep(spec) && !outcome.ResumedAfterApproval {
 		return false, "the run did not continue after approval"
 	}
 	return true, ""
