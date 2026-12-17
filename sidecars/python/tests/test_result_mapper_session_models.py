@@ -23,9 +23,9 @@ def test_every_model_is_mapped_with_renamed_cache_fields_and_thinking_tokens():
 
     assert usage["session_models"] == [
         {"model": "claude-opus-5-5", "input_tokens": 122014, "output_tokens": 29965, "thinking_tokens": 1000,
-         "cache_read_tokens": 62208, "cache_write_tokens": 7},
+         "thinking_tokens_known": True, "cache_read_tokens": 62208, "cache_write_tokens": 7},
         {"model": "claude-haiku-5-5", "input_tokens": 900, "output_tokens": 40, "thinking_tokens": 0,
-         "cache_read_tokens": 0, "cache_write_tokens": 0},
+         "thinking_tokens_known": False, "cache_read_tokens": 0, "cache_write_tokens": 0},
     ]
     assert usage["input_tokens"] == 10, "the main loop usage is kept as it is"
 
@@ -50,7 +50,7 @@ def test_odd_numbers_are_zero_and_odd_entries_are_skipped():
 
     assert usage["session_models"] == [
         {"model": "model-a", "input_tokens": 0, "output_tokens": 0, "thinking_tokens": 0,
-         "cache_read_tokens": 0, "cache_write_tokens": 0},
+         "thinking_tokens_known": False, "cache_read_tokens": 0, "cache_write_tokens": 0},
     ]
 
 
@@ -65,3 +65,14 @@ def test_the_web_searches_of_a_model_are_passed_on():
     })
 
     assert [session_model.get("web_search_requests") for session_model in usage["session_models"]] == [2, None, None, None]
+
+
+def test_reported_zero_thinking_tokens_is_known_while_missing_is_unknown():
+    usage = usage_of({
+        "model-zero": {"inputTokens": 1, "outputTokens": 2, "thinkingTokens": 0},
+        "model-missing": {"inputTokens": 1, "outputTokens": 2},
+    })
+    assert [(row["model"], row["thinking_tokens"], row["thinking_tokens_known"]) for row in usage["session_models"]] == [
+        ("model-zero", 0, True),
+        ("model-missing", 0, False),
+    ]

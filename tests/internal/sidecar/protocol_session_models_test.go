@@ -45,6 +45,9 @@ func TestAgentRunResultSchemaDescribesSessionModels(t *testing.T) {
 			t.Errorf("expected %q required and described in the items", field)
 		}
 	}
+	if sessionModels.Items.Properties["thinking_tokens_known"] == nil {
+		t.Error("expected thinking_tokens_known described in the session model items")
+	}
 	if string(sessionModels.Items.AdditionalProperties) != "false" {
 		t.Errorf("expected items to refuse extra fields, got %s", sessionModels.Items.AdditionalProperties)
 	}

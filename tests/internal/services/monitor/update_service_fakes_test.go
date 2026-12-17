@@ -1593,3 +1593,14 @@ func updateTestCountCalls(calls []string, prefix string) int {
 
 func (phase *updateFakePhaseService) SetDifficulty(sharedmodels.ComplexityScore) error { return nil }
 func (phase *updateFakePhaseService) SetThinkingFallback(string, string) error         { return nil }
+
+// SetUserDifficulty records the user's difficulty number for this fake.
+func (service *updateFakePhaseService) SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error) {
+	score := sharedmodels.ComplexityScore{Number: number, SetBy: sharedmodels.ComplexitySetByUser}
+	return score, service.SetDifficulty(score)
+}
+
+// RecordThinkingFallback reports a changed fallback for this fake.
+func (service *updateFakePhaseService) RecordThinkingFallback(model string, level string) (bool, error) {
+	return false, nil
+}

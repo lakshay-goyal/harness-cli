@@ -783,8 +783,12 @@ func newJudgeAdapter(application *App) (types.JudgeAdapter, error) {
 	if err != nil {
 		return nil, err
 	}
-	return adapters.NewJudgeAdapterFromConfigWithThinking(judgeConfig, application.ProcessRunner, application.CoreAdapter,
-		*judgeProfile, application.EventLogService, application.CurrentTime, application.PhaseService, application.Logger)
+	reportedCore := func(core types.CoreAdapter, profile sharedmodels.AgentProfile, sink types.EventSink) types.JudgeAdapter {
+		inner := judgeadapters.NewCoreJudgeAdapter(core, profile, sink)
+		return shared.NewThinkingFallbackJudge(inner, profile.Model, sink, application.CurrentTime, application.PhaseService, application.Logger)
+	}
+	return adapters.NewJudgeAdapterFromConfigWithCoreJudge(judgeConfig, application.ProcessRunner, application.CoreAdapter,
+		*judgeProfile, application.EventLogService, application.CurrentTime, reportedCore)
 }
 
 // unavailableCoreAdapter stands in for a core whose settings are wrong; every call returns that error.

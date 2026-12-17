@@ -193,7 +193,7 @@ func (panel *questionPanel) submitTexts(texts []string) *types.QuestionReply {
 			return &types.QuestionReply{Answer: defaultAnswer}
 		}
 	}
-	values, err := prompteradapters.ResolveAnswerTexts(panel.question, texts)
+	values, err := prompteradapters.ResolvePersonAnswerTexts(panel.question, texts)
 	if err != nil {
 		panel.Reason = prompteradapters.InvalidAnswerReason(err)
 		return nil

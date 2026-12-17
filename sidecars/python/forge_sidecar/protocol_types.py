@@ -45,6 +45,7 @@ class SessionModelUsage(TypedDict):
     input_tokens: int
     output_tokens: int
     thinking_tokens: int
+    thinking_tokens_known: bool
     cache_read_tokens: int
     cache_write_tokens: int
     web_search_requests: NotRequired[int]
