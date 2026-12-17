@@ -358,6 +358,7 @@ type simulationServiceFixture struct {
 	nodeRunner             *fakeSimulationNodeRunner
 	secretService          types.SecretEnvFileService // nil by default: the harness gets Forge's own environment
 	environmentCheck       types.ProductEnvironmentChecker
+	proofService           types.ProofService
 	forgeStore             types.FileStore
 	projectStore           types.FileStore
 	eventSink              *testutil.RecordingEventSink
@@ -411,6 +412,7 @@ func (fixture *simulationServiceFixture) build() types.SimulationService {
 		EventSink:                 fixture.eventSink,
 		EventRunID:                func() string { return "run-simulate-progress" },
 		ProductEnvironmentChecker: fixture.environmentCheck,
+		ProofService:              fixture.proofService,
 	}
 	return simulate.NewSimulationService(dependencies, fixture.settings, logger, fixture.clock)
 }

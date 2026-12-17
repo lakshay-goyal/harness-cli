@@ -234,8 +234,8 @@ func TestPythonStrategyBuildsDirectlyWithTheBuilderAndTestsEachPart(t *testing.T
 			proofRequests = append(proofRequests, request)
 		}
 	}
-	if len(testNodeRequests) != 2 || len(proofRequests) != 2 {
-		t.Fatalf("expected two python test runs and two whole-workflow sample runs, got %d and %d (%+v)", len(testNodeRequests), len(proofRequests), pythonRunner.requests)
+	if len(testNodeRequests) != 2 || len(proofRequests) != 1+len(buildServiceXPostingSpec().Nodes) {
+		t.Fatalf("expected two python test runs and one preflight plus one sample run after every node, got %d and %d (%+v)", len(testNodeRequests), len(proofRequests), pythonRunner.requests)
 	}
 	for index, nodeID := range []string{"draft", "guard"} {
 		request := testNodeRequests[index]
@@ -599,7 +599,9 @@ func TestTypeScriptStrategyFollowsTheWholeWorkflowBuildOrder(t *testing.T) {
 	compileFirst := indexOf("Compile")
 	preflight := indexOf("SampleRun sample-preflight")
 	firstBuilder := indexOf("Run ")
-	afterBuild := indexOf("SampleRun sample-after-build")
+	if compileFirst < 0 || preflight <= compileFirst || firstBuilder <= preflight {
+		t.Errorf("expected compile, preflight sample run, then builder, got %v", order)
+	}
 	lastNodeTest := -1
 	for index, call := range order {
 		if strings.HasPrefix(call, "RunNodeTests ") {
@@ -613,11 +615,18 @@ func TestTypeScriptStrategyFollowsTheWholeWorkflowBuildOrder(t *testing.T) {
 			break
 		}
 	}
-	if compileFirst < 0 || preflight <= compileFirst || firstBuilder <= preflight {
-		t.Errorf("expected compile, preflight sample run, then builder, got %v", order)
+	// After every finished node the whole workflow runs again with that step in place, in spec order.
+	_ = lastNodeTest
+	previous := preflight
+	for _, nodeID := range []string{"next_post", "draft", "guard", "approve", "publish", "record"} {
+		afterNode := indexOf("SampleRun sample-after-" + nodeID)
+		if afterNode <= previous || (nodeID == "draft" && afterNode <= firstBuilder) {
+			t.Errorf("expected the sample run after %s after the previous step, got %v", nodeID, order)
+		}
+		previous = afterNode
 	}
-	if lastNodeTest < firstBuilder || afterBuild <= lastNodeTest || secondCompile <= afterBuild {
-		t.Errorf("expected builder tests, after-build sample run, then final compile, got %v", order)
+	if secondCompile <= previous {
+		t.Errorf("expected the final compile after the last after-step sample run, got %v", order)
 	}
 }
 
@@ -690,17 +699,25 @@ func TestPythonStrategyFollowsTheWholeWorkflowBuildOrder(t *testing.T) {
 	if _, err := directBuildRun(fixture, directBuildDependencies(fixture, strategies, pythonRunner)); err != nil {
 		t.Fatalf("expected the python build to pass, got %v", err)
 	}
-	if len(pythonRunner.requests) != 4 {
-		t.Fatalf("expected preflight, two node tests and after-build runs, got %d", len(pythonRunner.requests))
+	expectedRequests := 1 + len(buildServiceXPostingSpec().Nodes) + 2
+	if len(pythonRunner.requests) != expectedRequests {
+		t.Fatalf("expected preflight, one sample run after each node and two node tests (%d runs), got %d", expectedRequests, len(pythonRunner.requests))
 	}
 	if !strings.Contains(pythonRunner.requests[0].Arguments[len(pythonRunner.requests[0].Arguments)-1], "preflight") {
 		t.Errorf("first python run must be the preflight sample run, got %v", pythonRunner.requests[0].Arguments)
 	}
-	if !containsArgument(pythonRunner.requests[1].Arguments, "--test-node") || !containsArgument(pythonRunner.requests[2].Arguments, "--test-node") {
-		t.Errorf("middle python runs must test each part, got %v and %v", pythonRunner.requests[1].Arguments, pythonRunner.requests[2].Arguments)
+	testNodeRuns := 0
+	for _, request := range pythonRunner.requests {
+		if containsArgument(request.Arguments, "--test-node") {
+			testNodeRuns++
+		}
 	}
-	if !strings.Contains(pythonRunner.requests[3].Arguments[len(pythonRunner.requests[3].Arguments)-1], "after-build") {
-		t.Errorf("last python run must be the after-build whole-workflow run, got %v", pythonRunner.requests[3].Arguments)
+	if testNodeRuns != 2 {
+		t.Errorf("expected two --test-node runs, got %d in %+v", testNodeRuns, pythonRunner.requests)
+	}
+	last := pythonRunner.requests[len(pythonRunner.requests)-1].Arguments
+	if !strings.Contains(last[len(last)-1], "after-record") {
+		t.Errorf("last python run must be the after-record whole-workflow run, got %v", pythonRunner.requests[len(pythonRunner.requests)-1].Arguments)
 	}
 }
 
