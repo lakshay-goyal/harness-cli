@@ -63,3 +63,15 @@ still give two events the same `seq`.
 One done-signal channel is allowed as well: `SessionModel.turnEnded` in `internal/cli/agentcommands` (ADR 0009 allows
 channels there). It is closed exactly once, when the goroutine of a turn ended. `forge` waits for it at most five seconds
 when the user quits during a turn, so that a cancelled phase still gets its `phase_finished` event.
+
+## Amendment 2026-12-17 (lock between processes)
+Parallel Forge processes in one project lost Codex calls in `state.json`, because each one read the file, changed it and
+wrote it (feature 012, decision D102). Every change of `state.json` now runs inside `LockingFileStore.WithLock`:
+
+- `LocalFileStore` holds a lock of the operating system (`flock`) on the `.forge` folder itself. It needs no lock file,
+  and the system gives it back when the process ends, also when it is killed. It exists on unix systems only; on other
+  systems the action runs without a lock.
+- `MemoryFileStore.changeMutex` is the same lock for tests. It is not the store's own mutex, because the action reads and
+  writes files itself.
+
+`NewLockedPhaseService` is the only user. The event log is not locked between processes, so a `seq` can still repeat.

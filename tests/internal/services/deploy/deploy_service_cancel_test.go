@@ -15,6 +15,9 @@ type cancelCountingPhaseService struct {
 	cancelledPhases []sharedmodels.ProjectPhase
 }
 
+// ContinuePhase changes nothing, like the real one.
+func (*cancelCountingPhaseService) ContinuePhase(sharedmodels.ProjectPhase) error { return nil }
+
 // CancelPhase records the phase and passes the call on.
 func (service *cancelCountingPhaseService) CancelPhase(phase sharedmodels.ProjectPhase, reason string) error {
 	service.cancelledPhases = append(service.cancelledPhases, phase)

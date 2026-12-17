@@ -35,9 +35,17 @@ func NewEventRepository(fileStore types.FileStore) types.EventRepository {
 	return &eventRepository{fileStore: storage.AsLastLineFileStore(fileStore)}
 }
 
-// AppendEvent writes the event as one line ending in "\n".
+// AppendEvent writes the event as one line ending in "\n". When the log ends with half a line, because a process was
+// stopped while it wrote, the event starts on a new line. So only that half line is lost.
 func (repository *eventRepository) AppendEvent(event types.Event) error {
 	var line bytes.Buffer
+	lineCanStart, err := repository.fileStore.EndsWithLineBreak(eventLogFileName)
+	if err != nil {
+		return err
+	}
+	if !lineCanStart {
+		line.WriteString(eventLogLineSeparator)
+	}
 	encoder := json.NewEncoder(&line)
 	// Keep "<", ">" and "&" as written, so the log reads like the text the agent saw.
 	encoder.SetEscapeHTML(false)
@@ -52,22 +60,12 @@ func (repository *eventRepository) AppendEvent(event types.Event) error {
 	return repository.fileStore.AppendFile(eventLogFileName, line.Bytes())
 }
 
-// ListEvents reads the whole log and decodes it line by line.
+// ListEvents reads the whole log and decodes it line by line. One line that is not an event is an error.
 func (repository *eventRepository) ListEvents() ([]types.Event, error) {
-	fileContent, err := repository.fileStore.ReadFile(eventLogFileName)
-	if errors.Is(err, fs.ErrNotExist) {
-		return []types.Event{}, nil
-	}
+	lines, err := repository.readLines()
 	if err != nil {
 		return nil, err
 	}
-
-	lines := strings.Split(string(fileContent), eventLogLineSeparator)
-	// The piece after the final "\n" is empty and is not a line.
-	if lines[len(lines)-1] == "" {
-		lines = lines[:len(lines)-1]
-	}
-
 	events := []types.Event{}
 	for lineIndex, line := range lines {
 		event, err := decodeEventLine(lineIndex+1, line)
@@ -77,6 +75,40 @@ func (repository *eventRepository) ListEvents() ([]types.Event, error) {
 		events = append(events, event)
 	}
 	return events, nil
+}
+
+// ListReadableEvents reads the whole log like ListEvents and leaves out every line that is not an event.
+func (repository *eventRepository) ListReadableEvents() ([]types.Event, error) {
+	lines, err := repository.readLines()
+	if err != nil {
+		return nil, err
+	}
+	events := []types.Event{}
+	for lineIndex, line := range lines {
+		event, err := decodeEventLine(lineIndex+1, line)
+		if err != nil {
+			continue // half a line of a process that was stopped
+		}
+		events = append(events, event)
+	}
+	return events, nil
+}
+
+// readLines returns the lines of the log, or none when there is no log yet.
+func (repository *eventRepository) readLines() ([]string, error) {
+	fileContent, err := repository.fileStore.ReadFile(eventLogFileName)
+	if errors.Is(err, fs.ErrNotExist) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	lines := strings.Split(string(fileContent), eventLogLineSeparator)
+	// The piece after the final "\n" is empty and is not a line.
+	if lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	return lines, nil
 }
 
 // FindLastSequence returns the highest seq of the log. The last line has it, because seq only rises.
@@ -93,8 +125,9 @@ func (repository *eventRepository) FindLastSequence() (int64, error) {
 		return lastEvent.Seq, nil
 	}
 
-	// An older Forge wrote the last line without a seq, so look through the whole log once.
-	events, err := repository.ListEvents()
+	// The last line has no number: an older Forge wrote it, or a process was stopped while it wrote it. So look through
+	// the whole log once.
+	events, err := repository.ListReadableEvents()
 	if err != nil {
 		return 0, err
 	}

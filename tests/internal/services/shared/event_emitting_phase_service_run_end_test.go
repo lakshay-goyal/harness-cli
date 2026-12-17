@@ -78,7 +78,8 @@ func newPhaseRunFixture() (types.EventEmittingPhaseService, *phaseEventsInnerSer
 	inner := &phaseEventsInnerService{}
 	sink := &testutil.RecordingEventSink{}
 	clock := newSteppingClock(0)
-	decorated := shared.NewEventEmittingPhaseService(inner, sink, func() string { return testRunID }, clock.now)
+	log := &phaseEventsLog{sink: sink, clock: clock.now}
+	decorated := shared.NewEventEmittingPhaseService(inner, log, log, func() string { return testRunID }, clock.now)
 	return decorated, inner, sink, clock
 }
 

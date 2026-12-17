@@ -10,6 +10,8 @@ package storage
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
 
 	"harness_cli/internal/types"
 )
@@ -61,6 +63,41 @@ func (store wholeFileLastLineStore) ReadLastLine(relativePath string) ([]byte, e
 	}
 	return lastLineOf(data), nil
 }
+
+// EndsWithLineBreak reports whether the next line can start at the end of the file.
+func (store wholeFileLastLineStore) EndsWithLineBreak(relativePath string) (bool, error) {
+	data, err := store.ReadFile(relativePath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return nextLineCanStart(data), nil
+}
+
+// nextLineCanStart reports whether the data is empty or ends with a line break.
+func nextLineCanStart(data []byte) bool {
+	return len(data) == 0 || data[len(data)-1] == lineBreak
+}
+
+// AsLockingFileStore returns the store itself when it has a lock (LocalFileStore, MemoryFileStore). Any other FileStore
+// is wrapped and has no lock.
+func AsLockingFileStore(fileStore types.FileStore) types.LockingFileStore {
+	lockingFileStore, hasLock := fileStore.(types.LockingFileStore)
+	if hasLock {
+		return lockingFileStore
+	}
+	return unlockedFileStore{FileStore: fileStore}
+}
+
+// unlockedFileStore is a FileStore without a lock.
+type unlockedFileStore struct {
+	types.FileStore
+}
+
+// WithLock runs the action at once.
+func (unlockedFileStore) WithLock(action func() error) error { return action() }
 
 // lastLineOf returns the text after the last line break. A line break at the very end only ends the last line.
 func lastLineOf(data []byte) []byte {

@@ -183,6 +183,9 @@ func (phase *claimRecheckFakePhaseService) AddCodexUsage(int) error {
 	return errors.New("claim re-check never adds codex usage")
 }
 
+// ContinuePhase changes nothing, like the real one.
+func (*claimRecheckFakePhaseService) ContinuePhase(sharedmodels.ProjectPhase) error { return nil }
+
 // CancelPhase is the same as BlockPhase: both stop the phase with a reason.
 func (phase *claimRecheckFakePhaseService) CancelPhase(phaseToCancel sharedmodels.ProjectPhase, reason string) error {
 	return phase.BlockPhase(phaseToCancel, reason)

@@ -176,7 +176,7 @@ on. Every event goes through `EventLogService`, the only writer (feature 012, sl
 | `phase_started`, `phase_finished` | `NewEventEmittingPhaseService`, around the phase service | the phase; at the end also the time and `passed`, `failed` or `cancelled` |
 | `progress` | research, after each topic | how many topics are done |
 | `model_call` | `NewEventEmittingJudgeAdapter`, around every judge; `RunHelperModel`, for every helper call of the core; `callHelperModel`, for the chat's own helper calls | role, provider, model, tokens, time, result and cost; `cost_usd` is null when nobody knows the cost |
-| `repair` | the fix loop, design and update | what is wrong and which repair this is |
+| `repair` | the fix loop, design, update and adopt | what is wrong, at most 200 characters, and which repair this is |
 | `waiting_for_user` | `NewWaitingEventPrompter`, around the agent session's prompter | the question, when the wait starts and when it ends |
 | `framework_check`, `tool_limit` | nothing yet | reserved for later slices |
 
@@ -185,12 +185,23 @@ on. Every event goes through `EventLogService`, the only writer (feature 012, sl
 - **Every phase ends.** A phase that a command or a tool call of the chat leaves open gets its `phase_finished` when that
   call ends (`PhaseRunReporter.EndRun`): `cancelled` after Ctrl-C or Esc, `failed` after another error. Only the event is
   added; `state.json` still says "running", so `forge resume` goes on with the phase. A phase that waits for the user at a
-  gate is not over. It gets its `phase_finished` when it goes on and ends, also in a later process.
+  gate is not over.
+- **A phase can go on in a later process.** Which phase is open, and since when, is read from this file and not from
+  memory. So a phase that waited at a gate, or whose process was killed, keeps its one `phase_started`, gets one
+  `phase_finished` with the time since that start, and every event in between carries the phase. A service that finds its
+  phase already running calls `PhaseService.ContinuePhase`: after a cancel that sends a new `phase_started`. When an
+  earlier phase starts again, a later phase that is still open ends as `cancelled`.
+- **The repairs of verify belong to verify.** The fix loop calls `PhaseRunReporter.KeepPhaseOpen`, so a failed try blocks
+  the phase in `state.json` as always but does not end it here. The phase ends once, after the last try.
+- **Secrets go first.** The event log removes secrets from a text before it shortens the text.
+- **A half-written last line** (a process was killed while it wrote) costs only that line. The next event starts on its
+  own line, and the numbers go on from the last readable event.
 - **A helper call is counted once.** A helper call of the core has a `run_finished` and a `model_call` event. Only
   `run_finished` adds to the cost.
 - **Codex has no price.** The event log counts the calls and tokens of Codex in `state.json`. `forge status` and `/cost`
   show them on their own line, and the phase lines of `forge new` next to the dollars, never as "$0.00". A scripted judge
-  is free, so it adds nothing.
+  is free, so it adds nothing. A Codex call counts also when its event could not be written. Every change of `state.json`
+  holds a lock on the `.forge` folder (`NewLockedPhaseService`), so parallel Forge processes lose no count and no cost.
 - **A `seq` can repeat** when two Forge processes write at the same moment. No reader sorts or filters by it.
 - **Thinking text is never in the log**, only the number of thinking tokens.
 

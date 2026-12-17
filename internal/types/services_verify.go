@@ -226,14 +226,15 @@ type OutcomeCheck struct {
 
 // FixLoopDependencies are the services, adapters and stores the loop calls.
 type FixLoopDependencies struct {
-	VerifyService           VerifyService  // S54
-	PhaseService            PhaseService   // S03
-	SpecService             SpecService    // S05
-	IntentService           IntentService  // S04
-	ProfileService          ProfileService // S08
-	CoreAdapter             CoreAdapter    // S07 / S17
-	EventSink               EventSink      // S07 EventLogService
-	ProjectFileStore        FileStore      // for NewNodeBodyWriter (S46)
+	VerifyService           VerifyService    // S54
+	PhaseService            PhaseService     // S03
+	PhaseRuns               PhaseRunReporter // keeps verify open in the events for the whole loop; nil without events
+	SpecService             SpecService      // S05
+	IntentService           IntentService    // S04
+	ProfileService          ProfileService   // S08
+	CoreAdapter             CoreAdapter      // S07 / S17
+	EventSink               EventSink        // S07 EventLogService
+	ProjectFileStore        FileStore        // for NewNodeBodyWriter (S46)
 	BlockedReportRepository BlockedReportRepository
 	DeploymentRepository    DeploymentRepository // S51; a canary or live deployment is never repaired in place
 	Clock                   func() time.Time
