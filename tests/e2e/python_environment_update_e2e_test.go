@@ -18,8 +18,13 @@ const pythonYesConfig = `{"schema_version":1,"framework":"crewai","answers":[],"
 func pythonPortEntries() []map[string]any {
 	entries := []map[string]any{}
 	for _, node := range waveSixBodyNodes {
+		prompt := ""
+		if node.kind == "llm" {
+			prompt = "Write one post of at most 280 characters in the brand voice.\n"
+		}
 		entry := waveFiveCoreEntry("builder", fmt.Sprintf("Port the verified TypeScript body of workflow node %q", node.id), "ported",
-			"sess-port-"+node.id, map[string]any{"node_id": node.id, "body_py": pythonPortBodies[node.id], "notes": "e2e fixture"})
+			"sess-port-"+node.id, map[string]any{
+				"node_id": node.id, "body_py": pythonPortBodies[node.id], "prompt_md": prompt, "notes": "e2e fixture"})
 		entry["max_uses"] = 0
 		entries = append(entries, entry)
 	}

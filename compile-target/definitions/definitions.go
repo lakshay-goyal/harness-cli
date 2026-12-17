@@ -287,13 +287,22 @@ func checkNodeKindRules(spec *designmodels.WorkflowSpec, node designmodels.SpecN
 	return nil
 }
 
+// SplitUses splits "mcp:<connector>/<operation>" into its two parts; ok is false for any other text.
+func SplitUses(uses string) (connector string, operation string, ok bool) {
+	match := typeScriptUsesPattern.FindStringSubmatch(uses)
+	if match == nil {
+		return "", "", false
+	}
+	return match[1], match[2], true
+}
+
 // parseUses splits "mcp:<connector>/<operation>" into its two parts.
 func parseUses(node designmodels.SpecNode) (string, string, error) {
-	match := typeScriptUsesPattern.FindStringSubmatch(node.Uses)
-	if match == nil {
+	connector, operation, ok := SplitUses(node.Uses)
+	if !ok {
 		return "", "", builderrors.NewErrCompileSpecUnsupported(node.ID, "uses", unsupportedUsesReason)
 	}
-	return match[1], match[2], nil
+	return connector, operation, nil
 }
 
 // parseInputBinding turns "<node>.out" or "<node>.out.<field>" into a binding to a node that runs earlier.

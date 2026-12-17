@@ -866,6 +866,12 @@ func (service *deployService) findRunnableProject(ctx context.Context, intent *i
 	if err != nil {
 		return types.RunnableProject{}, err
 	}
+	if framework == intakemodels.FrameworkN8n {
+		// Legacy until slice 19: an n8n live run starts the verified TypeScript project, so src/main.ts must exist.
+		if err := service.guardCompiledProjectExists(); err != nil {
+			return types.RunnableProject{}, err
+		}
+	}
 	if err := service.guardProductProgramExists(program); err != nil {
 		return types.RunnableProject{}, err
 	}

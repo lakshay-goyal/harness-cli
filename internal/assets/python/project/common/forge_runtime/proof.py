@@ -6,6 +6,8 @@ The case JSON is shared by the Node and Python product runners (slice 18 adds th
 import datetime
 import json
 import os
+import shutil
+import tempfile
 
 from .errors import WorkflowError
 from .files import compact_json
@@ -121,19 +123,21 @@ def run_proof(project_directory, orchestrator, case_path):
     require_prompt_files(workflow, project_directory)
     bodies = load_node_bodies(workflow, project_directory)
     environment = case.get("environment") or {}
-    state_directory = os.path.join(project_directory, ".forge-proof")
-    os.makedirs(state_directory, exist_ok=True)
-    run_id = case.get("run_id") or new_run_id(clock.now())
-    options = RunOptions(
-        run_id=run_id, clock=clock, state_directory=state_directory, project_directory=project_directory,
-        version=workflow.version, llm=_ProofLlm(model_answers), connectors=connectors,
-        effect_gate=SimulatedEffectGate(workflow, os.path.join(state_directory, "ledger.jsonl"), clock),
-        idempotency_store=IdempotencyStore(idempotency_store_path(state_directory), clock),
-        seed_base=run_id, trace_file=run_trace_path(state_directory, run_id), framework=orchestrator.FRAMEWORK,
-        bodies=bodies, environment=environment, sample_stubs=case.get("sample_stubs") is True,
-        mode="simulate", decide_approval=lambda _question: "approved",
-    )
-    summary = orchestrator.run(workflow, options)
+    state_directory = tempfile.mkdtemp(prefix="forge-proof-")
+    try:
+        run_id = case.get("run_id") or new_run_id(clock.now())
+        options = RunOptions(
+            run_id=run_id, clock=clock, state_directory=state_directory, project_directory=project_directory,
+            version=workflow.version, llm=_ProofLlm(model_answers), connectors=connectors,
+            effect_gate=SimulatedEffectGate(workflow, os.path.join(state_directory, "ledger.jsonl"), clock),
+            idempotency_store=IdempotencyStore(idempotency_store_path(state_directory), clock),
+            seed_base=run_id, trace_file=run_trace_path(state_directory, run_id), framework=orchestrator.FRAMEWORK,
+            bodies=bodies, environment=environment, sample_stubs=case.get("sample_stubs") is True,
+            mode="simulate", decide_approval=lambda _question: "approved",
+        )
+        summary = orchestrator.run(workflow, options)
+    finally:
+        shutil.rmtree(state_directory, ignore_errors=True)
     line = {
         "schema_version": 1, "case_id": case.get("id", ""), "framework": orchestrator.FRAMEWORK,
         "status": summary.get("status"), "nodes_run": summary.get("nodes_run", 0),

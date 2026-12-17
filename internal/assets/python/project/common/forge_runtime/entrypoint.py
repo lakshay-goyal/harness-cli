@@ -37,9 +37,10 @@ def main(arguments, project_directory, orchestrator):
             return EXIT_SUCCEEDED
         if mode == "--test" or mode == "--test-node":
             from .node_cases import run_shared_cases
-            node_ids = read_test_node_ids(arguments[1:])
-            if mode == "--test-node":
-                node_ids = [node_id for node_id in arguments[1:] if node_id]
+            node_ids, valid = read_test_node_ids(mode, arguments[1:])
+            if not valid:
+                sys.stderr.write(USAGE_TEXT + "\n")
+                return EXIT_USAGE
             line, failures = run_shared_cases(project_directory, orchestrator, node_ids)
             print(compact_json(line), flush=True)
             if failures:
@@ -134,12 +135,20 @@ def run_once(project_directory, orchestrator, run_id=None, environment=None, clo
         connectors.close_all()
 
 
-def read_test_node_ids(mode_arguments):
-    """Returns the node ids after --test-node, or None for every node."""
-    if "--test-node" not in mode_arguments:
-        return None
-    index = mode_arguments.index("--test-node")
-    return [node_id for node_id in mode_arguments[index + 1:] if node_id]
+def read_test_node_ids(mode, mode_arguments):
+    """Returns (node_ids, valid) for --test / --test-node; node_ids None means every node."""
+    if mode == "--test-node":
+        if not mode_arguments or any(argument.startswith("-") for argument in mode_arguments):
+            return None, False
+        return list(mode_arguments), True
+    if not mode_arguments:
+        return None, True
+    if mode_arguments[0] != "--test-node":
+        return None, False
+    node_ids = mode_arguments[1:]
+    if not node_ids or any(node_id.startswith("-") for node_id in node_ids):
+        return None, False
+    return list(node_ids), True
 
 
 def read_run_id(mode_arguments):

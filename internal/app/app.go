@@ -1190,7 +1190,8 @@ func addWaveSixServices(application *App, builtRepositories RepositorySet, forge
 
 // addBuildService builds the node-by-node build orchestrator (S46) and its framework export step (D1671).
 func addBuildService(application *App, builtRepositories RepositorySet, projectDirectory string) {
-	buildSettings := types.BuildSettings{ProjectDirectory: projectDirectory, RandomSource: rand.Reader}
+	buildSettings := types.BuildSettings{ProjectDirectory: projectDirectory, RandomSource: rand.Reader,
+		PythonCheckEnvironment: application.PythonConfig.CheckEnvironment}
 	exportService := build.NewFrameworkExportService(types.FrameworkExportDependencies{
 		CompileService: application.CompileService, ProfileService: application.ProfileService,
 		CoreAdapter: application.CoreAdapter, EventSink: application.EventLogService,

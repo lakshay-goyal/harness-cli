@@ -4,7 +4,8 @@
 //   --simulate --window <n>h|<n>d …  simulate it (S35's runtime/sim/run_simulation.ts; exit 4 = runs failed)
 //   --eval-node <id> --case <file>   evaluate one node (S40's eval_runner.ts)
 //   --proof <case>                   run one shared proof case with fake clock, connectors and model
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -153,49 +154,53 @@ async function runProof(commandArguments: string[]): Promise<number> {
   const sampleStubs = proofCase.sample_stubs === true;
   const clock = new VirtualClock(new Date(proofCase.now ?? Date.now()));
   const now = (): Date => clock.now();
-  const stateDirectory = resolve(projectDirectory, ".forge-proof");
-  const runId = (proofCase.run_id as string | undefined) ?? newRunId(now);
-  const answers = (proofCase.answers ?? {}) as Record<string, any>;
-  const proofWorkflow = sampleStubs ? stubWorkflow(workflow) : workflow;
-  const summary = await runWorkflowOnce(proofWorkflow, {
-    runId,
-    mode: "simulate",
-    clock,
-    stateDirectory,
-    projectDirectory,
-    version: workflow.version,
-    llm: proofLlm(answers.models ?? {}),
-    connectors: proofConnectors(workflow, answers.connectors ?? {}, sampleStubs),
-    effectGate: new EffectGate({
+  const stateDirectory = mkdtempSync(join(tmpdir(), "forge-proof-"));
+  try {
+    const runId = (proofCase.run_id as string | undefined) ?? newRunId(now);
+    const answers = (proofCase.answers ?? {}) as Record<string, any>;
+    const proofWorkflow = sampleStubs ? stubWorkflow(workflow) : workflow;
+    const summary = await runWorkflowOnce(proofWorkflow, {
+      runId,
       mode: "simulate",
-      now,
-      ledgerPath: join(stateDirectory, "ledger.jsonl"),
-      simulateResult: (request: { node_id: string }) => sampleOutputOfNode(workflow, request.node_id, now()),
-    }),
-    idempotencyStore: new IdempotencyStore(idempotencyStorePath(stateDirectory), now),
-    seedBase: runId,
-    traceFile: join(stateDirectory, "trace.jsonl"),
-    decideApproval: async () => "approved",
-  });
-  const line: Record<string, unknown> = {
-    schema_version: 1,
-    case_id: String(proofCase.id ?? ""),
-    framework: "typescript",
-    status: summary.status,
-    nodes_run: summary.nodes_run,
-    nodes_skipped: summary.nodes_skipped,
-    framework_steps: 0,
-  };
-  if (summary.failed_node !== undefined) {
-    line.failed_node = summary.failed_node;
+      clock,
+      stateDirectory,
+      projectDirectory,
+      version: workflow.version,
+      llm: proofLlm(answers.models ?? {}),
+      connectors: proofConnectors(workflow, answers.connectors ?? {}, sampleStubs),
+      effectGate: new EffectGate({
+        mode: "simulate",
+        now,
+        ledgerPath: join(stateDirectory, "ledger.jsonl"),
+        simulateResult: (request: { node_id: string }) => sampleOutputOfNode(workflow, request.node_id, now()),
+      }),
+      idempotencyStore: new IdempotencyStore(idempotencyStorePath(stateDirectory), now),
+      seedBase: runId,
+      traceFile: join(stateDirectory, "trace.jsonl"),
+      decideApproval: async () => "approved",
+    });
+    const line: Record<string, unknown> = {
+      schema_version: 1,
+      case_id: String(proofCase.id ?? ""),
+      framework: "typescript",
+      status: summary.status,
+      nodes_run: summary.nodes_run,
+      nodes_skipped: summary.nodes_skipped,
+      framework_steps: 0,
+    };
+    if (summary.failed_node !== undefined) {
+      line.failed_node = summary.failed_node;
+    }
+    if (summary.error_code !== undefined) {
+      line.error_code = summary.error_code;
+    }
+    process.stdout.write(`${JSON.stringify(line)}\n`);
+    const expect = (proofCase.expect ?? {}) as Record<string, unknown>;
+    const failed = Object.entries(expect).some(([field, value]) => (summary as Record<string, unknown>)[field] !== value);
+    return failed ? exitFailed : exitSucceeded;
+  } finally {
+    rmSync(stateDirectory, { recursive: true, force: true });
   }
-  if (summary.error_code !== undefined) {
-    line.error_code = summary.error_code;
-  }
-  process.stdout.write(`${JSON.stringify(line)}\n`);
-  const expect = (proofCase.expect ?? {}) as Record<string, unknown>;
-  const failed = Object.entries(expect).some(([field, value]) => (summary as Record<string, unknown>)[field] !== value);
-  return failed ? exitFailed : exitSucceeded;
 }
 
 // stubWorkflow replaces body-node runners with schema-sample stubs for the preflight run before the builder.

@@ -144,7 +144,7 @@ def run_shared_cases(project_directory, orchestrator, node_ids=None):
     """Runs the shared case files of the chosen nodes (or every node), returning a dict for one JSON output line."""
     workflow = load_workflow(project_directory)
     check_workflow(workflow, orchestrator.FRAMEWORK)
-    selected = node_ids or workflow.order
+    selected = workflow.order if node_ids is None else node_ids
     outcome = CaseOutcome()
     for node_id in selected:
         if node_id not in workflow.nodes:

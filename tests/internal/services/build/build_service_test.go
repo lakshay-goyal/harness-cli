@@ -492,7 +492,8 @@ func newBuildServiceFixture(t *testing.T, spec *designmodels.WorkflowSpec) *buil
 		kindsByNode[node.ID] = node.Kind
 	}
 	builderProfile := testutil.TestAgentProfile(sharedmodels.ProfileBuilder, sharedmodels.ProfileModeBuild,
-		[]string{"Read", "Glob", "Grep", "Write", "Edit"}, []string{"src/nodes/*/body.ts", "prompts/**"}, []string{".forge/judge/**"})
+		[]string{"Read", "Glob", "Grep", "Write", "Edit"},
+		[]string{"src/nodes/*/body.ts", "prompts/**", "exports/*/nodes/*_body.py", "exports/*/prompts/*.md"}, []string{".forge/judge/**"})
 	builderProfile.MaxTurns = 60
 	builderProfile.TokenBudget = 300000
 	return &buildServiceFixture{

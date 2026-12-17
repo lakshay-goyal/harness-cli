@@ -32,15 +32,10 @@ type pythonBodyWriter struct {
 	directory        string
 }
 
-// newPythonBodyWriter builds a writer whose allowlist includes the Python product's node and prompt files.
+// newPythonBodyWriter builds a writer that may write only the paths the builder profile's allowlist matches.
 func newPythonBodyWriter(projectFileStore types.FileStore, profileAllowlist []string, framework string) *pythonBodyWriter {
 	directory := compiletarget.ExportDirectoryOf(framework)
-	allowlist := append([]string{}, profileAllowlist...)
-	allowlist = append(allowlist,
-		directory+pythonNodeBodyFolder+"*_body.py",
-		directory+pythonPromptFolder+"**",
-	)
-	return &pythonBodyWriter{projectFileStore: projectFileStore, writeAllowlist: allowlist, framework: framework, directory: directory}
+	return &pythonBodyWriter{projectFileStore: projectFileStore, writeAllowlist: profileAllowlist, framework: framework, directory: directory}
 }
 
 // PythonNodeBodyPath is "exports/<framework>/nodes/<id>_body.py".

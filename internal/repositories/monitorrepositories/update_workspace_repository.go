@@ -191,7 +191,7 @@ type recursiveFileLister interface {
 func isEnvironmentFile(relativePath string) bool {
 	for _, part := range strings.Split(relativePath, "/") {
 		switch part {
-		case ".venv", "node_modules", ".crewai", "__pycache__", ".git":
+		case ".venv", "node_modules", ".crewai", "__pycache__", ".git", ".forge-proof":
 			return true
 		}
 	}

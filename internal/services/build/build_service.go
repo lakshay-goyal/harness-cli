@@ -113,12 +113,13 @@ func strategyMapOf(strategies []types.BuildStrategy) map[string]types.BuildStrat
 
 // buildRun is what every node of one build shares: the loaded inputs, the writer and the compiled spec hash.
 type buildRun struct {
-	spec         *designmodels.WorkflowSpec
-	intent       *intakemodels.IntentContract
-	profile      *sharedmodels.AgentProfile
-	systemPrompt string
-	writer       *NodeBodyWriter
-	specHash     string
+	spec                 *designmodels.WorkflowSpec
+	intent               *intakemodels.IntentContract
+	profile              *sharedmodels.AgentProfile
+	systemPrompt         string
+	writer               *NodeBodyWriter
+	specHash             string
+	productPythonProgram string // the prepared Python of a direct Python build; "" uses the runner's own
 }
 
 // Build is `forge build`: compile, generate tests, then for each node in spec order let the builder write the body
