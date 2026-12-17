@@ -1,17 +1,11 @@
 package compiletarget
 
 import (
-	"encoding/json"
-	"errors"
 	"strings"
 
-	"harness_cli/internal/apperrors/builderrors"
-	"harness_cli/internal/assets"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
-
-// frameworkVersionsName names the embedded version list in errors.
-const frameworkVersionsName = "frameworks/versions.json"
 
 // mcpPackageEntry is the entry of the MCP client package, which every Python export installs.
 const mcpPackageEntry = "mcp"
@@ -22,32 +16,10 @@ const pinnedVersionSeparator = "=="
 // requirementsCommentStart starts a comment line in a requirements.txt.
 const requirementsCommentStart = "#"
 
-// FrameworkVersionOf returns the pinned version and the Python or Node range of one entry of versions.json.
-func FrameworkVersionOf(name string) (types.FrameworkVersion, error) {
-	versions, err := readFrameworkVersions()
-	if err != nil {
-		return types.FrameworkVersion{}, err
-	}
-	version, isListed := versions.Frameworks[name]
-	if !isListed {
-		return types.FrameworkVersion{}, builderrors.NewErrRenderingTemplate(frameworkVersionsName, errors.New("no entry for "+name))
-	}
-	return version, nil
-}
-
-// readFrameworkVersions reads the embedded versions.json.
-func readFrameworkVersions() (types.FrameworkVersions, error) {
-	var versions types.FrameworkVersions
-	if err := json.Unmarshal(assets.FrameworkVersionsJSON, &versions); err != nil {
-		return types.FrameworkVersions{}, builderrors.NewErrRenderingTemplate(frameworkVersionsName, err)
-	}
-	return versions, nil
-}
-
 // VersionOfPackage returns the versions.json entry of a package line such as "crewai==1.15.52". A package that is not
 // listed there gives an empty entry: nobody knows its module or its size.
 func VersionOfPackage(packageLine string) (types.FrameworkVersion, error) {
-	versions, err := readFrameworkVersions()
+	versions, err := shared.ReadFrameworkVersions()
 	if err != nil {
 		return types.FrameworkVersion{}, err
 	}
@@ -84,11 +56,11 @@ const PythonRequirementsFile = "requirements.txt"
 // ["crewai==1.15.52", "mcp==1.30.0"]. Plain python has no framework package. A framework always gets the MCP client,
 // because it is small next to the framework; plain python gets it only when the product uses a connector.
 func PinnedPythonPackages(framework string, usesConnectors bool) ([]string, error) {
-	frameworkVersion, err := FrameworkVersionOf(framework)
+	frameworkVersion, err := shared.FrameworkVersionOf(framework)
 	if err != nil {
 		return nil, err
 	}
-	mcpVersion, err := FrameworkVersionOf(mcpPackageEntry)
+	mcpVersion, err := shared.FrameworkVersionOf(mcpPackageEntry)
 	if err != nil {
 		return nil, err
 	}

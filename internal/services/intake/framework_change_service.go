@@ -258,12 +258,13 @@ func (service *frameworkChangeService) CheckSpecTarget() error {
 	return sharederrors.NewErrSpecTargetMismatch(spec.Target, intent.Target)
 }
 
-// isSameTarget reports whether both targets are the same, or both are missing (a project from before the target existed).
+// isSameTarget reports whether both targets name the same framework and place, or both are missing (a project from before
+// the target existed). The version does not count: a newer Forge pins a newer one, and nothing may stop because of that.
 func isSameTarget(first *sharedmodels.ProductTarget, second *sharedmodels.ProductTarget) bool {
 	if first == nil || second == nil {
 		return first == nil && second == nil
 	}
-	return *first == *second
+	return first.Framework == second.Framework && first.Hosting == second.Hosting
 }
 
 // FrameworkToSign returns the framework that signing this contract fixes, so the sign question can show it. Signing a

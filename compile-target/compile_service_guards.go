@@ -146,7 +146,7 @@ func evaluatePythonCheck(framework string, result types.ProcessResult, nodeCount
 		checkLine.Nodes != nodeCount || checkLine.SpecHash != specHash {
 		return false, builderrors.NewErrPythonCheckFailed(framework, result.ExitCode, FirstCharactersOfCheckOutput(unexpectedCheckLineStart+firstLine))
 	}
-	pinned, err := FrameworkVersionOf(framework)
+	pinned, err := shared.FrameworkVersionOf(framework)
 	if err != nil {
 		return false, err
 	}

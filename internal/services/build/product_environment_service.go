@@ -231,7 +231,7 @@ func (service *productEnvironmentService) checkOtherPython(ctx context.Context, 
 // packageNamesToLoad names the packages without a version: the framework, and the MCP client only for a product that uses
 // a connector, because a person who installed the framework alone has a product that works.
 func (service *productEnvironmentService) packageNamesToLoad(run productEnvironmentRun) ([]string, error) {
-	frameworkVersion, err := compiletarget.FrameworkVersionOf(run.framework)
+	frameworkVersion, err := shared.FrameworkVersionOf(run.framework)
 	if err != nil {
 		return nil, err
 	}

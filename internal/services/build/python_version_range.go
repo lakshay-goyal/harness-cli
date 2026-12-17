@@ -5,8 +5,8 @@ import (
 	"strconv"
 	"strings"
 
-	compiletarget "harness_cli/compile-target"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/services/shared"
 )
 
 // pythonVersionPattern reads what `python --version` prints, also for a release candidate such as "Python 3.13.0rc1".
@@ -28,7 +28,7 @@ type pythonRange struct {
 
 // pythonRangeOf reads the range of a framework from versions.json.
 func pythonRangeOf(framework string) (pythonRange, error) {
-	frameworkVersion, err := compiletarget.FrameworkVersionOf(framework)
+	frameworkVersion, err := shared.FrameworkVersionOf(framework)
 	if err != nil {
 		return pythonRange{}, err
 	}
