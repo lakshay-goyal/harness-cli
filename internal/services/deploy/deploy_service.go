@@ -282,6 +282,11 @@ func (service *deployService) deployProduct(ctx context.Context, framework strin
 	if err := service.appendDeployAudit(auditKindDeployed, deployment); err != nil {
 		return nil, err
 	}
+
+	// 8. Check what was deployed. A deployment that fails the check, or whose check is not saved, is taken out again.
+	if err := service.guardFramework(ctx, intake.FrameworkStageDeploy, intake.FrameworkCheckEnd); err != nil {
+		return nil, service.undeployAfterFailedCheck(ctx, err)
+	}
 	service.logger.Info("deployed", "entry_id", deployment.EntryID, "scheduler", deployment.Scheduler, "schedule_mode", deployment.ScheduleMode)
 	return deployment, nil
 }
@@ -299,7 +304,25 @@ func (service *deployService) guardDeployCanStart(ctx context.Context, target st
 	}
 	// The deploy service of `forge update` gets the explicit unchecked service (intake.NewUncheckedFrameworkService):
 	// it must always bring the old version back.
+	if err := service.guardFramework(ctx, intake.FrameworkStageDeploy, intake.FrameworkCheckStart); err != nil {
+		return err
+	}
 	return intake.CheckFrameworkAndSpec(ctx, service.frameworkChangeService)
+}
+
+// guardFramework checks the framework of a deploy or a run, at its start or its end, and saves the result.
+func (service *deployService) guardFramework(ctx context.Context, stage string, moment string) error {
+	return intake.GuardStage(ctx, service.frameworkChangeService, nil, stage, moment)
+}
+
+// undeployAfterFailedCheck takes a deployment out that failed the check at its end, so the scheduler never starts it.
+// The check's error is the one the user must see.
+func (service *deployService) undeployAfterFailedCheck(ctx context.Context, checkError error) error {
+	if _, err := service.Undeploy(ctx); err != nil {
+		service.logger.Error("taking the deployment out after the failed framework check failed", "error", err)
+		return errors.Join(checkError, err)
+	}
+	return checkError
 }
 
 // loadDeployableSpec loads the spec and its schedule, then refuses a workflow with model calls while no OpenRouter
@@ -408,7 +431,7 @@ func (service *deployService) StartRun(ctx context.Context, scheduled bool) (dep
 
 	// 2. A scheduled tick that is not due stops here, and so does a run while config.json names another framework
 	//    than the signed contract: no lock is taken. A stopped scheduled run is recorded, so the user can see it.
-	mayStart, err := service.mayRunStart(deployment, scheduled)
+	mayStart, err := service.mayRunStart(ctx, deployment, scheduled)
 	if err != nil || !mayStart {
 		return deploymodels.RunOutcome{}, err
 	}
@@ -443,15 +466,15 @@ func (service *deployService) StartRun(ctx context.Context, scheduled bool) (dep
 }
 
 // mayRunStart is false for a scheduled tick that is not due. A run that is due needs the deployed framework everywhere.
-func (service *deployService) mayRunStart(deployment *deploymodels.Deployment, scheduled bool) (bool, error) {
+func (service *deployService) mayRunStart(ctx context.Context, deployment *deploymodels.Deployment, scheduled bool) (bool, error) {
 	if !scheduled {
-		return true, service.checkDeployedFramework(deployment)
+		return true, service.checkDeployedFramework(ctx, deployment)
 	}
 	dueFireTimes, err := service.dueFireTimes(deployment)
 	if err != nil || len(dueFireTimes) == 0 {
 		return false, err
 	}
-	checkError := service.checkDeployedFramework(deployment)
+	checkError := service.checkDeployedFramework(ctx, deployment)
 	if checkError == nil {
 		return true, nil
 	}
@@ -464,11 +487,7 @@ func (service *deployService) mayRunStart(deployment *deploymodels.Deployment, s
 // recordStoppedFireTime writes one refused entry with the reason into the run index, because nobody reads the output of
 // a scheduled run. The scheduler tries a due fire time every minute; it is recorded only once.
 func (service *deployService) recordStoppedFireTime(deployment *deploymodels.Deployment, fireTime time.Time, cause error) error {
-	errorCode := ""
-	var codedError types.ErrorCoder
-	if errors.As(cause, &codedError) {
-		errorCode = codedError.ErrorCode()
-	}
+	errorCode := errorCodeOfCheck(cause)
 	entries, err := service.runRepository.ListRunIndexEntries()
 	if err != nil {
 		return shared.LoadingDeployFilesError(service.logger, err)
@@ -485,19 +504,23 @@ func (service *deployService) recordStoppedFireTime(deployment *deploymodels.Dep
 	return service.appendRunEntry(run, liveRunResult{status: deploymodels.RunStatusRefused, errorCode: errorCode, reason: cause.Error()})
 }
 
-// checkDeployedFramework compares the framework this deployment runs on with config.json and the signed contract. A run
-// asks nobody, so a difference stops it.
-func (service *deployService) checkDeployedFramework(deployment *deploymodels.Deployment) error {
+// checkDeployedFramework compares the deployed product with config.json and the signed contract. A run asks nobody, so a
+// difference stops it. The first check reads the product and saves the result; the second one compares the name in
+// deployment.json by the same rules and then puts the signed framework back into a config.json that lost it.
+func (service *deployService) checkDeployedFramework(ctx context.Context, deployment *deploymodels.Deployment) error {
+	if err := service.guardFramework(ctx, intake.FrameworkStageRun, intake.FrameworkCheckStart); err != nil {
+		return err
+	}
 	return intake.CheckFrameworkBeforeRun(service.frameworkChangeService, deployment.Framework)
 }
 
 // checkFrameworkBeforeApproval checks an approval, because it starts the waiting run again. A reject only stops
 // something, so it may always finish.
-func (service *deployService) checkFrameworkBeforeApproval(deployment *deploymodels.Deployment, decision deploymodels.ApprovalDecision) error {
+func (service *deployService) checkFrameworkBeforeApproval(ctx context.Context, deployment *deploymodels.Deployment, decision deploymodels.ApprovalDecision) error {
 	if decision.Decision == deploymodels.ApprovalStatusRejected {
 		return nil
 	}
-	return service.checkDeployedFramework(deployment)
+	return service.checkDeployedFramework(ctx, deployment)
 }
 
 // reloadAndClaimDeployment reads the active deployment again and, for a scheduled tick, claims the due fire time.
@@ -559,7 +582,7 @@ func (service *deployService) DecideRun(ctx context.Context, decision deploymode
 	if err := service.refuseUnrunnableDeployment(deployment, &run); err != nil {
 		return deploymodels.RunOutcome{}, err
 	}
-	if err := service.checkFrameworkBeforeApproval(deployment, decision); err != nil {
+	if err := service.checkFrameworkBeforeApproval(ctx, deployment, decision); err != nil {
 		return deploymodels.RunOutcome{}, err
 	}
 
@@ -1114,11 +1137,38 @@ func (service *deployService) runAndRecord(ctx context.Context, deployment *depl
 		return deploymodels.RunOutcome{}, err
 	}
 	result, stopError := service.runNodeWithAutoApproval(ctx, deployment, run, heldLock)
+	if stopError == nil {
+		result, stopError = service.checkFinishedRun(ctx, result)
+	}
 	outcome, err := service.finishRun(deployment, run, result)
 	if stopError != nil {
 		return outcome, stopError
 	}
 	return outcome, err
+}
+
+// checkFinishedRun checks the framework at the end of a run that went well. A run that fails the check is recorded as
+// failed, so it never counts as a good canary run. A failed run is reported as failed already, and a waiting run is
+// checked when it ends.
+func (service *deployService) checkFinishedRun(ctx context.Context, result liveRunResult) (liveRunResult, error) {
+	if result.status != deploymodels.RunStatusSucceeded {
+		return result, nil
+	}
+	err := service.guardFramework(ctx, intake.FrameworkStageRun, intake.FrameworkCheckEnd)
+	if err == nil {
+		return result, nil
+	}
+	result.status, result.errorCode, result.reason = deploymodels.RunStatusFailed, errorCodeOfCheck(err), err.Error()
+	return result, err
+}
+
+// errorCodeOfCheck is the code of a typed error, "" for any other.
+func errorCodeOfCheck(err error) string {
+	var codedError types.ErrorCoder
+	if errors.As(err, &codedError) {
+		return codedError.ErrorCode()
+	}
+	return ""
 }
 
 // runNodeWithAutoApproval runs node; while the run waits for approval and the autonomy level allows it, it refreshes

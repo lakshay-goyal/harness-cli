@@ -167,6 +167,7 @@ func (service *verifyService) loadVerifyRun(request requests.VerifyRequest) (*ve
 		topLayer:  request.EffectiveTopLayer(),
 		dataEdges: HasDataEdges(spec),
 		layers:    map[string]verifymodels.LayerResult{},
+		runNotes:  intake.FrameworkTestNotes(intent),
 	}
 	return run, nil
 }
@@ -177,7 +178,11 @@ func (service *verifyService) startVerifyPhase(ctx context.Context, run *verifyR
 	service.logger.Info("verify started", "top_layer", run.topLayer, "scoped_count", len(run.request.ScopedNodeIDs), "full", run.request.Full)
 	if !run.request.IsFullRun() {
 		run.runNotes = append(run.runNotes, verifyPartialRunNote(run.request))
-		return intake.CheckFrameworkAndSpec(ctx, service.dependencies.FrameworkChangeService)
+		changeService := service.dependencies.FrameworkChangeService
+		if err := intake.GuardStage(ctx, changeService, nil, intake.FrameworkStageVerify, intake.FrameworkCheckStart); err != nil {
+			return err
+		}
+		return intake.CheckFrameworkAndSpec(ctx, changeService)
 	}
 	if err := service.dependencies.PhaseService.StartPhase(sharedmodels.PhaseVerify); err != nil {
 		service.logger.Error("could not start the verify phase", "error", err)

@@ -115,6 +115,7 @@ type projectStatusOutput struct {
 	UnknownCostTokens  int     `json:"unknown_cost_tokens,omitempty"`
 	sharedmodels.CostQuality
 	StoppedRun      *deploymodels.RunIndexEntry `json:"stopped_run,omitempty"`
+	FrameworkLine   string                      `json:"framework_line,omitempty"`   // the signed framework next to the one in config.json
 	FrameworkNotice string                      `json:"framework_notice,omitempty"` // config.json disagrees with the signed framework
 	RunsError       string                      `json:"runs_error,omitempty"`       // why the runs could not be read
 }
@@ -136,6 +137,9 @@ func (toolbox *Toolbox) projectStatus(_ context.Context, _ json.RawMessage, _ ty
 		StoppedRun: stoppedRun}
 	if toolbox.dependencies.FrameworkChangeService != nil {
 		output.FrameworkNotice = toolbox.dependencies.FrameworkChangeService.FrameworkNotice()
+	}
+	if lineSource, hasLine := toolbox.dependencies.FrameworkChangeService.(types.FrameworkStatusLineSource); hasLine {
+		output.FrameworkLine = lineSource.FrameworkStatusLine()
 	}
 	if runsError != nil {
 		toolbox.dependencies.Logger.Warn("the runs could not be read for project_status", "error", runsError)
@@ -526,9 +530,43 @@ func (toolbox *Toolbox) collectAcceptance(ctx context.Context, arguments json.Ra
 	return toolbox.dependencies.AcceptanceService.CollectAcceptance(ctx, simulationRunID, prompter)
 }
 
-// renderReport writes the HTML report of the latest verify run.
-func (toolbox *Toolbox) renderReport(_ context.Context, _ json.RawMessage, _ types.Prompter) (any, error) {
-	return toolbox.dependencies.ReportRenderService.RenderReportFile(types.ReportRenderOptions{})
+// reportOutput is what render_report returns: where the report is, and whether every stage worked for the signed
+// framework.
+type reportOutput struct {
+	types.RenderedReportFile
+	FrameworkChain    string `json:"framework_chain,omitempty"`
+	IsFrameworkProven bool   `json:"framework_proven"`
+}
+
+// renderReport writes the HTML report of the latest verify run and adds the framework check of every stage. The report
+// is a stage itself: without a passing check at its start nothing is written, and without one at its end it is an error.
+func (toolbox *Toolbox) renderReport(ctx context.Context, _ json.RawMessage, prompter types.Prompter) (any, error) {
+	changeService := toolbox.dependencies.FrameworkChangeService
+	// 1. Check the framework before anything is written.
+	if err := intake.GuardStage(ctx, changeService, prompter, intake.FrameworkStageReport, intake.FrameworkCheckStart); err != nil {
+		return nil, err
+	}
+	// 2. Write the report.
+	report, err := toolbox.dependencies.ReportRenderService.RenderReportFile(types.ReportRenderOptions{})
+	if err != nil {
+		return nil, err
+	}
+	// 3. Check again, because the product could change while the report was written.
+	if err := intake.GuardStage(ctx, changeService, nil, intake.FrameworkStageReport, intake.FrameworkCheckEnd); err != nil {
+		return nil, err
+	}
+	// 4. Show the checks of every stage next to the report.
+	output := reportOutput{RenderedReportFile: report}
+	chainSource, hasChain := changeService.(intake.FrameworkChainSource)
+	if !hasChain {
+		return output, nil
+	}
+	chain, err := chainSource.FrameworkChain()
+	if err != nil {
+		return nil, err
+	}
+	output.FrameworkChain, output.IsFrameworkProven = chain.Text, chain.IsDone
+	return output, nil
 }
 
 // readProjectFileArguments are the arguments of read_project_file. Offset and limit are optional; 0 means not given.

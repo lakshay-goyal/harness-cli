@@ -260,12 +260,11 @@ func (service *DesignServiceImpl) PickVariant(letter string) error {
 
 // pickVariant is the pick itself, with every check; RunDesign uses it too.
 func (service *DesignServiceImpl) pickVariant(ctx context.Context, letter string) error {
-	// 1. Check the letter.
+	// 1. Check the letter and the framework.
 	if err := guardVariantLetter(letter); err != nil {
 		return err
 	}
-	// Nobody can be asked here: another framework in config.json stops the pick.
-	if err := intake.CheckFramework(ctx, service.frameworkChangeService, nil); err != nil {
+	if err := service.guardPickMayStart(ctx); err != nil {
 		return err
 	}
 	// 2. Load the whole variant: its four JSON files and its spec.
@@ -273,11 +272,8 @@ func (service *DesignServiceImpl) pickVariant(ctx context.Context, letter string
 	if err != nil {
 		return err
 	}
-	// 3. The spec must still be the one that was checked, and its lint must have passed.
-	if err := service.guardVariantUnchanged(variant); err != nil {
-		return err
-	}
-	if err := guardVariantPickable(variant); err != nil {
+	// 3. The spec must still be the one that was checked, its lint must have passed, and it must fit the contract.
+	if err := service.guardVariantCanBePicked(variant); err != nil {
 		return err
 	}
 	// 4. Record the variant_picked gate. It needs a running design phase.
@@ -289,7 +285,10 @@ func (service *DesignServiceImpl) pickVariant(ctx context.Context, letter string
 		service.logger.Error("saving the picked spec failed", "letter", letter)
 		return designerrors.NewErrSavingVariant(letter, specFilePath, err)
 	}
-	// 6. Pass the design phase and log the pick.
+	// 6. Check the saved spec, then pass the design phase and log the pick.
+	if err := service.guardDesignFramework(ctx, intake.FrameworkCheckEnd); err != nil {
+		return err
+	}
 	if err := service.phaseService.CompletePhase(sharedmodels.PhaseDesign); err != nil {
 		return err
 	}
