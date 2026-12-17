@@ -16,6 +16,8 @@ import (
 	build "harness_cli/internal/services/build"
 	"harness_cli/internal/types"
 
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
@@ -293,6 +295,8 @@ func TestCheckExampleModelCallAddsOnlyValidExtraMutants(t *testing.T) {
     {"name": "Bad Name", "inputs": {"item": {"name": "changed", "items": ["sample"], "recipient": "aaaa@example.com", "scheduled_for": "2026-01-15"}}},
     {"name": "unchanged", "inputs": {"item": {"name": "sample", "items": ["sample"], "recipient": "aaaa@example.com", "scheduled_for": "2026-01-15"}}},
     {"name": "missing_name", "inputs": {"item": {"items": ["sample"], "recipient": "aaaa@example.com", "scheduled_for": "2026-01-15"}}},
+    {"name": "bad_email", "inputs": {"item": {"name": "changed", "items": ["sample"], "recipient": "not-an-email", "scheduled_for": "2026-01-15"}}},
+    {"name": "same_as_go", "inputs": {"item": {"name": "sample", "items": [], "recipient": "aaaa@example.com", "scheduled_for": "2026-01-15"}}},
     {"name": "extra_key", "inputs": {"item": {"name": "changed", "items": ["sample"], "recipient": "aaaa@example.com", "scheduled_for": "2026-01-15", "extra": "x"}}}
   ]
 }`)}
@@ -317,7 +321,7 @@ func TestCheckExampleModelCallAddsOnlyValidExtraMutants(t *testing.T) {
 	if !testGenerationContains(paths, "tests/fixtures/review/mutants/extra_key.json") {
 		t.Errorf("expected the valid proposal with an extra property accepted, got %v", paths)
 	}
-	for _, ignored := range []string{"Bad Name", "unchanged", "missing_name"} {
+	for _, ignored := range []string{"Bad Name", "unchanged", "missing_name", "bad_email", "same_as_go"} {
 		if testGenerationContains(paths, "tests/fixtures/review/mutants/"+ignored+".json") {
 			t.Errorf("expected invalid proposal %q ignored", ignored)
 		}
@@ -688,7 +692,9 @@ func TestFreshCompileFirstBuildDerivesGoodExampleFromRealRuntime(t *testing.T) {
 		t.Fatalf("could not compile the fresh project: %v", err)
 	}
 	runner := build.NewTypeScriptCheckExampleRunner(processadapters.NewNodeRunner(nodeCommand, processadapters.NewProcessRunner(), time.Now), projectFolder)
-	testGenerationService, err := build.NewTestGenerationServiceWithExamples(assets.NodeTestTemplateFiles, types.CheckExampleSettings{Runner: runner}, testutil.DiscardLogger())
+	modelCore := &checkExampleFakeCore{answer: json.RawMessage(`{"bad_examples":[{"name":"model_bad","inputs":{"shape":{"value":"changed","count":2}}}]}`)}
+	testGenerationService, err := build.NewTestGenerationServiceWithExamples(assets.NodeTestTemplateFiles,
+		types.CheckExampleSettings{Runner: runner, CoreAdapter: modelCore, Model: "check-model", WorkingDirectory: projectFolder}, testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("could not build test generation: %v", err)
 	}
@@ -749,5 +755,267 @@ export async function body(inputs: Record<string, unknown>, context: NodeContext
 	shape := checkExampleFixture(t, projectStore, "tests/fixtures/review/cases/good_example.json")["inputs"].(map[string]any)["shape"].(map[string]any)
 	if shape["value"] != "seed-runtime-middle" || shape["count"] != float64(2) {
 		t.Errorf("expected the first build to derive the runtime output through seed and middle, got %v", shape)
+	}
+	if len(modelCore.requests) != 1 {
+		t.Fatalf("expected exactly one model proposal call after the runtime refresh, got %d", len(modelCore.requests))
+	}
+	if !strings.Contains(modelCore.requests[0].Prompt, "seed-runtime-middle") {
+		t.Errorf("expected the model proposal to see the runtime good example, got %s", modelCore.requests[0].Prompt)
+	}
+	modelFixture := checkExampleFixture(t, projectStore, "tests/fixtures/review/mutants/model_bad.json")
+	if modelFixture["origin"] != "generated" {
+		t.Errorf("expected the kept model mutant fixture, got %v", modelFixture)
+	}
+	plan := testGenerationPlanFromTestFile(t, testGenerationReadFile(t, projectStore, "tests/nodes/review.test.ts"), "describeCheckNode", ", nodeModule);")
+	foundModelMutant := false
+	for _, mutant := range plan.Mutants {
+		if mutant.Name == "model_bad" {
+			foundModelMutant = true
+		}
+	}
+	if !foundModelMutant {
+		t.Errorf("expected the refreshed check plan to keep the model mutant, got %+v", plan.Mutants)
+	}
+}
+
+// R2: invalid runtime email or URI outputs are refused and the validated sampler supplies the good example.
+func TestGeneratedCheckExampleRefusesInvalidRuntimeFormats(t *testing.T) {
+	cases := []struct {
+		name     string
+		field    string
+		badValue string
+		check    func(any) bool
+	}{
+		{name: "email", field: "recipient", badValue: "not-an-email", check: func(value any) bool {
+			text, _ := value.(string)
+			return strings.Count(text, "@") == 1 && !strings.HasPrefix(text, "not")
+		}},
+		{name: "uri", field: "link", badValue: "not a uri", check: func(value any) bool {
+			text, _ := value.(string)
+			return strings.HasPrefix(text, "https://")
+		}},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			schema := designmodels.JSONSchemaSubset{Type: "object", Required: []string{testCase.field},
+				Properties: map[string]designmodels.JSONSchemaSubset{testCase.field: {Type: "string", Format: testCase.name}}}
+			spec := typeScriptTargetSpecWithNodes([]designmodels.SpecNode{
+				{ID: "source", Kind: designmodels.NodeKindTransform, Out: designmodels.NodeOutput{Schema: "FormatInput"}},
+				{ID: "review", Kind: designmodels.NodeKindCheck, In: map[string]string{"item": "source.out"}},
+			}, [][2]string{{"source", "review"}})
+			spec.Schemas = map[string]designmodels.JSONSchemaSubset{"FormatInput": schema}
+			runner := &checkExampleFakeRunner{outputs: map[string]any{
+				"source": map[string]any{testCase.field: testCase.badValue},
+			}}
+			store := storage.NewMemoryFileStore()
+			if _, err := newCheckExampleTestService(t, types.CheckExampleSettings{Runner: runner}, nil).GenerateNodeTests(spec, store); err != nil {
+				t.Fatalf("expected generated fixtures, got %v", err)
+			}
+			value := checkExampleFixture(t, store, "tests/fixtures/review/cases/good_example.json")["inputs"].(map[string]any)["item"].(map[string]any)[testCase.field]
+			if !testCase.check(value) {
+				t.Errorf("expected the invalid runtime %s refused and sampler used, got %v", testCase.name, value)
+			}
+		})
+	}
+}
+
+// R2: a model proposal with an invalid email or URI format is ignored.
+func TestCheckExampleModelProposalRejectsInvalidFormats(t *testing.T) {
+	schema := designmodels.JSONSchemaSubset{Type: "object", Required: []string{"email", "link"},
+		Properties: map[string]designmodels.JSONSchemaSubset{
+			"email": {Type: "string", Format: "email"},
+			"link":  {Type: "string", Format: "uri"},
+		}}
+	spec := typeScriptTargetSpecWithNodes([]designmodels.SpecNode{
+		{ID: "source", Kind: designmodels.NodeKindTransform, Out: designmodels.NodeOutput{Schema: "Formats"}},
+		{ID: "review", Kind: designmodels.NodeKindCheck, In: map[string]string{"item": "source.out"}},
+	}, [][2]string{{"source", "review"}})
+	spec.Schemas = map[string]designmodels.JSONSchemaSubset{"Formats": schema}
+	core := &checkExampleFakeCore{answer: json.RawMessage(`{"bad_examples":[
+	  {"name":"bad_email","inputs":{"item":{"email":"bad","link":"https://example.com/a"}}},
+	  {"name":"bad_uri","inputs":{"item":{"email":"a@b.co","link":"not a uri"}}},
+	  {"name":"good_extra","inputs":{"item":{"email":"b@c.co","link":"https://example.com/b"}}}
+	]}`)}
+	store := storage.NewMemoryFileStore()
+	paths, err := newCheckExampleTestService(t, types.CheckExampleSettings{CoreAdapter: core, Model: "m"}, nil).GenerateNodeTests(spec, store)
+	if err != nil {
+		t.Fatalf("expected generated fixtures, got %v", err)
+	}
+	if !testGenerationContains(paths, "tests/fixtures/review/mutants/good_extra.json") {
+		t.Errorf("expected the valid proposal kept, got %v", paths)
+	}
+	for _, ignored := range []string{"bad_email", "bad_uri"} {
+		if testGenerationContains(paths, "tests/fixtures/review/mutants/"+ignored+".json") {
+			t.Errorf("expected invalid format proposal %q ignored", ignored)
+		}
+	}
+}
+
+// R4: schema-bounded email and date-time samples stay valid and within minLength/maxLength.
+func TestCheckExampleSamplerHonorsEmailAndDateTimeBounds(t *testing.T) {
+	spec := checkExampleInputSpec(designmodels.NodeVerify{})
+	minTwelve, maxTwelve := 12, 12
+	minDateTime, maxDateTime := 24, 28
+	spec.Schemas["CheckerInput"] = designmodels.JSONSchemaSubset{Type: "object", Required: []string{"recipient", "scheduled_for"},
+		Properties: map[string]designmodels.JSONSchemaSubset{
+			"recipient":     {Type: "string", Format: "email", MinLength: &minTwelve, MaxLength: &maxTwelve},
+			"scheduled_for": {Type: "string", Format: "date-time", MinLength: &minDateTime, MaxLength: &maxDateTime},
+		}}
+	store := storage.NewMemoryFileStore()
+	if _, err := newCheckExampleTestService(t, types.CheckExampleSettings{}, nil).GenerateNodeTests(spec, store); err != nil {
+		t.Fatalf("expected generated fixtures, got %v", err)
+	}
+	item := checkExampleFixture(t, store, "tests/fixtures/review/cases/good_example.json")["inputs"].(map[string]any)["item"].(map[string]any)
+	email, _ := item["recipient"].(string)
+	if len([]rune(email)) != 12 || strings.Count(email, "@") != 1 {
+		t.Errorf("expected a valid 12-character email sample, got %q", email)
+	}
+	scheduled, _ := item["scheduled_for"].(string)
+	if length := len([]rune(scheduled)); length < minDateTime || length > maxDateTime {
+		t.Errorf("expected date-time length in %d..%d, got %q (%d)", minDateTime, maxDateTime, scheduled, length)
+	}
+}
+
+// R3: mutant names choose their matching rules before positional order, and banned rules get their own term.
+func TestCheckExampleMismatchedRuleOrderAndBannedTermRule(t *testing.T) {
+	schema := designmodels.JSONSchemaSubset{Type: "object", Required: []string{"text", "link"},
+		Properties: map[string]designmodels.JSONSchemaSubset{
+			"text": {Type: "string"},
+			"link": {Type: "string", Format: "uri"},
+		}}
+	spec := typeScriptTargetSpecWithNodes([]designmodels.SpecNode{
+		{ID: "source", Kind: designmodels.NodeKindTransform, Out: designmodels.NodeOutput{Schema: "GuardInput"}},
+		{ID: "review", Kind: designmodels.NodeKindCheck,
+			Rules:  []string{"link must use https", "must not contain guaranteed terms"},
+			In:     map[string]string{"item": "source.out"},
+			Verify: designmodels.NodeVerify{Mutants: []string{"banned_term", "dead_link"}}},
+	}, [][2]string{{"source", "review"}})
+	spec.Schemas = map[string]designmodels.JSONSchemaSubset{"GuardInput": schema}
+	store := storage.NewMemoryFileStore()
+	if _, err := newCheckExampleTestService(t, types.CheckExampleSettings{}, nil).GenerateNodeTests(spec, store); err != nil {
+		t.Fatalf("expected generated fixtures, got %v", err)
+	}
+	bannedItem := checkExampleFixture(t, store, "tests/fixtures/review/mutants/banned_term.json")["inputs"].(map[string]any)["item"].(map[string]any)
+	if bannedItem["text"] != "guaranteed" {
+		t.Errorf("expected the banned term mutant to contain the rule's term guaranteed, got %v", bannedItem["text"])
+	}
+	deadItem := checkExampleFixture(t, store, "tests/fixtures/review/mutants/dead_link.json")["inputs"].(map[string]any)["item"].(map[string]any)
+	if link, _ := deadItem["link"].(string); strings.HasPrefix(link, "https://") {
+		t.Errorf("expected dead_link to break the https rule, got %q", link)
+	}
+	project := testGenerationBuildRealProject(t, spec)
+	project.writeFile(t, "src/nodes/review/body.ts", `import type { NodeContext } from "../../forge/node_context.ts";
+export async function body(inputs: Record<string, unknown>, context: NodeContext): Promise<unknown> {
+  const item = (inputs.item ?? {}) as Record<string, unknown>;
+  const text = String(item.text ?? "").toLowerCase();
+  const link = String(item.link ?? "");
+  const failures: string[] = [];
+  if (!link.startsWith("https://")) failures.push("link must use https");
+  if (text.includes("guaranteed")) failures.push("must not contain guaranteed terms");
+  return { passed: failures.length === 0, failures };
+}
+`)
+	project.expectPass(t, "tests/nodes/review.test.ts", "known good: good_example passes", "mutant: banned_term is caught", "mutant: dead_link is caught")
+}
+
+// fakeCheckExampleNodeRunner records node runs and returns configured output or error.
+type fakeCheckExampleNodeRunner struct {
+	result       types.NodeRunResult
+	err          error
+	contexts     []context.Context
+	contextError error
+}
+
+// Run returns the configured result.
+func (runner *fakeCheckExampleNodeRunner) Run(ctx context.Context, request types.NodeRunRequest) (types.NodeRunResult, error) {
+	runner.contexts = append(runner.contexts, ctx)
+	runner.contextError = ctx.Err()
+	return runner.result, runner.err
+}
+
+// CheckVersion returns a fixed version.
+func (runner *fakeCheckExampleNodeRunner) CheckVersion(context.Context) (string, error) {
+	return "v22.18.0", nil
+}
+
+// R6: the runtime runner returns typed errors for configuration, kind, output and process failures.
+func TestCheckExampleRunnerErrorPathsAreTyped(t *testing.T) {
+	transform := designmodels.SpecNode{ID: "seed", Kind: designmodels.NodeKindTransform}
+	check := designmodels.SpecNode{ID: "review", Kind: designmodels.NodeKindCheck}
+	request := types.ExampleRunRequest{Context: context.Background(), Node: transform, Inputs: json.RawMessage(`{}`)}
+	assertTypedRunError := func(t *testing.T, err error) {
+		t.Helper()
+		var runError *builderrors.ErrExampleRun
+		if !errors.As(err, &runError) || runError.ErrorCode() != "check_example_run_failed" || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
+			t.Fatalf("expected ErrExampleRun with internal exit code, got %v", err)
+		}
+	}
+	t.Run("unconfigured", func(t *testing.T) {
+		_, err := build.NewTypeScriptCheckExampleRunner(nil, "").RunExample(request)
+		assertTypedRunError(t, err)
+	})
+	t.Run("unsupported kind", func(t *testing.T) {
+		_, err := build.NewTypeScriptCheckExampleRunner(&fakeCheckExampleNodeRunner{}, "/tmp").RunExample(types.ExampleRunRequest{Node: check})
+		assertTypedRunError(t, err)
+	})
+	t.Run("no result line", func(t *testing.T) {
+		_, err := build.NewTypeScriptCheckExampleRunner(&fakeCheckExampleNodeRunner{result: types.NodeRunResult{Stdout: []byte("  ")}}, "/tmp").RunExample(request)
+		assertTypedRunError(t, err)
+	})
+	t.Run("invalid output JSON", func(t *testing.T) {
+		_, err := build.NewTypeScriptCheckExampleRunner(&fakeCheckExampleNodeRunner{result: types.NodeRunResult{Stdout: []byte("not-json\n")}}, "/tmp").RunExample(request)
+		assertTypedRunError(t, err)
+	})
+	t.Run("non-ok status", func(t *testing.T) {
+		_, err := build.NewTypeScriptCheckExampleRunner(&fakeCheckExampleNodeRunner{result: types.NodeRunResult{Stdout: []byte("{\"status\":\"node_error\",\"error\":\"boom\"}\n")}}, "/tmp").RunExample(request)
+		assertTypedRunError(t, err)
+	})
+	t.Run("process error", func(t *testing.T) {
+		processErr := errors.New("process failed")
+		_, err := build.NewTypeScriptCheckExampleRunner(&fakeCheckExampleNodeRunner{err: processErr}, "/tmp").RunExample(request)
+		assertTypedRunError(t, err)
+		if !errors.Is(err, processErr) {
+			t.Errorf("expected the process error wrapped, got %v", err)
+		}
+	})
+	t.Run("write case file failure", func(t *testing.T) {
+		t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+		_, err := build.NewTypeScriptCheckExampleRunner(&fakeCheckExampleNodeRunner{}, "/tmp").RunExample(request)
+		assertTypedRunError(t, err)
+	})
+	t.Run("success and per-run context", func(t *testing.T) {
+		fake := &fakeCheckExampleNodeRunner{result: types.NodeRunResult{Stdout: []byte("{\"status\":\"ok\",\"output\":{\"value\":\"x\"}}\n")}}
+		output, err := build.NewTypeScriptCheckExampleRunner(fake, "/tmp").RunExample(request)
+		if err != nil || string(output) != `{"value":"x"}` {
+			t.Fatalf("expected ok output, got %s and %v", output, err)
+		}
+		if len(fake.contexts) != 1 || fake.contextError != nil {
+			t.Errorf("expected one live run context, got %d with %v", len(fake.contexts), fake.contextError)
+		}
+	})
+	t.Run("cancelled context", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		fake := &fakeCheckExampleNodeRunner{result: types.NodeRunResult{Stdout: []byte("{\"status\":\"ok\",\"output\":{}}\n")}}
+		_, err := build.NewTypeScriptCheckExampleRunner(fake, "/tmp").RunExample(types.ExampleRunRequest{Context: ctx, Node: transform, Inputs: json.RawMessage(`{}`)})
+		if !errors.Is(err, context.Canceled) || len(fake.contexts) != 0 {
+			t.Errorf("expected cancellation before running node, got %v and %d runs", err, len(fake.contexts))
+		}
+	})
+}
+
+// R6: a runtime runner error falls back to the schema sampler.
+func TestCheckExampleRunnerErrorsFallBackToSampler(t *testing.T) {
+	runner := &checkExampleFakeRunner{errors: map[string]error{
+		"seed":   errors.New("seed runtime failed"),
+		"middle": errors.New("middle runtime failed"),
+	}}
+	store := storage.NewMemoryFileStore()
+	if _, err := newCheckExampleTestService(t, types.CheckExampleSettings{Runner: runner}, nil).GenerateNodeTests(checkExampleChainSpec(), store); err != nil {
+		t.Fatalf("expected generated fixtures, got %v", err)
+	}
+	shape := checkExampleFixture(t, store, "tests/fixtures/review/cases/good.json")["inputs"].(map[string]any)["shape"].(map[string]any)
+	if shape["value"] != "sample" || shape["count"] != float64(1) {
+		t.Errorf("expected the sampler fallback after runtime errors, got %v", shape)
 	}
 }
