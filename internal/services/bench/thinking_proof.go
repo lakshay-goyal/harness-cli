@@ -2,8 +2,10 @@ package bench
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/services/shared"
 )
 
@@ -62,25 +64,35 @@ func EvaluateThinkingProof(input ThinkingProofInput) ThinkingProof {
 		PassRateNotLower: input.CandidatePassRate+1e-9 >= input.BaselinePassRate,
 		PhasesWithinTime: true,
 	}
+	reasons := []string{}
+	for _, phase := range input.BaselinePhases {
+		if !ThinkingPhaseWithinLimit(phase) {
+			proof.PhasesWithinTime = false
+			reasons = append(reasons, fmt.Sprintf("baseline phase %s took %s, over the %d s limit of number %d", phase.Task, phase.Duration,
+				int(shared.ThinkingTimeLimitForDuration(phase.Number, phase.Level)/time.Second), phase.Number))
+			break
+		}
+	}
 	for _, phase := range input.CandidatePhases {
 		if !ThinkingPhaseWithinLimit(phase) {
 			proof.PhasesWithinTime = false
-			proof.Reason = fmt.Sprintf("%s took %s, over the %d s limit of number %d", phase.Task, phase.Duration,
-				int(shared.ThinkingTimeLimitForDuration(phase.Number, phase.Level)/time.Second), phase.Number)
+			reasons = append(reasons, fmt.Sprintf("candidate phase %s took %s, over the %d s limit of number %d", phase.Task, phase.Duration,
+				int(shared.ThinkingTimeLimitForDuration(phase.Number, phase.Level)/time.Second), phase.Number))
 			break
 		}
 	}
 	if !proof.TokensHalved {
-		proof.Reason = fmt.Sprintf("thinking tokens fell from %d to %d; at least half (%d) is required",
-			input.BaselineThinkingTokens, input.CandidateThinkingTokens, (input.BaselineThinkingTokens+1)/2)
+		reasons = append(reasons, fmt.Sprintf("thinking tokens fell from %d to %d; at least half (%d) is required",
+			input.BaselineThinkingTokens, input.CandidateThinkingTokens, (input.BaselineThinkingTokens+1)/2))
 	}
 	if !proof.PassRateNotLower {
-		proof.Reason = fmt.Sprintf("pass rate fell from %.2f to %.2f", input.BaselinePassRate, input.CandidatePassRate)
+		reasons = append(reasons, fmt.Sprintf("pass rate fell from %.2f to %.2f", input.BaselinePassRate, input.CandidatePassRate))
 	}
 	if proof.TokensHalved && proof.PassRateNotLower && proof.PhasesWithinTime {
 		proof.Status = ThinkingProofPassed
 		return proof
 	}
+	proof.Reason = strings.Join(reasons, "; ")
 	proof.Status = ThinkingProofFailed
 	return proof
 }
@@ -91,3 +103,23 @@ func ThinkingPhaseWithinLimit(phase ThinkingPhaseMeasurement) bool {
 	limit := shared.ThinkingTimeLimitForDuration(phase.Number, phase.Level)
 	return phase.Duration <= limit
 }
+
+// ThinkingProofMeasure surfaces the proof as a scorecard measure, including NOT_RUN with its action.
+func ThinkingProofMeasure(proof ThinkingProof) benchmodels.BenchMeasure {
+	measure := benchmodels.BenchMeasure{Name: MeasureThinkingProof, Reason: proof.Reason}
+	switch proof.Status {
+	case ThinkingProofPassed:
+		measure.Outcome = benchmodels.MeasureOutcomePassed
+	case ThinkingProofFailed:
+		measure.Outcome = benchmodels.MeasureOutcomeFailed
+	default:
+		measure.Outcome = benchmodels.MeasureOutcomeNotMeasured
+		if proof.Action != "" {
+			measure.Reason += " action: " + proof.Action
+		}
+	}
+	return measure
+}
+
+// MeasureThinkingProof is the bench measure of the S09 thinking proof.
+const MeasureThinkingProof = "thinking_proof"

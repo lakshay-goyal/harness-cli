@@ -4,6 +4,7 @@
   "additionalProperties": false,
   "required": ["quotes"],
   "properties": {
+    "unknown": {"type": "string", "maxLength": 300},
     "quotes": {"type": "array", "minItems": 0, "maxItems": 8, "items": {"type": "object", "additionalProperties": false,
       "required": ["ask", "quote"],
       "properties": {"ask": {"type": "string", "minLength": 1, "maxLength": 300},

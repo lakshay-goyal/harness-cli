@@ -114,9 +114,11 @@ const designTestDefaultBlockPlan = `{"blocks":[{"id":"read_news","block":"feed.r
 
 // designCoreReply scripts one answer of the fake core.
 type designCoreReply struct {
-	structuredOutput string // used as is; "" means no structured output
-	stopReason       string // "" means completed
-	sessionID        string // "" means the resumed session (or sess-1 for the base run)
+	delay            time.Duration // wait before answering, for progress tests
+	duringRun        func()        // called before the delay, for progress tests
+	structuredOutput string        // used as is; "" means no structured output
+	stopReason       string        // "" means completed
+	sessionID        string        // "" means the resumed session (or sess-1 for the base run)
 	costUSD          float64
 	costSource       string // "" means a usage without a source, as before
 	err              error
@@ -227,6 +229,16 @@ func (core *designFakeCoreAdapter) Run(ctx context.Context, request types.AgentR
 	reply, found := core.nextReply(key)
 	if !found {
 		reply = core.defaultReply(key)
+	}
+	if reply.duringRun != nil {
+		reply.duringRun()
+	}
+	if reply.delay > 0 {
+		select {
+		case <-ctx.Done():
+			return types.AgentRunResult{}, ctx.Err()
+		case <-time.After(reply.delay):
+		}
 	}
 	if reply.cancel != nil {
 		reply.cancel()

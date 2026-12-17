@@ -47,7 +47,8 @@ export function validateAgentRunParams(params: Record<string, unknown>): Validat
     checkOutputSchema(params.output_schema_json) ??
     checkOptionalSessionId("resume_session_id", params.resume_session_id) ??
     checkOptionalAbsolutePath("working_directory", params.working_directory) ??
-    checkOptionalThinkingLevel(params.thinking_level);
+    checkOptionalThinkingLevel(params.thinking_level) ??
+    checkOptionalPositiveInteger("thinking_token_limit", params.thinking_token_limit);
   if (problem !== null) {
     return refuse(problem);
   }
@@ -115,6 +116,9 @@ function toAgentRunParams(params: Record<string, unknown>): AgentRunParams {
   }
   if (params.thinking_level !== undefined) {
     runParams.thinking_level = params.thinking_level as AgentRunParams["thinking_level"];
+  }
+  if (params.thinking_token_limit !== undefined) {
+    runParams.thinking_token_limit = params.thinking_token_limit as number;
   }
   return runParams;
 }

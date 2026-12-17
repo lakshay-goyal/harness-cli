@@ -9,6 +9,22 @@
     "node_id": { "type": "string", "description": "The id of the node you were asked to build, exactly." },
     "body_ts": { "type": "string", "description": "The complete contents of src/nodes/<node_id>/body.ts, at most 65536 bytes. Keep the exports of the stub." },
     "prompt_md": { "type": "string", "description": "For llm nodes: the complete prompts/<node_id>.md, at most 32768 bytes. For every other kind: an empty string." },
-    "notes": { "type": "string", "description": "One short paragraph for the user, at most 2000 bytes." }
+    "notes": { "type": "string", "description": "One short paragraph for the user, at most 2000 bytes." },
+    "unknown": { "type": "string", "description": "Legal way out when a value cannot be known: the reason. Do not invent a value." },
+    "plan": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["plan", "conflicts", "missing"],
+      "properties": {
+        "plan": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["step", "serves", "because"], "properties": {
+          "step": {"type": "string"}, "serves": {"type": "array", "items": {"type": "string"}}, "because": {"type": "string"}
+        }}},
+        "conflicts": {"type": "array", "items": {"type": "object", "additionalProperties": false, "required": ["requirement", "note"], "properties": {
+          "requirement": {"type": "string"}, "note": {"type": "string"}
+        }}},
+        "missing": {"type": "array", "items": {"type": "string"}},
+        "unknown": {"type": "string"}
+      }
+    }
   }
 }

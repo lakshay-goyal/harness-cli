@@ -1,9 +1,11 @@
 package design
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 
 	"harness_cli/internal/apperrors/designerrors"
@@ -15,10 +17,11 @@ import (
 // maxPlanBecauseWords is the S09 step 6 limit of one plan step's because text.
 const maxPlanBecauseWords = 15
 
-// safePlanStepWords are known safety steps that may serve no requirement, such as a failure log.
-var safePlanStepWords = []string{
-	"failure log", "log failure", "log_failure", "failure_log", "error log", "error_log",
-	"failure route", "notify failure", "retry", "fallback", "off switch",
+// safePlanStepNames are the explicit safety step names that may serve no requirement.
+var safePlanStepNames = map[string]bool{
+	"failure_log": true, "log_failure": true, "error_log": true, "log_error": true,
+	"failure_route": true, "notify_failure": true, "off_switch": true,
+	"log_send_failure": true, "send_failure_log": true, "failure_writer": true,
 }
 
 // planEmailPattern finds an email address in a plan step for the recipient fixed-value check.
@@ -26,6 +29,9 @@ var planEmailPattern = regexp.MustCompile(`[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[
 
 // planURLPattern finds http(s) URLs in a plan step for the source fixed-value check.
 var planURLPattern = regexp.MustCompile(`https?://[^\s"']+`)
+
+// planEveryPattern finds an explicit "every N unit" cadence in a plan step.
+var planEveryPattern = regexp.MustCompile(`every\s+([0-9]+)\s+(minute|minutes|hour|hours|day|days|week|weeks)`)
 
 // PlanCheckResult is the checked plan of S09 step 6: coverage, failed points, removed extra steps and questions.
 type PlanCheckResult struct {
@@ -44,7 +50,7 @@ func ValidateDesignPlan(plan designmodels.DesignPlan) []string {
 	if len(plan.Plan) == 0 && strings.TrimSpace(plan.Unknown) == "" {
 		problems = append(problems, "plan needs at least one step, or unknown with a reason")
 	}
-	if len(plan.Plan) == 0 && strings.TrimSpace(plan.Unknown) != "" && strings.TrimSpace(plan.Unknown) == "reason" {
+	if strings.TrimSpace(plan.Unknown) == "reason" {
 		problems = append(problems, "unknown needs a real reason, not the word reason")
 	}
 	if plan.Conflicts == nil {
@@ -117,8 +123,26 @@ func CheckPlanCoversRequest(plan designmodels.DesignPlan, intent *intakemodels.I
 		requirementText[requirement.ID] = requirement.Text
 	}
 	validServes := map[string]bool{}
+	fixedFailedRequirements := map[string]bool{}
 	cleaned := []designmodels.DesignPlanStep{}
+	requirementCatalog := map[string]bool{}
+	for id := range requirementText {
+		requirementCatalog[id] = true
+	}
 	for _, step := range plan.Plan {
+		if len(step.Serves) > 0 {
+			facts := []shared.SourcedAnswerFact{}
+			for _, served := range step.Serves {
+				facts = append(facts, shared.SourcedAnswerFact{Field: "serves", Value: strings.TrimSpace(served), Source: strings.TrimSpace(served)})
+			}
+			_, sourceProblems := shared.ValidateSourcedAnswer(shared.SourcedAnswer{Facts: facts}, shared.AnswerSourceCatalog{RequirementIDs: requirementCatalog})
+			if len(sourceProblems) > 0 {
+				for _, problem := range sourceProblems {
+					result.FailedPoints = append(result.FailedPoints, planStepLabel(step)+": "+problem)
+				}
+				continue
+			}
+		}
 		knownRequirements := knownRequirementIDs(step.Serves, requirementText)
 		if len(knownRequirements) == 0 {
 			if isKnownSafetyStep(step) {
@@ -132,6 +156,9 @@ func CheckPlanCoversRequest(plan designmodels.DesignPlan, intent *intakemodels.I
 		problems := planFixedValueProblems(step, knownRequirements, intent, requirements)
 		if len(problems) > 0 {
 			result.FailedPoints = append(result.FailedPoints, problems...)
+			for _, problem := range problems {
+				fixedFailedRequirements[strings.SplitN(problem, ":", 2)[0]] = true
+			}
 		} else {
 			for _, id := range knownRequirements {
 				validServes[id] = true
@@ -140,6 +167,10 @@ func CheckPlanCoversRequest(plan designmodels.DesignPlan, intent *intakemodels.I
 		cleaned = append(cleaned, step)
 	}
 	result.Plan.Plan = cleaned
+	if problem, approvalID := approvalPlanProblem(cleaned, intent, requirements); problem != "" {
+		result.FailedPoints = append(result.FailedPoints, problem)
+		fixedFailedRequirements[approvalID] = true
+	}
 	missingProblem := ""
 	missingID, missingText := "", ""
 	for _, requirement := range requirements {
@@ -156,25 +187,27 @@ func CheckPlanCoversRequest(plan designmodels.DesignPlan, intent *intakemodels.I
 			missingProblem, missingID, missingText = problem, requirement.ID, requirement.Text
 		}
 	}
-	// Approval must be planned when the signed autonomy level needs a person.
-	if approvalProblem, approvalID := missingApprovalProblem(plan.Plan, intent, requirements); approvalProblem != "" {
-		result.FailedPoints = append(result.FailedPoints, approvalProblem)
-		if missingProblem == "" {
-			missingProblem, missingID = approvalProblem, approvalID
-			missingText = requirementText[approvalID]
-		}
-	}
 	for _, conflict := range plan.Conflicts {
 		result.Questions = append(result.Questions, conflictQuestion(conflict))
 	}
 	result.Covered = countCovered(requirements, validServes)
 	result.CoverageLine = formatCoverageLine(result.Covered, result.Total)
 	if missingProblem != "" || hasRequirementFailure(result.FailedPoints) {
-		reason := missingProblem
-		if reason == "" {
-			reason = firstRequirementFailure(result.FailedPoints)
+		if missingProblem == "" {
+			missingProblem = firstRequirementFailure(result.FailedPoints)
 		}
-		return result, designerrors.NewErrPlanMissesRequirement(missingID, missingText, reason, result.FailedPoints)
+		if missingID == "" || missingText == "" {
+			failedID := strings.SplitN(missingProblem, ":", 2)[0]
+			missingID = failedID
+			missingText = requirementText[missingID]
+			if missingText == "" && len(requirements) > 0 {
+				missingID, missingText = requirements[0].ID, requirements[0].Text
+			}
+			if missingText == "" && intent != nil {
+				missingID, missingText = "R1", intent.Goal
+			}
+		}
+		return result, designerrors.NewErrPlanMissesRequirement(missingID, missingText, missingProblem, result.FailedPoints)
 	}
 	return result, nil
 }
@@ -243,15 +276,12 @@ func firstRequirementFailure(failedPoints []string) string {
 	return ""
 }
 
-// isKnownSafetyStep reports whether a step that serves no requirement is a known safety step such as a failure log.
+// isKnownSafetyStep reports whether a step is one of the explicit safety steps that may serve no requirement.
 func isKnownSafetyStep(step designmodels.DesignPlanStep) bool {
-	text := strings.ToLower(step.Step + " " + step.Because)
-	for _, word := range safePlanStepWords {
-		if strings.Contains(text, word) {
-			return true
-		}
-	}
-	return false
+	name := strings.ToLower(strings.TrimSpace(step.Step))
+	name = strings.ReplaceAll(name, " ", "_")
+	name = strings.ReplaceAll(name, "-", "_")
+	return safePlanStepNames[name]
 }
 
 // planStepLabel names one step in a failed point or the not-asked-for list.
@@ -263,36 +293,52 @@ func planStepLabel(step designmodels.DesignPlanStep) string {
 	return label
 }
 
-// planFixedValueProblems compares the fixed values in a step (schedule, recipient, source, approval level,
-// framework) with the signed intent and returns failed points that name the requirement.
+// planFixedValueProblems compares fixed values in a step with the signed intent and returns failed points.
 func planFixedValueProblems(step designmodels.DesignPlanStep, servedIDs []string, intent *intakemodels.IntentContract,
 	requirements []shared.TaskCardRequirement) []string {
 	if intent == nil {
 		return nil
 	}
-	requirementID := servedIDs[0]
-	for _, served := range servedIDs {
-		if strings.Contains(strings.ToLower(requirementTextOf(served, requirements)), "hour") ||
-			strings.Contains(strings.ToLower(requirementTextOf(served, requirements)), "schedule") {
-			requirementID = served
-			break
-		}
-	}
 	text := strings.ToLower(step.Step + " " + step.Because)
 	problems := []string{}
 	if scheduleProblem := scheduleMismatchProblem(text, intent.Trigger); scheduleProblem != "" {
+		requirementID := scheduleRequirementID(servedIDs, requirements)
 		problems = append(problems, requirementID+": the plan says "+scheduleProblem)
 	}
 	if frameworkProblem := frameworkMismatchProblem(text, intent); frameworkProblem != "" {
-		problems = append(problems, requirementID+": the plan names framework "+frameworkProblem)
+		problems = append(problems, servedIDs[0]+": the plan names framework "+frameworkProblem)
 	}
 	if recipientProblem := recipientMismatchProblem(step.Step+" "+step.Because, intent); recipientProblem != "" {
-		problems = append(problems, requirementID+": the plan sends to "+recipientProblem)
+		problems = append(problems, recipientRequirementID(servedIDs, requirements)+": the plan sends to "+recipientProblem)
 	}
 	if sourceProblem := sourceMismatchProblem(step.Step+" "+step.Because, intent); sourceProblem != "" {
-		problems = append(problems, requirementID+": the plan reads "+sourceProblem)
+		problems = append(problems, servedIDs[0]+": the plan reads "+sourceProblem)
 	}
 	return problems
+}
+
+// scheduleRequirementID finds the requirement that owns the schedule, else the first served requirement.
+func scheduleRequirementID(servedIDs []string, requirements []shared.TaskCardRequirement) string {
+	for _, served := range servedIDs {
+		lower := strings.ToLower(requirementTextOf(served, requirements))
+		if strings.Contains(lower, "hour") || strings.Contains(lower, "minute") || strings.Contains(lower, "daily") ||
+			strings.Contains(lower, "every day") || strings.Contains(lower, "weekly") || strings.Contains(lower, "schedule") ||
+			strings.Contains(lower, "morning") || strings.Contains(lower, "cron") {
+			return served
+		}
+	}
+	return servedIDs[0]
+}
+
+// recipientRequirementID finds a requirement about the recipient, else the first served requirement.
+func recipientRequirementID(servedIDs []string, requirements []shared.TaskCardRequirement) string {
+	for _, served := range servedIDs {
+		lower := strings.ToLower(requirementTextOf(served, requirements))
+		if strings.Contains(lower, "send") || strings.Contains(lower, "email") || strings.Contains(lower, "recipient") || strings.Contains(lower, "to me") {
+			return served
+		}
+	}
+	return servedIDs[0]
 }
 
 // requirementTextOf returns the text of one requirement id.
@@ -305,49 +351,135 @@ func requirementTextOf(requirementID string, requirements []shared.TaskCardRequi
 	return ""
 }
 
+// scheduleIntervalMinutes turns an interval expression or cron into minutes when it is uniform.
+func scheduleIntervalMinutes(trigger intakemodels.IntentTrigger) (int, bool) {
+	every := strings.ToLower(strings.TrimSpace(trigger.Every))
+	if every != "" {
+		if minutes, ok := parseIntervalText(every); ok {
+			return minutes, true
+		}
+	}
+	return cronIntervalMinutes(strings.TrimSpace(trigger.Cron))
+}
+
+// parseIntervalText reads forms such as 2h, 30m, 1d, daily or every hour.
+func parseIntervalText(text string) (int, bool) {
+	normalized := strings.TrimSpace(strings.ToLower(text))
+	switch normalized {
+	case "hourly", "every hour", "each hour":
+		return 60, true
+	case "daily", "every day", "once a day":
+		return 1440, true
+	case "weekly", "every week", "once a week":
+		return 10080, true
+	}
+	for _, suffix := range []struct {
+		unit    string
+		minutes int
+	}{
+		{"minutes", 1}, {"minute", 1}, {"mins", 1}, {"min", 1}, {"m", 1},
+		{"hours", 60}, {"hour", 60}, {"hrs", 60}, {"hr", 60}, {"h", 60},
+		{"days", 1440}, {"day", 1440}, {"d", 1440},
+		{"weeks", 10080}, {"week", 10080}, {"w", 10080},
+	} {
+		if strings.HasSuffix(normalized, suffix.unit) {
+			numberText := strings.TrimSpace(strings.TrimSuffix(normalized, suffix.unit))
+			number, err := strconv.Atoi(numberText)
+			if err == nil && number > 0 {
+				return number * suffix.minutes, true
+			}
+		}
+	}
+	fields := strings.Fields(normalized)
+	if len(fields) == 2 && fields[0] == "every" {
+		return parseIntervalText(fields[1])
+	}
+	return 0, false
+}
+
+// cronIntervalMinutes estimates a uniform cron interval in minutes.
+func cronIntervalMinutes(cron string) (int, bool) {
+	fields := strings.Fields(cron)
+	if len(fields) != 5 {
+		return 0, false
+	}
+	if fields[4] != "*" {
+		return 10080, true
+	}
+	if fields[3] != "*" {
+		return 1440, true
+	}
+	if strings.HasPrefix(fields[1], "*/") {
+		step, err := strconv.Atoi(strings.TrimPrefix(fields[1], "*/"))
+		if err == nil && step > 0 {
+			return step * 60, true
+		}
+	}
+	if strings.HasPrefix(fields[0], "*/") {
+		step, err := strconv.Atoi(strings.TrimPrefix(fields[0], "*/"))
+		if err == nil && step > 0 {
+			return step, true
+		}
+	}
+	if fields[1] == "*" {
+		return 60, true
+	}
+	if fields[1] != "" && !strings.ContainsAny(fields[1], ",/-") {
+		return 1440, true
+	}
+	if strings.Contains(fields[1], ",") {
+		return 1440, true
+	}
+	return 0, false
+}
+
+// planCadenceMinutes finds an explicit cadence phrase in a plan text.
+func planCadenceMinutes(planText string) (string, int, bool) {
+	switch {
+	case strings.Contains(planText, "once a day"), strings.Contains(planText, "once per day"):
+		return "once a day", 1440, true
+	case strings.Contains(planText, "daily"):
+		return "daily", 1440, true
+	case strings.Contains(planText, "once a week"), strings.Contains(planText, "once per week"):
+		return "once a week", 10080, true
+	case strings.Contains(planText, "weekly"):
+		return "weekly", 10080, true
+	case strings.Contains(planText, "hourly"), strings.Contains(planText, "every hour"), strings.Contains(planText, "once an hour"):
+		return "every hour", 60, true
+	}
+	match := planEveryPattern.FindStringSubmatch(planText)
+	if len(match) == 4 {
+		number, err := strconv.Atoi(match[1])
+		if err == nil && number > 0 {
+			unit := match[2]
+			minutes := 1
+			if strings.HasPrefix(unit, "hour") {
+				minutes = 60
+			} else if strings.HasPrefix(unit, "day") {
+				minutes = 1440
+			} else if strings.HasPrefix(unit, "week") {
+				minutes = 10080
+			}
+			return "every " + match[1] + " " + unit, number * minutes, true
+		}
+	}
+	return "", 0, false
+}
+
 // scheduleMismatchProblem returns the wrong schedule phrase in the plan, or "" when it agrees.
 func scheduleMismatchProblem(planText string, trigger intakemodels.IntentTrigger) string {
-	every := strings.ToLower(strings.TrimSpace(trigger.Every))
-	cron := strings.TrimSpace(trigger.Cron)
-	if every == "" && cron == "" {
+	expectedMinutes, hasExpected := scheduleIntervalMinutes(trigger)
+	if !hasExpected {
 		return ""
 	}
-	expected := "hourly"
-	if strings.Contains(every, "day") || every == "24h" || every == "1d" || (cron != "" && cronRunsDaily(cron)) {
-		expected = "daily"
-	} else if strings.Contains(every, "week") || every == "168h" || (cron != "" && cronRunsWeekly(cron)) {
-		expected = "weekly"
-	} else if !strings.Contains(every, "hour") && every != "1h" && cron == "" {
+	phrase, planMinutes, hasPlan := planCadenceMinutes(planText)
+	if !hasPlan {
 		return ""
 	}
-	if expected == "hourly" {
-		if phrase := firstPhrase(planText, "once a day", "once per day", "daily", "once a week", "weekly"); phrase != "" {
-			return phrase
-		}
-		return ""
-	}
-	if expected == "daily" {
-		if phrase := firstPhrase(planText, "every hour", "hourly", "once an hour", "once a week", "weekly"); phrase != "" {
-			return phrase
-		}
-		return ""
-	}
-	if phrase := firstPhrase(planText, "every hour", "hourly", "once a day", "daily"); phrase != "" {
+	if planMinutes != expectedMinutes {
 		return phrase
 	}
 	return ""
-}
-
-// cronRunsDaily reports whether a cron expression runs about once a day.
-func cronRunsDaily(cron string) bool {
-	fields := strings.Fields(cron)
-	return len(fields) == 5 && (fields[1] != "*" || strings.HasPrefix(fields[2], "*/"))
-}
-
-// cronRunsWeekly reports whether a cron expression names a day of week.
-func cronRunsWeekly(cron string) bool {
-	fields := strings.Fields(cron)
-	return len(fields) == 5 && fields[4] != "*"
 }
 
 // firstPhrase returns the first phrase found in text, or "".
@@ -374,13 +506,13 @@ func frameworkMismatchProblem(planText string, intent *intakemodels.IntentContra
 	return ""
 }
 
-// recipientMismatchProblem returns an email in the plan that is not in the intent, or "".
+// recipientMismatchProblem returns an email in the plan that is not in the intent or its criteria, or "".
 func recipientMismatchProblem(planText string, intent *intakemodels.IntentContract) string {
 	emails := planEmailPattern.FindAllString(planText, -1)
 	if len(emails) == 0 {
 		return ""
 	}
-	intentText := strings.ToLower(intakemodelsText(intent))
+	intentText := strings.ToLower(intentFixedText(intent))
 	for _, email := range emails {
 		if !strings.Contains(intentText, strings.ToLower(email)) {
 			return email
@@ -389,13 +521,13 @@ func recipientMismatchProblem(planText string, intent *intakemodels.IntentContra
 	return ""
 }
 
-// sourceMismatchProblem returns a URL in the plan that is not in the intent, or "".
+// sourceMismatchProblem returns a URL in the plan that is not in the intent or its criteria, or "".
 func sourceMismatchProblem(planText string, intent *intakemodels.IntentContract) string {
 	urls := planURLPattern.FindAllString(planText, -1)
 	if len(urls) == 0 {
 		return ""
 	}
-	intentText := strings.ToLower(intakemodelsText(intent))
+	intentText := strings.ToLower(intentFixedText(intent))
 	for _, url := range urls {
 		trimmed := strings.TrimRight(url, ".,;")
 		if !strings.Contains(intentText, strings.ToLower(trimmed)) {
@@ -405,8 +537,8 @@ func sourceMismatchProblem(planText string, intent *intakemodels.IntentContract)
 	return ""
 }
 
-// intakemodelsText joins the intent fields that can carry a fixed value.
-func intakemodelsText(intent *intakemodels.IntentContract) string {
+// intentFixedText joins the intent fields and success criteria that can carry a fixed value.
+func intentFixedText(intent *intakemodels.IntentContract) string {
 	parts := []string{intent.Goal}
 	for _, source := range intent.Inputs {
 		parts = append(parts, source.Name, source.Value)
@@ -417,20 +549,46 @@ func intakemodelsText(intent *intakemodels.IntentContract) string {
 	for _, assumption := range intent.Assumptions {
 		parts = append(parts, assumption.Value)
 	}
+	for _, criterion := range intent.SuccessCriteria {
+		parts = append(parts, criterion.Text, criterion.Evidence)
+	}
 	return strings.Join(parts, " ")
 }
 
-// missingApprovalProblem reports a missing approval step when the signed level needs a person.
-func missingApprovalProblem(steps []designmodels.DesignPlanStep, intent *intakemodels.IntentContract,
-	requirements []shared.TaskCardRequirement) (string, string) {
-	if intent == nil || intent.Autonomy == intakemodels.AutonomyAutomatic || intent.Autonomy == "" {
-		return "", ""
-	}
-	for _, step := range steps {
-		text := strings.ToLower(step.Step + " " + step.Because + " " + strings.Join(step.Serves, " "))
-		if strings.Contains(text, "approv") || strings.Contains(text, "human gate") || strings.Contains(text, "approval.ask") {
-			return "", ""
+// approvalNegationPhrases are wording that refuses approval on a step.
+var approvalNegationPhrases = []string{
+	"without approval", "no approval", "no person approves", "does not approve", "no human",
+	"auto-approve", "auto approve", "without asking", "unattended", "automatically sends",
+}
+
+// stepSaysApproval reports whether a step promises a person approves, not negated.
+func stepSaysApproval(step designmodels.DesignPlanStep) bool {
+	text := strings.ToLower(step.Step + " " + step.Because)
+	for _, phrase := range approvalNegationPhrases {
+		if strings.Contains(text, phrase) {
+			return false
 		}
+	}
+	name := strings.ToLower(strings.TrimSpace(step.Step))
+	return strings.Contains(text, "approv") || strings.Contains(name, "human_gate") || strings.Contains(name, "approval")
+}
+
+// stepIsAutomaticSending reports whether a step says approval is explicitly missing.
+func stepIsAutomaticSending(step designmodels.DesignPlanStep) bool {
+	text := strings.ToLower(step.Step + " " + step.Because)
+	for _, phrase := range approvalNegationPhrases {
+		if strings.Contains(text, phrase) {
+			return true
+		}
+	}
+	return false
+}
+
+// approvalPlanProblem checks approval wording against the signed autonomy level on the cleaned plan.
+func approvalPlanProblem(steps []designmodels.DesignPlanStep, intent *intakemodels.IntentContract,
+	requirements []shared.TaskCardRequirement) (string, string) {
+	if intent == nil || intent.Autonomy == "" {
+		return "", ""
 	}
 	approvalID := ""
 	for _, requirement := range requirements {
@@ -446,7 +604,29 @@ func missingApprovalProblem(steps []designmodels.DesignPlanStep, intent *intakem
 	if approvalID == "" {
 		approvalID = "R1"
 	}
-	return approvalID + ": missing approval", approvalID
+	sawApproval := false
+	sawNegation := false
+	for _, step := range steps {
+		if stepSaysApproval(step) {
+			sawApproval = true
+		}
+		if stepIsAutomaticSending(step) {
+			sawNegation = true
+		}
+	}
+	if intent.Autonomy == intakemodels.AutonomyAutomatic {
+		if sawApproval {
+			return approvalID + ": the signed level is automatic and needs no approval", approvalID
+		}
+		return "", ""
+	}
+	if sawNegation && !sawApproval {
+		return approvalID + ": missing approval (the plan says without approval but the signed level needs a person)", approvalID
+	}
+	if !sawApproval {
+		return approvalID + ": missing approval", approvalID
+	}
+	return "", ""
 }
 
 // conflictQuestion turns a conflict into a question to the user; it never changes a requirement.
@@ -482,12 +662,45 @@ func FormatPlanFailedPoints(failedPoints []string) string {
 	return strings.Join(kept, "\n")
 }
 
-// DecodeDesignPlanJSON reads one plan JSON object and returns its shape failed points.
+// DecodeDesignPlanJSON reads one plan JSON object strictly and returns its shape failed points.
 func DecodeDesignPlanJSON(raw json.RawMessage) (designmodels.DesignPlan, []string) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 {
+		return designmodels.DesignPlan{}, []string{"the plan JSON is missing"}
+	}
+	decoder := json.NewDecoder(bytes.NewReader(trimmed))
+	decoder.DisallowUnknownFields()
 	var plan designmodels.DesignPlan
-	if err := json.Unmarshal(raw, &plan); err != nil {
-		return designmodels.DesignPlan{}, []string{"the plan is not JSON: " + err.Error()}
+	if err := decoder.Decode(&plan); err != nil {
+		return designmodels.DesignPlan{}, []string{"the plan does not match its format: " + err.Error()}
+	}
+	var trailing json.RawMessage
+	if err := decoder.Decode(&trailing); err == nil {
+		return designmodels.DesignPlan{}, []string{"there is data after the plan"}
 	}
 	problems := ValidateDesignPlan(plan)
 	return plan, problems
+}
+
+// CheckBlockPlanClosedList refuses block names outside the framework's closed block list.
+func CheckBlockPlanClosedList(plan designmodels.DesignBlockPlan, framework string) []string {
+	blocks, err := shortDesignBlocks(framework)
+	if err != nil {
+		return []string{"could not load the block catalogue: " + err.Error()}
+	}
+	allowed := map[string]bool{}
+	for _, block := range blocks {
+		allowed[block.Block] = true
+	}
+	allowedNames := []string{}
+	for name := range allowed {
+		allowedNames = append(allowedNames, name)
+	}
+	problems := []string{}
+	for _, choice := range plan.Blocks {
+		if _, nameProblems := shared.CheckClosedAnswerNames(map[string]string{"block": choice.Block}, map[string][]string{"block": allowedNames}); len(nameProblems) > 0 {
+			problems = append(problems, "block "+strings.TrimSpace(choice.Block)+" is not one of the listed blocks")
+		}
+	}
+	return problems
 }
