@@ -176,9 +176,16 @@ func TestAnalyzeGapsSendsOnlyVerifiedClaimsAsDataWithNoTools(t *testing.T) {
 		t.Errorf("expected the researcher profile requested once, got %v", harness.profiles.requestedNames)
 	}
 
-	lines := strings.Split(strings.TrimSuffix(request.Prompt, "\n"), "\n")
+	if !strings.HasPrefix(request.Prompt, "TASK: plan_design:") || !strings.Contains(request.Prompt, "FRAMEWORK: ") || !strings.Contains(request.Prompt, "THE USER ASKED FOR:") {
+		t.Fatalf("expected the task card first, got:\n%s", request.Prompt[:min(len(request.Prompt), 400)])
+	}
+	_, afterCard, hasCard := strings.Cut(request.Prompt, "\n\n")
+	if !hasCard {
+		t.Fatalf("expected a blank line after the task card")
+	}
+	lines := strings.Split(strings.TrimSuffix(afterCard, "\n"), "\n")
 	if len(lines) != 11 {
-		t.Fatalf("expected 11 prompt lines, got %d:\n%s", len(lines), request.Prompt)
+		t.Fatalf("expected 11 prompt lines, got %d:\n%s", len(lines), afterCard)
 	}
 	if !reflect.DeepEqual(lines[:4], gapTestPromptHeader()) {
 		t.Errorf("unexpected prompt header:\n%s", strings.Join(lines[:4], "\n"))

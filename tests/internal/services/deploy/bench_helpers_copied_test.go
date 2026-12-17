@@ -163,3 +163,8 @@ func (service *ablationRecordingPhaseService) ListAudit() ([]sharedmodels.AuditE
 	}
 	return service.audits, nil
 }
+
+func (service *ablationRecordingPhaseService) SetDifficulty(sharedmodels.ComplexityScore) error {
+	return nil
+}
+func (service *ablationRecordingPhaseService) SetThinkingFallback(string, string) error { return nil }

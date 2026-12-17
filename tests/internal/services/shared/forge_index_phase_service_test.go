@@ -416,3 +416,8 @@ func TestForgeIndexingPhaseServiceNeverLogsForgeIndexText(t *testing.T) {
 		t.Errorf("the log holds FORGE.md text: %q", logBuffer.String())
 	}
 }
+
+func (service *phaseDecoratorTestPhaseService) SetDifficulty(sharedmodels.ComplexityScore) error {
+	return nil
+}
+func (service *phaseDecoratorTestPhaseService) SetThinkingFallback(string, string) error { return nil }

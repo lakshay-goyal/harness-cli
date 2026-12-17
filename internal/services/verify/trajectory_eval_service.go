@@ -69,17 +69,24 @@ type trajectoryEvalService struct {
 	intentRepository types.IntentRepository
 	trajectorySource types.AgentTrajectorySource
 	judge            types.JudgeAdapter
+	promptContext    types.JudgePromptContext
 	logger           *slog.Logger
 }
 
 // NewTrajectoryEvalService builds the service.
 func NewTrajectoryEvalService(specService types.SpecService, intentRepository types.IntentRepository,
-	trajectorySource types.AgentTrajectorySource, judge types.JudgeAdapter, logger *slog.Logger) types.TrajectoryEvalService {
+	trajectorySource types.AgentTrajectorySource, judge types.JudgeAdapter, logger *slog.Logger,
+	contexts ...types.JudgePromptContext) types.TrajectoryEvalService {
+	var promptContext types.JudgePromptContext
+	if len(contexts) > 0 {
+		promptContext = contexts[0]
+	}
 	return &trajectoryEvalService{
 		specService:      specService,
 		intentRepository: intentRepository,
 		trajectorySource: trajectorySource,
 		judge:            judge,
+		promptContext:    promptContext,
 		logger:           logger,
 	}
 }
@@ -271,6 +278,9 @@ func (service *trajectoryEvalService) judgeSegmentWithRetry(ctx context.Context,
 			OutputSchemaJSON: assets.TrajectoryVerdictSchemaJSON,
 			Role:             types.ModelRoleTrajectoryEval,
 		}
+		request.TaskCard, request.ThinkingLevel = shared.JudgeCallPrompt(service.promptContext, shared.ThinkingTaskReviewDesign,
+			"review_design: judge whether each tool call serves the request", "Judge the trajectory of node "+node.ID+".",
+			"rewriting the request or running tools", "a call that serves no requirement", "JSON with the step verdicts")
 		result, judgeError := service.judge.Judge(ctx, request)
 		if judgeError != nil {
 			if trajectoryErrorIsCancel(ctx, judgeError) {

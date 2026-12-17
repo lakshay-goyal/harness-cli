@@ -1456,3 +1456,6 @@ func TestAdoptGivesTheContractAndTheSpecTheSameTarget(t *testing.T) {
 		})
 	}
 }
+
+func (phase *adoptFakePhaseService) SetDifficulty(sharedmodels.ComplexityScore) error { return nil }
+func (phase *adoptFakePhaseService) SetThinkingFallback(string, string) error         { return nil }

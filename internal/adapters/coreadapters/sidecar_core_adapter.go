@@ -108,6 +108,7 @@ type agentRunParams struct {
 	OutputSchemaJSON json.RawMessage `json:"output_schema_json,omitempty"`
 	ResumeSessionID  string          `json:"resume_session_id,omitempty"`
 	WorkingDirectory string          `json:"working_directory"`
+	ThinkingLevel    string          `json:"thinking_level,omitempty"`
 }
 
 // agentRunWireResult is the result of agent.run, and the partial result a host puts in error.data.
@@ -363,6 +364,7 @@ func toAgentRunParams(request types.AgentRunRequest, phase string) agentRunParam
 		OutputSchemaJSON: request.OutputSchemaJSON,
 		ResumeSessionID:  request.ResumeSessionID,
 		WorkingDirectory: request.WorkingDirectory,
+		ThinkingLevel:    request.ThinkingLevel,
 	}
 }
 
@@ -424,17 +426,26 @@ func resultOutcome(request types.AgentRunRequest, wireResult agentRunWireResult,
 	if problem != "" {
 		return failedRunOutcome(request, nil, StopReasonError, sharederrors.NewErrSidecarProtocolViolation(language, problem))
 	}
-	result := toAgentRunResult(wireResult, request.Model)
+	result := toAgentRunResult(wireResult, request.Model, request.ResumeSessionID)
 	return runOutcome{result: result, recordedSessionID: result.SessionID}
 }
 
 // toAgentRunResult turns a checked wire result into an AgentRunResult. A blank usage model takes the request's model.
-func toAgentRunResult(wireResult agentRunWireResult, requestModel string) types.AgentRunResult {
+func toAgentRunResult(wireResult agentRunWireResult, requestModel string, resumeSessionID string) types.AgentRunResult {
+	usage := eventadapters.UsageWithModel(usageWithForgeModel(wireResult.Usage, requestModel), requestModel)
+	if resumeSessionID == "" && len(usage.SessionModels) > 0 {
+		thinkingTokens := 0
+		for _, sessionModel := range usage.SessionModels {
+			thinkingTokens += sessionModel.ThinkingTokens
+		}
+		usage.ThinkingTokens = thinkingTokens
+		usage.ThinkingTokensKnown = true
+	}
 	return types.AgentRunResult{
 		SessionID:            wireResult.SessionID,
 		FinalText:            wireResult.FinalText,
 		StructuredOutputJSON: presentJSONOrNil(wireResult.StructuredOutputJSON),
-		Usage:                eventadapters.UsageWithModel(usageWithForgeModel(wireResult.Usage, requestModel), requestModel),
+		Usage:                usage,
 		StopReason:           wireResult.StopReason,
 		NumTurns:             wireResult.NumTurns,
 	}
@@ -509,7 +520,7 @@ func partialResultFrom(callError error, requestModel string) (types.AgentRunResu
 	if partialResultProblem(wireResult) != "" {
 		return types.AgentRunResult{}, false
 	}
-	return toAgentRunResult(wireResult, requestModel), true
+	return toAgentRunResult(wireResult, requestModel, ""), true
 }
 
 // placeholderSessionID is the session id a run without a usable result is recorded under.

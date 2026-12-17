@@ -22,6 +22,7 @@ export type AgentRunParams = {
   output_schema_json?: Record<string, unknown> | null;
   resume_session_id?: string;
   working_directory?: string;
+  thinking_level?: "off" | "low" | "medium" | "high";
 };
 
 // ForkParams are the validated params of agent.fork.

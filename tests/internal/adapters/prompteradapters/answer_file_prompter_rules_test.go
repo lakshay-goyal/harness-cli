@@ -304,3 +304,15 @@ func TestDefaultAnswerResolvesTheDefault(t *testing.T) {
 		})
 	}
 }
+
+// T8: a confirm question accepts "use N" typed by the user, so Go can read the difficulty change.
+func TestResolveAnswerTextsConfirmAcceptsUseNumber(t *testing.T) {
+	confirm := prompterRulesQuestionOfKind(sharedmodels.QuestionKindConfirm)
+	values, err := prompteradapters.ResolveAnswerTexts(confirm, []string{"Use 4"})
+	if err != nil || len(values) != 1 || values[0] != "use 4" {
+		t.Fatalf("expected use 4, got %v %v", values, err)
+	}
+	if _, err := prompteradapters.ResolveAnswerTexts(confirm, []string{"use 9"}); err == nil {
+		t.Errorf("expected use 9 to be refused")
+	}
+}

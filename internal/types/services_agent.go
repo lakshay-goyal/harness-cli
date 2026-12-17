@@ -233,6 +233,10 @@ type AgentDependencies struct {
 	EventSink EventSink
 	// EventRunID returns the run id of those events. It is needed with EventSink.
 	EventRunID func() string
+	// PhaseService reads the saved difficulty number for the chat's default effort; nil uses number 3.
+	PhaseService PhaseService
+	// IntentService loads the signed intent for helper task cards; nil uses the session text.
+	IntentService IntentService
 }
 
 // TurnRecord collects what one turn did, for its episode.

@@ -842,3 +842,10 @@ func pipelineAlmostEqual(left float64, right float64) bool {
 	}
 	return difference < 0.0001
 }
+
+func (service *pipelineRecordingPhaseService) SetDifficulty(score sharedmodels.ComplexityScore) error {
+	return service.fixture.realPhaseService.SetDifficulty(score)
+}
+func (service *pipelineRecordingPhaseService) SetThinkingFallback(model string, level string) error {
+	return service.fixture.realPhaseService.SetThinkingFallback(model, level)
+}

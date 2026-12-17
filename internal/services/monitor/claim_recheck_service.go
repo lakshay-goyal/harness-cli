@@ -20,6 +20,7 @@ import (
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
@@ -313,8 +314,9 @@ func (service *claimRecheckService) askResearcher(ctx context.Context, researche
 	}
 	callContext, cancelCall := context.WithTimeout(ctx, service.claimRecheckCallTimeout())
 	defer cancelCall()
-	agentResult, runError := shared.RunHelperModel(callContext, service.dependencies.CoreAdapter, request, types.ModelRoleClaimRecheck,
-		service.dependencies.EventSink, service.currentTime)
+	agentResult, runError := shared.RunModelCall(callContext, service.dependencies.CoreAdapter, request, types.ModelRoleClaimRecheck,
+		shared.ThinkingTaskResearchQuestion, service.dependencies.EventSink, service.currentTime,
+		service.dependencies.PhaseService, service.logger)
 	if ctx.Err() != nil {
 		return types.AgentRunResult{}, "", monitorerrors.NewErrClaimRecheckCancelled(ctx.Err())
 	}
@@ -354,7 +356,8 @@ func (service *claimRecheckService) buildClaimRecheckRequest(researcher types.Re
 	if err != nil {
 		return types.AgentRunRequest{}, err
 	}
-	prompt, err := buildClaimRecheckPrompt(oldClaim, now)
+	card := service.claimRecheckTaskCard(oldClaim)
+	prompt, err := buildClaimRecheckPrompt(oldClaim, now, card)
 	if err != nil {
 		return types.AgentRunRequest{}, monitorerrors.NewErrClaimRecheckInternal(claimRecheckPromptReason, err)
 	}
@@ -404,7 +407,7 @@ type claimRecheckPromptSource struct {
 
 // buildClaimRecheckPrompt writes the task prompt of one claim (spec S65 §4.4), one instruction per line.
 // The old claim goes in as JSON, so text that looks like a closing tag stays inside the data line.
-func buildClaimRecheckPrompt(oldClaim researchmodels.Claim, now time.Time) (string, error) {
+func buildClaimRecheckPrompt(oldClaim researchmodels.Claim, now time.Time, card string) (string, error) {
 	data := claimRecheckPromptData{ID: oldClaim.ID, Facet: oldClaim.Facet, Claim: oldClaim.Claim, Level: oldClaim.Level,
 		AppliesTo: append([]string{}, oldClaim.AppliesTo...), Sources: []claimRecheckPromptSource{}}
 	for _, source := range oldClaim.Sources {
@@ -425,7 +428,25 @@ func buildClaimRecheckPrompt(oldClaim researchmodels.Claim, now time.Time) (stri
 		"Return at most 1 claim, with facet \"" + oldClaim.Facet + "\". Copy each quote exactly as it appears on the page. Today is " + now.UTC().Format(research.ResearchDateLayout) + ".",
 		"Answer only with JSON that matches the given schema.",
 	}
-	return strings.Join(lines, "\n") + "\n", nil
+	return shared.PrependTaskCard(card, strings.Join(lines, "\n")+"\n"), nil
+}
+
+// claimRecheckTaskCard builds the card for one claim re-check from the signed intent when it can be read.
+func (service *claimRecheckService) claimRecheckTaskCard(oldClaim researchmodels.Claim) string {
+	var intent *intakemodels.IntentContract
+	if service.dependencies.IntentService != nil {
+		intent, _ = service.dependencies.IntentService.GetIntent()
+	}
+	requestText := oldClaim.Claim
+	if intent != nil && intent.Goal != "" {
+		requestText = intent.Goal
+	}
+	framework := shared.FrameworkForTaskCard(intent, "")
+	return shared.BuildTaskCard(shared.TaskCardInput{
+		Task: "research_question: re-check one research claim with current primary sources", Framework: framework,
+		Request: requestText, NotPartOfThisTask: "changing the request, other claims or other facets",
+		Open: "no current source that supports the claim", Return: "JSON with at most one claim",
+	})
 }
 
 // newUnconfirmedClaim keeps the old claim, marked stale, with the reason it could not be confirmed.

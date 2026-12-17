@@ -1590,3 +1590,6 @@ func updateTestCountCalls(calls []string, prefix string) int {
 	}
 	return count
 }
+
+func (phase *updateFakePhaseService) SetDifficulty(sharedmodels.ComplexityScore) error { return nil }
+func (phase *updateFakePhaseService) SetThinkingFallback(string, string) error         { return nil }

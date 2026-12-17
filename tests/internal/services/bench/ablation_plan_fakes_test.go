@@ -250,3 +250,8 @@ func ablationLineHasAll(line string, parts []string) bool {
 func ablationPassedReport(verdict string, mandatoryLayers ...string) *verifymodels.VerifyReport {
 	return &verifymodels.VerifyReport{SchemaVersion: 1, Workflow: "job-search-agent", Verdict: verdict, MandatoryLayers: mandatoryLayers}
 }
+
+func (service *ablationRecordingPhaseService) SetDifficulty(sharedmodels.ComplexityScore) error {
+	return nil
+}
+func (service *ablationRecordingPhaseService) SetThinkingFallback(string, string) error { return nil }
