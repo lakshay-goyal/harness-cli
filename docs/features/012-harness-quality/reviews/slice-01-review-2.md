@@ -12,3 +12,12 @@ F01, F02, F04, M1, M5, M7, M8, M9 and M10 are closed. The lock file is identical
 | M6 | minor | `logFacetResults` | The research summary line logs dollars without the marks | Add the marks |
 | M11 | minor | monitor, 80 percent warning | It looks at known dollars only, so 98 percent together still says "within the budget" | Use both shares (D74) |
 | M12 | minor | `pipeline_service.go:621` | The second half of the condition is never needed | Remove it |
+
+## Re-check of 41374a03: R01 and R02 closed in the code, 1 major (tests only), 1 minor
+
+| Id | Severity | Place | Problem | Fix |
+|---|---|---|---|---|
+| T01 | major | `monitor_service_guards.go:297-305` | Three branches of `answerRunCost` can change without a red test | Three more table rows: running without spans, failed without spans, no AI steps without a trace |
+| T02 | minor | `monitor_command.go:84` | The known dollars of an unknown check show only in `--json` | Print value and message |
+
+A run whose spans carry a cost stays priced when the spec cannot be read. The changed monitor test is fair: a deployed product always has its spec. M2, M3, M6, M11 and M12 are closed.
