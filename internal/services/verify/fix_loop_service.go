@@ -123,25 +123,25 @@ func (service *fixLoopService) RunFixLoop(ctx context.Context, request types.Fix
 		defer service.phaseRuns.EndKeptPhase(ctx)
 	}
 
-	// 2b. Run verify once with the request unchanged; an infrastructure error re-runs without using a try.
+	// 3. Run verify once with the request unchanged; an infrastructure error re-runs without using a try.
 	verifyError := service.fixRunVerify(ctx, loop, loop.request)
 
-	// 3. A pass, a blocked verdict, any other error, zero tries or a fail without a report ends here unchanged.
+	// 4. A pass, a blocked verdict, any other error, zero tries or a fail without a report ends here unchanged.
 	if !fixIsFailWithReport(verifyError, loop.latest.Report) || loop.budget.MaxTries == 0 {
 		return loop.outcome(), verifyError
 	}
 
-	// 3b. Never rewrite the node files of a canary or live deployment; forge update repairs in a workspace.
+	// 5. Never rewrite the node files of a canary or live deployment; forge update repairs in a workspace.
 	if err := shared.GuardNoActiveDeployment(service.deploymentRepository, service.logger, fixLoopAction); err != nil {
 		return loop.outcome(), err
 	}
 
-	// 4. Load the spec, the intent, the builder profile, its system prompt and the body writer once.
+	// 6. Load the spec, the intent, the builder profile, its system prompt and the body writer once.
 	if err := service.fixLoadInputs(loop); err != nil {
 		return loop.outcome(), err
 	}
 
-	// 5. Go round until a round ends the loop.
+	// 7. Go round until a round ends the loop.
 	for {
 		outcome, isFinished, err := service.fixRunRound(ctx, loop)
 		if isFinished {
@@ -153,32 +153,32 @@ func (service *fixLoopService) RunFixLoop(ctx context.Context, request types.Fix
 // fixRunRound is one round of the loop: pick a node, check the budget, repair it and verify again.
 // isFinished is true when the loop ends with the returned outcome and error.
 func (service *fixLoopService) fixRunRound(ctx context.Context, loop *fixLoopRun) (outcome types.FixLoopOutcome, isFinished bool, err error) {
-	// 5. Stop before the next step when the user cancelled, even if the last verify run still finished (R22).
+	// 8. Stop before the next step when the user cancelled, even if the last verify run still finished (R22).
 	if ctx.Err() != nil {
 		return loop.outcome(), true, verifyerrors.NewErrVerificationCancelled(ctx.Err())
 	}
 
-	// 6. Pick the node to repair from the newest report; block at once when nothing can be repaired.
+	// 9. Pick the node to repair from the newest report; block at once when nothing can be repaired.
 	target, fixable, notFixableReason := PickFixTarget(loop.latest.Report, loop.spec, loop.intent)
 	if !fixable {
 		outcome, err = service.fixSaveBlocked(loop, verifymodels.BlockedStopNotFixable, target, notFixableReason)
 		return outcome, true, err
 	}
 
-	// 7. Block when the tries or the tokens are spent.
+	// 10. Block when the tries or the tokens are spent.
 	allowed, stopReason := FixTryAllowed(loop.budget, loop.usage)
 	if !allowed {
 		outcome, err = service.fixSaveBlocked(loop, stopReason, target, "")
 		return outcome, true, err
 	}
 
-	// 8. Let the builder repair the node, write the new body and verify again.
+	// 11. Let the builder repair the node, write the new body and verify again.
 	tryEnd, err := service.fixRunTry(ctx, loop, target)
 	if err != nil {
 		return loop.outcome(), true, err
 	}
 
-	// 9. Stop when the original request passed or the builder repeated a body; otherwise go round again.
+	// 12. Stop when the original request passed or the builder repeated a body; otherwise go round again.
 	if tryEnd == fixTryEndRepaired {
 		return loop.outcome(), true, nil
 	}
