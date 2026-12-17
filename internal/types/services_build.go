@@ -186,9 +186,10 @@ type CheckExampleRunner interface {
 
 // ExampleRunRequest is one step and input example for CheckExampleRunner.
 type ExampleRunRequest struct {
-	Spec   *designmodels.WorkflowSpec
-	Node   designmodels.SpecNode
-	Inputs json.RawMessage
+	Context context.Context
+	Spec    *designmodels.WorkflowSpec
+	Node    designmodels.SpecNode
+	Inputs  json.RawMessage
 }
 
 // CheckExampleSettings configures generated check examples: an optional small model call and runtime.

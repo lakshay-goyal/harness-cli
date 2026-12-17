@@ -2,6 +2,7 @@ package build
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -128,6 +129,16 @@ func NewNodeTestGenerators() []types.NodeTestGenerator {
 
 // GenerateNodeTests writes the L1 node tests of a spec into the compiled project and lists every path they use.
 func (service *testGenerationService) GenerateNodeTests(spec *designmodels.WorkflowSpec, out types.FileStore) ([]string, error) {
+	return service.generateNodeTests(spec, out, true)
+}
+
+// GenerateBuildNodeTests writes the first build's tests without the check model call; the check refresh makes it once.
+func (service *testGenerationService) GenerateBuildNodeTests(spec *designmodels.WorkflowSpec, out types.FileStore) ([]string, error) {
+	return service.generateNodeTests(spec, out, false)
+}
+
+// generateNodeTests writes every node test file and fixture stub, optionally including the check model call.
+func (service *testGenerationService) generateNodeTests(spec *designmodels.WorkflowSpec, out types.FileStore, allowCheckModel bool) ([]string, error) {
 	// 1. Check the input: a spec, a store, and node ids that are safe file names.
 	if err := guardNodeTestInput(spec, out); err != nil {
 		return nil, err
@@ -138,7 +149,7 @@ func (service *testGenerationService) GenerateNodeTests(spec *designmodels.Workf
 		return nil, service.logWriteFailure(err)
 	}
 	// 3. Build one plan per node that has a generator, the workflow trigger plan, and the fixture stubs.
-	nodePlans, stubs := service.buildNodePlans(spec)
+	nodePlans, stubs := service.buildNodePlans(spec, allowCheckModel)
 	// 4. Render every test file and copy the support modules, all in memory.
 	renderedFiles, err := service.renderNodeTestFiles(nodePlans, spec)
 	if err != nil {
@@ -167,17 +178,23 @@ func (service *testGenerationService) GenerateNodeTests(spec *designmodels.Workf
 }
 
 // RefreshCheckExamples regenerates one check node's test file and examples after earlier step bodies exist.
-func (service *testGenerationService) RefreshCheckExamples(spec *designmodels.WorkflowSpec, out types.FileStore, nodeID string) error {
+func (service *testGenerationService) RefreshCheckExamples(ctx context.Context, spec *designmodels.WorkflowSpec, out types.FileStore, nodeID string) error {
 	if err := guardNodeTestInput(spec, out); err != nil {
 		return err
+	}
+	if ctx != nil && ctx.Err() != nil {
+		return builderrors.NewErrBuildCancelled(ctx.Err())
 	}
 	for _, node := range spec.Nodes {
 		if node.ID != nodeID || node.Kind != designmodels.NodeKindCheck {
 			continue
 		}
 		options := service.checkExampleOptions()
-		options.core = nil
+		options.ctx = ctx
 		plan, stubs := buildCheckPlan(node, spec, options)
+		if ctx != nil && ctx.Err() != nil {
+			return builderrors.NewErrBuildCancelled(ctx.Err())
+		}
 		templateRoot := assets.NodeTestTemplateDirectory + "/" + nodeTestKindsFolder + "/" + plan.Kind
 		renderedFiles, err := service.renderPlan(templateRoot, plan.NodeID, plan)
 		if err != nil {
@@ -251,12 +268,16 @@ func readCompiledTriggerZone(out types.FileStore) (string, error) {
 
 // buildNodePlans runs the generator of every node kind that has one, in spec node order, and collects the stubs.
 // Nodes without a generator (llm, agent, branch, unknown kinds) get nothing (R02, §8).
-func (service *testGenerationService) buildNodePlans(spec *designmodels.WorkflowSpec) ([]types.NodeTestPlan, []types.FixtureStub) {
+func (service *testGenerationService) buildNodePlans(spec *designmodels.WorkflowSpec, allowCheckModel bool) ([]types.NodeTestPlan, []types.FixtureStub) {
 	plans := []types.NodeTestPlan{}
 	stubs := []types.FixtureStub{}
 	for _, node := range spec.Nodes {
 		if node.Kind == designmodels.NodeKindCheck {
-			plan, nodeStubs := buildCheckPlan(node, spec, service.checkExampleOptions())
+			options := service.checkExampleOptions()
+			if !allowCheckModel {
+				options.core = nil
+			}
+			plan, nodeStubs := buildCheckPlan(node, spec, options)
 			plans = append(plans, plan)
 			stubs = append(stubs, nodeStubs...)
 			continue
