@@ -242,25 +242,25 @@ func BlockProblemsWithCatalogue(spec *designmodels.WorkflowSpec, framework strin
 	return parts
 }
 
-// CodeCustomLanguageProblem refuses a code.custom language that the framework's runtime cannot execute.
+// CodeCustomLanguageProblem refuses a code.custom language that is missing or not the framework runtime's language.
 func CodeCustomLanguageProblem(framework string, settings map[string]any) error {
 	language, _ := settings["language"].(string)
+	required := ""
 	switch framework {
 	case "typescript", "agent-sdk":
-		if language == "" || language == "typescript" || language == "javascript" {
-			return nil
-		}
-		return builderrors.NewErrBlockSettingsInvalid("code.custom", "language", "must be typescript or javascript for the "+framework+" runtime")
+		required = "typescript"
 	case "python", "crewai", "langgraph":
-		if language == "" || language == "python" {
-			return nil
-		}
-		return builderrors.NewErrBlockSettingsInvalid("code.custom", "language", "must be python for the "+framework+" runtime")
+		required = "python"
 	case "n8n":
-		if language == "" || language == "javascript" {
-			return nil
-		}
-		return builderrors.NewErrBlockSettingsInvalid("code.custom", "language", "must be javascript for the n8n runtime")
+		required = "javascript"
+	default:
+		return builderrors.NewErrBlockSettingsInvalid("code.custom", "language", "is not supported for the "+framework+" runtime")
 	}
-	return builderrors.NewErrBlockSettingsInvalid("code.custom", "language", "is not supported for the "+framework+" runtime")
+	if language == "" {
+		return builderrors.NewErrBlockSettingsInvalid("code.custom", "language", "is required and must be "+required+" for the "+framework+" runtime")
+	}
+	if language != required {
+		return builderrors.NewErrBlockSettingsInvalid("code.custom", "language", "must be "+required+" for the "+framework+" runtime")
+	}
+	return nil
 }
