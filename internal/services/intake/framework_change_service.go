@@ -509,3 +509,16 @@ func (uncheckedFrameworkService) FrameworkToSign(intent *intakemodels.IntentCont
 }
 func (uncheckedFrameworkService) AnnounceFramework()      {}
 func (uncheckedFrameworkService) FrameworkNotice() string { return "" }
+
+// GuardFrameworkMatches is a STUB for the red tests of slice 5: it passes every check.
+func (service *frameworkChangeService) GuardFrameworkMatches(context.Context, types.Prompter, string, string) error {
+	return nil
+}
+
+// GuardFrameworkMatches is a STUB for the red tests of slice 5.
+func (uncheckedFrameworkService) GuardFrameworkMatches(context.Context, types.Prompter, string, string) error {
+	return nil
+}
+
+// FrameworkStatusLine is a STUB for the red tests of slice 5: it says nothing.
+func (service *frameworkChangeService) FrameworkStatusLine() string { return "" }

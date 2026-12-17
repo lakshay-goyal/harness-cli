@@ -1,0 +1,119 @@
+package verify_test
+
+import (
+	"errors"
+	"reflect"
+	"strings"
+	"testing"
+
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/requests"
+	"harness_cli/internal/testutil"
+)
+
+// guardMismatch is the error a stage's framework guard returns for a forced mismatch.
+var guardMismatch = sharederrors.NewErrFrameworkMismatch("n8n", "python")
+
+// S01-009, S01-068: until slices 17 to 22 verify tests the TypeScript project, also for the five export frameworks.
+// The report says "converted, not tested" for them, and never says "tested" for them. TypeScript gets no such note.
+func TestVerifySaysConvertedNotTestedForEveryExportFramework(t *testing.T) {
+	for _, framework := range intakemodels.FrameworkOptions() {
+		t.Run(framework, func(t *testing.T) {
+			fixture := newVerifyLadderServiceFixture(t)
+			fixture.intent.Target = &sharedmodels.ProductTarget{Framework: framework, Hosting: sharedmodels.HostingThisComputer}
+
+			outcome, _ := fixture.run(t, requests.VerifyRequest{})
+
+			if outcome.Report == nil {
+				t.Fatal("verify saved no report")
+			}
+			notes := strings.Join(outcome.Report.Layers["L0"].Notes, "\n")
+			if framework == "typescript" {
+				if strings.Contains(notes, "converted, not tested") {
+					t.Errorf("notes = %q; typescript is tested", notes)
+				}
+				return
+			}
+			if !strings.Contains(notes, framework+": converted, not tested") {
+				t.Errorf("notes = %q, want %q", notes, framework+": converted, not tested")
+			}
+			if strings.Contains(notes, framework+": tested") {
+				t.Errorf("notes = %q; %s must never be called tested", notes, framework)
+			}
+		})
+	}
+}
+
+// S01-068, T5: a partial verify is a stage too. A forced mismatch at its start stops it: no layer runs and no report
+// is saved.
+func TestAPartialVerifyStopsWhenItsFrameworkGuardFails(t *testing.T) {
+	fixture := newVerifyLadderServiceFixture(t)
+	changeService := &testutil.FakeFrameworkChangeService{GuardErrors: map[string]error{"verify start": guardMismatch}}
+	fixture.frameworkChangeService = changeService
+
+	outcome, err := fixture.run(t, requests.VerifyRequest{NodeID: "fetch"})
+
+	if !errors.Is(err, guardMismatch) {
+		t.Fatalf("err = %v, want the guard's mismatch", err)
+	}
+	if outcome.Report != nil || len(fixture.log.entries) != 0 {
+		t.Errorf("report = %v, calls = %v; want neither", outcome.Report, fixture.log.entries)
+	}
+}
+
+// T5 (S01-139): the acceptance of a simulation is a stage. A forced mismatch at its start stops it before a question
+// is asked or a label is saved.
+func TestAcceptanceStopsAtItsStartWhenTheFrameworkGuardFails(t *testing.T) {
+	setup := newAcceptanceSetup(t)
+	changeService := &testutil.FakeFrameworkChangeService{GuardErrors: map[string]error{"acceptance start": guardMismatch}}
+	setup.frameworkChangeService = changeService
+	setup.rebuildService()
+
+	_, err := setup.collect(acceptanceTestRunID)
+
+	if !errors.Is(err, guardMismatch) {
+		t.Fatalf("err = %v, want the guard's mismatch", err)
+	}
+	if len(setup.prompter.questions) != 0 || len(setup.savedLabels(t)) != 0 || len(setup.phase.calls) > 1 {
+		t.Errorf("asked %d questions, saved %d labels, phase calls %v; want nothing done", len(setup.prompter.questions), len(setup.savedLabels(t)), setup.phase.calls)
+	}
+}
+
+// T5, T6 (S01-139): a forced mismatch at the end of the acceptance stops it before the gate is recorded and before the
+// simulate phase is completed: the result is not "done".
+func TestAcceptanceDoesNotFinishWhenTheFrameworkGuardFailsAtItsEnd(t *testing.T) {
+	setup := newAcceptanceSetup(t)
+	setup.frameworkChangeService = &testutil.FakeFrameworkChangeService{GuardErrors: map[string]error{"acceptance end": guardMismatch}}
+	setup.rebuildService()
+	setup.prompter.answers = map[string]string{"acceptance.decision": "yes"}
+
+	_, err := setup.collect(acceptanceTestRunID)
+
+	if !errors.Is(err, guardMismatch) {
+		t.Fatalf("err = %v, want the guard's mismatch", err)
+	}
+	for _, call := range setup.phase.calls {
+		if call == "RecordGate" || call == "CompletePhase(simulate)" {
+			t.Errorf("phase calls = %v; the stage went on to %s", setup.phase.calls, call)
+		}
+	}
+}
+
+// T6: a passing acceptance is checked exactly at its start and at its end, in that order.
+func TestAnApprovedAcceptanceIsCheckedAtItsStartAndItsEnd(t *testing.T) {
+	setup := newAcceptanceSetup(t)
+	changeService := &testutil.FakeFrameworkChangeService{}
+	setup.frameworkChangeService = changeService
+	setup.rebuildService()
+	setup.prompter.answers = map[string]string{"acceptance.decision": "yes"}
+
+	if _, err := setup.collect(acceptanceTestRunID); err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if want := []string{"acceptance start", "acceptance end"}; !reflect.DeepEqual(changeService.GuardCalls, want) {
+		t.Errorf("guard calls = %v, want %v", changeService.GuardCalls, want)
+	}
+}
