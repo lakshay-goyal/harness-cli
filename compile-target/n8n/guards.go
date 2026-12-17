@@ -165,6 +165,15 @@ func findN8nNodeProblems(node designmodels.SpecNode, nodePath string) []designmo
 // text, so without this check the instruction would be dropped and nobody would know. The rule is new in slice 8: for a
 // spec without a target the problem is only a warning.
 func findN8nOnFailProblems(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, nodePath string) []designmodels.SpecValidationProblem {
+	// Slice 14a (D45, D117): n8n does not wire a route yet. A route on a step that is not a check is a warning
+	// that names the step, not a refusal, until slice 19 wires it.
+	if node.Kind != designmodels.NodeKindCheck {
+		if _, isRoute := definitions.OnFailRouteTarget(strings.TrimSpace(node.OnFail)); isRoute {
+			problem := n8nProblem(nodePath+".on_fail", n8nNodeLabel(node)+"on_fail route is not wired in n8n yet")
+			problem.Warning = true
+			return []designmodels.SpecValidationProblem{problem}
+		}
+	}
 	if definitions.HasKnownOnFailForm(node.OnFail) {
 		return nil
 	}

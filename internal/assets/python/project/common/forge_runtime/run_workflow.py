@@ -1,4 +1,4 @@
-"""One run of the workflow: the run record, a span per node, branch and check routing, and the failure notice.
+"""One run of the workflow: the run record, a span per node, branch, check and failure routing, and the failure notice.
 
 WorkflowRun is the shared engine every orchestrator drives:
     workflow_run = WorkflowRun(workflow, options)
@@ -11,14 +11,30 @@ The summary is {"run_id", "status": succeeded|failed|waiting_approval, "nodes_ru
 "failed_node"?, "error_code"?}, the RunSummary of the TypeScript runtime.
 """
 
+import json
+import os
 import re
 import sys
 
+from .approval_payload import approvers_of, next_writes_of
 from .errors import WorkflowError, error_code_of
-from .files import canonical_json, format_time, sha256_hex
+from .failure_log import append_failure_line, failure_log_path, hide_secrets, secret_values_of
+from .failure_route import failure_route_of, route_target_of
+from .files import (
+    canonical_json,
+    format_time,
+    parse_time,
+    read_json_file,
+    sha256_hex,
+    write_json_file_atomically,
+    write_text_file_atomically,
+)
+from .input_bindings import resolve_inputs
 from .llm_client import CountingLlmClient
 from .node_context import create_node_context
-from .run_node import check_route_target, resolve_inputs, run_node
+from .output_shape import require_output_shape
+from .run_node import run_node
+from .step_outputs import load_step_outputs, save_step_output
 from .tracing import COST_SOURCE_UNKNOWN, OpenSpan, append_span, run_record_path, write_run_record
 
 _NOTIFY_NODE_ID = "on_error"
@@ -40,9 +56,26 @@ class WorkflowRun:
         self.failure = None
         self.summary = {"run_id": options.run_id, "status": "succeeded", "nodes_run": 0, "nodes_skipped": 0}
         self.record = None
+        existing_record = read_json_file(self.record_path)
+        self.output_hashes = dict((existing_record or {}).get("output_hashes") or {})
+        self.saved_outputs = load_step_outputs(options.state_directory, options.run_id, self.output_hashes)
+        self.fired_at = parse_time(existing_record["fired_at"]) if existing_record and existing_record.get("fired_at") else None
+        self.failures = list((existing_record or {}).get("failures") or [])
+        self.failure_nodes = {failure.get("failed_node") for failure in self.failures}
+        if self.failures:
+            first_failure = self.failures[0]
+            self.failure = first_failure.get("message", "")
+            self.summary["status"] = "failed"
+            self.summary["failed_node"] = first_failure.get("failed_node")
+            if first_failure.get("error_code") is not None:
+                self.summary["error_code"] = first_failure.get("error_code")
 
     def start(self):
-        """Writes run.json with status running."""
+        """Writes run.json with status running and loads the edges of finished steps."""
+        _ensure_state_gitignore(self.options.state_directory)
+        moment = self.options.clock.now()
+        if self.fired_at is None:
+            self.fired_at = moment
         self.record = {
             "schema_version": 1,
             "run_id": self.options.run_id,
@@ -50,12 +83,29 @@ class WorkflowRun:
             "spec_hash": self.workflow.spec_hash,
             "mode": "live",
             "status": "running",
-            "started_at": format_time(self.options.clock.now()),
+            "started_at": format_time(moment),
+            "fired_at": format_time(self.fired_at),
+            "output_hashes": self.output_hashes,
         }
+        if self.failures:
+            self.record["failures"] = self.failures
         write_run_record(self.record_path, self.record)
+        for node_id in self.workflow.order:
+            saved = self.saved_outputs.get(node_id)
+            if saved is None:
+                continue
+            self.outputs[node_id] = saved["output"]
+            if node_id in self.failure_nodes:
+                route_target = route_target_of(self.workflow.nodes[node_id])
+                if route_target is not None:
+                    self.active_edges.add((node_id, route_target))
+                continue
+            self._activate_outgoing_edges(node_id, saved["output"])
 
     def step(self, node_id):
         """Runs or skips one node. Returns False when the run stopped (a failure or a pending approval)."""
+        if node_id in self.saved_outputs:
+            return True
         if self._is_skipped(node_id):
             self._record_skipped_node(node_id)
             self.summary["nodes_skipped"] += 1
@@ -63,15 +113,39 @@ class WorkflowRun:
         self.summary["nodes_run"] += 1
         succeeded, result = self._run_one_node(node_id)
         if succeeded:
-            self.outputs[node_id] = result
-            self._activate_outgoing_edges(node_id, result)
+            saved = save_step_output(self.options.state_directory, self.options.run_id, node_id, result)
+            self.output_hashes[node_id] = saved["hash"]
+            write_json_file_atomically(self.record_path, dict(self.record, schema_version=1))
+            self.outputs[node_id] = saved["output"]
+            self._activate_outgoing_edges(node_id, saved["output"])
             return True
-        self.failure = result
-        self._mark_stopped(node_id, result)
+        definition = self.workflow.nodes[node_id]
+        error_code = error_code_of(result)
+        if self.failure is None:
+            self.failure = result
+            self._mark_stopped(node_id, result)
+        if self.summary["status"] == "waiting_approval":
+            return False
+        route_target = failure_route_of(definition, error_code)
+        if route_target is not None:
+            error_output = {
+                "error_code": error_code or "workflow_failed",
+                "message": str(result),
+                "failed_node": node_id,
+            }
+            saved = save_step_output(self.options.state_directory, self.options.run_id, node_id, error_output)
+            self.output_hashes[node_id] = saved["hash"]
+            self.outputs[node_id] = saved["output"]
+            self.failures.append({"failed_node": node_id, "error_code": error_code, "message": str(result)})
+            self.failure_nodes.add(node_id)
+            self.record["failures"] = self.failures
+            write_json_file_atomically(self.record_path, dict(self.record, schema_version=1))
+            self.active_edges.add((node_id, route_target))
+            return True
         return False
 
     def finish(self):
-        """Writes the final run.json, sends the failure notice when the run failed, and returns the summary."""
+        """Writes the final run.json, reports the failed run to the notify target, and returns the summary."""
         finished_record = dict(self.record, status=self.summary["status"], finished_at=format_time(self.options.clock.now()))
         write_run_record(self.record_path, finished_record)
         if self.summary["status"] == "failed":
@@ -88,15 +162,28 @@ class WorkflowRun:
         span = OpenSpan(self.options.run_id, node_id, self.workflow.version, {}, self.options.clock)
         append_span(self.options.trace_file, span.finish("skipped", None))
 
+    def _surroundings_for(self, definition):
+        if definition["kind"] == "trigger":
+            return {
+                "trigger": self.workflow.trigger,
+                "fired_at": self.fired_at if self.fired_at is not None else self.options.clock.now(),
+            }
+        if definition["kind"] == "human":
+            return {"next_writes": next_writes_of(self.workflow, definition["id"])}
+        if definition.get("effects") == "external_write":
+            return {"approvers": approvers_of(self.workflow, definition["id"])}
+        return {}
+
     def _run_one_node(self, node_id):
         definition = self.workflow.nodes[node_id]
         span = OpenSpan(self.options.run_id, node_id, self.workflow.version, self._inputs_for_span(definition), self.options.clock)
         counting_client = CountingLlmClient(self.options.llm)
         try:
             inputs = resolve_inputs(definition, self.outputs)
-            context = create_node_context(self.options, node_id, self.outputs)
+            context = create_node_context(self.options, node_id, self.outputs, self._surroundings_for(definition))
             context.llm = counting_client
             output = run_node(definition, context, inputs, self.options.bodies.get(node_id), self.workflow.schemas)
+            require_output_shape(definition, context, output, self.workflow.schemas)
             self._require_direct_successors(definition, output)
         except Exception as error:
             append_span(self.options.trace_file, span.finish("error", None, error_code_of(error), **model_cost_of(counting_client)))
@@ -129,12 +216,12 @@ class WorkflowRun:
 
     def _opened_successors(self, definition, output):
         successors = self._successors_of(definition["id"])
+        route_target = route_target_of(definition)
         if definition["kind"] == "branch" and isinstance(output, dict) and isinstance(output.get("take"), list):
-            return [successor for successor in successors if successor in output["take"]]
+            return [successor for successor in successors if successor in output["take"] and successor != route_target]
         if definition["kind"] == "check" and isinstance(output, dict) and output.get("passed") is False:
-            route_target = check_route_target(definition)
             return [successor for successor in successors if successor == route_target]
-        return successors
+        return [successor for successor in successors if successor != route_target]
 
     def _mark_stopped(self, node_id, error):
         if isinstance(error, WorkflowError) and error.code == "awaiting_approval":
@@ -147,14 +234,32 @@ class WorkflowRun:
             self.summary["error_code"] = code
 
     def _notify_failure(self):
-        """Sends one failure notice to the notify target ("slack:#ops") through the effect gate, at most once per run."""
+        """Reports a failed run to the built-in log target or to a connector through the effect gate, once per run."""
         target = self.workflow.notify_target
+        run_id = self.options.run_id
+        key = sha256_hex(canonical_json([_NOTIFY_KEY_PREFIX, run_id]))
+        if target.strip().startswith("log:"):
+            message = str(self.failure)
+            safe_message = hide_secrets(
+                message, secret_values_of(self.workflow.secrets, self.options.environment, self.options.state_directory)
+            )
+
+            def append_line():
+                append_failure_line(
+                    failure_log_path(self.options.state_directory), self.options.clock.now(), run_id,
+                    self.summary.get("failed_node") or "-", self.summary.get("error_code"), safe_message,
+                )
+                return None
+
+            try:
+                self.options.idempotency_store.perform_once(key, "unsafe", run_id, _NOTIFY_NODE_ID, append_line)
+            except Exception as error:
+                sys.stderr.write(f"could not write the failure log of run {run_id}: {error}\n")
+            return
         separator_index = target.find(":")
         connector = target[:separator_index].strip()
         if separator_index < 0 or not _is_notify_connector_name(connector):
             return
-        run_id = self.options.run_id
-        key = sha256_hex(canonical_json([_NOTIFY_KEY_PREFIX, run_id]))
         request = {
             "run_id": run_id,
             "node_id": _NOTIFY_NODE_ID,
@@ -178,9 +283,23 @@ class WorkflowRun:
             sys.stderr.write(f"could not send the failure notice of run {run_id} to {connector}: {error}\n")
 
 
+def _ensure_state_gitignore(state_directory):
+    """Adds the runs/ and logs/ lines to <state>/.gitignore when they are not there yet."""
+    path = os.path.join(state_directory, ".gitignore")
+    existing = ""
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as handle:
+            existing = handle.read()
+    lines = [line.strip() for line in existing.split("\n")]
+    missing = [line for line in ("runs/", "logs/") if line not in lines]
+    if not missing:
+        return
+    prefix = existing if existing == "" or existing.endswith("\n") else existing + "\n"
+    write_text_file_atomically(path, prefix + "\n".join(missing) + "\n")
+
+
 def model_cost_of(counting_client):
-    """The cost fields of a span: unknown, with the models and tokens, because a product has no price list; Forge
-    prices them later. A node that called no model has none."""
+    """The cost fields of a span: unknown, with the models and tokens, because a product has no price list."""
     if counting_client.calls == 0:
         return {}
     return {

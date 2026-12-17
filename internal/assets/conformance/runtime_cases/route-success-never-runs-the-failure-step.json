@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "id": "route-success-never-runs-the-failure-step",
+  "about": "When the step works, the edge to log_failure never opens.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "under_test",
+        "kind": "action",
+        "effects": "external_write",
+        "connector": "mail",
+        "operation": "send",
+        "idempotency_key": [
+          {
+            "run_id": true
+          }
+        ],
+        "on_fail": "route(log_failure)"
+      },
+      {
+        "id": "after",
+        "kind": "transform",
+        "inputs": {
+          "seen": {
+            "node": "under_test"
+          }
+        }
+      },
+      {
+        "id": "log_failure",
+        "kind": "transform",
+        "inputs": {
+          "code": {
+            "node": "under_test",
+            "field": "error_code"
+          },
+          "failed": {
+            "node": "under_test",
+            "field": "failed_node"
+          },
+          "message": {
+            "node": "under_test",
+            "field": "message"
+          }
+        }
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "under_test"
+      ],
+      [
+        "under_test",
+        "after"
+      ],
+      [
+        "under_test",
+        "log_failure"
+      ]
+    ]
+  },
+  "answers": {
+    "connectors": {
+      "mail.send": [
+        {
+          "returns": {
+            "id": 1
+          }
+        }
+      ]
+    },
+    "steps": {
+      "after": [
+        {
+          "returns": {
+            "done": true
+          }
+        }
+      ],
+      "log_failure": [
+        {
+          "returns": {
+            "logged": true
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "works",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "ran": [
+          "trigger",
+          "under_test",
+          "after"
+        ],
+        "skipped": [
+          "log_failure"
+        ],
+        "calls": [
+          {
+            "target": "mail.send"
+          },
+          {
+            "target": "step:after"
+          }
+        ]
+      }
+    }
+  ]
+}

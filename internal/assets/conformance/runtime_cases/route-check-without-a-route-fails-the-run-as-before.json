@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "id": "route-check-without-a-route-fails-the-run-as-before",
+  "about": "A failed check without a route ends the run failed with check_failed.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "guard",
+        "kind": "check"
+      },
+      {
+        "id": "publish",
+        "kind": "transform"
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "guard"
+      ],
+      [
+        "guard",
+        "publish"
+      ]
+    ]
+  },
+  "answers": {
+    "steps": {
+      "guard": [
+        {
+          "returns": {
+            "passed": false,
+            "failures": [
+              "too long"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "check fails",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "guard",
+        "error_code": "check_failed",
+        "ran": [
+          "trigger",
+          "guard"
+        ]
+      }
+    }
+  ]
+}

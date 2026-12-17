@@ -1,0 +1,65 @@
+{
+  "schema_version": 1,
+  "id": "route-stop-on_fail-ends-the-run-without-a-route",
+  "about": "on_fail stop on a step that is not a check: the run ends failed, nothing else runs.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "under_test",
+        "kind": "transform",
+        "on_fail": "stop"
+      },
+      {
+        "id": "after",
+        "kind": "transform"
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "under_test"
+      ],
+      [
+        "under_test",
+        "after"
+      ]
+    ]
+  },
+  "answers": {
+    "steps": {
+      "under_test": [
+        {
+          "fails": {
+            "code": "broke",
+            "message": "broke"
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "fails",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "under_test",
+        "error_code": "broke",
+        "ran": [
+          "trigger",
+          "under_test"
+        ]
+      }
+    }
+  ]
+}
