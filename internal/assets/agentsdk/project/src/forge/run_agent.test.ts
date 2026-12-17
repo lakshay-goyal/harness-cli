@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { agentSystemPrompt, buildAgentPrompt, resolveAgentInputs, runAgentOnce, toRunSummary } from "./run_agent.ts";
+import { agentStepToolIsForbidden, agentSystemPrompt, buildAgentPrompt, normalizeAgentStepTool, pointSdkAtLocalProof, resolveAgentInputs, runAgentOnce, startProofModelServer, toRunSummary } from "./run_agent.ts";
 import type { AgentDefinition, AgentSdkModule, AgentRunSummary } from "./agent_types.ts";
 
 const runTestRunId = "run-20261128T070000-a1b2c3";
@@ -283,4 +283,57 @@ test("runAgentOnce writes every event of agent_events.jsonl as schema version 2"
   for (const event of events) {
     assert.equal(event.schema_version, 2, `${event.type} has the wrong version`);
   }
+});
+
+// Slice 22 M1: send and write tools never reach an agent step allowlist, under any common name or MCP spelling.
+test("normalizeAgentStepTool refuses send and write names and keeps safe read tools", () => {
+  const forbidden = [
+    "mcp__gmail__send_email", "mcp__filesystem__write_file", "mcp:gmail/send_email", "SendEmail", "send_email",
+    "slack_post_message", "gmail_send", "CreateIssue", "UpdateRow", "DeleteFile", "WriteFile", "Bash", "Shell",
+    "ExecuteCommand", "PostTweet", "PublishPage",
+  ];
+  for (const toolName of forbidden) {
+    assert.equal(normalizeAgentStepTool(toolName), "", `${toolName} must be refused`);
+    assert.equal(agentStepToolIsForbidden(toolName), true, `${toolName} must be forbidden`);
+  }
+  assert.equal(normalizeAgentStepTool("web_search"), "WebSearch");
+  assert.equal(normalizeAgentStepTool("mcp:job-feed/list_postings"), "mcp__job-feed__list_postings");
+  assert.equal(normalizeAgentStepTool("mcp__job-feed__list_postings"), "mcp__job-feed__list_postings");
+  assert.equal(normalizeAgentStepTool("mcp__gmail__send"), "");
+  assert.equal(normalizeAgentStepTool("mcp__broken"), "");
+});
+
+// Slice 22 B1: the local proof model server answers text and structured requests with the recorded answer.
+test("startProofModelServer answers Messages API requests with the recorded text or structured output", async () => {
+  const server = await startProofModelServer({ returns: { text: "Summary of the news", json: { jobs: [] } } });
+  try {
+    const textResponse = await fetch(`${server.url}/v1/messages?beta=true`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: "m", stream: true, tools: [], messages: [{ role: "user", content: "hi" }] }),
+    });
+    const textBody = await textResponse.text();
+    assert.equal(textResponse.status, 200);
+    assert.ok(textBody.includes("Summary of the news"));
+
+    const structuredResponse = await fetch(`${server.url}/v1/messages?beta=true`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: "m", stream: true, tools: [{ name: "StructuredOutput" }], messages: [{ role: "user", content: "hi" }] }),
+    });
+    const structuredBody = await structuredResponse.text();
+    assert.ok(structuredBody.includes("StructuredOutput"));
+    assert.ok(structuredBody.includes('jobs'));
+    assert.equal(server.requests(), 2);
+  } finally {
+    await server.close();
+  }
+});
+
+test("pointSdkAtLocalProof points at the local server and restores every variable", () => {
+  const saved = process.env.ANTHROPIC_BASE_URL;
+  const restore = pointSdkAtLocalProof(process.env, "http://127.0.0.1:12345");
+  assert.equal(process.env.ANTHROPIC_BASE_URL, "http://127.0.0.1:12345");
+  assert.equal(process.env.ANTHROPIC_AUTH_TOKEN, "proof-key");
+  assert.equal(process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, "1");
+  restore();
+  assert.equal(process.env.ANTHROPIC_BASE_URL, saved);
 });

@@ -2,12 +2,13 @@
 import { resolveSettings, runBlock } from "../runtime/blocks.ts";
 import type { BlockContext } from "../runtime/blocks.ts";
 import { approvalFilePath, checkApproval } from "../runtime/approvals.ts";
+import { schemas } from "../schemas.ts";
 import type { NodeContext, NodeDefinition } from "./node_context.ts";
 import { performWrite, runHumanNode } from "./run_node.ts";
 import { WorkflowError } from "./workflow_errors.ts";
-import { runAgentStep } from "./run_agent.ts";
-import type { AgentStepResult } from "./run_agent.ts";
 import { loadAgentSdk, pointSdkAtOpenRouter, readSavedOpenRouterApiKey } from "./sdk_loader.ts";
+import { pointSdkAtLocalProof, runAgentStep, startProofModelServer } from "./run_agent.ts";
+import type { AgentStepResult, ProofModelServer } from "./run_agent.ts";
 import { replaceAgentProofOutput, isAgentProofActive, nextAgentProofAnswer, recordAgentStep, markAgentSdkMissing } from "./agent_proof.ts";
 
 export async function runBlockNode(definition: NodeDefinition, context: NodeContext, inputs: Record<string, unknown>): Promise<unknown> {
@@ -54,6 +55,14 @@ export async function runBlockNode(definition: NodeDefinition, context: NodeCont
   }
 }
 
+// agentStepOutputSchema returns the JSON Schema named by the node definition, or undefined when it has none.
+export function agentStepOutputSchema(definition: NodeDefinition, schemaTable: Record<string, Record<string, unknown>> = schemas): Record<string, unknown> | undefined {
+  const schemaName = typeof definition.output_schema === "string" ? definition.output_schema.trim() : "";
+  if (schemaName === "") {
+    return undefined;
+  }
+  return schemaTable[schemaName];
+}
 
 // recordAgentUsage reports the SDK's token use to the engine's counting client, so the node's span records
 // cost_source unknown and its model calls (D73).
@@ -71,17 +80,8 @@ function recordAgentUsage(llm: unknown, result: AgentStepResult): void {
   })));
 }
 
-// configureSdkEnvironment points the Agent SDK at OpenRouter for a live run, or keeps a proof run offline.
+// configureSdkEnvironment points the Agent SDK at OpenRouter for a live run.
 function configureSdkEnvironment(context: NodeContext): void {
-  if (isAgentProofActive()) {
-    if ((process.env.ANTHROPIC_BASE_URL ?? "") === "") {
-      process.env.ANTHROPIC_BASE_URL = "http://127.0.0.1:9";
-    }
-    if ((process.env.ANTHROPIC_AUTH_TOKEN ?? "") === "") {
-      process.env.ANTHROPIC_AUTH_TOKEN = "proof-key";
-    }
-    return;
-  }
   pointSdkAtOpenRouter(process.env, readSavedOpenRouterApiKey(context.stateDirectory));
 }
 
@@ -95,7 +95,25 @@ async function runAgentBlockNode(definition: NodeDefinition, context: NodeContex
   const blockId = definition.block ?? "";
   const tools = blockId === "text.write" ? [] : (Array.isArray(settings.tools) ? settings.tools.map((tool) => String(tool)) : []);
   const stepCap = typeof settings.step_cap === "number" ? settings.step_cap : (typeof settings.step_cap === "string" && settings.step_cap.trim() !== "" ? Number(settings.step_cap) : (definition.step_cap ?? 8));
-  configureSdkEnvironment(context);
+  const outputSchema = agentStepOutputSchema(definition);
+  const proofActive = isAgentProofActive();
+  const answer = proofActive ? nextAgentProofAnswer() : undefined;
+  let restoreProofEnvironment: (() => void) | undefined;
+  let proofServer: ProofModelServer | undefined;
+  if (proofActive) {
+    proofServer = await startProofModelServer(answer);
+    restoreProofEnvironment = pointSdkAtLocalProof(process.env, proofServer.url);
+  } else {
+    configureSdkEnvironment(context);
+  }
+  let outsideAllowlistDenials = 0;
+  const onToolDecision = proofActive
+    ? (decision: { toolName: string; allowed: boolean; reason: string }) => {
+      if (!decision.allowed && !decision.reason.startsWith("step cap ")) {
+        outsideAllowlistDenials += 1;
+      }
+    }
+    : undefined;
   try {
     const result = await runAgentStep({
       nodeId: definition.id,
@@ -109,6 +127,7 @@ async function runAgentBlockNode(definition: NodeDefinition, context: NodeContex
       stepCap,
       timeoutMs: definition.timeout_ms,
       dataEgress: definition.data_egress,
+      outputSchema,
       inputs,
       environment: process.env,
       now: () => context.clock.now(),
@@ -117,20 +136,28 @@ async function runAgentBlockNode(definition: NodeDefinition, context: NodeContex
         const timer = setTimeout(callback, milliseconds);
         return () => clearTimeout(timer);
       },
+      onToolDecision,
     });
     recordAgentUsage(context.llm, result);
-    const output = isAgentProofActive() ? replaceAgentProofOutput(result.output, nextAgentProofAnswer()) : result.output;
-    recordAgentStep(result, tools, stepCap);
+    const output = proofActive ? replaceAgentProofOutput(result.output, answer) : result.output;
+    if (proofActive) {
+      recordAgentStep(result, tools, stepCap, { succeeded: true, outsideAllowlistDenials });
+    }
     return output;
   } catch (error) {
     const summary = (error as { summary?: AgentStepResult["summary"] }).summary;
     if (summary !== undefined) {
       recordAgentUsage(context.llm, { output: { text: "" }, summary });
-      recordAgentStep({ output: { text: "" }, summary }, tools, stepCap);
+      if (proofActive) {
+        recordAgentStep({ output: { text: "" }, summary }, tools, stepCap, { succeeded: false, outsideAllowlistDenials });
+      }
     }
-    if (isAgentProofActive() && error instanceof Error && error.message.includes("is not installed")) {
+    if (proofActive && error instanceof Error && error.message.includes("is not installed")) {
       markAgentSdkMissing();
     }
     throw error;
+  } finally {
+    restoreProofEnvironment?.();
+    await proofServer?.close();
   }
 }

@@ -96,11 +96,11 @@ func TestAgentSDKAcceptsARouteOnTheAgentStep(t *testing.T) {
 	}
 }
 
-// T10 (slice 22): a route on the trigger is accepted on the Agent SDK engine with no warning.
+// T10 (slice 22): a route on the trigger to its direct successor is accepted on the Agent SDK engine with no warning.
 func TestAgentSDKAcceptsARouteOnTheTrigger(t *testing.T) {
 	target := oneCheckAllTargets(t)[intakemodels.FrameworkAgentSDK]
 	spec := oldSpecWithTarget(newAgentSDKJobSearchSpec(), intakemodels.FrameworkAgentSDK)
-	spec.Nodes[0].OnFail = "stop"
+	spec.Nodes[0].OnFail = "route(find_jobs)"
 
 	problems := target.CheckSpec(spec, agentSDKJobSearchIntent())
 
@@ -108,7 +108,7 @@ func TestAgentSDKAcceptsARouteOnTheTrigger(t *testing.T) {
 		t.Errorf("expected no warning or refusal on the trigger, got %+v", problems)
 	}
 	if err := oneCheckCompiles(target, spec); err != nil {
-		t.Errorf("expected the spec to compile, got %v", err)
+		t.Errorf("expected the route on the trigger to compile, got %v", err)
 	}
 }
 
