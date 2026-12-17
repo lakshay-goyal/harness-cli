@@ -56,6 +56,12 @@ const (
 	monitorDearestModelText  = "the dearest known model"
 )
 
+// The words llm_cost uses when a run of a product with AI steps wrote no span with a cost (D73).
+const (
+	monitorRunWithoutPricedSpanValue   = " + unknown (a run has no priced span)"
+	monitorRunWithoutPricedSpanMessage = "a run of this month has no span with a cost, so this month's LLM spend is not known"
+)
+
 // The reasons a judge_drift check is unknown before any judge call (R11, R12).
 const (
 	monitorNoVerifyReportMessage = "no verify report to compare with"
@@ -457,10 +463,22 @@ func (service *monitorService) checkLLMCost(runs []deploymodels.RunIndexEntry, i
 	if monthCost.isEstimate && check.Value != "" {
 		check.Value += sharedmappers.EstimateSuffix
 	}
-	if monthCost.unknownTokens == 0 && !monthCost.hasCallsWithoutTokens {
+	if monthCost.unknownTokens > 0 || monthCost.hasCallsWithoutTokens {
+		check = checkUnknownLLMCost(check, monthCost, intent.Budget.LLMUSDPerMonth, service.limitPriceOfUnpricedTokens())
+	}
+	return service.markRunsWithoutPricedSpan(check, monthCost)
+}
+
+// markRunsWithoutPricedSpan makes an ok check unknown when a run of a product with AI steps has no priced span (D73):
+// a product that writes no trace spends something nobody can see. A tripped or warning check stays as it is.
+func (service *monitorService) markRunsWithoutPricedSpan(check monitormodels.MonitorCheck, monthCost monitorMonthCost) monitormodels.MonitorCheck {
+	if !monthCost.hasRunWithoutPricedSpan || check.Status != monitormodels.MonitorStatusOK || len(service.workflowModels()) == 0 {
 		return check
 	}
-	return checkUnknownLLMCost(check, monthCost, intent.Budget.LLMUSDPerMonth, service.limitPriceOfUnpricedTokens())
+	check.Value += monitorRunWithoutPricedSpanValue
+	check.Status = monitormodels.MonitorStatusUnknown
+	check.Message = monitorRunWithoutPricedSpanMessage
+	return check
 }
 
 // monitorMonthCost is this month's LLM spend: the known dollars, and the model calls nobody knows the price of.
@@ -471,6 +489,8 @@ type monitorMonthCost struct {
 	hasCallsWithoutTokens bool
 	// isEstimate is set when a part of knownUSD comes from a price list.
 	isEstimate bool
+	// hasRunWithoutPricedSpan is set when a run of this month has no span with a cost, a model call or tokens.
+	hasRunWithoutPricedSpan bool
 }
 
 // monitorLimitPrice is the price that limits tokens without a price of their own, and the words for its model.
@@ -532,18 +552,40 @@ func (service *monitorService) monthToDateCost(runs []deploymodels.RunIndexEntry
 		if err != nil {
 			return monitorMonthCost{}, run.RunID, err
 		}
+		hasPricedSpan := false
 		for _, span := range spans {
-			monthCost = addSpanCost(monthCost, shared.PriceSpan(span, service.modelPrices))
+			pricedSpan := shared.PriceSpan(span, service.modelPrices)
+			hasPricedSpan = hasPricedSpan || spanHasAnyCost(pricedSpan)
+			monthCost = addSpanCost(monthCost, pricedSpan)
 		}
+		monthCost.hasRunWithoutPricedSpan = monthCost.hasRunWithoutPricedSpan || !hasPricedSpan
 	}
 	return monthCost, "", nil
+}
+
+// spanHasAnyCost reports whether a span says anything about cost: dollars, a cost source, model calls or tokens.
+func spanHasAnyCost(span deploymodels.TraceSpan) bool {
+	return span.CostUSD > 0 || span.CostSource != "" || len(span.ModelCalls) > 0 || span.Tokens > 0
+}
+
+// spanHasCallWithoutTokens reports whether the span has no tokens at all, or a model call without a token count.
+func spanHasCallWithoutTokens(span deploymodels.TraceSpan) bool {
+	if span.Tokens <= 0 {
+		return true
+	}
+	for _, modelCall := range span.ModelCalls {
+		if modelCall.InputTokens+modelCall.OutputTokens <= 0 {
+			return true
+		}
+	}
+	return false
 }
 
 // addSpanCost adds one priced span to the month's cost. A span with an unknown part can also have known dollars.
 func addSpanCost(monthCost monitorMonthCost, span deploymodels.TraceSpan) monitorMonthCost {
 	if span.CostSource == types.CostSourceUnknown {
 		monthCost.unknownTokens += max(0, span.Tokens)
-		monthCost.hasCallsWithoutTokens = monthCost.hasCallsWithoutTokens || span.Tokens <= 0
+		monthCost.hasCallsWithoutTokens = monthCost.hasCallsWithoutTokens || spanHasCallWithoutTokens(span)
 	}
 	if span.CostUSD >= 0 && !math.IsInf(span.CostUSD, 1) {
 		monthCost.knownUSD += span.CostUSD
