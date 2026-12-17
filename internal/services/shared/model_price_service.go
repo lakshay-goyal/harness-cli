@@ -16,10 +16,6 @@ import (
 // modelPricesMaxAge is how old the downloaded price list may be before a session downloads it again.
 const modelPricesMaxAge = 7 * 24 * time.Hour
 
-// claudeWebSearchUSD is the fee of one search with Claude's own web search: $10 per 1,000 searches, the same as in
-// OpenRouter's price list (checked on 2026-12-17).
-const claudeWebSearchUSD = 0.01
-
 // modelPricesMinimumShare is how much of the saved list a new list must keep. A list that lost more than half of its
 // models is probably a broken answer, so it never replaces a good one.
 const modelPricesMinimumShare = 0.5
@@ -153,22 +149,4 @@ func (service *modelPriceService) savedListOrEmpty() types.ModelPriceList {
 		service.logger.Warn("the saved model price list cannot be read; it is ignored", "error", err)
 	}
 	return types.ModelPriceList{}
-}
-
-// claudeListPrice turns one row of the embedded table into a list price.
-func claudeListPrice(price sharedmodels.ModelPrice) types.ModelListPrice {
-	return types.ModelListPrice{
-		Model:                   price.Model,
-		InputPerMillionUSD:      price.InputPerMillionUSD,
-		OutputPerMillionUSD:     price.OutputPerMillionUSD,
-		CacheReadPerMillionUSD:  price.CacheReadPerMillionUSD,
-		CacheWritePerMillionUSD: price.CacheWritePerMillionUSD,
-		WebSearchUSD:            claudeWebSearchUSD,
-		Source:                  types.CostSourceClaudeListPrice,
-	}
-}
-
-// HighestPriceOf returns the highest of the four prices of one model.
-func HighestPriceOf(price types.ModelListPrice) float64 {
-	return max(price.InputPerMillionUSD, price.OutputPerMillionUSD, price.CacheReadPerMillionUSD, price.CacheWritePerMillionUSD)
 }

@@ -10,10 +10,6 @@ import (
 	"harness_cli/internal/types"
 )
 
-// openRouterWebSearchUSD is the fee of one search with OpenRouter's own search (Exa, up to 10 results): $0.007, from
-// https://openrouter.ai/docs/guides/features/plugins/web-search (read on 2026-12-17; three measured searches agree).
-const openRouterWebSearchUSD = 0.007
-
 type runCostService struct {
 	modelPrices types.ModelPriceLookup
 }
@@ -258,14 +254,6 @@ func mainLoopUsedTwoModels(models []types.SessionModelUsage, reportedCost *types
 	return false
 }
 
-// webSearchFeeOf returns the fee of one web search. A model without a search of its own uses OpenRouter's search.
-func webSearchFeeOf(price types.ModelListPrice) float64 {
-	if price.WebSearchUSD > 0 {
-		return price.WebSearchUSD
-	}
-	return openRouterWebSearchUSD
-}
-
 // withoutReportedTokens returns the tokens of the model that the reported cost does not cover.
 func withoutReportedTokens(model types.SessionModelUsage, reportedCost *types.ReportedCost) types.SessionModelUsage {
 	if reportedCost == nil || !isSameModel(model.Model, reportedCost.Model) {
@@ -285,11 +273,6 @@ func realToListRatio(price types.ModelListPrice, model string, reportedCost *typ
 		return 1
 	}
 	return reportedCost.CostUSD / reportedListUSD
-}
-
-// listPriceOf returns the list price of the tokens. Thinking tokens are already part of the output tokens.
-func listPriceOf(price types.ModelListPrice, model types.SessionModelUsage) float64 {
-	return priceTokens(price, model.InputTokens, model.OutputTokens, model.CacheReadTokens, model.CacheWriteTokens)
 }
 
 // reportedModelOf writes the tokens of a reported cost as one model's tokens.

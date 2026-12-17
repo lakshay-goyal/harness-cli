@@ -22,9 +22,6 @@ import (
 // projectionWindow is how far ahead runs are counted: 720 hours, the "month" of the projection.
 const projectionWindow = 720 * time.Hour
 
-// costTokensPerPricedUnit is the number of tokens a price is quoted for (USD per million tokens).
-const costTokensPerPricedUnit = 1000000.0
-
 type costService struct {
 	priceTable  sharedmodels.PriceTable
 	modelPrices types.ModelPriceLookup // nil means only the embedded price table is used
@@ -51,21 +48,6 @@ func NewCostServiceWithModelPrices(pricingJSON []byte, modelPrices types.ModelPr
 		clock = time.Now
 	}
 	return &costService{priceTable: priceTable, modelPrices: modelPrices, clock: clock}, nil
-}
-
-// PriceUsage turns the tokens of one usage into USD. It ignores usage.CostUSD.
-func (service *costService) PriceUsage(usage types.Usage) (float64, error) {
-	// 1. Check the usage itself.
-	if err := guardUsage(usage); err != nil {
-		return 0, err
-	}
-	// 2. Find the price of the model.
-	modelPrice, found := service.findPrice(usage.Model)
-	if !found {
-		return 0, sharederrors.NewErrUnknownModelPrice(usage.Model, "", knownPriceNames(service.priceTable))
-	}
-	// 3. Add up the four token classes.
-	return priceTokens(modelPrice, usage.InputTokens, usage.OutputTokens, usage.CacheReadTokens, usage.CacheWriteTokens), nil
 }
 
 // ProjectMonthlyCost works out the expected monthly run cost of a spec from its trigger schedule and its nodes.
@@ -175,15 +157,6 @@ func knownPriceNames(priceTable sharedmodels.PriceTable) []string {
 	}
 	sort.Strings(names)
 	return names
-}
-
-// priceTokens returns the USD cost of the four token classes at the model's prices.
-func priceTokens(price types.ModelListPrice, input, output, cacheRead, cacheWrite int) float64 {
-	totalUSD := float64(input)*price.InputPerMillionUSD +
-		float64(output)*price.OutputPerMillionUSD +
-		float64(cacheRead)*price.CacheReadPerMillionUSD +
-		float64(cacheWrite)*price.CacheWritePerMillionUSD
-	return totalUSD / costTokensPerPricedUnit
 }
 
 // pricesAreStale reports whether now is later than the date of the prices plus the re-check period.
