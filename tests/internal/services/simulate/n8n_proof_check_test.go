@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -477,8 +478,11 @@ func TestN8nProductCheckThreeLevelsAndNotChecked(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected all three levels to pass: %v", err)
 	}
-	if !report.Passed() || len(good.imported) != 1 || len(good.executed) != 1 || good.executeRunCounts[0] != 2 {
+	if !report.Passed() || len(good.imported) != 1 || len(good.executed) < 2 || good.executeRunCounts[0] != 2 {
 		t.Errorf("expected import and two-run test copy check, got report %+v imports %d runs %v", report, len(good.imported), good.executeRunCounts)
+	}
+	if !strings.HasPrefix(report.SharedBlockCases, "passed: ") {
+		t.Errorf("shared block cases should report passed when the container is available, got %q", report.SharedBlockCases)
 	}
 	if !strings.Contains(report.RemoveDuplicatesMemory, "removeDuplicates") {
 		t.Errorf("expected the removeDuplicates memory finding, got %q", report.RemoveDuplicatesMemory)
@@ -492,6 +496,135 @@ func TestN8nProductCheckThreeLevelsAndNotChecked(t *testing.T) {
 	}
 	if report.Levels[1].Status != simulate.N8nCheckFailed || report.Levels[2].Status != simulate.N8nCheckNotChecked {
 		t.Errorf("expected level 2 failed and level 3 not checked, got %+v", report.Levels)
+	}
+}
+
+// S02-037: the optional n8n check executes the shared block cases through the container runner and reports
+// passed, failed or not checked honestly; the writer maps each shared case, never a hardcoded status.
+func TestN8nProductCheckExecutesSharedBlockCases(t *testing.T) {
+	store := compileN8nSlice19Product(t)
+	sharedExecutions := 0
+	blockTypes := map[string]bool{}
+	container := &fakeN8nContainer{available: true}
+	container.handler = func(workflowJSON []byte, runs int) (types.N8nContainerRun, error) {
+		if runs == 2 {
+			return types.N8nContainerRun{Available: true, RunExitCodes: []int{0, 0}, Runs: []map[string]any{{}, {}}, ExitCode: 0}, nil
+		}
+		if runs != 1 {
+			t.Errorf("shared block case should run once, got %d", runs)
+		}
+		var workflow buildmodels.N8nWorkflow
+		if err := json.Unmarshal(workflowJSON, &workflow); err != nil {
+			return types.N8nContainerRun{}, err
+		}
+		if !strings.HasPrefix(workflow.Name, "forge shared block case: ") {
+			t.Errorf("unexpected shared case workflow name %q", workflow.Name)
+		}
+		if len(workflow.Nodes) == 0 {
+			t.Errorf("shared case workflow %q has no nodes", workflow.Name)
+		}
+		for _, node := range workflow.Nodes {
+			blockTypes[node.Type] = true
+		}
+		sharedExecutions++
+		return types.N8nContainerRun{Available: true, RunExitCodes: []int{0}, ExitCode: 0}, nil
+	}
+	report, err := simulate.CheckN8nProduct(context.Background(), store, "exports/n8n", container, n8nSlice19TestHash)
+	if err != nil {
+		t.Fatalf("shared block cases should pass with container available: %v", err)
+	}
+	if sharedExecutions < 10 {
+		t.Errorf("expected at least 10 shared block cases executed, got %d", sharedExecutions)
+	}
+	if !strings.HasPrefix(report.SharedBlockCases, "passed: ") || !strings.Contains(report.SharedBlockCases, fmt.Sprint(sharedExecutions)) {
+		t.Errorf("shared block cases should report passed with the case count, got %q", report.SharedBlockCases)
+	}
+	if !report.Passed() {
+		t.Errorf("all levels and shared block cases passed, want report.Passed true: %+v", report)
+	}
+	for _, nodeType := range []string{"n8n-nodes-base.limit", "n8n-nodes-base.filter", "n8n-nodes-base.if", "n8n-nodes-base.set"} {
+		if !blockTypes[nodeType] {
+			t.Errorf("expected shared block case workflow with node type %s, got types %v", nodeType, blockTypes)
+		}
+	}
+	if len(container.executed) != 1+sharedExecutions {
+		t.Errorf("expected 1 product test copy plus %d shared cases, got %d executions", sharedExecutions, len(container.executed))
+	}
+
+	// A failing shared case is reported failed, not passed, and fails the check.
+	failing := &fakeN8nContainer{available: true}
+	failingExecutions := 0
+	failing.handler = func(workflowJSON []byte, runs int) (types.N8nContainerRun, error) {
+		if runs == 2 {
+			return types.N8nContainerRun{Available: true, RunExitCodes: []int{0, 0}, ExitCode: 0}, nil
+		}
+		failingExecutions++
+		if strings.Contains(string(workflowJSON), "n8n-nodes-base.limit") {
+			return types.N8nContainerRun{Available: true, RunExitCodes: []int{1}, ExitCode: 1, Stderr: []byte("limit case failed")}, nil
+		}
+		return types.N8nContainerRun{Available: true, RunExitCodes: []int{0}, ExitCode: 0}, nil
+	}
+	failureReport, failureErr := simulate.CheckN8nProduct(context.Background(), store, "exports/n8n", failing, n8nSlice19TestHash)
+	var importError *builderrors.ErrN8nImportFailed
+	if failureErr == nil || !errors.As(failureErr, &importError) {
+		t.Fatalf("expected ErrN8nImportFailed when a shared block case fails, got %v", failureErr)
+	}
+	if !strings.HasPrefix(failureReport.SharedBlockCases, "failed: ") || !strings.Contains(failureReport.SharedBlockCases, "list.limit") {
+		t.Errorf("expected failed shared block case report naming list.limit, got %q", failureReport.SharedBlockCases)
+	}
+	if failureReport.Passed() {
+		t.Errorf("a report with a failed shared block case must not pass: %+v", failureReport)
+	}
+	if failingExecutions < 10 {
+		t.Errorf("expected the shared cases to run before failure is reported, got %d", failingExecutions)
+	}
+
+	// A shared case with no exit code is failed, never passed.
+	emptyRuns := &fakeN8nContainer{available: true}
+	emptyRuns.handler = func(workflowJSON []byte, runs int) (types.N8nContainerRun, error) {
+		if runs == 2 {
+			return types.N8nContainerRun{Available: true, RunExitCodes: []int{0, 0}, ExitCode: 0}, nil
+		}
+		return types.N8nContainerRun{Available: true, RunExitCodes: []int{}, ExitCode: 0}, nil
+	}
+	emptyReport, emptyErr := simulate.CheckN8nProduct(context.Background(), store, "exports/n8n", emptyRuns, n8nSlice19TestHash)
+	if emptyErr == nil || !errors.As(emptyErr, &importError) {
+		t.Fatalf("expected ErrN8nImportFailed when a shared case reports no exit code, got %v", emptyErr)
+	}
+	if !strings.HasPrefix(emptyReport.SharedBlockCases, "failed: ") {
+		t.Errorf("expected failed shared block case report for no exit code, got %q", emptyReport.SharedBlockCases)
+	}
+}
+
+// S02-073/F3: level 3 needs two successful test-copy runs; zero or one exit code is never a pass.
+func TestN8nRunLevelRequiresTwoSuccessfulExitCodes(t *testing.T) {
+	store := compileN8nSlice19Product(t)
+	cases := []struct {
+		name      string
+		exitCodes []int
+	}{
+		{name: "zero exit codes", exitCodes: []int{}},
+		{name: "one exit code", exitCodes: []int{0}},
+		{name: "nonzero exit code", exitCodes: []int{0, 1}},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			container := &fakeN8nContainer{available: true}
+			container.handler = func(workflowJSON []byte, runs int) (types.N8nContainerRun, error) {
+				return types.N8nContainerRun{Available: true, RunExitCodes: testCase.exitCodes, ExitCode: 0, Stderr: []byte("run failed")}, nil
+			}
+			report, err := simulate.CheckN8nProduct(context.Background(), store, "exports/n8n", container, n8nSlice19TestHash)
+			var importError *builderrors.ErrN8nImportFailed
+			if err == nil || !errors.As(err, &importError) {
+				t.Fatalf("expected ErrN8nImportFailed for %v exit codes, got %v", testCase.exitCodes, err)
+			}
+			if report.Levels[2].Status != simulate.N8nCheckFailed {
+				t.Errorf("level 3 should fail for %v exit codes, got %+v", testCase.exitCodes, report.Levels[2])
+			}
+			if report.Passed() {
+				t.Errorf("report must not pass for %v exit codes: %+v", testCase.exitCodes, report)
+			}
+		})
 	}
 }
 
