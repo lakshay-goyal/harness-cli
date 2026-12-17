@@ -30,7 +30,7 @@ const DefaultNodeProgramName = "node"
 // compileCheckArguments is how the compile check runs the compiled project: node src/main.ts --check.
 var compileCheckArguments = []string{"src/main.ts", "--check"}
 
-// pythonCheckArguments is how the compile check runs an exported Python project: python3 main.py --check.
+// pythonCheckArguments is how the compile check runs an exported Python project: python main.py --check.
 var pythonCheckArguments = []string{"main.py", "--check"}
 
 // Reasons NewCompileService gives for a bad target list.
@@ -150,10 +150,12 @@ func (service *compileService) checkProjectLoads(ctx context.Context, target typ
 		return result, nil
 	}
 	if intake.IsPythonFamilyFramework(target.Name()) {
-		if err := service.checkPythonProject(ctx, outputStore, result); err != nil {
+		frameworkIsReady, err := service.checkPythonProject(ctx, outputStore, result)
+		if err != nil {
 			return result, err
 		}
 		result.Checked = true
+		result.BuiltNotRun = !frameworkIsReady
 	}
 	return result, nil
 }
@@ -255,36 +257,50 @@ func (service *compileService) checkCompiledProject(ctx context.Context, outputS
 	return builderrors.NewErrNodeNotInstalled(nodeProgramNameOf(err), err)
 }
 
-// checkPythonProject runs `python3 main.py --check` in the output folder and checks what it printed. A timeout is a
+// checkPythonProject runs `python main.py --check` in the output folder, with the export's own Python when it has one,
+// and checks what it printed. It returns whether the framework is installed at the pinned version. A timeout is a
 // check that ran and failed (exit 6); a cancel comes back unchanged; a program that cannot start is exit 9.
-func (service *compileService) checkPythonProject(ctx context.Context, outputStore types.FileStore, result buildmodels.CompileResult) error {
+func (service *compileService) checkPythonProject(ctx context.Context, outputStore types.FileStore, result buildmodels.CompileResult) (bool, error) {
 	if service.pythonCheck.ProcessRunner == nil {
-		return builderrors.NewErrPythonNotInstalled(service.pythonCheck.Command, errors.New("no process runner"))
+		return false, builderrors.NewErrPythonNotInstalled(service.pythonCheck.Command, errors.New("no process runner"))
+	}
+	pythonProgram, err := service.pythonProgramOf(outputStore)
+	if err != nil {
+		return false, err
 	}
 	checkResult, err := service.pythonCheck.ProcessRunner.Run(ctx, types.ProcessRequest{
-		Command:          append([]string{service.pythonCheck.Command}, pythonCheckArguments...),
+		Command:          append([]string{pythonProgram}, pythonCheckArguments...),
 		WorkingDirectory: outputStore.RootDirectory(),
-		Env:              pythonCheckEnvironmentOf(service.pythonCheck.Environment),
+		Env:              WithoutForeignPythonVariables(service.pythonCheck.Environment),
 		Timeout:          service.checkTimeout,
 	})
 	if err == nil {
 		return evaluatePythonCheck(result.Target, checkResult, result.NodeCount, result.SpecHash)
 	}
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
-		return builderrors.NewErrPythonCheckFailed(result.Target, timedOutExitCode, timedOutDetail(service.checkTimeout))
+		return false, builderrors.NewErrPythonCheckFailed(result.Target, timedOutExitCode, timedOutDetail(service.checkTimeout))
 	}
 	if IsContextError(err) {
-		return err
+		return false, err
 	}
-	return builderrors.NewErrPythonNotInstalled(service.pythonCheck.Command, err)
+	return false, builderrors.NewErrPythonNotInstalled(pythonProgram, err)
 }
 
-// pythonCheckEnvironmentOf never returns nil: a nil Env would hand the ported code all of Forge's environment.
-func pythonCheckEnvironmentOf(environment []string) []string {
-	if environment == nil {
-		return []string{}
+// pythonProgramOf is the python of the export's own environment, or the configured command when there is none. The
+// path is absolute, because the check runs inside the export folder.
+func (service *compileService) pythonProgramOf(outputStore types.FileStore) (string, error) {
+	hasEnvironment, err := outputStore.FileExists(PythonEnvironmentProgramPath())
+	if err != nil {
+		return "", builderrors.NewErrPythonNotInstalled(PythonEnvironmentProgramPath(), err)
 	}
-	return environment
+	if !hasEnvironment {
+		return service.pythonCheck.Command, nil
+	}
+	programPath, err := filepath.Abs(filepath.Join(outputStore.RootDirectory(), filepath.FromSlash(PythonEnvironmentProgramPath())))
+	if err != nil {
+		return "", builderrors.NewErrPythonNotInstalled(PythonEnvironmentProgramPath(), err)
+	}
+	return programPath, nil
 }
 
 // IsContextError reports whether an error is a cancelled or expired context.

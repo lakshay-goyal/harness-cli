@@ -14,6 +14,9 @@ The phases run in this order. A phase can only start when the one before it has 
    Then `lint_spec` (L0 rules: secrets, autonomy gate, idempotency, …) and `show_diagram` to show the flowchart.
    `show_spec` prints the spec when you need its details.
 4. **build** – `run_build` writes the nodes, prompts and L1 tests in the framework fixed at login.
+   For python, crewai and langgraph it first asks the person, once, whether the packages may be installed in the
+   project folder. When the result has `export.built_not_run: true`, the product was built but never ran, because its
+   framework is not installed: say "built, not run", never "done", and that a new build asks again.
 5. **secrets** – `check_secrets` lists the credentials the workflow needs and which are still empty.
 6. **verify** – `run_verify` runs the verification ladder L0–L4 and repairs failures within its own budget.
 7. **simulate** – `run_simulation` runs the workflow on a virtual clock with fault injection; every outside send is

@@ -41,4 +41,6 @@ type Deployment struct {
 	LastFireAt         *time.Time `json:"last_fire_at,omitempty"`
 	RequiredSecrets    []string   `json:"required_secrets"`    // env names only, never values
 	Framework          string     `json:"framework,omitempty"` // what each run starts (D1671); "" = typescript
+	// PythonPath is the python every run of a Python export starts. "" in an older file: FORGE_PYTHON_COMMAND as before.
+	PythonPath string `json:"python_path,omitempty"`
 }

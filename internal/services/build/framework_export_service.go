@@ -99,8 +99,10 @@ func (service *frameworkExportService) ExportFramework(ctx context.Context, spec
 	// 6. Say what was written.
 	export.Files = len(compileResult.Files)
 	export.Checked = compileResult.Checked
+	export.BuiltNotRun = compileResult.BuiltNotRun
 	service.logger.Info("framework export finished", "framework", framework, "directory", export.Directory,
-		"files", export.Files, "ported_nodes", len(export.PortedNodes), "builder_runs", export.BuilderRuns)
+		"files", export.Files, "ported_nodes", len(export.PortedNodes), "builder_runs", export.BuilderRuns,
+		"built_not_run", export.BuiltNotRun)
 	return export, nil
 }
 

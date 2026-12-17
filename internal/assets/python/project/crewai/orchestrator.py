@@ -6,6 +6,7 @@ CrewAI is imported only when a model is called, so `python3 main.py --check` wor
 """
 
 import importlib
+import importlib.metadata
 import importlib.util
 import json
 
@@ -34,6 +35,14 @@ _JSON_EXPECTED_OUTPUT = "One JSON object, and nothing else, that matches the JSO
 def framework_available():
     """True when the crewai package is installed."""
     return importlib.util.find_spec(FRAMEWORK) is not None
+
+
+def framework_version():
+    """The version of the installed crewai package, or "" when it is not installed."""
+    try:
+        return importlib.metadata.version(FRAMEWORK)
+    except importlib.metadata.PackageNotFoundError:
+        return ""
 
 
 def run(workflow, options):

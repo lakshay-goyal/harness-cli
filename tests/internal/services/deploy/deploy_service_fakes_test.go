@@ -88,10 +88,13 @@ func (deployer *deployFakeDeployer) Uninstall(ctx context.Context, entryID strin
 	return deployer.uninstallError
 }
 
-// deployFakeProcessRunner answers LookPath from a table; Run must never be called by the deploy service.
+// deployFakeProcessRunner answers LookPath from a table. Run answers only deploy's package question to a python, with
+// packageResult; without one it fails, as a python that cannot be asked. A run of the workflow must never use it.
 type deployFakeProcessRunner struct {
-	paths      map[string]string
-	lookPathed []string
+	paths         map[string]string
+	lookPathed    []string
+	packageResult *types.ProcessResult
+	requests      []types.ProcessRequest
 }
 
 // LookPath returns the path from the table, or exec's not-found error.
@@ -104,8 +107,12 @@ func (runner *deployFakeProcessRunner) LookPath(program string) (string, error) 
 	return path, nil
 }
 
-// Run is never used: node runs through the NodeRunner.
+// Run answers the package question; node and python runs of the workflow go through the NodeRunner.
 func (runner *deployFakeProcessRunner) Run(ctx context.Context, request types.ProcessRequest) (types.ProcessResult, error) {
+	runner.requests = append(runner.requests, request)
+	if runner.packageResult != nil {
+		return *runner.packageResult, nil
+	}
 	return types.ProcessResult{}, fmt.Errorf("ProcessRunner.Run must not be called by the deploy service")
 }
 

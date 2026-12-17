@@ -119,26 +119,32 @@ type pythonCheckLine struct {
 	Nodes              int    `json:"nodes"`
 	SpecHash           string `json:"spec_hash"`
 	FrameworkAvailable bool   `json:"framework_available"`
+	FrameworkVersion   string `json:"framework_version"` // "" for plain python, which has no framework package
 }
 
 // pythonCheckOK is the check field of a project that loaded.
 const pythonCheckOK = "ok"
 
-// evaluatePythonCheck accepts exit 0 with a first line that names this framework, node count and spec hash.
-// framework_available may be false: crewai or langgraph need not be installed for the project to load.
-func evaluatePythonCheck(framework string, result types.ProcessResult, nodeCount int, specHash string) error {
+// evaluatePythonCheck accepts exit 0 with a first line that names this framework, node count and spec hash. It returns
+// whether the framework is installed at the pinned version. When it is not, the project still loads: it was built,
+// but it has not run.
+func evaluatePythonCheck(framework string, result types.ProcessResult, nodeCount int, specHash string) (bool, error) {
 	if result.ExitCode != 0 {
-		return builderrors.NewErrPythonCheckFailed(framework, result.ExitCode, LastNonBlankLine(string(result.Stderr)))
+		return false, builderrors.NewErrPythonCheckFailed(framework, result.ExitCode, LastNonBlankLine(string(result.Stderr)))
 	}
 	firstLine, _, _ := strings.Cut(string(result.Stdout), "\n")
 	firstLine = strings.TrimSuffix(firstLine, "\r")
 	var checkLine pythonCheckLine
 	decodeError := json.Unmarshal([]byte(firstLine), &checkLine)
-	if decodeError == nil && checkLine.Check == pythonCheckOK && checkLine.Framework == framework &&
-		checkLine.Nodes == nodeCount && checkLine.SpecHash == specHash {
-		return nil
+	if decodeError != nil || checkLine.Check != pythonCheckOK || checkLine.Framework != framework ||
+		checkLine.Nodes != nodeCount || checkLine.SpecHash != specHash {
+		return false, builderrors.NewErrPythonCheckFailed(framework, result.ExitCode, FirstCharactersOfCheckOutput(unexpectedCheckLineStart+firstLine))
 	}
-	return builderrors.NewErrPythonCheckFailed(framework, result.ExitCode, FirstCharactersOfCheckOutput(unexpectedCheckLineStart+firstLine))
+	pinned, err := FrameworkVersionOf(framework)
+	if err != nil {
+		return false, err
+	}
+	return checkLine.FrameworkAvailable && checkLine.FrameworkVersion == pinned.Version, nil
 }
 
 // expectedCheckLine is the line a good project prints for `--check`.

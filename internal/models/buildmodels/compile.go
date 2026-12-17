@@ -16,5 +16,6 @@ type CompileResult struct {
 	SpecID         string   `json:"spec_id"`         // the compiled spec's id, for the command summary
 	NodeCount      int      `json:"node_count"`      // how many nodes the spec has, for the command summary
 	Checked        bool     `json:"checked"`
-	NodeVersion    string   `json:"node_version,omitempty"` // "v22.18.0"
+	BuiltNotRun    bool     `json:"built_not_run,omitempty"` // it loads, but its framework is not installed at the pinned version
+	NodeVersion    string   `json:"node_version,omitempty"`  // "v22.18.0"
 }

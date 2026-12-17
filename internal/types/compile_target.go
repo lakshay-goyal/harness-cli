@@ -23,6 +23,21 @@ type PythonCheckSettings struct {
 	Environment   []string // the check's whole environment: never Forge's own, which may hold API keys
 }
 
+// FrameworkVersions is internal/assets/frameworks/versions.json: one entry per framework, plus the mcp package.
+type FrameworkVersions struct {
+	SchemaVersion int                         `json:"schema_version"`
+	Frameworks    map[string]FrameworkVersion `json:"frameworks"`
+}
+
+// FrameworkVersion is the one version Forge builds for and the Python or Node range it needs.
+type FrameworkVersion struct {
+	Package     string `json:"package"` // "" for plain python, which needs no framework package
+	Version     string `json:"version"`
+	PythonMin   string `json:"python_min,omitempty"`   // the oldest Python that works, for example "3.11"
+	PythonBelow string `json:"python_below,omitempty"` // the first Python that does not work; "" = no upper limit
+	NodeMin     string `json:"node_min,omitempty"`     // for packages that run on Node
+}
+
 // CompileTarget turns a workflow spec into a runnable project inside one file store.
 type CompileTarget interface {
 	// Name is the --target name, for example "typescript".

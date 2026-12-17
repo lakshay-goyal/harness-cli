@@ -32,6 +32,7 @@ type BuildExportDTO struct {
 	Directory   string   `json:"directory,omitempty"`
 	Files       int      `json:"files"`
 	Checked     bool     `json:"checked"`
+	BuiltNotRun bool     `json:"built_not_run"` // true: the product was never run, because its framework is not installed
 	PortedNodes []string `json:"ported_nodes"`
 }
 

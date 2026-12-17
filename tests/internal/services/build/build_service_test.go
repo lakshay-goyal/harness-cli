@@ -434,7 +434,8 @@ type buildServiceFixture struct {
 	l1Runner              *buildServiceFakeL1Runner
 	coreAdapter           *buildServiceFakeCoreAdapter
 	exportService         *buildServiceFakeExportService
-	secretEnvFileService  types.SecretEnvFileService // nil by default: the build writes no secret files
+	environmentService    types.ProductEnvironmentService // nil by default: nothing is prepared
+	secretEnvFileService  types.SecretEnvFileService      // nil by default: the build writes no secret files
 	eventSink             *testutil.RecordingEventSink
 	memoryStore           *storage.MemoryFileStore
 	recordingStore        *nodeBodyRecordingFileStore
@@ -497,19 +498,20 @@ func newBuildServiceFixture(t *testing.T, spec *designmodels.WorkflowSpec) *buil
 // run builds the real service on the fixture's fakes and runs one build.
 func (fixture *buildServiceFixture) run() (buildmodels.BuildResult, error) {
 	dependencies := types.BuildDependencies{
-		PhaseService:          fixture.phaseService,
-		SpecService:           fixture.specService,
-		IntentService:         fixture.intentService,
-		ProfileService:        fixture.profileService,
-		CompileService:        fixture.compileService,
-		TestGenerationService: fixture.testGenerationService,
-		L1RunnerService:       fixture.l1Runner,
-		CoreAdapter:           fixture.coreAdapter,
-		EventSink:             fixture.eventSink,
-		ProjectFileStore:      fixture.projectStore,
-		DeploymentRepository:  deployrepositories.NewDeploymentRepository(fixture.deployStore),
-		ExportService:         fixture.exportService,
-		SecretEnvFileService:  fixture.secretEnvFileService,
+		PhaseService:              fixture.phaseService,
+		SpecService:               fixture.specService,
+		IntentService:             fixture.intentService,
+		ProfileService:            fixture.profileService,
+		CompileService:            fixture.compileService,
+		TestGenerationService:     fixture.testGenerationService,
+		L1RunnerService:           fixture.l1Runner,
+		CoreAdapter:               fixture.coreAdapter,
+		EventSink:                 fixture.eventSink,
+		ProjectFileStore:          fixture.projectStore,
+		DeploymentRepository:      deployrepositories.NewDeploymentRepository(fixture.deployStore),
+		ExportService:             fixture.exportService,
+		SecretEnvFileService:      fixture.secretEnvFileService,
+		ProductEnvironmentService: fixture.environmentService,
 	}
 	service := build.NewBuildService(dependencies, fixture.settings, logger.NewWithWriter(fixture.logOutput, "debug"), fixture.clock)
 	return service.Build(fixture.ctx)
