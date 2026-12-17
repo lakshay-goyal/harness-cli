@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // CurrentUpdateRecordSchemaVersion is the format of updates/current/update.json.
@@ -108,6 +109,7 @@ type UpdateRecord struct {
 	CanaryRunsRequired         int                        `json:"canary_runs_required,omitempty"`
 	ArchitectCostUSD           float64                    `json:"architect_cost_usd"`
 	ArchitectUnknownCostTokens int                        `json:"architect_unknown_cost_tokens,omitempty"` // tokens without a known price
+	sharedmodels.CostQuality                              // of ArchitectCostUSD
 	Baseline                   UpdateWorkspace            `json:"baseline"`
 	Candidate                  UpdateWorkspace            `json:"candidate"`
 	Cause                      string                     `json:"cause,omitempty"`

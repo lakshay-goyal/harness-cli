@@ -89,6 +89,7 @@ type facetFakeAnswer struct {
 	cancelParent       context.CancelFunc // called during the run (a user pressing Ctrl-C)
 	eventCount         int
 	costUSD            float64
+	costSource         string          // "" means a usage without a source, as before
 	readProgressFrom   types.FileStore // read facets.json during the run (T14)
 }
 
@@ -185,7 +186,7 @@ func researchFacetResult(facet string, answer facetFakeAnswer) types.AgentRunRes
 		SessionID:  "session-" + facet,
 		StopReason: stopReason,
 		NumTurns:   7,
-		Usage:      types.Usage{Model: researchFacetTestModel, CostUSD: answer.costUSD},
+		Usage:      types.Usage{Model: researchFacetTestModel, CostUSD: answer.costUSD, CostSource: answer.costSource},
 	}
 	if answer.structuredOutput != "" {
 		result.StructuredOutputJSON = json.RawMessage(answer.structuredOutput)
