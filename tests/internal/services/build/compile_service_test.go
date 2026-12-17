@@ -743,7 +743,7 @@ func TestEvaluateCompileCheckReadsOnlyTheFirstStdoutLine(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			err := compiletarget.EvaluateCompileCheck(types.NodeRunResult{ExitCode: 0, Stdout: []byte(testCase.stdout)}, 5, typeScriptTargetTestHash)
+			err := compiletarget.EvaluateCompileCheck(types.NodeRunResult{ExitCode: 0, Stdout: []byte(testCase.stdout)}, 5, typeScriptTargetTestHash, "typescript")
 
 			if testCase.expectOK {
 				if err != nil {
@@ -773,7 +773,7 @@ func TestEvaluateCompileCheckDetailIsTheLastStderrLineCutByRune(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			err := compiletarget.EvaluateCompileCheck(types.NodeRunResult{ExitCode: 1, Stderr: []byte(testCase.stderr)}, 5, typeScriptTargetTestHash)
+			err := compiletarget.EvaluateCompileCheck(types.NodeRunResult{ExitCode: 1, Stderr: []byte(testCase.stderr)}, 5, typeScriptTargetTestHash, "typescript")
 
 			var checkFailedError *builderrors.ErrCompileCheckFailed
 			if !errors.As(err, &checkFailedError) {
@@ -784,7 +784,7 @@ func TestEvaluateCompileCheckDetailIsTheLastStderrLineCutByRune(t *testing.T) {
 			}
 		})
 	}
-	controlError := compiletarget.EvaluateCompileCheck(types.NodeRunResult{ExitCode: 1, Stderr: []byte("bad\x1b[31mline\n")}, 5, typeScriptTargetTestHash)
+	controlError := compiletarget.EvaluateCompileCheck(types.NodeRunResult{ExitCode: 1, Stderr: []byte("bad\x1b[31mline\n")}, 5, typeScriptTargetTestHash, "typescript")
 	if controlError == nil || strings.Contains(controlError.Error(), "\x1b") || !strings.Contains(controlError.Error(), "bad?[31mline") {
 		t.Errorf("expected control characters printed as ?, got %q", controlError)
 	}
@@ -817,7 +817,7 @@ func TestEvaluateCompileCheckDetailIsNodesErrorLineNotItsVersionFooter(t *testin
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			err := compiletarget.EvaluateCompileCheck(types.NodeRunResult{ExitCode: 1, Stderr: []byte(testCase.stderr)}, 5, typeScriptTargetTestHash)
+			err := compiletarget.EvaluateCompileCheck(types.NodeRunResult{ExitCode: 1, Stderr: []byte(testCase.stderr)}, 5, typeScriptTargetTestHash, "typescript")
 
 			var checkFailedError *builderrors.ErrCompileCheckFailed
 			if !errors.As(err, &checkFailedError) {

@@ -6,7 +6,7 @@ const mcpToolPrefix = "mcp__";
 const mcpToolSeparator = "__";
 
 // checkAgentDefinition throws an Error when the definition is inconsistent, else returns the --check result.
-export function checkAgentDefinition(definition: AgentDefinition, specHash: string): { ok: true; nodes: 1; spec_hash: string } {
+export function checkAgentDefinition(definition: AgentDefinition, specHash: string): { ok: true; nodes: 1; spec_hash: string; framework: string; framework_available: true } {
   if (!Number.isInteger(definition.step_cap) || definition.step_cap < 1) {
     throw new Error(`step_cap must be a whole number of 1 or more, got ${definition.step_cap}`);
   }
@@ -24,7 +24,7 @@ export function checkAgentDefinition(definition: AgentDefinition, specHash: stri
   if (definition.spec_hash !== specHash) {
     throw new Error("spec_hash of the definition differs from specHash");
   }
-  return { ok: true, nodes: 1, spec_hash: specHash };
+  return { ok: true, nodes: 1, spec_hash: specHash, framework: "agent-sdk", framework_available: true };
 }
 
 // checkMcpToolHasConnector throws when an MCP tool names a connector that is not in mcp_connectors.

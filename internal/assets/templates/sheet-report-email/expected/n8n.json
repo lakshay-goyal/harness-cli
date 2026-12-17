@@ -1,0 +1,44 @@
+{
+  "framework": "n8n",
+  "folder": "exports/n8n",
+  "start_command": "import workflow.json",
+  "entry_file": "workflow.json",
+  "switch_on": "activate",
+  "accounts": [
+    "Gmail",
+    "OpenRouter",
+    "n8n"
+  ],
+  "steps": [
+    {
+      "id": "start",
+      "kind": "trigger",
+      "block": "trigger.schedule"
+    },
+    {
+      "id": "read_sheet",
+      "kind": "action",
+      "block": "http.read"
+    },
+    {
+      "id": "set_label",
+      "kind": "transform",
+      "block": "fields.set"
+    },
+    {
+      "id": "write_report",
+      "kind": "llm",
+      "block": "text.write"
+    },
+    {
+      "id": "approve",
+      "kind": "human",
+      "block": "approval.ask"
+    },
+    {
+      "id": "send_email",
+      "kind": "action",
+      "block": "email.send"
+    }
+  ]
+}

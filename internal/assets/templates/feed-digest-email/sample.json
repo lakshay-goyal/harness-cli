@@ -1,0 +1,15 @@
+{
+  "feed_url": "https://news.example.com/rss",
+  "items": [
+    {
+      "title": "AI agents ship in production",
+      "link": "https://news.example.com/story/1",
+      "published_at": "2026-12-17"
+    }
+  ],
+  "model_answer": "Summary of AI agents ship in production",
+  "email": {
+    "to": "owner@example.com",
+    "subject": "AI news digest"
+  }
+}
