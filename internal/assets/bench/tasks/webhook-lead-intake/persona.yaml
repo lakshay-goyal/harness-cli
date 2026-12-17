@@ -1,0 +1,27 @@
+schema_version: 1
+id: sales-ops
+name: "Theo, founder of a small agency"
+background: "Busy, answers briefly, and only says what is asked."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "Web form leads go to my HubSpot CRM, not a spreadsheet."
+    slots: ["inputs"]
+    keywords: ["crm"]
+    answer: "Save each lead in my HubSpot CRM."
+    recall: { fields: ["inputs"], contains_any: ['hubspot'] }
+  - id: H2
+    text: "Ping me in the Slack channel leads only for new leads."
+    slots: ["outputs"]
+    keywords: ["slack"]
+    answer: "Ping the Slack channel called leads."
+    recall: { fields: ["outputs"], contains_any: ['leads'] }
+  - id: H3
+    text: "Never create a duplicate lead for the same email address."
+    slots: ["constraints"]
+    keywords: ["duplicate"]
+    answer: "Skip a lead whose email address is already in the CRM."
+    recall: { fields: ["constraints"], contains_any: ['duplicate'] }

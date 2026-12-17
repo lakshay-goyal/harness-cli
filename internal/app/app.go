@@ -8,6 +8,7 @@ package app
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"os"
@@ -1737,7 +1738,21 @@ func addBenchServices(application *App, builtRepositories RepositorySet, project
 		newBenchRunnerSettings(projectDirectory, forgeDirectory))
 	application.BenchScorecardService = bench.NewBenchScorecardService(types.BenchScorecardDependencies{
 		OpenBenchTasks: OpenBenchTaskRepository, OpenTaskArtifacts: OpenScorecardTaskArtifacts,
+		OpenWorkspaceStore:   func(workspaceDirectory string) types.FileStore { return storage.NewLocalFileStore(workspaceDirectory) },
 		QuoteVerifierService: application.QuoteVerifierService,
+		SaveModelTable:       builtRepositories.benchRunRepository.SaveModelTable,
+		ReadBenchRun: func(runDirectory string) (*benchmodels.BenchRun, error) {
+			runStore := storage.NewLocalFileStore(runDirectory)
+			data, err := runStore.ReadFile(benchrepositories.BenchRunFileName)
+			if err != nil {
+				return nil, err
+			}
+			var run benchmodels.BenchRun
+			if err := json.Unmarshal(data, &run); err != nil {
+				return nil, err
+			}
+			return &run, nil
+		},
 	}, application.Logger, application.CurrentTime)
 }
 

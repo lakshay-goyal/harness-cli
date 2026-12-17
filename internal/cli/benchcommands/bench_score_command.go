@@ -71,12 +71,18 @@ func printScorecard(output io.Writer, scorecardDTO benchdtos.ScorecardDTO) {
 		scorecardDTO.RunDirectory, len(scorecardDTO.Tasks), scorecardDTO.ScoredCount, scorecardDTO.BlockedCount)
 	for _, taskDTO := range scorecardDTO.Tasks {
 		fmt.Fprintln(output, formatScorecardTaskLine(taskDTO, scorecardDTO.CitationCheck))
+		if len(taskDTO.Measures) > 0 {
+			fmt.Fprintln(output, formatScorecardMeasuresLine(taskDTO))
+		}
 	}
 	if scorecardDTO.Headline == nil {
 		fmt.Fprintf(output, "Headline withheld: %s blocked by infrastructure (fail-closed).\n", benchScoreCountTasksText(scorecardDTO.BlockedCount))
-		return
+	} else {
+		printScorecardHeadline(output, *scorecardDTO.Headline, scorecardDTO.CitationCheck)
 	}
-	printScorecardHeadline(output, *scorecardDTO.Headline, scorecardDTO.CitationCheck)
+	if scorecardDTO.Summary != nil {
+		printBenchScoreSummary(output, *scorecardDTO.Summary)
+	}
 }
 
 // benchScoreCountTasksText writes "1 task" or "2 tasks".
@@ -110,7 +116,61 @@ func formatScorecardTaskLine(taskDTO benchdtos.ScorecardTaskDTO, citationCheck s
 			HasUnknown: taskDTO.HasUnknownCost, IsEstimate: taskDTO.CostIsEstimate}),
 		benchScoreWallTimeText(taskDTO),
 	}
-	return taskDTO.TaskID + ": " + strings.Join(parts, " · ")
+	line := taskDTO.TaskID + ": " + strings.Join(parts, " · ")
+	if len(taskDTO.Measures) > 0 {
+		if taskDTO.Passed {
+			line += " · PASS"
+		} else {
+			line += " · FAIL"
+		}
+	}
+	return line
+}
+
+// formatScorecardMeasuresLine prints each measure with its passed, failed or not_measured outcome and reason.
+func formatScorecardMeasuresLine(taskDTO benchdtos.ScorecardTaskDTO) string {
+	parts := []string{}
+	for _, measure := range taskDTO.Measures {
+		text := measure.Name + " " + measure.Outcome
+		if measure.Reason != "" {
+			text += " (" + measure.Reason + ")"
+		}
+		parts = append(parts, text)
+	}
+	identity := taskDTO.TaskID
+	if taskDTO.CombinationID != "" {
+		identity = taskDTO.CombinationID
+	}
+	if taskDTO.Model != "" {
+		identity += " [" + taskDTO.Model + "]"
+	}
+	if taskDTO.Repetition > 1 {
+		identity += " #" + fmt.Sprintf("%d", taskDTO.Repetition)
+	}
+	return "  " + identity + ": " + strings.Join(parts, " · ")
+}
+
+// printBenchScoreSummary prints results per request, framework, model and total.
+func printBenchScoreSummary(output io.Writer, summary benchdtos.BenchScoreSummaryDTO) {
+	fmt.Fprintf(output, "Pass rate: %.2f (%d/%d requests), %.2f runs (%d/%d), lowest %.2f highest %.2f, %d not run\n",
+		summary.Total.PassRate, summary.Total.RequestsPassed, summary.Total.RequestsTotal, summary.Total.RunsPassRate,
+		summary.Total.RunsPassed, summary.Total.RunsTotal, summary.Total.Lowest, summary.Total.Highest, summary.Total.NotRun)
+	printBenchScoreGroup(output, "Request", summary.Requests)
+	printBenchScoreGroup(output, "Framework", summary.Frameworks)
+	printBenchScoreGroup(output, "Model", summary.Models)
+}
+
+// printBenchScoreGroup prints one group of summary rows.
+func printBenchScoreGroup(output io.Writer, label string, rows []benchdtos.BenchScoreRowDTO) {
+	for _, row := range rows {
+		fmt.Fprintf(output, "%s %s: %.2f (%d/%d requests), %.2f runs (%d/%d), lowest %.2f highest %.2f",
+			label, row.Key, row.PassRate, row.RequestsPassed, row.RequestsTotal, row.RunsPassRate, row.RunsPassed, row.RunsTotal,
+			row.Lowest, row.Highest)
+		if row.NotRun > 0 {
+			fmt.Fprintf(output, ", %d not run", row.NotRun)
+		}
+		fmt.Fprintln(output)
+	}
 }
 
 // benchScoreOracleText writes "oracle 2/2 pass", "oracle 1/2 fail (O2)" or "oracle n/a" for a task without checks.

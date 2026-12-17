@@ -42,25 +42,26 @@ const (
 
 // ABResult is the saved outcome of one paired A/B run (PRD §11.3).
 type ABResult struct {
-	SchemaVersion       int         `json:"schema_version"`
-	RunID               string      `json:"run_id"`
-	ResultPath          string      `json:"result_path"` // slash path of this file relative to the project folder
-	StartedAt           time.Time   `json:"started_at"`
-	FinishedAt          time.Time   `json:"finished_at"`
-	Baseline            ABArm       `json:"baseline"`
-	Candidate           ABArm       `json:"candidate"`
-	Ablation            string      `json:"ablation,omitempty"` // applied to the candidate arm only (S75)
-	TaskDirectory       string      `json:"task_directory"`     // "" = embedded tasks
-	Filter              string      `json:"filter"`             // S67 rule
-	OutputDirectory     string      `json:"output_directory"`   // relative to the project folder, e.g. ".forge-bench"
-	TaskTimeoutSeconds  int         `json:"task_timeout_seconds"`
-	Workers             int         `json:"workers"`
-	BaselineFirstCount  int         `json:"baseline_first_count"`
-	CandidateFirstCount int         `json:"candidate_first_count"`
-	Pairs               []ABPair    `json:"pairs"`    // never nil, sorted by Index
-	Verdict             string      `json:"verdict"`  // one of the ABVerdict constants
-	Reasons             []string    `json:"reasons"`  // never nil
-	Headline            *ABHeadline `json:"headline"` // nil (JSON null) unless every arm completed and both arms were scored
+	SchemaVersion       int                 `json:"schema_version"`
+	RunID               string              `json:"run_id"`
+	ResultPath          string              `json:"result_path"` // slash path of this file relative to the project folder
+	StartedAt           time.Time           `json:"started_at"`
+	FinishedAt          time.Time           `json:"finished_at"`
+	Baseline            ABArm               `json:"baseline"`
+	Candidate           ABArm               `json:"candidate"`
+	Ablation            string              `json:"ablation,omitempty"` // applied to the candidate arm only (S75)
+	TaskDirectory       string              `json:"task_directory"`     // "" = embedded tasks
+	Filter              string              `json:"filter"`             // S67 rule
+	OutputDirectory     string              `json:"output_directory"`   // relative to the project folder, e.g. ".forge-bench"
+	TaskTimeoutSeconds  int                 `json:"task_timeout_seconds"`
+	Workers             int                 `json:"workers"`
+	BaselineFirstCount  int                 `json:"baseline_first_count"`
+	CandidateFirstCount int                 `json:"candidate_first_count"`
+	Pairs               []ABPair            `json:"pairs"`    // never nil, sorted by Index
+	Verdict             string              `json:"verdict"`  // one of the ABVerdict constants
+	Reasons             []string            `json:"reasons"`  // never nil
+	Headline            *ABHeadline         `json:"headline"` // nil (JSON null) unless every arm completed and both arms were scored
+	TenComparison       *BenchCompareResult `json:"ten_comparison,omitempty"`
 }
 
 // ABArm is one Forge build under test.
@@ -104,4 +105,22 @@ type ABMetricComparison struct {
 	CandidateValue     float64 `json:"candidate_value"`
 	Status             string  `json:"status"`
 	Reason             string  `json:"reason,omitempty"`
+}
+
+// BenchCompareRow is one before/after row of the ten-request comparison table.
+type BenchCompareRow struct {
+	Name   string `json:"name"`
+	Before string `json:"before"`
+	After  string `json:"after"`
+	Status string `json:"status"` // improved | unchanged | regressed | not_compared
+	Reason string `json:"reason,omitempty"`
+}
+
+// BenchCompareResult is the ten-request before/after comparison and its acceptance verdict.
+type BenchCompareResult struct {
+	Verdict           string            `json:"verdict"` // ship | must_not_ship
+	Reasons           []string          `json:"reasons"`
+	Rows              []BenchCompareRow `json:"rows"`
+	BaselinePassRate  float64           `json:"baseline_pass_rate"`
+	CandidatePassRate float64           `json:"candidate_pass_rate"`
 }
