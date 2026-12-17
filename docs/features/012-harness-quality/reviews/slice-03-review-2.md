@@ -1,0 +1,16 @@
+# Second review of slice 3 (3620dce..924e435): 0 blockers, 2 majors, 6 minors
+
+Copies and probes: `/private/tmp/claude-501/s/280198371554/scratchpad/review-03-2/`. No real failure is hidden by the new excuse.
+
+| Id | Severity | Place | Problem | Fix |
+|---|---|---|---|---|
+| R01a | major | `simulation_service.go:521,715`, `secret_hiding_reader.go:58` | Whole values are hidden before starts. With the values `live` and `sk-live-51Habc...` a cut text keeps most of the key: `sk-[REDACTED]-51Habcdef` | Starts first, then whole values. Test with two values, also one value that is the start of another |
+| R01b | major | `agent_file_tools.go:307,449` | `read_project_file` and `grep_project` never hide starts | One shared helper in `secret_redaction.go` (starts, then values), used in every place |
+| R02 | major | `simulation_window_test.go:24` | 15 runs for a schedule with one; the layer fails and no test notices. A wrong count would fail every monthly workflow | One planned run; `runs_succeed` and `no_lost_items` must pass. Add a monthly shadow run |
+| R03 | minor | `run_simulation_honest.test.ts:655`, `ledger_assertions.go:442` | A wrapped injected error passes in TypeScript and fails in Go | TypeScript adds the fault's text to the message when it is missing; Go test |
+| R04 | minor | `run_simulation.ts:627` | A timeout at an unsafe write and then a kill fails a correct workflow. Rare: write is the first call and the seed is at or above the run count | Slice 14 (D68) |
+| R05 | minor | TypeScript excuses | 6 mutations survive: key, `unresolved` reason, cause chain of the kill, starts in `summary.Error` and `fault.message`, backslash guard | Add cases |
+| R06 | minor | `simulation_service.go:427`, `run_simulation.ts:677,700` | `WindowMoved` is never read; the search for the unresolved error is written twice | Show or remove it; one helper |
+| R07 | minor | `S44-l3-simulation-service.md:53,61` | Rules are missing: moved window, D57, faults off, count comparison, hiding starts | Add |
+| R08 | minor | cut after a backslash, in an emoji, in `ä` form | A start can be left over. Very rare | Note in the helper's comment |
+| R09 | minor | `simulation_service_test.go:518` | `if testCase.name == ...` | A `request` field in the table: `SimulateRequest{Window: "1h", ExplicitWindow: true, Seed: 1}` |
