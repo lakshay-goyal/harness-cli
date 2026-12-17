@@ -57,22 +57,26 @@ type FacetProgress struct {
 
 // FacetRecord is the progress of one facet.
 type FacetRecord struct {
-	Facet                    string     `json:"facet"`
-	Status                   string     `json:"status"`
-	Attempts                 int        `json:"attempts"`
-	RunID                    string     `json:"run_id,omitempty"`
-	SessionID                string     `json:"session_id,omitempty"`
-	StartedAt                *time.Time `json:"started_at,omitempty"`
-	FinishedAt               *time.Time `json:"finished_at,omitempty"`
-	ClaimCount               int        `json:"claim_count"`
-	PlannedClaimIDs          []string   `json:"planned_claim_ids,omitempty"`
-	CostUSD                  float64    `json:"cost_usd"`
-	UnknownCostTokens        int        `json:"unknown_cost_tokens,omitempty"` // tokens without a known price
-	sharedmodels.CostQuality            // of CostUSD
-	FailureCode              string     `json:"failure_code,omitempty"`
-	FailureReason            string     `json:"failure_reason,omitempty"`
-	WebCallsUsed             int        `json:"web_calls_used,omitempty"`
-	ToolCallsUsed            int        `json:"tool_calls_used,omitempty"`
+	Facet                    string         `json:"facet"`
+	Status                   string         `json:"status"`
+	Attempts                 int            `json:"attempts"`
+	RunID                    string         `json:"run_id,omitempty"`
+	SessionID                string         `json:"session_id,omitempty"`
+	StartedAt                *time.Time     `json:"started_at,omitempty"`
+	FinishedAt               *time.Time     `json:"finished_at,omitempty"`
+	ClaimCount               int            `json:"claim_count"`
+	PlannedClaimIDs          []string       `json:"planned_claim_ids,omitempty"`
+	CostUSD                  float64        `json:"cost_usd"`
+	UnknownCostTokens        int            `json:"unknown_cost_tokens,omitempty"` // tokens without a known price
+	sharedmodels.CostQuality                // of CostUSD
+	FailureCode              string         `json:"failure_code,omitempty"`
+	FailureReason            string         `json:"failure_reason,omitempty"`
+	WebCallsUsed             int            `json:"web_calls_used,omitempty"`
+	ToolCallsUsed            int            `json:"tool_calls_used,omitempty"`
+	ToolCallsRefused         int            `json:"tool_calls_refused,omitempty"`
+	ToolCallsRepeated        int            `json:"tool_calls_repeated,omitempty"`
+	ToolCallsByTool          map[string]int `json:"tool_calls_by_tool,omitempty"`
+	ToolLimitReached         bool           `json:"tool_limit_reached,omitempty"`
 }
 
 // FacetOutput is research/facet_outputs/<facet>.json: the accepted claims of one facet run, before ids are given.

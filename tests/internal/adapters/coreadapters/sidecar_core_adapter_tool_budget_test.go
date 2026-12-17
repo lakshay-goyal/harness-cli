@@ -30,6 +30,7 @@ func TestGateAsksTheRunsToolBudgetAndEmitsToolLimit(t *testing.T) {
 	firstGate := `{"run_id":"` + sidecarCoreTestRunID + `","phase":"research","profile_name":"researcher","tool_name":"WebFetch","input_json":` + input + `}`
 	secondGate := firstGate
 	thirdGate := `{"run_id":"` + sidecarCoreTestRunID + `","phase":"research","profile_name":"researcher","tool_name":"WebSearch","input_json":{"query":"crewai tokens"}}`
+	fourthGate := `{"run_id":"` + sidecarCoreTestRunID + `","phase":"research","profile_name":"researcher","tool_name":"WebFetch","input_json":{"url":"https://docs.example/b","prompt":"read"}}`
 	fixture.client.defaultRunScript = sidecarCoreFakeRunScript{
 		steps: []sidecarCoreFakeStep{
 			sidecarCoreGateStep(firstGate),
@@ -37,6 +38,7 @@ func TestGateAsksTheRunsToolBudgetAndEmitsToolLimit(t *testing.T) {
 			sidecarCoreNotifyStep(sidecarCoreTestRunID, "tool_result", `{"tool_use_id":"t1","is_error":false,"text":"saved CrewAI tokens page"}`),
 			sidecarCoreGateStep(secondGate),
 			sidecarCoreGateStep(thirdGate),
+			sidecarCoreGateStep(fourthGate),
 		},
 		resultJSON: sidecarCoreDefaultResultJSON,
 	}
@@ -48,8 +50,8 @@ func TestGateAsksTheRunsToolBudgetAndEmitsToolLimit(t *testing.T) {
 		t.Fatalf("expected the run to finish, got %v", err)
 	}
 	answers := fixture.client.recordedAnswers()
-	if len(answers) != 3 {
-		t.Fatalf("expected three gate answers, got %d", len(answers))
+	if len(answers) != 4 {
+		t.Fatalf("expected four gate answers, got %d", len(answers))
 	}
 	first := sidecarCoreDecisionOf(t, answers[0])
 	if !first.Allow || !strings.Contains(first.Reason, "gate allows") {
@@ -61,8 +63,12 @@ func TestGateAsksTheRunsToolBudgetAndEmitsToolLimit(t *testing.T) {
 		t.Errorf("expected the repeat answered from the saved result, got %+v", second)
 	}
 	third := sidecarCoreDecisionOf(t, answers[2])
-	if third.Allow || third.Reason != shared.ToolBudgetLastTurnPrompt {
-		t.Errorf("expected the third call refused at the limit, got %+v", third)
+	if !third.Allow {
+		t.Errorf("expected the repeat not to consume a place, so the third call is allowed, got %+v", third)
+	}
+	fourth := sidecarCoreDecisionOf(t, answers[3])
+	if fourth.Allow || fourth.Reason != shared.ToolBudgetLastTurnPrompt {
+		t.Errorf("expected the fourth call refused at the limit, got %+v", fourth)
 	}
 	limitEvents := 0
 	for _, event := range sink.recordedEvents() {

@@ -350,3 +350,74 @@ func (core *lastTurnRecordingCore) Fork(context.Context, string) (string, error)
 type lastTurnSink struct{}
 
 func (*lastTurnSink) Emit(types.Event) error { return nil }
+
+// MAJOR 1 regression: a repeated call is counted apart from used calls and must not consume any budget.
+func TestToolBudgetRepeatDoesNotConsumeAnyBudget(t *testing.T) {
+	options := toolBudgetOptions()
+	options.MaxWebCalls = 4
+	options.MaxCallsByTool = map[string]int{"search_web": 2, "read_page": 4}
+	budget := shared.NewToolBudget(options)
+	input := webFetchInput("https://docs.example/start")
+	first, _ := budget.CheckCall("WebFetch", input)
+	if !first.Allow {
+		t.Fatalf("first call must be allowed, got %+v", first)
+	}
+	recordWebResult(budget, "t1", "WebFetch", input, "saved start page", false)
+	repeat, _ := budget.CheckCall("WebFetch", webFetchInput("https://docs.example/start"))
+	if repeat.Allow || !strings.Contains(repeat.Reason, "You already have this.") {
+		t.Fatalf("expected the repeat answered from the saved result, got %+v", repeat)
+	}
+	if stats := budget.Stats(); stats.Used != 1 || stats.Repeated != 1 || stats.WebCalls != 1 || stats.TotalToolCalls != 1 {
+		t.Fatalf("expected the repeat not to consume used/web/tool budgets, got %+v", stats)
+	}
+	for index, url := range []string{"https://docs.example/one", "https://docs.example/two", "https://docs.example/three"} {
+		decision, _ := budget.CheckCall("WebFetch", webFetchInput(url))
+		if !decision.Allow {
+			t.Errorf("distinct page %d must still be allowed after one repeat, got %+v", index+1, decision)
+		}
+	}
+	if stats := budget.Stats(); stats.Used != 4 || stats.Repeated != 1 || stats.WebCalls != 4 {
+		t.Errorf("expected four used calls and one repeated, got %+v", stats)
+	}
+}
+
+// MAJOR 2 regression: the same WebFetch URL with another prompt is answered from the saved page.
+func TestToolBudgetSameFetchURLDifferentPromptUsesTheSavedPage(t *testing.T) {
+	budget := shared.NewToolBudget(toolBudgetOptions())
+	firstInput := json.RawMessage(`{"url":"https://docs.example/page","prompt":"first question"}`)
+	first, _ := budget.CheckCall("WebFetch", firstInput)
+	if !first.Allow {
+		t.Fatalf("first fetch must be allowed, got %+v", first)
+	}
+	recordWebResult(budget, "t1", "WebFetch", firstInput, "exact saved page text", false)
+
+	second, _ := budget.CheckCall("WebFetch", json.RawMessage(`{"url":"https://docs.example/page","prompt":"another question"}`))
+
+	if second.Allow {
+		t.Fatalf("the same URL with another prompt must not download again")
+	}
+	if second.Rule != sharedmodels.RuleToolBudgetRepeat || !strings.Contains(second.Reason, "You already have this.") ||
+		!strings.Contains(second.Reason, "exact saved page text") {
+		t.Errorf("expected the saved page for the same URL, got %+v", second)
+	}
+	if stats := budget.Stats(); stats.Used != 1 || stats.Repeated != 1 {
+		t.Errorf("expected one used and one repeated call, got %+v", stats)
+	}
+}
+
+// MAJOR 2 regression: a WebSearch with the same normalized query uses the saved result.
+func TestToolBudgetSameSearchNormalizedQueryUsesTheSavedResult(t *testing.T) {
+	budget := shared.NewToolBudget(toolBudgetOptions())
+	firstInput := webSearchInput("CrewAI used tokens")
+	first, _ := budget.CheckCall("WebSearch", firstInput)
+	if !first.Allow {
+		t.Fatalf("first search must be allowed, got %+v", first)
+	}
+	recordWebResult(budget, "t1", "WebSearch", firstInput, "saved search result", false)
+
+	second, _ := budget.CheckCall("WebSearch", webSearchInput("  crewai   used   tokens  "))
+
+	if second.Allow || second.Rule != sharedmodels.RuleToolBudgetRepeat || !strings.Contains(second.Reason, "saved search result") {
+		t.Errorf("expected the saved result for the normalized query, got %+v", second)
+	}
+}
