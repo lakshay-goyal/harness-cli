@@ -686,11 +686,11 @@ func TestUpdateRunsArchitectInNewSessionWithDataBlocks(t *testing.T) {
 		if request.ResumeSessionID != "" || len(request.WriteAllowlist) != 0 {
 			t.Errorf("expected a new session and no write allowlist, got %q and %v", request.ResumeSessionID, request.WriteAllowlist)
 		}
-		if request.SystemPrompt != updateTestSystemPrompt || request.Model != profile.Model || request.MaxTurns != profile.MaxTurns || request.TokenBudget != profile.TokenBudget {
-			t.Errorf("expected the architect profile's prompt, model, turns and budget, got %+v", request)
+		if request.SystemPrompt != updateTestSystemPrompt || request.Model != profile.Model || request.MaxTurns != 5 || request.TokenBudget != profile.TokenBudget {
+			t.Errorf("expected the architect profile's prompt, model, 5 max turns (3 rounds + 2) and budget, got %+v", request)
 		}
-		if strings.Join(request.AllowedTools, ",") != strings.Join(profile.AllowedTools, ",") {
-			t.Errorf("expected the profile's tools %v, got %v", profile.AllowedTools, request.AllowedTools)
+		if len(request.AllowedTools) != 0 {
+			t.Errorf("expected the design task to have no tools, got %v", request.AllowedTools)
 		}
 		if !updateTestContains(kit.profileService.askedNames, sharedmodels.ProfileArchitect) {
 			t.Errorf("expected the architect profile loaded, got %v", kit.profileService.askedNames)

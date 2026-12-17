@@ -231,8 +231,8 @@ func TestExportFrameworkPortsEveryVerifiedBodyForPythonFamilies(t *testing.T) {
 		if !bytes.Equal(request.OutputSchemaJSON, assets.PythonBodySchemaJSON) || request.WorkingDirectory != exportTestProjectDirectory {
 			t.Errorf("expected the python_body schema in the project folder, got %+v", request)
 		}
-		if !reflect.DeepEqual(request.AllowedTools, []string{"Read", "Glob", "Grep"}) || len(request.WriteAllowlist) != 1 || !strings.HasPrefix(request.WriteAllowlist[0], "exports/crewai/nodes/") {
-			t.Errorf("expected read-only tools and the one export body path, got %v %v", request.AllowedTools, request.WriteAllowlist)
+		if len(request.AllowedTools) != 0 || len(request.WriteAllowlist) != 1 || !strings.HasPrefix(request.WriteAllowlist[0], "exports/crewai/nodes/") {
+			t.Errorf("expected no tools and the one export body path, got %v %v", request.AllowedTools, request.WriteAllowlist)
 		}
 		if !strings.Contains(request.Prompt, `<forge-data name="verified_typescript_body">`) {
 			t.Errorf("expected the verified TypeScript in the prompt, got %q", request.Prompt)
