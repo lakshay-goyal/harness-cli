@@ -460,13 +460,28 @@ func TestSetupCheckRepairNeedsWritableFolderAndNpm(t *testing.T) {
 		if err := os.Chmod(folder, 0o555); err != nil {
 			t.Fatal(err)
 		}
-		defer os.Chmod(folder, 0o755)
+		t.Cleanup(func() { _ = os.Chmod(folder, 0o755) })
 
 		if service.CanRepairHelper() {
 			t.Error("CanRepairHelper() = true for a read-only folder, want false")
 		}
 		if err := service.RepairHelper(context.Background()); err == nil {
 			t.Error("RepairHelper() = nil for a read-only folder, want an error")
+		}
+	})
+	t.Run("runner error keeps its cause", func(t *testing.T) {
+		dependencies, service := newReadySetupFixture(t)
+		runner := dependencies.ProcessRunner.(*testutil.FakeProcessRunner)
+		cause := errors.New("cannot start npm")
+		runner.Handler = func(types.ProcessRequest) *testutil.FakeAnswer {
+			return &testutil.FakeAnswer{Err: cause}
+		}
+
+		err := service.RepairHelper(context.Background())
+
+		var failedError *sharederrors.ErrHelperRepairFailed
+		if !errors.As(err, &failedError) || !errors.Is(err, cause) {
+			t.Fatalf("RepairHelper() = %v, want ErrHelperRepairFailed wrapping the cause", err)
 		}
 	})
 	t.Run("npm ci fails", func(t *testing.T) {

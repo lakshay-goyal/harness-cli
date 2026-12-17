@@ -1,10 +1,8 @@
 package sharedcommands
 
 import (
-	"fmt"
 	"strings"
 
-	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -42,58 +40,54 @@ func SetupCheckReadyLine(items []types.SetupCheckItem) string {
 	return "Setup is ready: " + strings.Join(parts, " · ") + "."
 }
 
-// SetupCheckHasMissingHelperSDK reports whether the helper_sdk item is not ready.
-func SetupCheckHasMissingHelperSDK(items []types.SetupCheckItem) bool {
+// SetupCheckNeedsHelperRepair reports whether the helper_sdk item is missing and can be repaired with npm ci.
+func SetupCheckNeedsHelperRepair(items []types.SetupCheckItem) bool {
 	for _, item := range items {
-		if item.Name == types.SetupItemHelperSDK && item.Status != types.SetupStatusOK && item.Status != types.SetupStatusNotNeeded {
+		if item.Name == types.SetupItemHelperSDK && item.Status == types.SetupStatusMissing {
 			return true
 		}
 	}
 	return false
 }
 
-// SetupCheckIsReady reports whether every required item is ok.
-func SetupCheckIsReady(items []types.SetupCheckItem) bool {
-	return shared.SetupCheckIsReady(items)
-}
-
-// FormatSetupCheckMissing returns the error text for forge -p: all missing items, each with its fix.
-func FormatSetupCheckMissing(items []types.SetupCheckItem) string {
-	lines := []string{}
-	for _, item := range shared.SetupCheckMissingItems(items) {
-		line := fmt.Sprintf("%s: %s", item.Name, item.Found)
-		if item.Fix != "" {
-			line += " — " + item.Fix
-		}
-		lines = append(lines, line)
-	}
-	return strings.Join(lines, "\n")
-}
-
 // setupStatusText describes one item's status, found value and needed value.
 func setupStatusText(item types.SetupCheckItem) string {
+	needed := ""
+	if item.Needed != "" && item.Needed != "none" {
+		needed = item.Needed + " is needed"
+	}
 	switch item.Status {
 	case types.SetupStatusOK:
-		text := "ok"
-		if item.Found != "" {
-			text += " (" + item.Found + ")"
-		}
-		return text
+		return withDetail("ok", item.Found, needed)
 	case types.SetupStatusNotNeeded:
+		if item.Found != "" && item.Found != "not needed" {
+			return "not needed: " + item.Found
+		}
 		return "not needed"
 	case types.SetupStatusMissing:
-		return "MISSING: " + defaultFound(item.Found, "missing")
+		return withDetail("MISSING: "+defaultFound(item.Found, "missing"), "", needed)
 	case types.SetupStatusWrongVersion:
-		text := "WRONG VERSION: " + defaultFound(item.Found, "wrong version")
-		if item.Needed != "" {
-			text += " (" + item.Needed + " is needed)"
-		}
-		return text
+		return withDetail("WRONG VERSION: "+defaultFound(item.Found, "wrong version"), "", needed)
 	case types.SetupStatusUnknown:
-		return "UNKNOWN: " + defaultFound(item.Found, "could not check")
+		return withDetail("UNKNOWN: "+defaultFound(item.Found, "could not check"), "", needed)
 	default:
 		return item.Status + ": " + item.Found
 	}
+}
+
+// withDetail joins a status text, optional found text and optional needed text in parentheses.
+func withDetail(status string, found string, needed string) string {
+	details := []string{}
+	if found != "" {
+		details = append(details, found)
+	}
+	if needed != "" {
+		details = append(details, needed)
+	}
+	if len(details) == 0 {
+		return status
+	}
+	return status + " (" + strings.Join(details, "; ") + ")"
 }
 
 func defaultFound(found string, fallback string) string {

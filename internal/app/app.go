@@ -868,11 +868,15 @@ func addSetupCheckService(application *App) {
 	if frameworkVersion, err := shared.FrameworkVersionOf("agent-sdk"); err == nil {
 		typeScriptSDKVersion = frameworkVersion.Version
 	}
+	pythonSDKVersion := ""
+	if frameworkVersion, err := shared.FrameworkVersionOf("agent-sdk-python"); err == nil {
+		pythonSDKVersion = frameworkVersion.Version
+	}
 	application.SetupCheckService = shared.NewSetupCheckService(types.SetupCheckDependencies{
 		LoginService:   application.LoginService,
 		PythonFinder:   application.PythonFinder,
 		NodeChecker:    compiletarget.NewNodeVersionChecker(application.NodeRunner),
-		Helper:         adapters.NewSetupHelperEnvironment(coreConfig, sidecarConfig, typeScriptSDKVersion),
+		Helper:         adapters.NewSetupHelperEnvironment(coreConfig, sidecarConfig, typeScriptSDKVersion, pythonSDKVersion, application.Logger),
 		ProcessRunner:  application.ProcessRunner,
 		ProgramCommand: program.Executable(),
 		Logger:         application.Logger,

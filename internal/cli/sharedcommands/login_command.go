@@ -116,7 +116,7 @@ func showSetupAfterLogin(command *cobra.Command, lineReader *bufio.Reader, setup
 	output := command.OutOrStdout()
 	items := setupCheckService.Check(command.Context())
 	fmt.Fprintln(output, FormatSetupCheck(items))
-	if !SetupCheckHasMissingHelperSDK(items) || !setupCheckService.CanRepairHelper() {
+	if !SetupCheckNeedsHelperRepair(items) || !setupCheckService.CanRepairHelper() {
 		return nil
 	}
 	fmt.Fprint(output, SetupCheckRepairPrompt)
@@ -132,7 +132,7 @@ func showSetupAfterLogin(command *cobra.Command, lineReader *bufio.Reader, setup
 	if repairErr != nil {
 		fmt.Fprintln(output, "Installing it failed: "+repairErr.Error())
 	}
-	if SetupCheckIsReady(items) {
+	if shared.SetupCheckIsReady(items) {
 		fmt.Fprintln(output, SetupCheckReadyLine(items))
 		return nil
 	}

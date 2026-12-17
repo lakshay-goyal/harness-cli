@@ -186,19 +186,19 @@ func (e *ErrSidecarMessageTooLarge) ErrorCode() string { return "sidecar_message
 type ErrCapabilityNotSupported struct {
 	Language   string
 	Capability string
-	// Fix is the command shown after "Run:". Empty uses the running program's login command.
+	// Fix is the command shown after "Run:", computed with the full running-program path at construction.
 	Fix string
 }
 
-// NewErrCapabilityNotSupported creates an ErrCapabilityNotSupported.
+// NewErrCapabilityNotSupported creates an ErrCapabilityNotSupported with the full running-program fix computed now.
 func NewErrCapabilityNotSupported(language string, capability string) error {
-	return &ErrCapabilityNotSupported{Language: language, Capability: capability}
+	return &ErrCapabilityNotSupported{Language: language, Capability: capability, Fix: program.Command("login")}
 }
 
 func (e *ErrCapabilityNotSupported) Error() string {
 	fix := e.Fix
 	if fix == "" {
-		fix = program.Command("login")
+		fix = "forge login"
 	}
 	return "Forge's AI helper is not installed completely. Run: " + fix
 }

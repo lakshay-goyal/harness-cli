@@ -138,7 +138,9 @@ type SetupCheckDependencies struct {
 	Helper         HelperEnvironment
 	ProcessRunner  ProcessRunner
 	ProgramCommand string // full path of the running program used in fix commands
-	Logger         *slog.Logger
+	// HelperTimeout is how long the helper hello check may take; 0 means SetupHelperTimeout (10s).
+	HelperTimeout time.Duration
+	Logger        *slog.Logger
 }
 
 // SetupCheckService checks that this computer is ready before Forge accepts a request.

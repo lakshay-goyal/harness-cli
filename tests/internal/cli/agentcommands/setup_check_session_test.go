@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	tea "github.com/charmbracelet/bubbletea"
 	"github.com/spf13/cobra"
 
 	agentcommands "harness_cli/internal/cli/agentcommands"
@@ -15,8 +16,11 @@ import (
 
 // sessionSetupService returns scripted setup items and counts checks.
 type sessionSetupService struct {
-	items  []types.SetupCheckItem
-	checks int
+	items       []types.SetupCheckItem
+	checks      int
+	canRepair   bool
+	repairCalls int
+	repairItems []types.SetupCheckItem
 }
 
 func (service *sessionSetupService) Check(context.Context) []types.SetupCheckItem {
@@ -24,9 +28,15 @@ func (service *sessionSetupService) Check(context.Context) []types.SetupCheckIte
 	return service.items
 }
 
-func (service *sessionSetupService) CanRepairHelper() bool { return false }
+func (service *sessionSetupService) CanRepairHelper() bool { return service.canRepair }
 
-func (service *sessionSetupService) RepairHelper(context.Context) error { return nil }
+func (service *sessionSetupService) RepairHelper(context.Context) error {
+	service.repairCalls++
+	if service.repairItems != nil {
+		service.items = service.repairItems
+	}
+	return nil
+}
 
 func sessionReadyItems() []types.SetupCheckItem {
 	return []types.SetupCheckItem{
@@ -147,4 +157,49 @@ func TestPrintModeWithMissingSetupExitsNineAndCallsNoModel(t *testing.T) {
 
 func discardEventLogForSetup() types.ObservedEventLogService {
 	return shared.NewObservedEventLogService(discardEventLog{}, shared.NewPassThroughEventRedactor())
+}
+
+// Validator m2: opening forge offers the helper repair after a yes, and the screen becomes ready.
+func TestSetupRepairIsOfferedAtStartAfterYes(t *testing.T) {
+	agentService := &fakeAgentService{}
+	setup := &sessionSetupService{items: sessionMissingHelperItems(), canRepair: true, repairItems: sessionReadyItems()}
+	model := newScreenWithSetup(agentService, &fakeLoginService{savedKey: "k"}, setup)
+
+	if model.Question == nil || !strings.Contains(printed(model), "Or shall I do this now?") {
+		t.Fatalf("question = %v, printed = %q; want the repair offer", model.Question != nil, printed(model))
+	}
+	model.PendingOutput = nil
+	// The confirm question starts on the default "no"; go up to "yes" and press Enter.
+	model.Route(tea.KeyMsg{Type: tea.KeyUp})
+	command := model.Route(tea.KeyMsg{Type: tea.KeyEnter})
+	if command == nil {
+		t.Fatal("choosing yes did not start the repair command")
+	}
+	model.Route(command())
+
+	if setup.repairCalls != 1 || !model.SetupReady || !strings.Contains(printed(model), "Setup is ready") {
+		t.Errorf("repair calls = %d, ready = %v, printed = %q", setup.repairCalls, model.SetupReady, printed(model))
+	}
+}
+
+// Validator m2: /setup also offers the repair after a yes without a restart.
+func TestSetupCommandOffersRepairAndBecomesReady(t *testing.T) {
+	agentService := &fakeAgentService{}
+	setup := &sessionSetupService{items: sessionMissingHelperItems(), canRepair: false, repairItems: sessionReadyItems()}
+	model := newScreenWithSetup(agentService, &fakeLoginService{savedKey: "k"}, setup)
+	model.PendingOutput = nil
+	setup.canRepair = true
+
+	typeText(model, "/setup")
+
+	if model.Question == nil || !strings.Contains(printed(model), "Or shall I do this now?") {
+		t.Fatalf("question = %v, printed = %q; want the repair offer", model.Question != nil, printed(model))
+	}
+	model.Route(tea.KeyMsg{Type: tea.KeyUp})
+	command := model.Route(tea.KeyMsg{Type: tea.KeyEnter})
+	model.Route(command())
+
+	if setup.repairCalls != 1 || !model.SetupReady {
+		t.Errorf("repair calls = %d, ready = %v; want ready after /setup repair", setup.repairCalls, model.SetupReady)
+	}
 }

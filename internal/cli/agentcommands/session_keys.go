@@ -62,9 +62,23 @@ func (model *SessionModel) handleQuestionKey(key tea.KeyMsg) tea.Cmd {
 		return nextCommand
 	}
 	model.Print(model.styles.dim.Render(resultIndent + model.Question.summary(reply.Answer)))
-	model.Question.reply <- *reply
+	question := model.Question.question
+	replyChannel := model.Question.reply
 	model.Question = nil
+	if question.ID == setupRepairQuestionID {
+		if isConfirmYes(reply.Answer) {
+			return model.startSetupRepair()
+		}
+		model.Print(renderNotice(model.styles, "No changes made."))
+		return nil
+	}
+	replyChannel <- *reply
 	return nil
+}
+
+// isConfirmYes reports whether the answer to a confirm question is yes.
+func isConfirmYes(answer sharedmodels.Answer) bool {
+	return len(answer.Values) == 1 && answer.Values[0] == sharedmodels.ConfirmAnswerYes
 }
 
 // handleControlC interrupts a running turn, clears typed text, or leaves when pressed twice.

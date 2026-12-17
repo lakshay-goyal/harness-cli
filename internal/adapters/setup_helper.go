@@ -2,6 +2,7 @@ package adapters
 
 import (
 	"context"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -13,19 +14,23 @@ import (
 	"harness_cli/internal/types"
 )
 
-// pythonHelperSDKVersion is the claude-agent-sdk pin of sidecars/python/pyproject.toml.
-const pythonHelperSDKVersion = "0.2.189"
-
 // setupHelperEnvironment describes the AI helper for the setup check without an OpenRouter key.
 type setupHelperEnvironment struct {
 	coreConfig           types.CoreConfig
 	sidecarConfig        types.SidecarConfig
 	typeScriptSDKVersion string
+	pythonSDKVersion     string
+	logger               *slog.Logger
 }
 
-// NewSetupHelperEnvironment builds the helper check of the configured core.
-func NewSetupHelperEnvironment(coreConfig types.CoreConfig, sidecarConfig types.SidecarConfig, typeScriptSDKVersion string) types.HelperEnvironment {
-	return &setupHelperEnvironment{coreConfig: coreConfig, sidecarConfig: sidecarConfig, typeScriptSDKVersion: typeScriptSDKVersion}
+// NewSetupHelperEnvironment builds the helper check of the configured core. The SDK pins come from versions.json.
+func NewSetupHelperEnvironment(coreConfig types.CoreConfig, sidecarConfig types.SidecarConfig,
+	typeScriptSDKVersion string, pythonSDKVersion string, logger *slog.Logger) types.HelperEnvironment {
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
+	return &setupHelperEnvironment{coreConfig: coreConfig, sidecarConfig: sidecarConfig,
+		typeScriptSDKVersion: typeScriptSDKVersion, pythonSDKVersion: pythonSDKVersion, logger: logger}
 }
 
 // Core returns the configured core name.
@@ -74,7 +79,7 @@ func (environment *setupHelperEnvironment) Folder() (string, error) {
 // PinnedSDKVersion returns the SDK version this Forge pins for the helper.
 func (environment *setupHelperEnvironment) PinnedSDKVersion() string {
 	if environment.coreConfig.Core == config.CoreSidecarPython {
-		return pythonHelperSDKVersion
+		return environment.pythonSDKVersion
 	}
 	return environment.typeScriptSDKVersion
 }
@@ -117,7 +122,9 @@ func (environment *setupHelperEnvironment) ReadHello(ctx context.Context, timeou
 		return types.HelloResult{}, err
 	}
 	hello := client.Hello()
-	_ = client.Close(context.WithoutCancel(ctx))
+	if closeError := client.Close(context.WithoutCancel(ctx)); closeError != nil {
+		environment.logger.Warn("could not close the setup helper", "language", environment.Language(), "error", closeError.Error())
+	}
 	return hello, nil
 }
 
@@ -132,10 +139,8 @@ func helperKeylessEnvironment() []string {
 	}
 }
 
-// shellQuotePath quotes a path for a displayed shell command when it holds spaces or quotes.
+// shellQuotePath single-quotes a path for a displayed shell command, escaping every single quote as '\” and
+// neutralising shell expansions such as $, backticks, semicolons and ampersands.
 func shellQuotePath(path string) string {
-	if !strings.ContainsAny(path, " \t'\"") {
-		return path
-	}
 	return "'" + strings.ReplaceAll(path, "'", "'\\''") + "'"
 }

@@ -110,6 +110,25 @@ def test_load_agent_sdk_reports_sdk_incomplete_when_the_import_breaks(monkeypatc
     assert load.code == "sdk_incomplete"
 
 
+def test_load_agent_sdk_reports_sdk_incomplete_for_a_missing_transitive_dependency(monkeypatch):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def broken_import(name, *args, **kwargs):
+        if name == "claude_agent_sdk":
+            error = ModuleNotFoundError("No module named 'some_transitive_dependency'", name="some_transitive_dependency")
+            raise error
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", broken_import)
+
+    load = load_agent_sdk()
+
+    assert load.agent_sdk is None
+    assert load.code == "sdk_incomplete"
+
+
 # A stub of the claude_agent_sdk classes the bridge reads (same field names as the real SDK), so the bridge is
 # tested without the SDK installed.
 @dataclass

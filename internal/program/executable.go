@@ -5,19 +5,28 @@ package program
 import (
 	"os"
 	"path/filepath"
+	"strings"
 )
 
-// Executable returns the full path of the running binary, with symbolic links resolved when possible.
+// Executable returns the full path of the running binary, with symbolic links resolved when possible. When the
+// operating system cannot report it, the program path from the command line is made absolute instead.
 func Executable() string {
-	path, err := os.Executable()
-	if err != nil || path == "" {
-		return "forge"
+	if path, err := os.Executable(); err == nil && strings.TrimSpace(path) != "" {
+		if resolved, resolveErr := filepath.EvalSymlinks(path); resolveErr == nil && resolved != "" {
+			return resolved
+		}
+		return path
 	}
-	resolved, err := filepath.EvalSymlinks(path)
-	if err == nil && resolved != "" {
-		return resolved
+	if len(os.Args) > 0 && strings.TrimSpace(os.Args[0]) != "" {
+		if absolute, err := filepath.Abs(os.Args[0]); err == nil {
+			return absolute
+		}
+		return os.Args[0]
 	}
-	return path
+	if absolute, err := filepath.Abs("forge"); err == nil {
+		return absolute
+	}
+	return "forge"
 }
 
 // Command returns the running program with arguments, for example "/opt/forge/bin/forge login".
