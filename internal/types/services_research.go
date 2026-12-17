@@ -39,7 +39,8 @@ type GapAnalysis struct {
 
 // FacetClaimOutput is one claim as the model wrote it. Forge sets every other claim field itself.
 type FacetClaimOutput struct {
-	Claim     string              `json:"claim"`
+	Fact      string              `json:"fact"`
+	Meaning   string              `json:"meaning"`
 	Level     string              `json:"level"`
 	Sources   []FacetSourceOutput `json:"sources"`
 	AppliesTo []string            `json:"applies_to"`
@@ -84,7 +85,9 @@ type GapSettings struct {
 
 // QuoteVerifierSettings holds the judge model, from CoreConfig.HelperModel (S07).
 type QuoteVerifierSettings struct {
-	HelperModel string
+	HelperModel        string
+	CheckTimeout       time.Duration // wall-clock limit of the whole check step; 0 means 3 minutes
+	JudgePulseInterval time.Duration // interval of progress pulses while a judge call waits; 0 means 10 seconds
 }
 
 // ClaimCheck is the detail of one checked claim (not stored).

@@ -363,7 +363,7 @@ func waveEightSeedClaimPage(t *testing.T, workingDirectory string, pageText stri
 // waveEightResearcherEntry is the scripted researcher answer for one claim of facet platform that cites the seeded page.
 func waveEightResearcherEntry(claimText string, quote string) map[string]any {
 	answer := map[string]any{"facet": "platform", "claims": []any{map[string]any{
-		"claim": claimText, "level": "must", "applies_to": []string{"publish"},
+		"fact": claimText, "meaning": "Use this rule in the workflow", "level": "must", "applies_to": []string{"publish"},
 		"sources": []any{map[string]any{"url": waveEightQuoteURL, "quote": quote,
 			"published": time.Now().UTC().Format("2006-01"), "primary": true}},
 	}}}
@@ -389,7 +389,7 @@ func TestClaimsRecheckConfirmsAStaleClaimWithScriptedCore(t *testing.T) {
 	}
 	waveEightSeedClaimPage(t, workingDirectory, "Rate limits. "+waveEightOldQuote+". Other text.")
 	script := map[string]any{"schema_version": 1,
-		"core":  []any{waveEightResearcherEntry(claims[0].Claim, waveEightOldQuote)},
+		"core":  []any{waveEightResearcherEntry(claims[0].Fact, waveEightOldQuote)},
 		"judge": []any{waveEightQuoteJudgeEntry()}}
 	encoded, err := json.Marshal(script)
 	if err != nil {
@@ -671,7 +671,7 @@ func waveEightScriptUnchangedRecheck(t *testing.T, workingDirectory string) {
 
 	waveEightSeedClaimPage(t, workingDirectory, "Rate limits. "+waveEightOldQuote+". Other text.")
 	waveEightAppendCoreEntries(t, workingDirectory,
-		waveEightResearcherEntry(testutil.NewXPostingClaims()[0].Claim, waveEightOldQuote))
+		waveEightResearcherEntry(testutil.NewXPostingClaims()[0].Fact, waveEightOldQuote))
 	waveEightPrependJudgeEntry(t, workingDirectory, waveEightQuoteJudgeEntry())
 }
 

@@ -15,7 +15,7 @@ import (
 // claimRecheckSelectionClaim returns a verified claim of the given facet with a CheckedAt (nil when checkedAt is nil).
 func claimRecheckSelectionClaim(identifier string, facet string, text string, checkedAt *time.Time) researchmodels.Claim {
 	claim := testutil.NewTestClaim(identifier, facet, researchmodels.ClaimLevelMust)
-	claim.Claim = text
+	claim.Fact = text
 	claim.CheckedAt = checkedAt
 	return claim
 }
@@ -151,7 +151,7 @@ func TestSelectDueClaimsHandlesOddTimesAndDuplicates(t *testing.T) {
 		first := claimRecheckSelectionClaim("C1", researchmodels.ClaimFacetPlatform, "First", nil)
 		second := claimRecheckSelectionClaim("C1", researchmodels.ClaimFacetPlatform, "Second", nil)
 		due := monitor.SelectDueClaims([]researchmodels.Claim{first, second}, nil, false, testutil.FixedTime)
-		if len(due) != 2 || due[0].Claim.Claim != "First" || due[1].Claim.Claim != "Second" {
+		if len(due) != 2 || due[0].Claim.Fact != "First" || due[1].Claim.Fact != "Second" {
 			t.Errorf("expected both claims in input order, got %+v", due)
 		}
 	})

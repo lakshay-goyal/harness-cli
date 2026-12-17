@@ -108,6 +108,7 @@ func TestFacetPromptKeepsIntentTextInsideDataBlock(t *testing.T) {
 			"",
 			"Use WebSearch to find sources and WebFetch to read them.",
 			"Prefer primary sources such as official API documentation or the text of the law. Copy each quote exactly as it appears on the page.",
+			"Put the page's fact, close to its words, in fact; only fact is checked against the quotes. Put advice for this project in meaning; it is never checked.",
 			"Return at most 20 claims. Today is " + researchFacetTestToday + ".",
 			"Answer only with JSON that matches the given schema.",
 		}
@@ -174,9 +175,10 @@ func TestFacetOutputRulesRejectBadOutput(t *testing.T) {
 		}, expectedReasonPath: "claims: ", rejected: true},
 		{name: "claims null", mutate: func(output *facetTestOutput) { output.Claims = nil }, expectedReasonPath: "claims: ", rejected: true},
 		{name: "claims missing", rawOutput: `{"facet":"legal"}`, expectedReasonPath: "claims: ", rejected: true},
-		{name: "empty claim text", mutate: func(output *facetTestOutput) { output.Claims[0].Claim = "" }, expectedReasonPath: "claims[0].claim: ", rejected: true},
-		{name: "white-space-only claim text", mutate: func(output *facetTestOutput) { output.Claims[0].Claim = " \t\n " }, expectedReasonPath: "claims[0].claim: ", rejected: true},
-		{name: "claim of 501 runes", mutate: func(output *facetTestOutput) { output.Claims[0].Claim = strings.Repeat("é", 501) }, expectedReasonPath: "claims[0].claim: ", rejected: true},
+		{name: "empty fact text", mutate: func(output *facetTestOutput) { output.Claims[0].Fact = "" }, expectedReasonPath: "claims[0].fact: ", rejected: true},
+		{name: "empty meaning text", mutate: func(output *facetTestOutput) { output.Claims[0].Meaning = "" }, expectedReasonPath: "claims[0].meaning: ", rejected: true},
+		{name: "white-space-only fact text", mutate: func(output *facetTestOutput) { output.Claims[0].Fact = " \t\n " }, expectedReasonPath: "claims[0].fact: ", rejected: true},
+		{name: "fact of 501 runes", mutate: func(output *facetTestOutput) { output.Claims[0].Fact = strings.Repeat("é", 501) }, expectedReasonPath: "claims[0].fact: ", rejected: true},
 		{name: "unknown level", mutate: func(output *facetTestOutput) { output.Claims[0].Level = "maybe" }, expectedReasonPath: "claims[0].level: ", rejected: true},
 		{name: "bad level on the second claim", mutate: func(output *facetTestOutput) { output.Claims[1].Level = "" }, expectedReasonPath: "claims[1].level: ", rejected: true},
 		{name: "level is checked before sources", mutate: func(output *facetTestOutput) {
@@ -201,7 +203,7 @@ func TestFacetOutputRulesRejectBadOutput(t *testing.T) {
 		{name: "applies_to with a capital letter", mutate: func(output *facetTestOutput) { output.Claims[0].AppliesTo = []string{"Draft"} }, expectedReasonPath: "claims[0].applies_to: ", rejected: true},
 		{name: "applies_to starting with a digit", mutate: func(output *facetTestOutput) { output.Claims[0].AppliesTo = []string{"9x"} }, expectedReasonPath: "claims[0].applies_to: ", rejected: true},
 		{name: "unknown top-level key", rawOutput: `{"facet":"legal","claims":[],"notes":"x"}`, rejected: true},
-		{name: "claim sets its own status", rawOutput: strings.Replace(validLegal, `"claim":`, `"status":"verified","claim":`, 1), rejected: true},
+		{name: "claim sets its own status", rawOutput: strings.Replace(validLegal, `"fact":`, `"status":"verified","fact":`, 1), rejected: true},
 		{name: "trailing data", rawOutput: validLegal + ` {}`, rejected: true},
 		{name: "an array instead of an object", rawOutput: `[]`, rejected: true},
 		{name: "a bare string", rawOutput: `"legal"`, rejected: true},
@@ -210,7 +212,7 @@ func TestFacetOutputRulesRejectBadOutput(t *testing.T) {
 		{name: "20 claims is valid", mutate: func(output *facetTestOutput) {
 			output.Claims = researchFacetTestOutput(researchmodels.ClaimFacetLegal, 20).Claims
 		}},
-		{name: "500 unicode letters are counted as runes", mutate: func(output *facetTestOutput) { output.Claims[0].Claim = strings.Repeat("é", 500) }},
+		{name: "500 unicode letters are counted as runes", mutate: func(output *facetTestOutput) { output.Claims[0].Fact = strings.Repeat("é", 500) }},
 		{name: "quote of 1000 runes is valid", mutate: func(output *facetTestOutput) { output.Claims[0].Sources[0].Quote = strings.Repeat("é", 1000) }},
 		{name: "URL of exactly 2000 bytes is valid", mutate: func(output *facetTestOutput) { output.Claims[0].Sources[0].URL = exactURL }},
 		{name: "plain http URL is valid", mutate: func(output *facetTestOutput) { output.Claims[0].Sources[0].URL = "http://example.com" }},

@@ -864,7 +864,7 @@ func waveSevenSeedRecurringProject(t *testing.T, projectDirectory string) {
 		t.Fatalf("could not write state.json: %v", err)
 	}
 	claim := testutil.NewTestClaim("C1", researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust)
-	claim.Claim = "The X API free tier allows 17 posts per 24 hours per user."
+	claim.Fact = "The X API free tier allows 17 posts per 24 hours per user."
 	if err := researchrepositories.NewResearchRepository(forgeFileStore).AppendClaims([]researchmodels.Claim{claim}); err != nil {
 		t.Fatalf("could not append the claim: %v", err)
 	}
