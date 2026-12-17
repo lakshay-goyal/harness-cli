@@ -261,6 +261,7 @@ type UpdateDependencies struct {
 	CoreAdapter                 CoreAdapter                 // S07
 	EventSink                   EventSink                   // S07 EventLogService
 	WorkspaceRepository         UpdateWorkspaceRepository   // D21
+	StateLock                   LockingFileStore            // the live .forge folder; an install holds its lock
 	CandidateFactory            CandidateServicesFactory
 	ShadowRunService            ShadowRunService
 	LiveProbeService            LiveProbeService // S77; optional: nil fails an update only when a read node must be probed (R31)

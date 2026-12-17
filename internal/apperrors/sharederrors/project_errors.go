@@ -1,6 +1,11 @@
 package sharederrors
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"time"
+)
 
 // ErrProjectAlreadyInitialized means `forge init` was run in a folder that already has a project.
 type ErrProjectAlreadyInitialized struct {
@@ -89,3 +94,43 @@ func (e *ErrProjectInitCancelled) Error() string {
 func (e *ErrProjectInitCancelled) Unwrap() error     { return e.Err }
 func (e *ErrProjectInitCancelled) ExitCode() int     { return ExitCodeCancelled }
 func (e *ErrProjectInitCancelled) ErrorCode() string { return "project_init_cancelled" }
+
+// ErrProjectBusy means that another Forge process held the project's state for the whole wait, so nothing was changed.
+type ErrProjectBusy struct {
+	Waited time.Duration
+}
+
+// NewErrProjectBusy creates an ErrProjectBusy.
+func NewErrProjectBusy(waited time.Duration) error {
+	return &ErrProjectBusy{Waited: waited}
+}
+
+func (e *ErrProjectBusy) Error() string {
+	return fmt.Sprintf("another Forge process holds this project, and it did not let go for %d seconds. "+
+		"Look for a Forge that you stopped with Ctrl-Z: go on with it (fg) or end it. Then run this command again", int(e.Waited.Seconds()))
+}
+
+func (e *ErrProjectBusy) ExitCode() int     { return ExitCodeConflict }
+func (e *ErrProjectBusy) ErrorCode() string { return "project_busy" }
+
+// ErrLockingProject wraps a lower-level failure while taking the lock of the project's state.
+type ErrLockingProject struct {
+	Folder string
+	Err    error
+}
+
+// NewErrLockingProject creates an ErrLockingProject.
+func NewErrLockingProject(folder string, err error) error {
+	return &ErrLockingProject{Folder: folder, Err: err}
+}
+
+func (e *ErrLockingProject) Error() string {
+	if errors.Is(e.Err, fs.ErrPermission) {
+		return fmt.Sprintf("Forge may not read the folder %s, so it cannot lock the project. Give yourself the right to read it: chmod u+r %q", e.Folder, e.Folder)
+	}
+	return fmt.Sprintf("could not lock the project folder %s: %v", e.Folder, e.Err)
+}
+
+func (e *ErrLockingProject) Unwrap() error     { return e.Err }
+func (e *ErrLockingProject) ExitCode() int     { return ExitCodeInternalError }
+func (e *ErrLockingProject) ErrorCode() string { return "project_lock_failed" }

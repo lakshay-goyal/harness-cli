@@ -31,10 +31,10 @@ func (e *ErrProjectNotFound) ErrorCode() string { return "project_not_found" }
 | Code | Constant | Meaning | Example error |
 |---|---|---|---|
 | 0 | `ExitCodeSuccess` | success | — |
-| 1 | `ExitCodeInternalError` | bug, disk failure | `ErrSavingProject`, `ErrWritingForgeIndex` |
+| 1 | `ExitCodeInternalError` | bug, disk failure | `ErrSavingProject`, `ErrWritingForgeIndex`, `ErrLockingProject` |
 | 2 | `ExitCodeInvalidInput` | bad input shape | `ErrInvalidInput`, `ErrOpenRouterKeyRejected`, `ErrUnknownFramework`, `ErrFrameworkIsFixed` |
 | 3 | `ExitCodeNotFound` | missing project/artifact | `ErrProjectNotFound`, `ErrIntentNotFound` |
-| 4 | `ExitCodeConflict` | already exists / already decided | `ErrProjectAlreadyInitialized` |
+| 4 | `ExitCodeConflict` | already exists / already decided / another process holds the project | `ErrProjectAlreadyInitialized`, `ErrProjectBusy` |
 | 5 | `ExitCodeGateNotPassed` | phase order or a required gate is not approved yet | `ErrGateNotApproved`, `ErrPhaseOutOfOrder` |
 | 6 | `ExitCodeCheckFailed` | a check ran and failed (lint, verify, monitor, A/B ship rule) | `ErrLintFailed`, `ErrVerificationFailed`, `ErrFrameworkMismatch`, `ErrDeployedFrameworkMismatch`, `ErrSignedTargetMissing`, `ErrSpecTargetMismatch`, `ErrResearchForOtherFramework` |
 | 7 | `ExitCodeBlocked` | work stopped and needs a human (fix budget spent, rejected must gap, no OpenRouter key saved) | `ErrFixBudgetExhausted`, `ErrMustGapRejected`, `ErrNotLoggedIn` |

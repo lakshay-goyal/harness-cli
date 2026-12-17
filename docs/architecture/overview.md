@@ -195,13 +195,26 @@ on. Every event goes through `EventLogService`, the only writer (feature 012, sl
   the phase in `state.json` as always but does not end it here. The phase ends once, after the last try.
 - **Secrets go first.** The event log removes secrets from a text before it shortens the text.
 - **A half-written last line** (a process was killed while it wrote) costs only that line. The next event starts on its
-  own line, and the numbers go on from the last readable event.
+  own line, and the numbers go on from the last readable event. The search for the open phases proves nothing, so
+  it skips such a line and logs how many lines it skipped (`ListReadableEvents`). Readers that prove something are strict
+  (`ListEvents`): the agent evals of verify and the bench scorecard. They stop with an error that names the line, because
+  the lost event could be the one that fails the check. To go on, remove that line from `events.jsonl`.
+- **Two processes in one phase.** When two processes run the same phase and one of them is cancelled, the log ends the
+  phase for both; `state.json` stays right.
 - **A helper call is counted once.** A helper call of the core has a `run_finished` and a `model_call` event. Only
   `run_finished` adds to the cost.
 - **Codex has no price.** The event log counts the calls and tokens of Codex in `state.json`. `forge status` and `/cost`
   show them on their own line, and the phase lines of `forge new` next to the dollars, never as "$0.00". A scripted judge
   is free, so it adds nothing. A Codex call counts also when its event could not be written. Every change of `state.json`
   holds a lock on the `.forge` folder (`NewLockedPhaseService`), so parallel Forge processes lose no count and no cost.
+- **The wait for the lock ends after 10 seconds** with `ErrProjectBusy` (exit code 4), which says what to do. A cost or a
+  Codex call that cannot be saved then is not an error, because the model call is already paid: it waits in memory, and
+  the next change of `state.json` in the same process saves it. A process that ends before that has it only in
+  `events.jsonl`.
+- **An update keeps every cost.** `forge update` installs an older copy of `state.json`, also when it goes back to the
+  version before. It takes the costs and calls from the live file first, under the lock; the phases and gates are those
+  of the installed version. A model call of the candidate counts in the live project at once (`NewCandidateCostRecorder`),
+  so an update that fails or is aborted still shows what it cost.
 - **A `seq` can repeat** when two Forge processes write at the same moment. No reader sorts or filters by it.
 - **Thinking text is never in the log**, only the number of thinking tokens.
 

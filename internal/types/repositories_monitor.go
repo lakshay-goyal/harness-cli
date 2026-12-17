@@ -3,6 +3,7 @@ package types
 import (
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // RegressionFixtureRepository saves and loads regressions/<run-id>.json.
@@ -51,6 +52,10 @@ type UpdateWorkspaceRepository interface {
 	// CopyLive copies the live files of the §4.3 lists into the workspace and fills its sorted Files. On an error the
 	// returned workspace still lists every file written so far, so the caller can delete them.
 	CopyLive(workspace monitormodels.UpdateWorkspace, nodeIDs []string) (monitormodels.UpdateWorkspace, error)
+	// FindState reads the state.json of a workspace, or of the live Forge folder when forgeDirectory is "".
+	FindState(forgeDirectory string) (*sharedmodels.ProjectState, error)
+	// SaveState writes the state.json of a workspace.
+	SaveState(forgeDirectory string, state *sharedmodels.ProjectState) error
 	// InstallIntoLive copies a workspace into the live folders by the §4.3 install rules.
 	InstallIntoLive(source monitormodels.UpdateWorkspace, sourceNodeIDs []string, otherNodeIDs []string, reportPath string) error
 	// DeleteWorkspace deletes every path in Files; a missing file is not an error.

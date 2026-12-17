@@ -46,6 +46,18 @@ func ToNewProjectState(request requests.InitProjectRequest, createdAt time.Time)
 	}
 }
 
+// ToStateWithCostsOf returns the state with every cost and call count of another state. Everything else stays.
+func ToStateWithCostsOf(state sharedmodels.ProjectState, costState sharedmodels.ProjectState) sharedmodels.ProjectState {
+	state.BuildCostUSD = costState.BuildCostUSD
+	state.LegacyBuildCostUSD = costState.LegacyBuildCostUSD
+	state.UnknownCostTokens = costState.UnknownCostTokens
+	state.UnknownCostRuns = costState.UnknownCostRuns
+	state.CodexCalls = costState.CodexCalls
+	state.CodexTokens = costState.CodexTokens
+	state.CostQuality = costState.CostQuality
+	return state
+}
+
 // ToProjectStatusDTO turns a saved project state into what the user sees.
 func ToProjectStatusDTO(state *sharedmodels.ProjectState) shareddtos.ProjectStatusDTO {
 	return shareddtos.ProjectStatusDTO{

@@ -1,9 +1,19 @@
 package storage
 
-import "errors"
+import (
+	"errors"
+	"time"
+)
+
+// LockWaitLimit is how long WithLock waits for another process. Forge holds the lock only for moments, so a longer wait
+// means that the other process was stopped.
+const LockWaitLimit = 10 * time.Second
 
 // ErrNotDirectory is returned when ListFiles is given the path of a file instead of a folder.
 var ErrNotDirectory = errors.New("storage: path is a file, not a folder")
+
+// ErrLockTimeout is returned by WithLock when another process held the lock for all of LockWaitLimit.
+var ErrLockTimeout = errors.New("storage: another process holds the lock")
 
 // ErrIsDirectory is returned when DeleteFile is given the path of a folder instead of a file.
 var ErrIsDirectory = errors.New("storage: path is a folder, not a file")

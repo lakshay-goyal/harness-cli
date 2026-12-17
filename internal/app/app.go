@@ -92,6 +92,7 @@ type App struct {
 	SpecService          types.SpecService
 	EventLogService      types.EventLogService
 	PhaseRuns            types.PhaseRunReporter        // D97: ends the phases a command or a tool call left open, in the events
+	buildCostRecorder    types.BuildCostRecorder       // counts the model calls; a candidate App also counts for the live project
 	EventObserver        types.ObservedEventLogService // ADR 0009: the agent's TUI watches every event
 	EventRunID           string                        // feature 012: run id of the events no agent run owns, such as phase_started
 	AgentService         types.AgentService            // ADR 0009: the interactive agent `forge` runs
@@ -234,6 +235,7 @@ func NewApplication(appConfig types.Config, forgeFileStore types.FileStore, proj
 	}
 	useLiveForgeIndex(application, sharedAdapters)
 	wrapPhaseServiceToGrowForgeIndex(application, sharedAdapters)
+	addBuildCostRecorder(application, sharedAdapters)
 	addContractServices(application, builtRepositories)
 	err = addAgentServices(application, builtRepositories)
 	if err != nil {
@@ -504,7 +506,7 @@ func addProjectServices(application *App, builtRepositories RepositorySet) error
 	// Other Forge processes may work in the same project, so every change of state.json holds the lock (D102).
 	phaseService := shared.NewPhaseService(builtRepositories.projectRepository,
 		builtRepositories.auditRepository, application.Logger, application.CurrentTime)
-	application.PhaseService = shared.NewLockedPhaseService(phaseService, builtRepositories.lockingForgeFileStore)
+	application.PhaseService = shared.NewLockedPhaseService(phaseService, builtRepositories.lockingForgeFileStore, application.Logger)
 	return nil
 }
 
@@ -566,6 +568,15 @@ func wrapPhaseServiceToGrowForgeIndex(application *App, sharedAdapters *types.Ag
 		application.ForgeIndexService, application.Logger)
 }
 
+// addBuildCostRecorder sets who counts the model calls: the PhaseService of this App, and for a candidate App
+// (sharedAdapters given) also the one of the live project. It needs the PhaseService without events.
+func addBuildCostRecorder(application *App, sharedAdapters *types.AgentAdapters) {
+	application.buildCostRecorder = application.PhaseService
+	if sharedAdapters != nil && sharedAdapters.BuildCostRecorder != nil {
+		application.buildCostRecorder = shared.NewCandidateCostRecorder(sharedAdapters.BuildCostRecorder, application.PhaseService)
+	}
+}
+
 // addContractServices builds the intent and spec services.
 func addContractServices(application *App, builtRepositories RepositorySet) {
 	application.SpecService = design.NewSpecService(builtRepositories.specRepository, application.Logger)
@@ -584,7 +595,7 @@ func addEventLogService(application *App, builtRepositories RepositorySet) error
 	}
 	application.EventRunID = eventRunID
 	eventLogService := shared.NewEventLogService(builtRepositories.eventRepository,
-		builtRepositories.sessionRepository, application.PhaseService, scannerEventRedactor{scanner: application.SecretScanner},
+		builtRepositories.sessionRepository, application.buildCostRecorder, scannerEventRedactor{scanner: application.SecretScanner},
 		application.Logger, application.CurrentTime)
 	// Every later service writes through the observed log, so the agent's TUI can show their progress (ADR 0009).
 	application.EventObserver = shared.NewObservedEventLogService(eventLogService, scannerEventRedactor{scanner: application.SecretScanner})
@@ -1592,7 +1603,8 @@ func addUpdateService(application *App, builtRepositories RepositorySet, forgeFi
 		LiveConfig: application.Config, forgeDirectory: forgeDirectory, logger: application.Logger,
 		SharedAdapters: types.AgentAdapters{ProcessRunner: application.ProcessRunner, CoreAdapter: application.CoreAdapter,
 			JudgeAdapter: application.JudgeAdapter, LoginService: application.LoginService,
-			CredentialsDirectory: application.CredentialsDirectory, ForgeIndexService: application.ForgeIndexService},
+			CredentialsDirectory: application.CredentialsDirectory, ForgeIndexService: application.ForgeIndexService,
+			BuildCostRecorder: application.PhaseService},
 		PhaseRuns: application.PhaseRuns,
 	}
 	updateService, err := monitor.NewUpdateService(NewUpdateDependencies(application, builtRepositories, forgeFileStore))
@@ -1618,6 +1630,7 @@ func NewUpdateDependencies(application *App, builtRepositories RepositorySet,
 		ProfileService:              application.ProfileService, CoreAdapter: application.CoreAdapter,
 		EventSink:           application.EventLogService,
 		WorkspaceRepository: monitorrepositories.NewUpdateWorkspaceRepository(forgeFileStore, application.ProjectFileStore),
+		StateLock:           builtRepositories.lockingForgeFileStore,
 		CandidateFactory:    application.CandidateServicesFactory,
 		ShadowRunService:    simulate.NewShadowRunService(application.Logger),
 		Logger:              application.Logger, CurrentTime: application.CurrentTime, RandomSource: rand.Reader,
