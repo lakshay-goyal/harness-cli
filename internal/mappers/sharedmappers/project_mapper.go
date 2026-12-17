@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"harness_cli/internal/dtos/shareddtos"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 )
@@ -48,15 +49,29 @@ func ToNewProjectState(request requests.InitProjectRequest, createdAt time.Time)
 // ToProjectStatusDTO turns a saved project state into what the user sees.
 func ToProjectStatusDTO(state *sharedmodels.ProjectState) shareddtos.ProjectStatusDTO {
 	return shareddtos.ProjectStatusDTO{
-		Name:         state.Name,
-		Goal:         state.Goal,
-		Phase:        string(state.Phase),
-		CreatedAt:    state.CreatedAt.Format(displayTimeFormat),
-		UpdatedAt:    state.UpdatedAt.Format(displayTimeFormat),
-		BuildCostUSD: state.BuildCostUSD,
-		Phases:       toPhaseStatusDTOs(state),
-		Gates:        toGateDecisionDTOs(state.Gates),
+		Name:               state.Name,
+		Goal:               state.Goal,
+		Phase:              string(state.Phase),
+		CreatedAt:          state.CreatedAt.Format(displayTimeFormat),
+		UpdatedAt:          state.UpdatedAt.Format(displayTimeFormat),
+		BuildCostUSD:       state.BuildCostUSD,
+		LegacyBuildCostUSD: state.LegacyBuildCostUSD,
+		UnknownCostTokens:  state.UnknownCostTokens,
+		HasUnknownCost:     state.HasUnknownCost,
+		CostIsEstimate:     state.CostIsEstimate,
+		Phases:             toPhaseStatusDTOs(state),
+		Gates:              toGateDecisionDTOs(state.Gates),
 	}
+}
+
+// ToStoppedRunDTO shows the newest run when Forge stopped it before it started. It is nil for any other newest run and
+// when there is no run.
+func ToStoppedRunDTO(newestRuns []deploymodels.RunIndexEntry) *shareddtos.StoppedRunDTO {
+	if len(newestRuns) == 0 || newestRuns[0].Status != deploymodels.RunStatusRefused {
+		return nil
+	}
+	newestRun := newestRuns[0]
+	return &shareddtos.StoppedRunDTO{RunID: newestRun.RunID, StartedAt: newestRun.StartedAt.Format(displayTimeFormat), Reason: newestRun.Reason}
 }
 
 // ToProjectInitDTO turns the init outcome into the three printed lines' contents. A nil State gives an empty Name and Phase.

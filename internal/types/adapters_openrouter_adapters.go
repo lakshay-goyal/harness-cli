@@ -27,6 +27,26 @@ type KeyChecker interface {
 	CheckKey(ctx context.Context, apiKey string) (KeyCheckResult, error)
 }
 
+// ModelPriceFetcher downloads the public price list of OpenRouter.
+type ModelPriceFetcher interface {
+	// FetchModelPrices returns every model with a usable price. It sends no key and no project data.
+	FetchModelPrices(ctx context.Context) ([]ModelListPrice, error)
+}
+
+// ModelListPrice is what one model costs, in US dollars per million tokens, and which list says so.
+type ModelListPrice struct {
+	Model                   string  `json:"model"`
+	InputPerMillionUSD      float64 `json:"input_per_million_usd"`
+	OutputPerMillionUSD     float64 `json:"output_per_million_usd"`
+	CacheReadPerMillionUSD  float64 `json:"cache_read_per_million_usd"`
+	CacheWritePerMillionUSD float64 `json:"cache_write_per_million_usd"`
+	// WebSearchUSD is the fee of one web search with the model's own search, or 0 when the list names none.
+	WebSearchUSD float64 `json:"web_search_usd,omitempty"`
+	Source       string  `json:"source"` // CostSourceOpenRouterListPrice or CostSourceClaudeListPrice
+	// PricesAsOf is the date (like 2026-11-03) of the list this price came from. A lookup fills it; it is not saved.
+	PricesAsOf string `json:"-"`
+}
+
 // ChatMessage is one message of the conversation, in the chat API's shape.
 type ChatMessage struct {
 	Role             string          `json:"role"`
@@ -81,6 +101,9 @@ type ChatUsage struct {
 	PromptTokens     int     `json:"prompt_tokens"`
 	CompletionTokens int     `json:"completion_tokens"`
 	CostUSD          float64 `json:"cost"`
+	// UnknownCostTokens are the tokens of a call OpenRouter sent no cost for; 0 when the cost is known.
+	UnknownCostTokens int  `json:"-"`
+	CostIsUnknown     bool `json:"-"` // OpenRouter sent no cost for the call
 }
 
 // ChatResponse is the finished assistant message and why the model stopped.

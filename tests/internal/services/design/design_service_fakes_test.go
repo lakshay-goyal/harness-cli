@@ -115,6 +115,7 @@ type designCoreReply struct {
 	stopReason       string // "" means completed
 	sessionID        string // "" means the resumed session (or sess-1 for the base run)
 	costUSD          float64
+	costSource       string // "" means a usage without a source, as before
 	err              error
 	cancel           context.CancelFunc // when set, cancel and return the context's error
 }
@@ -240,7 +241,7 @@ func designRunResult(request types.AgentRunRequest, reply designCoreReply) types
 		SessionID:  sessionID,
 		StopReason: stopReason,
 		NumTurns:   3,
-		Usage:      types.Usage{Model: "claude-opus-5-5", CostUSD: reply.costUSD},
+		Usage:      types.Usage{Model: "claude-opus-5-5", CostUSD: reply.costUSD, CostSource: reply.costSource},
 	}
 	if reply.structuredOutput != "" {
 		result.StructuredOutputJSON = json.RawMessage(reply.structuredOutput)
@@ -340,7 +341,12 @@ func (phase *designFakePhaseService) BlockPhase(projectPhase sharedmodels.Projec
 }
 
 // AddBuildCost is accepted and ignored.
-func (phase *designFakePhaseService) AddBuildCost(costUSD float64) error {
+func (phase *designFakePhaseService) AddBuildCost(costUSD float64, isEstimate bool) error {
+	return nil
+}
+
+// AddUnknownCostTokens is the same for tokens without a known price.
+func (phase *designFakePhaseService) AddUnknownCostTokens(tokens int) error {
 	return nil
 }
 
@@ -660,6 +666,8 @@ type designTestHarness struct {
 	clock          func() time.Time
 	randomSource   io.Reader
 	logBuffer      *bytes.Buffer
+	// frameworkChangeService checks the framework; nil skips the check.
+	frameworkChangeService types.FrameworkChangeService
 }
 
 // newDesignTestHarness saves the x-posting intent and claim C7 and builds every fake with its default answers.
@@ -705,25 +713,29 @@ func (harness *designTestHarness) newService() types.DesignService {
 	specService := design.NewSpecService(specRepository, testutil.DiscardLogger())
 	harness.reviewService.specService = specService
 	logger := slog.New(slog.NewJSONHandler(harness.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	if harness.frameworkChangeService == nil {
+		harness.frameworkChangeService = &testutil.FakeFrameworkChangeService{}
+	}
 	return design.NewDesignService(types.DesignServiceDependencies{
-		PhaseService:         harness.phaseService,
-		IntentService:        intake.NewIntentService(intakerepositories.NewIntentRepository(harness.fileStore), testutil.DiscardLogger()),
-		ResearchRepository:   researchrepositories.NewResearchRepository(harness.fileStore),
-		SpecService:          specService,
-		SpecRepository:       specRepository,
-		VariantRepository:    designrepositories.NewVariantRepository(harness.fileStore),
-		ProfileService:       harness.profileService,
-		CoreAdapter:          harness.coreAdapter,
-		EventSink:            harness.eventSink,
-		SpecLintService:      harness.lintService,
-		LintRules:            harness.lintRules,
-		SpecReviewService:    harness.reviewService,
-		CostService:          harness.costService,
-		DesignScoringService: harness.scoringService,
-		WorkingDirectory:     designTestWorkingDirectory,
-		Logger:               logger,
-		Clock:                harness.clock,
-		RandomSource:         harness.randomSource,
+		PhaseService:           harness.phaseService,
+		IntentService:          intake.NewIntentService(intakerepositories.NewIntentRepository(harness.fileStore), testutil.DiscardLogger()),
+		ResearchRepository:     researchrepositories.NewResearchRepository(harness.fileStore),
+		SpecService:            specService,
+		SpecRepository:         specRepository,
+		VariantRepository:      designrepositories.NewVariantRepository(harness.fileStore),
+		ProfileService:         harness.profileService,
+		CoreAdapter:            harness.coreAdapter,
+		EventSink:              harness.eventSink,
+		SpecLintService:        harness.lintService,
+		LintRules:              harness.lintRules,
+		SpecReviewService:      harness.reviewService,
+		CostService:            harness.costService,
+		DesignScoringService:   harness.scoringService,
+		WorkingDirectory:       designTestWorkingDirectory,
+		Logger:                 logger,
+		Clock:                  harness.clock,
+		RandomSource:           harness.randomSource,
+		FrameworkChangeService: harness.frameworkChangeService,
 	})
 }
 

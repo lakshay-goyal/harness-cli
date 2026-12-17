@@ -301,6 +301,17 @@ func TestUpdateWorkspaceRepositoryCopyLiveCopiesListedFilesAndSkipsMissing(t *te
 		}
 	})
 
+	t.Run("config.json is copied, so the candidate knows the fixed framework", func(t *testing.T) {
+		forgeStore, projectStore := updateWorkspaceTestSeedLive(t)
+		updateWorkspaceTestWrite(t, forgeStore, "config.json", `{"framework":"n8n"}`)
+
+		_, err := monitorrepositories.NewUpdateWorkspaceRepository(forgeStore, projectStore).CopyLive(updateWorkspaceTestCandidate(), []string{"draft"})
+
+		if got := updateWorkspaceTestRead(t, forgeStore, updateWorkspaceTestCandidateForge+"/config.json"); err != nil || got != `{"framework":"n8n"}` {
+			t.Errorf("candidate config.json = %q, err = %v; want the live one", got, err)
+		}
+	})
+
 	t.Run("E08 research and other optional files missing", func(t *testing.T) {
 		forgeStore := storage.NewMemoryFileStore()
 		for _, path := range []string{"state.json", "intent.yaml", "spec.yaml"} {

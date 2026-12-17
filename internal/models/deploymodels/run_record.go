@@ -51,6 +51,13 @@ type RuntimeRunRecord struct {
 	FinishedAt    string `json:"finished_at,omitempty"`
 }
 
+// ModelCall is what one node used of one model. The runtime adds up every call of the node to that model.
+type ModelCall struct {
+	Model        string `json:"model"` // the id the product asked OpenRouter for
+	InputTokens  int    `json:"input_tokens"`
+	OutputTokens int    `json:"output_tokens"`
+}
+
 // TraceSpan mirrors one S27 trace.jsonl line (read only).
 type TraceSpan struct {
 	SchemaVersion int             `json:"schema_version"`
@@ -60,6 +67,9 @@ type TraceSpan struct {
 	LatencyMS     int64           `json:"latency_ms"`
 	Output        json.RawMessage `json:"output"`
 	CostUSD       float64         `json:"cost_usd"`
+	CostSource    string          `json:"cost_source,omitempty"` // blank when the node called no model, and in old spans
+	Tokens        int             `json:"tokens,omitempty"`      // what the node's model calls used
+	ModelCalls    []ModelCall     `json:"model_calls,omitempty"` // the same tokens per model; absent in old spans
 	Version       string          `json:"version"`
 	Status        string          `json:"status"`
 	ErrorCode     string          `json:"error_code,omitempty"`

@@ -71,6 +71,10 @@ type ABScorecardHeadlineDTO struct {
 	FalsePassRate           ABScorecardRateDTO `json:"false_pass_rate"`
 	TotalCostUSD            float64            `json:"total_cost_usd"`
 	MeanCostUSD             float64            `json:"mean_cost_usd"`
+	UnknownCostTokens       int                `json:"unknown_cost_tokens,omitempty"`
+	HasUnknownCost          bool               `json:"has_unknown_cost,omitempty"`
+	CostIsEstimate          bool               `json:"cost_is_estimate,omitempty"`
+	LegacyCostUSD           float64            `json:"legacy_cost_usd,omitempty"`
 	MeanWallMinutes         float64            `json:"mean_wall_minutes"`
 	MaxWallMinutes          float64            `json:"max_wall_minutes"`
 	LatencyTargetMetRate    ABScorecardRateDTO `json:"latency_target_met_rate"`

@@ -16,6 +16,7 @@ import (
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
@@ -23,6 +24,7 @@ import (
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/deploy"
 	"harness_cli/internal/services/design"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/simulate"
 	"harness_cli/internal/types"
@@ -132,6 +134,7 @@ func firstMissingUpdateDependency(dependencies types.UpdateDependencies) string 
 		{shared.DependencyNameSpecService, dependencies.SpecService == nil},
 		{"DeploymentRepository", dependencies.DeploymentRepository == nil},
 		{"DeployService", dependencies.DeployService == nil},
+		{"FrameworkChangeService", dependencies.FrameworkChangeService == nil},
 		{"VersionService", dependencies.VersionService == nil},
 		{"VersionRepository", dependencies.VersionRepository == nil},
 		{"SpecDiffService", dependencies.SpecDiffService == nil},
@@ -202,9 +205,14 @@ func (service *UpdateServiceImpl) UpdateWithRequest(ctx context.Context, request
 		return monitormodels.UpdateResult{}, err
 	}
 
-	// 2. Check that an update may start: none running, a live deployment, one live spec everywhere (R04–R06).
+	// 2. Check that an update may start: none running, a live deployment, one live spec everywhere (R04–R06), and
+	//    config.json names the signed framework.
 	live, err := service.loadLiveForUpdate()
 	if err != nil {
+		return monitormodels.UpdateResult{}, err
+	}
+
+	if err := service.guardFrameworkIsSigned(ctx); err != nil {
 		return monitormodels.UpdateResult{}, err
 	}
 
@@ -344,6 +352,11 @@ func (service *UpdateServiceImpl) ReinstallLiveVersion(ctx context.Context) (mon
 	version := live.meta.Version
 	if live.meta.SpecHash == live.deployment.SpecHash {
 		return monitormodels.UpdateResult{Status: monitormodels.UpdateStatusUpToDate, LiveVersion: version, CandidateVersion: version}, nil
+	}
+
+	// The framework in config.json must be the signed one before anything starts.
+	if err := service.guardFrameworkIsSigned(ctx); err != nil {
+		return monitormodels.UpdateResult{}, err
 	}
 
 	// 3. Save the record, then run the stages before install, in this order (reinstallStages): prepare (copy live
@@ -532,6 +545,7 @@ func (service *UpdateServiceImpl) startUpdateRun(draft monitormodels.UpdateRecor
 	record.Status = monitormodels.UpdateStatusPreparing
 	record.LiveSpecHash = live.deployment.SpecHash
 	record.DeployTarget = live.deployment.Target
+	record.LiveFramework = liveFrameworkOf(live.deployment)
 	record.Baseline = newUpdateWorkspace(baselineWorkspaceName, baselineWorkspaceRoot)
 	record.Candidate = newUpdateWorkspace(candidateWorkspaceName, candidateWorkspaceRoot)
 	record.StartedAt = now
@@ -539,6 +553,14 @@ func (service *UpdateServiceImpl) startUpdateRun(draft monitormodels.UpdateRecor
 		return nil, err
 	}
 	return &updateRun{record: &record, prompter: prompter, liveSpec: live.liveSpec}, nil
+}
+
+// liveFrameworkOf is the framework the live version runs on; deployment.json saves typescript as a blank name.
+func liveFrameworkOf(deployment *deploymodels.Deployment) string {
+	if deployment.Framework == "" {
+		return intakemodels.FrameworkTypeScript
+	}
+	return deployment.Framework
 }
 
 // newUpdateID makes "upd-<UTC yyyymmddThhmmss>-<6 hex>" from the time and three random bytes (R07).
@@ -742,6 +764,8 @@ func takeProposal(run *updateRun, result types.AgentRunResult) ([]string, error)
 	if len(problems) > 0 {
 		return problems, nil
 	}
+	// The framework stays the live one: the architect never sets the target.
+	candidateSpec.Target = run.liveSpec.Target
 	if err := run.candidate.SpecRepository.SaveSpec(designmodels.DefaultSpecPath, candidateSpec); err != nil {
 		return nil, err
 	}
@@ -770,7 +794,10 @@ func (service *UpdateServiceImpl) loadUpdateArchitect() (updateArchitect, error)
 // buildUpdateArchitectPrompt writes the §4.5 prompt. The change and the live spec go inside data blocks whose
 // closing tags cannot be forged from inside (D05).
 func buildUpdateArchitectPrompt(triggerKind string, change string, liveSpec *designmodels.WorkflowSpec) (string, error) {
-	liveSpecJSON, err := json.MarshalIndent(liveSpec, "", "  ")
+	// The architect may not write the target, so it does not see one it could copy into its answer.
+	specForArchitect := *liveSpec
+	specForArchitect.Target = nil
+	liveSpecJSON, err := json.MarshalIndent(specForArchitect, "", "  ")
 	if err != nil {
 		return "", err
 	}
@@ -800,6 +827,8 @@ func (service *UpdateServiceImpl) runArchitect(ctx context.Context, run *updateR
 		return types.AgentRunResult{}, err
 	}
 	run.record.ArchitectCostUSD += result.Usage.CostUSD
+	run.record.ArchitectUnknownCostTokens += shared.UnknownCostTokensOf(result.Usage)
+	run.record.CostQuality = shared.MergeCostQuality(run.record.CostQuality, shared.CostQualityOf(result.Usage))
 	return result, nil
 }
 
@@ -1238,6 +1267,11 @@ func (service *UpdateServiceImpl) installCandidate(ctx context.Context, run *upd
 	if ctx.Err() != nil {
 		return nil, service.failUpdate(run.record, monitorerrors.NewErrUpdateCancelled(ctx.Err()))
 	}
+	// config.json may have been edited while the stages ran. This is the last moment to refuse: after the undeploy
+	// the new version, or the one that ran before, must always be deployed.
+	if err := service.guardFrameworkIsSigned(ctx); err != nil {
+		return nil, service.failUpdate(run.record, err)
+	}
 	installContext := context.WithoutCancel(ctx)
 	run.record.Status = monitormodels.UpdateStatusInstalling
 	if err := service.saveRecord(run.record); err != nil {
@@ -1261,6 +1295,12 @@ func (service *UpdateServiceImpl) installCandidate(ctx context.Context, run *upd
 		return nil, service.recoverLive(installContext, run, updateStepDeploy, err)
 	}
 	return deployment, nil
+}
+
+// guardFrameworkIsSigned refuses an update when config.json names another framework than the signed contract. Nobody
+// is asked: signing again makes the design stale, so an update of the old product could not go on anyway.
+func (service *UpdateServiceImpl) guardFrameworkIsSigned(ctx context.Context) error {
+	return intake.CheckFramework(ctx, service.Dependencies.FrameworkChangeService, nil)
 }
 
 // recordCandidateVersion stores the installed candidate as a new S56 version with the plan's bump and the trigger.
@@ -1288,12 +1328,12 @@ func (service *UpdateServiceImpl) recoverLive(ctx context.Context, run *updateRu
 }
 
 // restoreBaseline mirrors the baseline into the live folders (deleting the candidate's extra node folders) and
-// deploys it again. Any failure leaves the update recovery_failed (R29).
+// deploys it again with the framework it ran on. Any failure leaves the update recovery_failed (R29).
 func (service *UpdateServiceImpl) restoreBaseline(ctx context.Context, record *monitormodels.UpdateRecord, baselineNodeIDs []string, candidateNodeIDs []string) error {
 	if err := service.Dependencies.WorkspaceRepository.InstallIntoLive(record.Baseline, baselineNodeIDs, candidateNodeIDs, ""); err != nil {
 		return service.markRecoveryFailed(record, updateStepRestore, err)
 	}
-	if _, err := service.Dependencies.DeployService.Deploy(ctx, record.DeployTarget); err != nil {
+	if _, err := service.Dependencies.DeployService.RestoreDeployment(ctx, record.DeployTarget, record.LiveFramework); err != nil {
 		return service.markRecoveryFailed(record, updateStepRedeploy, err)
 	}
 	return nil

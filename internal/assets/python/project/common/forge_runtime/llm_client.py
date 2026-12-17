@@ -210,3 +210,31 @@ class LazyLlmClient:
         if self.client is None:
             self.client = self.build_client()
         return self.client.complete(request)
+
+
+class CountingLlmClient:
+    """Passes every request on and counts the model calls and their tokens, so one node's span can report them."""
+
+    def __init__(self, client):
+        self.client = client
+        self.calls = 0
+        self.tokens = 0
+        self.model_calls = []  # the same tokens, one entry per model, so Forge can price them
+
+    def complete(self, request):
+        # The call is counted before it runs: a call that fails may still have cost money.
+        self.calls += 1
+        model_call = self._model_call_of(request.model or DEFAULT_LLM_MODEL)
+        response = self.client.complete(request)
+        self.tokens += response.input_tokens + response.output_tokens
+        model_call["input_tokens"] += response.input_tokens
+        model_call["output_tokens"] += response.output_tokens
+        return response
+
+    def _model_call_of(self, model):
+        for model_call in self.model_calls:
+            if model_call["model"] == model:
+                return model_call
+        new_call = {"model": model, "input_tokens": 0, "output_tokens": 0}
+        self.model_calls.append(new_call)
+        return new_call

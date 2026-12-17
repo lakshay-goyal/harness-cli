@@ -21,6 +21,7 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -67,10 +68,10 @@ type portRun struct {
 
 // ExportFramework is the export step of `forge build`.
 func (service *frameworkExportService) ExportFramework(ctx context.Context, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (buildmodels.FrameworkExport, error) {
-	// 1. Read the framework the user picked; an intent from before the question means typescript.
-	framework := intake.FrameworkOf(intent)
-	if err := guardFrameworkIsKnown(framework); err != nil {
-		service.logger.Error("the picked framework is unknown", "framework", framework, "error", err)
+	// 1. Read the framework the contract is for; an intent from before the question means typescript.
+	framework, err := intake.FrameworkOf(intent)
+	if err != nil {
+		service.logger.Error("the contract's framework is unknown", "error", err)
 		return buildmodels.FrameworkExport{Framework: framework}, err
 	}
 	export := buildmodels.FrameworkExport{Framework: framework}
@@ -106,9 +107,9 @@ func (service *frameworkExportService) ExportFramework(ctx context.Context, spec
 
 // CheckFrameworkCanExport is the early check `forge build` runs right after it loads the spec and the intent.
 func (service *frameworkExportService) CheckFrameworkCanExport(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) error {
-	framework := intake.FrameworkOf(intent)
-	if err := guardFrameworkIsKnown(framework); err != nil {
-		service.logger.Error("the picked framework is unknown", "framework", framework, "error", err)
+	framework, err := intake.FrameworkOf(intent)
+	if err != nil {
+		service.logger.Error("the contract's framework is unknown", "error", err)
 		return err
 	}
 	if !compiletarget.FrameworkNeedsExport(framework) {
@@ -232,6 +233,8 @@ func (service *frameworkExportService) runPortOnce(ctx context.Context, run *por
 	runResult, runError := service.coreAdapter.Run(ctx, service.portRequest(run, runID, prompt, node), service.eventSink)
 	export.BuilderRuns++
 	export.CostUSD += runResult.Usage.CostUSD
+	export.UnknownCostTokens += shared.UnknownCostTokensOf(runResult.Usage)
+	export.CostQuality = shared.MergeCostQuality(export.CostQuality, shared.CostQualityOf(runResult.Usage))
 	if err := guardBuilderRunFinished(ctx, node.ID, runResult, runError); err != nil {
 		service.logger.Error("the port run stopped", "node_id", node.ID, "run_id", runID, "stop_reason", runResult.StopReason, "error", err)
 		return buildmodels.PythonBodyOutput{}, "", err
