@@ -40,7 +40,7 @@ export interface AgentRunSummary {
 }
 
 // ForgeEvent is one line of agent_events.jsonl, in the shape of Forge's event log.
-export interface ForgeEvent { at: string; run_id: string; type: string; data: Record<string, unknown>; schema_version: 1 }
+export interface ForgeEvent { at: string; run_id: string; type: string; data: Record<string, unknown>; schema_version: 2 }
 
 // McpStdioServer says how to start one MCP server.
 export interface McpStdioServer { type: "stdio"; command: string; args: string[] }
