@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "id": "route-not-opened-by-a-budget-stop",
+  "about": "A step that stops the run with code budget_exceeded opens no route: the run ends failed and log_failure does not run.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "under_test",
+        "kind": "transform",
+        "on_fail": "route(log_failure)"
+      },
+      {
+        "id": "after",
+        "kind": "transform",
+        "inputs": {
+          "seen": {
+            "node": "under_test"
+          }
+        }
+      },
+      {
+        "id": "log_failure",
+        "kind": "transform",
+        "inputs": {
+          "code": {
+            "node": "under_test",
+            "field": "error_code"
+          },
+          "failed": {
+            "node": "under_test",
+            "field": "failed_node"
+          },
+          "message": {
+            "node": "under_test",
+            "field": "message"
+          }
+        }
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "under_test"
+      ],
+      [
+        "under_test",
+        "after"
+      ],
+      [
+        "under_test",
+        "log_failure"
+      ]
+    ]
+  },
+  "answers": {
+    "steps": {
+      "under_test": [
+        {
+          "fails": {
+            "code": "budget_exceeded",
+            "message": "stopped"
+          }
+        }
+      ],
+      "log_failure": [
+        {
+          "returns": {
+            "logged": true
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "budget-stop",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "under_test",
+        "error_code": "budget_exceeded",
+        "ran": [
+          "trigger",
+          "under_test"
+        ],
+        "skipped": [],
+        "calls": [
+          {
+            "target": "step:under_test"
+          }
+        ]
+      }
+    }
+  ]
+}

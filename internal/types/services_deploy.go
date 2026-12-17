@@ -153,9 +153,29 @@ type DeployService interface {
 // RestoringDeployService can also put back the version that ran before an update.
 type RestoringDeployService interface {
 	DeployService
-	// RestoreDeployment deploys like Deploy, but always starts the given framework: the one saved in the deployment
-	// record of the version that ran before. A blank framework means the record is not known; then the spec decides.
-	RestoreDeployment(ctx context.Context, target string, framework string) (*deploymodels.Deployment, error)
+	// RestoreDeployment deploys like Deploy, but with the framework and the Python of the version that ran before. It
+	// looks for no other Python, installs nothing and asks nobody: a Python that cannot run the version is a warning,
+	// never a reason to leave the workflow undeployed (D76).
+	RestoreDeployment(ctx context.Context, request RestoreDeploymentRequest) (RestoredDeployment, error)
+	// KeepDeployedPython returns the Python the deployed product uses now. A deployment from before the path was saved
+	// gets it saved, when it can run the product; "" means that no Python can.
+	KeepDeployedPython(ctx context.Context) (string, error)
+	// DeployedProductWarning says why the next run of the deployed product would fail and the command that repairs it;
+	// "" when it can run.
+	DeployedProductWarning(ctx context.Context) string
+}
+
+// RestoreDeploymentRequest names the version that ran before, as its deployment record did.
+type RestoreDeploymentRequest struct {
+	Target     string
+	Framework  string // "" means the record is not known; then the spec decides
+	PythonPath string // the python it ran with; "" in a record from before it was saved
+}
+
+// RestoredDeployment is the version that is deployed again.
+type RestoredDeployment struct {
+	Deployment *deploymodels.Deployment
+	Warning    string // why its next run would fail, and the command that repairs it; "" when it can run
 }
 
 // DeployDependencies are the services, repositories and adapters the deploy service uses.
@@ -180,9 +200,11 @@ type DeployDependencies struct {
 	// FrameworkChangeService refuses a deploy or a run when config.json names another framework than the signed
 	// contract; required: nil makes every use an error.
 	FrameworkChangeService FrameworkChangeService
-	Logger                 *slog.Logger
-	CurrentTime            func() time.Time
-	RandomSource           io.Reader // crypto/rand.Reader in production; run ids use NewLiveRunID
+	// ProductEnvironmentChecker says whether a Python product can run, and with which Python; nil refuses every one.
+	ProductEnvironmentChecker ProductEnvironmentChecker
+	Logger                    *slog.Logger
+	CurrentTime               func() time.Time
+	RandomSource              io.Reader // crypto/rand.Reader in production; run ids use NewLiveRunID
 }
 
 // DeploySettings are the absolute folders and programs deploy writes into the scheduler entry.
@@ -190,7 +212,7 @@ type DeploySettings struct {
 	ForgeDirectory, ProjectDirectory string // absolute
 	ForgeExecutable                  string // absolute
 	NodeCommand                      string // S34 NodeConfig value, resolved with LookPath at deploy
-	PythonCommand                    string // FORGE_PYTHON_COMMAND, resolved with LookPath at deploy of a python-family export
+	PythonCommand                    string // FORGE_PYTHON_COMMAND; only for a deployment saved without a python path
 	RunTimeout                       time.Duration
 	MachineZone                      *time.Location // time.Local in production
 	BaseEnvironment                  []string       // os.Environ() from config

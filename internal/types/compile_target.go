@@ -21,6 +21,30 @@ type PythonCheckSettings struct {
 	ProcessRunner ProcessRunner
 	Command       string   // FORGE_PYTHON_COMMAND, "python3" by default
 	Environment   []string // the check's whole environment: never Forge's own, which may hold API keys
+	// EnvironmentChecker says whether the product can run, and with which Python. nil means that nobody knows, so every
+	// Python product counts as built, not run.
+	EnvironmentChecker ProductEnvironmentChecker
+}
+
+// FrameworkVersions is internal/assets/frameworks/versions.json: one entry per framework, plus the mcp package.
+type FrameworkVersions struct {
+	SchemaVersion int                         `json:"schema_version"`
+	Frameworks    map[string]FrameworkVersion `json:"frameworks"`
+}
+
+// FrameworkVersion is the one version Forge builds for and the Python or Node range it needs.
+type FrameworkVersion struct {
+	Package string `json:"package"` // "" for plain python, which needs no framework package
+	// Module is what a short start imports to see that a Python package works, for example "langgraph.graph".
+	Module string `json:"module,omitempty"`
+	// LatePackages are what the AI step of the product imports only when it runs, so importing Module does not find that
+	// one is missing. CrewAI loads the OpenAI client that way; LangGraph and the MCP client load nothing late.
+	LatePackages     []string `json:"late_packages,omitempty"`
+	InstallMegabytes int      `json:"install_megabytes,omitempty"` // about how big a new environment with it is
+	Version          string   `json:"version"`
+	PythonMin        string   `json:"python_min,omitempty"`   // the oldest Python that works, for example "3.11"
+	PythonBelow      string   `json:"python_below,omitempty"` // the first Python that does not work; "" = no upper limit
+	NodeMin          string   `json:"node_min,omitempty"`     // for packages that run on Node
 }
 
 // CompileTarget turns a workflow spec into a runnable project inside one file store.
@@ -140,6 +164,7 @@ type ProjectTemplateData struct {
 	SchemasJSON           string
 	ConnectorsExampleJSON string // connectors.example.json: one empty entry per connector used
 	NotifyTargetJSON      string // where a failed run is reported, e.g. "slack:#ops", as a JSON string ("" for none)
+	SecretsJSON           string // the spec's secret variable names, as a JSON string array
 }
 
 // TypeScriptJSONSchema is one schema written as JSON Schema; every object is closed with additionalProperties false.

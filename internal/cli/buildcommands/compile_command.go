@@ -7,6 +7,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/types"
@@ -58,6 +59,11 @@ func requireNoCompileArguments(command *cobra.Command, arguments []string) error
 func printCompileSummary(output io.Writer, result buildmodels.CompileResult) {
 	fmt.Fprintf(output, "Compiled spec %s to %s in %s\n", result.SpecID, result.Target, result.OutDirectory)
 	fmt.Fprintf(output, "  files:  %d (templated %d, LLM-owned %d, kept %d)\n", len(result.Files), result.TemplatedFiles, result.LLMFiles, len(result.KeptFiles))
+	if result.BuiltNotRun {
+		fmt.Fprintf(output, "  check:  built, not run: python loaded %s (%d nodes), but it cannot run yet: %s\n",
+			compilePythonCheckedMainFile, result.NodeCount, sharedcommands.StatusPrintableText(result.NotRunReason))
+		return
+	}
 	if result.Checked && intake.IsPythonFamilyFramework(result.Target) {
 		fmt.Fprintf(output, "  check:  python loaded %s (%d nodes)\n", compilePythonCheckedMainFile, result.NodeCount)
 		return

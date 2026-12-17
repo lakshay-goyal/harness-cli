@@ -36,14 +36,18 @@ type PipelineDependencies struct {
 	GapService             GapService
 	DesignService          DesignService
 	BuildService           BuildService
-	FixLoopService         FixLoopService
-	SimulationService      SimulationService
-	AcceptanceService      AcceptanceService
-	SecretEnvFileService   SecretEnvFileService // feature 006; verify and simulate wait for a filled .env; nil skips
-	EventLog               EventSink            // S07 EventLogService; nil skips the log
-	Logger                 *slog.Logger
-	Clock                  func() time.Time
-	RandomSource           io.Reader
+	// ProductPythonGuard checks the picked framework's Python before research forgets anything; nil skips the check.
+	ProductPythonGuard ProductPythonGuard
+	// ProductEnvironmentService asks before the build whether the product's Python packages may be installed; nil skips.
+	ProductEnvironmentService ProductEnvironmentService
+	FixLoopService            FixLoopService
+	SimulationService         SimulationService
+	AcceptanceService         AcceptanceService
+	SecretEnvFileService      SecretEnvFileService // feature 006; verify and simulate wait for a filled .env; nil skips
+	EventLog                  EventSink            // S07 EventLogService; nil skips the log
+	Logger                    *slog.Logger
+	Clock                     func() time.Time
+	RandomSource              io.Reader
 }
 
 // PipelineSettings are fixed for the process.

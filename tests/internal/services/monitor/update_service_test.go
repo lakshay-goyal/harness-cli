@@ -500,7 +500,7 @@ func TestUpdateRecordLoadFailureReturnsLoadingError(t *testing.T) {
 			return err
 		}},
 		{name: "reinstall", run: func(kit *updateTestKit, UpdateService types.UpdateService) error {
-			_, err := UpdateService.ReinstallLiveVersion(kit.ctx)
+			_, err := UpdateService.ReinstallLiveVersion(kit.ctx, kit.prompter)
 			return err
 		}},
 	}
@@ -2444,7 +2444,7 @@ func TestReinstallLiveVersionRefusesOrDoesNothing(t *testing.T) {
 			kit.forgeStore.resetTracking()
 			kit.projectStore.resetTracking()
 
-			result, err := kit.service(t).ReinstallLiveVersion(kit.ctx)
+			result, err := kit.service(t).ReinstallLiveVersion(kit.ctx, kit.prompter)
 
 			if testCase.wantStatus != "" {
 				if err != nil || result.Status != testCase.wantStatus {
@@ -2469,7 +2469,7 @@ func TestReinstallLiveVersionRestoresStoredFilesAndRebuilds(t *testing.T) {
 	storedSpecText := kit.seedRolledBackVersion(t, "")
 	storedHash := updateTestSpecHashOfText(t, storedSpecText)
 
-	result, err := kit.service(t).ReinstallLiveVersion(kit.ctx)
+	result, err := kit.service(t).ReinstallLiveVersion(kit.ctx, kit.prompter)
 
 	if err != nil || result.Status != monitormodels.UpdateStatusReinstalled || result.CandidateVersion != updateTestRolledBackVersion {
 		t.Fatalf("expected v1.1.0 reinstalled, got %+v and %v", result, err)
@@ -2503,7 +2503,7 @@ func TestReinstallLiveVersionRestoresStoredFilesAndRebuilds(t *testing.T) {
 		t.Errorf("expected audit update_reinstalled, got %v", kit.livePhase.auditKinds())
 	}
 
-	secondResult, secondErr := kit.service(t).ReinstallLiveVersion(kit.ctx)
+	secondResult, secondErr := kit.service(t).ReinstallLiveVersion(kit.ctx, kit.prompter)
 
 	if secondErr != nil || secondResult.Status != monitormodels.UpdateStatusUpToDate {
 		t.Errorf("expected the second reinstall to be up_to_date, got %+v and %v", secondResult, secondErr)
@@ -2590,7 +2590,7 @@ func TestReinstallLiveVersionFailuresLeaveLiveUntouched(t *testing.T) {
 			}
 			before := kit.liveSnapshot(t)
 
-			_, err := kit.service(t).ReinstallLiveVersion(kit.ctx)
+			_, err := kit.service(t).ReinstallLiveVersion(kit.ctx, kit.prompter)
 
 			testCase.check(t, err)
 			kit.assertFailedHistory(t, "")
@@ -2608,7 +2608,7 @@ func TestReinstallLiveVersionFailuresLeaveLiveUntouched(t *testing.T) {
 		deployError := errors.New("crontab locked")
 		kit.deployService.deployErrors = []error{deployError}
 
-		_, err := kit.service(t).ReinstallLiveVersion(kit.ctx)
+		_, err := kit.service(t).ReinstallLiveVersion(kit.ctx, kit.prompter)
 
 		var installFailed *monitorerrors.ErrUpdateInstallFailed
 		if !errors.As(err, &installFailed) || !errors.Is(err, deployError) {

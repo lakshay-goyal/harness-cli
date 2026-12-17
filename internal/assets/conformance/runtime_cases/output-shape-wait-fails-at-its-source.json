@@ -1,0 +1,130 @@
+{
+  "schema_version": 1,
+  "id": "output-shape-wait-fails-at-its-source",
+  "about": "A wait step whose output has no text title fails at that step and the message names the field title.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "schemas": {
+      "Title": {
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "notify_target": "chat:#ops",
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "seed",
+        "kind": "transform",
+        "inputs": {}
+      },
+      {
+        "id": "under_test",
+        "kind": "wait",
+        "output_schema": "Title",
+        "inputs": {
+          "word": {
+            "node": "seed",
+            "field": "word"
+          }
+        }
+      },
+      {
+        "id": "after",
+        "kind": "transform"
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "seed"
+      ],
+      [
+        "seed",
+        "under_test"
+      ],
+      [
+        "under_test",
+        "after"
+      ]
+    ]
+  },
+  "answers": {
+    "steps": {
+      "seed": [
+        {
+          "returns": {
+            "items": [
+              1,
+              2
+            ],
+            "word": "w"
+          }
+        }
+      ],
+      "after": [
+        {
+          "returns": {
+            "ok": true
+          }
+        }
+      ]
+    },
+    "connectors": {
+      "chat.notify": [
+        {
+          "returns": {
+            "ok": true
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "wrong shape",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "under_test",
+        "error_code": "bad_output_shape",
+        "ran": [
+          "trigger",
+          "seed",
+          "under_test"
+        ],
+        "skipped": [],
+        "calls": [
+          {
+            "target": "step:seed"
+          },
+          {
+            "target": "chat.notify",
+            "input_contains": [
+              "title",
+              "under_test"
+            ]
+          }
+        ],
+        "missing_outputs": [
+          "under_test"
+        ]
+      }
+    }
+  ]
+}

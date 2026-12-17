@@ -163,8 +163,7 @@ func (model *SessionModel) submitPrompt() tea.Cmd {
 // startTurn runs one agent turn on its own goroutine (a Bubble Tea command) and starts the spinner.
 func (model *SessionModel) startTurn(prompt string) tea.Cmd {
 	turnContext, cancel := model.Dependencies.NewTurnContext()
-	model.Busy = true
-	model.turnStartedAt = time.Now()
+	model.beginWork()
 	model.CancelTurn = cancel
 	agentService := model.Dependencies.AgentService
 	session := model.Session
@@ -251,8 +250,7 @@ func (model *SessionModel) OpenLogin() { model.openLoginInput() }
 // BeginCompaction starts the compaction the /compact command validated.
 func (model *SessionModel) BeginCompaction(request requests.CompactConversationRequest) tea.Cmd {
 	compactionContext, cancel := model.Dependencies.NewTurnContext()
-	model.Busy = true
-	model.turnStartedAt = time.Now()
+	model.beginWork()
 	model.CancelTurn = cancel
 	model.Print(renderNotice(model.styles, "Compacting the conversation… (esc to stop)"))
 	agentService := model.Dependencies.AgentService
@@ -268,6 +266,7 @@ func (model *SessionModel) BeginCompaction(request requests.CompactConversationR
 func (model *SessionModel) clearConversation() {
 	model.Session = model.Dependencies.AgentService.NewSession(model.Session.Model)
 	model.Usage = types.SessionUsage{}
+	model.usageKnown = false
 	model.codexCalls, model.codexTokens = 0, 0
 	model.Print(renderNotice(model.styles, "Started a new conversation. The project's files are unchanged."))
 }

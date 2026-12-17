@@ -81,8 +81,10 @@ func newRunsStartCommand(deployService types.DeployService) *cobra.Command {
 				return err
 			}
 
-			// 2. Map to a DTO and print one line.
-			fmt.Fprintln(command.OutOrStdout(), runsOutcomeText(deploymappers.ToRunOutcomeDTO(outcome)))
+			// 2. Map to a DTO and print one line, and one more when something did not work.
+			outcomeDTO := deploymappers.ToRunOutcomeDTO(outcome)
+			fmt.Fprintln(command.OutOrStdout(), runsOutcomeText(outcomeDTO))
+			sharedcommands.PrintWarning(command.OutOrStdout(), outcomeDTO.Warning)
 			return nil
 		},
 	}

@@ -187,6 +187,8 @@ type VerifyDependencies struct {
 	TrajectoryEvalService TrajectoryEvalService // S41
 	EvalRepository        EvalRepository        // S40; agent eval cases (R26)
 	EventRepository       EventRepository       // S07; which agent-eval runs exist (R26)
+	EventSink             EventSink             // S07 EventLogService; progress events (feature 012)
+	EventRunID            func() string         // run id of progress events; nil skips them
 	AgentEvalRunner       AgentEvalRunner       // S58, wired by S61; nil = score recorded runs only (R28)
 	EdgeTestService       EdgeTestService       // S43
 	SimulationService     SimulationService     // S44

@@ -1,6 +1,6 @@
 // probe.ts is the live read probe (spec S77 §4.2, REQ-C18). It makes the real read calls of a compiled workflow with
 // the user's credentials, to confirm auth and scopes before deploy, and never writes:
-//   - only action nodes with effects "read" run; a trigger only seeds {fired_at};
+//   - only action nodes with effects "read" run; a trigger only seeds its five time fields;
 //   - every other connector call goes to a probe-mode EffectGate, which refuses it;
 //   - outputs stay in memory, so the one JSON report holds names and outcomes only, never values;
 //   - the probe writes no file at all.
@@ -9,6 +9,8 @@
 import { EffectGate, EffectGateError } from "./effect_gate.ts";
 import type { ConnectorCallOptions, ConnectorClient } from "./connector_client.ts";
 import { isBlankText, nodeIdPattern, runIdPattern } from "./ledger.ts";
+import { buildTriggerOutput } from "./trigger_window.ts";
+import type { TriggerSchedule } from "./trigger_window.ts";
 
 // probeReportSchemaVersion is the format of the one report line runProbeMain prints.
 export const probeReportSchemaVersion = 1;
@@ -39,6 +41,7 @@ export interface ProbeNodeDefinition {
 export interface ProbeWorkflow {
   specHash: string;
   version: string;
+  trigger?: TriggerSchedule;
   order: string[];
   nodes: Record<string, { definition: ProbeNodeDefinition }>;
 }
@@ -389,7 +392,7 @@ export async function runReadProbe(workflow: ProbeWorkflow, options: ReadProbeOp
   // 1. Outputs live in memory only, so a later read can use an earlier read's output as input.
   const outputs = new Map<string, unknown>();
   // 2. Every trigger "fires" now; no other node kind runs.
-  seedTriggerOutputs(workflow, outputs, options.now);
+  seedTriggerOutputs(workflow, outputs, options);
   // 3. Each read target is called exactly once, with no retry.
   const nodes: ProbeNodeResult[] = [];
   for (const target of options.targets) {
@@ -406,11 +409,13 @@ export async function runReadProbe(workflow: ProbeWorkflow, options: ReadProbeOp
   };
 }
 
-// seedTriggerOutputs sets the output of every trigger node to {fired_at: now}.
-function seedTriggerOutputs(workflow: ProbeWorkflow, outputs: Map<string, unknown>, now: () => Date): void {
+// seedTriggerOutputs gives every trigger node the output it would have if it fired now. The probe reads no saved
+// runs, so the window is the one of a first run.
+function seedTriggerOutputs(workflow: ProbeWorkflow, outputs: Map<string, unknown>, options: ReadProbeOptions): void {
+  const triggerOutput = buildTriggerOutput({ trigger: workflow.trigger ?? {}, firedAt: options.now(), runId: options.runId });
   for (const nodeId of workflow.order) {
     if (workflow.nodes[nodeId].definition.kind === "trigger") {
-      outputs.set(nodeId, { fired_at: now().toISOString() });
+      outputs.set(nodeId, triggerOutput);
     }
   }
 }

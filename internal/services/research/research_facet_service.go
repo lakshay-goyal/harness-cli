@@ -79,6 +79,7 @@ type researchFacetService struct {
 	eventSink               types.EventSink
 	researchRepository      types.ResearchRepository
 	facetProgressRepository types.FacetProgressRepository
+	productPythonGuard      types.ProductPythonGuard
 	settings                types.ResearchFacetSettings
 	logger                  *slog.Logger
 	currentTime             func() time.Time
@@ -113,6 +114,7 @@ type facetRunResult struct {
 type facetEventSink struct {
 	eventSink types.EventSink
 	result    *facetRunResult
+	finished  *finishedFacetCounter
 }
 
 // finishedFacetCounter counts the facets that are done and reports each one. Workers finish at the same time, so a
@@ -123,6 +125,7 @@ type finishedFacetCounter struct {
 	total         int
 	eventSink     types.EventSink
 	progressError error // the first progress event that could not be saved
+	reported      map[string]bool
 }
 
 // researchIntentData is the part of the intent a researcher sees, inside the <intent_data> block.
@@ -149,6 +152,7 @@ func NewResearchFacetService(dependencies types.ResearchFacetDependencies, setti
 		eventSink:               dependencies.EventSink,
 		researchRepository:      dependencies.ResearchRepository,
 		facetProgressRepository: dependencies.FacetProgressRepository,
+		productPythonGuard:      dependencies.ProductPythonGuard,
 		settings:                settings,
 		logger:                  logger,
 		currentTime:             currentTime,
@@ -162,41 +166,46 @@ func (service *researchFacetService) RunFacets(ctx context.Context, intent *inta
 	if err := service.guardResearchIntentSigned(intent); err != nil {
 		return nil, service.logResearchFailure(err)
 	}
-	// 2. Load the researcher profile and make sure it can only search, fetch and write inside research/.
+	// 2. Make sure the picked framework has a Python to run on, so no money is spent on a product that cannot run. The
+	//    caller asked the person already when Forge may download one, so nobody is asked here.
+	if err := GuardFrameworkPythonExists(ctx, service.productPythonGuard, intent, nil); err != nil {
+		return nil, service.logResearchFailure(err)
+	}
+	// 3. Load the researcher profile and make sure it can only search, fetch and write inside research/.
 	researcher, err := service.loadSafeResearcherProfile()
 	if err != nil {
 		return nil, service.logResearchFailure(err)
 	}
-	// 3. Load research/facets.json, or start a new one for this intent.
-	// 4. Finish an append of claims that a crash interrupted.
+	// 4. Load research/facets.json, or start a new one for this intent.
+	// 5. Finish an append of claims that a crash interrupted.
 	now := service.currentTime().UTC()
 	progress, err := service.loadProgressAndFinishAppend(intent, now)
 	if err != nil {
 		return nil, service.logResearchFailure(err)
 	}
-	// 5. Every facet is done already: return this research run's claims without calling the agent.
+	// 6. Every facet is done already: return this research run's claims without calling the agent.
 	if allFacetsAppended(progress) {
 		return service.findClaimsOfThisRun(progress)
 	}
-	// 6. Reuse the staged outputs that a crash left behind.
-	// 7. Plan one run per unfinished facet and save them as running before anything starts.
+	// 7. Reuse the staged outputs that a crash left behind.
+	// 8. Plan one run per unfinished facet and save them as running before anything starts.
 	runs, err := service.planUnfinishedFacetRuns(progress, researcher, intent, now)
 	if err != nil {
 		return nil, service.logResearchFailure(err)
 	}
-	// 8. Run the facets in parallel; their events reach the event log at once, each worker keeps its result to itself.
+	// 9. Run the facets in parallel; their events reach the event log at once, each worker keeps its result to itself.
 	service.runFacetWorkers(ctx, runs)
-	// 9. Save what every facet did.
-	// 10. Stop when an event of a facet could not be saved.
+	// 10. Save what every facet did.
+	// 11. Stop when an event of a facet could not be saved.
 	if err := service.recordFacetResultsAndCheckEvents(progress, runs); err != nil {
 		return nil, service.logResearchFailure(err)
 	}
-	// 11. Stop when research was cancelled, a staged output could not be saved, or a facet failed.
-	// 12. Once all six facets are staged, give the staged claims their ids and append them to claims.jsonl.
+	// 12. Stop when research was cancelled, a staged output could not be saved, or a facet failed.
+	// 13. Once all six facets are staged, give the staged claims their ids and append them to claims.jsonl.
 	if err := service.guardAndAppendStagedClaims(ctx, progress, runs); err != nil {
 		return nil, service.logResearchFailure(err)
 	}
-	// 13. Log one line per facet and return this research run's claims.
+	// 14. Log one line per facet and return this research run's claims.
 	service.logFacetResults(progress)
 	return service.findClaimsOfThisRun(progress)
 }
@@ -608,7 +617,7 @@ func (run *FacetRun) run(workerContext context.Context) error {
 	defer cancelFacet()
 
 	agentResult, runError := run.service.coreAdapter.Run(facetContext, run.request,
-		facetEventSink{eventSink: run.service.eventSink, result: &run.Result})
+		facetEventSink{eventSink: run.service.eventSink, result: &run.Result, finished: run.finished})
 	run.Result.agentResult = agentResult
 	output, failureCode, failureReason := checkFacetAnswer(run.Facet, agentResult, runError)
 	if failureCode != "" {
@@ -625,6 +634,9 @@ func (run *FacetRun) run(workerContext context.Context) error {
 // Emit sends the event to the event log and keeps the first error for RunFacets. The agent does not hear about it: its
 // claims cost money, so it finishes and they are staged before RunFacets stops with the error.
 func (sink facetEventSink) Emit(event types.Event) error {
+	if event.Type == eventadapters.EventTypeRunFinished && sink.finished != nil {
+		sink.finished.reportOneMore(event.RunID)
+	}
 	err := sink.eventSink.Emit(event)
 	if err != nil && sink.result.eventError == nil {
 		sink.result.eventError = err
@@ -637,6 +649,13 @@ func (sink facetEventSink) Emit(event types.Event) error {
 func (counter *finishedFacetCounter) reportOneMore(runID string) {
 	counter.mutex.Lock()
 	defer counter.mutex.Unlock()
+	if counter.reported == nil {
+		counter.reported = map[string]bool{}
+	}
+	if counter.reported[runID] {
+		return
+	}
+	counter.reported[runID] = true
 	counter.done++
 	err := eventadapters.EmitPayload(counter.eventSink, runID, eventadapters.EventTypeProgress,
 		types.ProgressData{Label: researchProgressLabel, Done: counter.done, Total: counter.total})

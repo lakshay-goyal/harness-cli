@@ -279,7 +279,11 @@ export function readVersionedJsonLines(path: string): object[] {
 // writeJsonFileAtomically writes value to <path>.<pid>.<random hex>.tmp, fsyncs it and renames it over path (R03),
 // so a reader sees the old file or the new one, never a mix. On failure the temp file is removed.
 export function writeJsonFileAtomically(path: string, value: object): void {
-  const content = JSON.stringify(value);
+  writeTextFileAtomically(path, JSON.stringify(value));
+}
+
+// writeTextFileAtomically writes content the same way; a step output uses it, because it may be any JSON value.
+export function writeTextFileAtomically(path: string, content: string): void {
   const temporaryPath = `${path}.${process.pid}.${randomBytes(temporaryNameRandomByteCount).toString("hex")}.tmp`;
   try {
     fs.mkdirSync(dirname(path), { recursive: true });

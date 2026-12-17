@@ -57,6 +57,15 @@ func guardPreviousPhasePassed(state *sharedmodels.ProjectState, phase sharedmode
 	return nil
 }
 
+// GuardPhaseCanStart checks that a phase may start without starting it: the phase name is known and the phase before it
+// passed (D08). A caller that asks a person something before StartingPhase checks this first (D115 F11).
+func GuardPhaseCanStart(state *sharedmodels.ProjectState, phase sharedmodels.ProjectPhase) error {
+	if err := guardKnownPhase(phase); err != nil {
+		return err
+	}
+	return guardPreviousPhasePassed(state, phase)
+}
+
 // guardPhaseRunning makes sure the phase is running right now.
 func guardPhaseRunning(state *sharedmodels.ProjectState, phase sharedmodels.ProjectPhase) error {
 	record := PhaseRecordOf(state, phase)

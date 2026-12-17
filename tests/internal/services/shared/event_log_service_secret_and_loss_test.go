@@ -23,7 +23,7 @@ func TestARepairCauseLosesItsSecretBeforeItIsCut(t *testing.T) {
 	const secret = "sk-or-v1-leak"
 	fileStore := storage.NewMemoryFileStore()
 	eventLog := shared.NewEventLogService(sharedrepositories.NewEventRepository(fileStore), sharedrepositories.NewSessionRepository(fileStore),
-		&testutil.RecordingBuildCostRecorder{}, keyRedactor{}, testutil.DiscardLogger(), testutil.FixedClock())
+		&testutil.RecordingBuildCostRecorder{}, keyRedactor{}, sharedrepositories.NewEventTextRepository(fileStore), testutil.DiscardLogger(), testutil.FixedClock())
 	observed := shared.NewObservedEventLogService(eventLog, keyRedactor{})
 	var heard types.Event
 	observed.SetListener(func(event types.Event) { heard = event })
@@ -112,7 +112,7 @@ func TestFindOpenPhasesSaysHowManyLinesItSkipped(t *testing.T) {
 	}
 	var logText bytes.Buffer
 	laterProcess := shared.NewEventLogService(sharedrepositories.NewEventRepository(fileStore), sharedrepositories.NewSessionRepository(fileStore),
-		&testutil.RecordingBuildCostRecorder{}, shared.NewPassThroughEventRedactor(), slog.New(slog.NewTextHandler(&logText, nil)), testutil.FixedClock())
+		&testutil.RecordingBuildCostRecorder{}, shared.NewPassThroughEventRedactor(), sharedrepositories.NewEventTextRepository(fileStore), slog.New(slog.NewTextHandler(&logText, nil)), testutil.FixedClock())
 
 	openPhases := laterProcess.FindOpenPhases()
 

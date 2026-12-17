@@ -658,6 +658,8 @@ func TestUpdateWorkspaceRepositoryDeleteWorkspaceSweepsGeneratedFiles(t *testing
 		forgePrefix + "audit.jsonl",
 		forgePrefix + "sessions/ses-1.json",
 		forgePrefix + "judge/holistic/run-1.json",
+		projectPrefix + "exports/crewai/main.py",
+		projectPrefix + "exports/crewai/.venv/lib/python3.12/site-packages/crewai/agents/agent.py", // V11: no list names it
 	}
 	for _, generatedPath := range generatedPaths {
 		updateWorkspaceTestWrite(t, forgeStore, generatedPath, "generated")

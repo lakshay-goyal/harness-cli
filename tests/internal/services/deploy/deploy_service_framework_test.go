@@ -12,6 +12,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
 )
 
@@ -35,7 +36,7 @@ func deployPickFramework(t *testing.T, fixture *deployServiceFixture, framework 
 func TestDeployOfAPythonExportSavesTheFrameworkAndHandsPythonToTheScheduler(t *testing.T) {
 	fixture := newDeployServiceFixture(t)
 	deployPickFramework(t, fixture, "langgraph", "main.py")
-	fixture.processRunner.paths["python3"] = deployTestPythonPath
+	fixture.environmentChecker = &testutil.FakeProductEnvironmentService{Checked: types.ProductEnvironment{Status: types.ProductEnvironmentReady, PythonPath: deployTestPythonPath}}
 	deployService := fixture.build()
 
 	deployment, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
@@ -85,7 +86,7 @@ func TestDeployRefusesAMissingExportOrPython(t *testing.T) {
 	}{
 		{name: "python export missing", framework: "python", entryFile: "", pythonPath: deployTestPythonPath, wantExitCode: sharederrors.ExitCodeNotFound},
 		{name: "agent sdk export missing", framework: "agent-sdk", entryFile: "", wantExitCode: sharederrors.ExitCodeNotFound},
-		{name: "python not on PATH", framework: "crewai", entryFile: "main.py", pythonPath: "", wantExitCode: sharederrors.ExitCodeDependencyUnavailable},
+		{name: "no Python that fits", framework: "crewai", entryFile: "main.py", pythonPath: "", wantExitCode: sharederrors.ExitCodeDependencyUnavailable},
 		{name: "agent sdk packages not installed", framework: "agent-sdk", entryFile: "src/main.ts", wantExitCode: sharederrors.ExitCodeDependencyUnavailable},
 		{name: "framework hand-edited to one Forge cannot run", framework: "cobol", entryFile: "", wantExitCode: sharederrors.ExitCodeInvalidInput},
 	}
@@ -93,9 +94,11 @@ func TestDeployRefusesAMissingExportOrPython(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newDeployServiceFixture(t)
 			deployPickFramework(t, fixture, testCase.framework, testCase.entryFile)
-			if testCase.pythonPath != "" {
-				fixture.processRunner.paths["python3"] = testCase.pythonPath
+			checker := &testutil.FakeProductEnvironmentService{Checked: types.ProductEnvironment{Status: types.ProductEnvironmentReady, PythonPath: testCase.pythonPath}}
+			if testCase.pythonPath == "" {
+				checker.CheckError = sharederrors.NewErrFrameworkRuntimeMissing(testCase.framework, "no Python was found", "install Python 3.12")
 			}
+			fixture.environmentChecker = checker
 			deployService := fixture.build()
 
 			_, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)

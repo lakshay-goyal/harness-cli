@@ -32,6 +32,14 @@ type FileStore interface {
 	RootDirectory() string
 }
 
+// FolderDeletingStore is a FileStore that can also remove a whole folder. Only a Python environment needs it: an
+// install fills a folder with thousands of files that no list names.
+type FolderDeletingStore interface {
+	// DeleteFolder removes a folder with everything in it. A missing folder is not an error. A link is removed, never
+	// followed. The root folder and a path outside it are refused with ErrNotInsideStore.
+	DeleteFolder(relativeDirectory string) error
+}
+
 // SecretFileStore is a FileStore that can also write a file only its owner may read (mode 0600).
 // Only the credentials repository needs it, so the plain FileStore stays small.
 type SecretFileStore interface {

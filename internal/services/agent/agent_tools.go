@@ -11,15 +11,19 @@ import (
 	"strings"
 
 	"harness_cli/internal/apperrors/agenterrors"
+	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/research"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/simulate"
 	"harness_cli/internal/types"
@@ -70,7 +74,7 @@ const (
 	showSpecDescription          = "Show a summary of the picked workflow spec (.forge/spec.yaml): nodes, connections, trigger and hash."
 	lintSpecDescription          = "Run the L0 lint rules on the spec: secrets, autonomy gate, idempotency, data egress, rate limits, cost budget, DAG shape and traceability. Returns every finding."
 	showDiagramDescription       = "Draw the spec as a Mermaid flowchart and return the Mermaid text."
-	runBuildDescription          = "Run the build phase: write every node and prompt in the framework picked in intake, generate L1 tests and run them. Also writes .env and .env.example with the secrets the workflow needs."
+	runBuildDescription          = "Run the build phase: write every node and prompt in the framework picked in intake, generate L1 tests and run them. Also writes .env and .env.example with the secrets the workflow needs. For python, crewai and langgraph it first asks the user once whether the packages may be installed in the project folder. When export.built_not_run is true, the product was built but never run and the build phase stays open: say \"built, not run\", never \"done\", tell the user what not_finished says, and do not go on to verify."
 	checkSecretsDescription      = "List the secrets (API keys, tokens) the workflow needs, which are still empty, and the .env file to fill. Call before run_verify and run_simulation. If anything is missing, stop and ask the user to fill the file."
 	runVerifyDescription         = "Run the verification ladder L0–L4 on the build and repair failures within the fix-loop budget. Returns the verdict of every layer."
 	runSimulationDescription     = "Simulate the workflow on a virtual clock with fault injection. Every outside send is stubbed, so nothing real is sent. Returns every assertion and the timeline."
@@ -289,7 +293,7 @@ func (toolbox *Toolbox) RunResearch(ctx context.Context, arguments json.RawMessa
 
 	// 3. Mark research as running; wipe the facets only after a "yes". These errors come before any research step,
 	//    so they are returned as they are (spec D10).
-	intent, err := toolbox.startResearch(input.FromScratch)
+	intent, err := toolbox.startResearch(ctx, input.FromScratch, prompter)
 	if err != nil {
 		return nil, err
 	}
@@ -338,9 +342,12 @@ func (toolbox *Toolbox) confirmResearchFromScratch(prompter types.Prompter) (boo
 	return len(answer.Values) > 0 && answer.Values[0] == sharedmodels.ConfirmAnswerYes, nil
 }
 
-// startResearch marks research as running, wipes the facets when the person confirmed starting over, and loads the
-// signed intent the facets research.
-func (toolbox *Toolbox) startResearch(fromScratch bool) (*intakemodels.IntentContract, error) {
+// startResearch makes sure the picked framework has a Python to run on, marks research as running, wipes the facets
+// when the person confirmed starting over, and loads the signed intent the facets research.
+func (toolbox *Toolbox) startResearch(ctx context.Context, fromScratch bool, prompter types.Prompter) (*intakemodels.IntentContract, error) {
+	if err := research.GuardResearchCanStart(ctx, toolbox.dependencies.ProductPythonGuard, toolbox.dependencies.IntentService, prompter); err != nil {
+		return nil, err
+	}
 	if err := toolbox.dependencies.PhaseService.StartPhase(sharedmodels.PhaseResearch); err != nil {
 		return nil, err
 	}
@@ -453,9 +460,34 @@ func (toolbox *Toolbox) showDiagram(_ context.Context, _ json.RawMessage, _ type
 	return diagram.Source, nil
 }
 
-// runBuild builds the workflow from the picked spec.
-func (toolbox *Toolbox) runBuild(ctx context.Context, _ json.RawMessage, _ types.Prompter) (any, error) {
-	return toolbox.dependencies.BuildService.Build(ctx)
+// runBuild builds the workflow from the picked spec. It first asks, once per project, whether the packages of a Python
+// product may be installed; after a no the product is built but not run.
+func (toolbox *Toolbox) runBuild(ctx context.Context, _ json.RawMessage, prompter types.Prompter) (any, error) {
+	// The build can refuse before it starts when the design has not passed. Check that first, so nobody is asked to
+	// install packages for a build that cannot start.
+	state, err := toolbox.dependencies.PhaseService.CurrentState()
+	if err != nil {
+		return nil, err
+	}
+	if err := shared.GuardPhaseCanStart(state, sharedmodels.PhaseBuild); err != nil {
+		return nil, err
+	}
+	if err := build.AskBeforeBuild(ctx, toolbox.dependencies.ProductEnvironmentService, toolbox.dependencies.IntentService, prompter); err != nil {
+		return nil, err
+	}
+	result, err := toolbox.dependencies.BuildService.Build(ctx)
+	var notRunError *builderrors.ErrBuiltNotRun
+	if errors.As(err, &notRunError) {
+		return runBuildOutput{BuildResult: result, NotFinished: notRunError.Error()}, nil
+	}
+	return runBuildOutput{BuildResult: result}, err
+}
+
+// runBuildOutput is what run_build returns: the build, and for a product that never ran what is missing and how the
+// person allows the install.
+type runBuildOutput struct {
+	buildmodels.BuildResult
+	NotFinished string `json:"not_finished,omitempty"`
 }
 
 // checkSecrets writes .env and .env.example when they are missing and lists the empty secrets.

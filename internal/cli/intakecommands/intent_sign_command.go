@@ -26,7 +26,7 @@ func NewIntentSignCommand(intakeService types.IntakeService) *cobra.Command {
 				return err
 			}
 			// Only when the contract and config.json name different frameworks does signing ask the person.
-			request.Prompter = sharedcommands.NewTerminalPrompter(command.InOrStdin(), command.OutOrStdout())
+			request.Prompter = sharedcommands.NewTerminalPrompter(command.Context(), command.InOrStdin(), command.OutOrStdout())
 
 			// 2. Call the service.
 			intent, err := intakeService.SignIntent(command.Context(), request)

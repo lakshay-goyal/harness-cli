@@ -9,6 +9,7 @@ import (
 	"time"
 
 	compiletarget "harness_cli/compile-target"
+	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
@@ -26,6 +27,9 @@ const (
 	autonomyFinancialReasonFormat = "%q is an irreversible financial action"
 	autonomyUnansweredReason      = "the irreversible actions were assumed, not answered by the user"
 )
+
+// pythonPackagesInstallStep is what the user does when the Python packages of a product are not ready.
+const pythonPackagesInstallStep = "the build again and say yes to installing its packages"
 
 // guardDeployTarget allows only the local-cron target (exact spelling).
 func guardDeployTarget(target string) error {
@@ -164,7 +168,7 @@ func (service *deployService) guardAgentSDKPackagesInstalled(framework string, e
 	}
 	if !installed {
 		service.logger.Error("the agent-sdk export is not installed", "path", packagePath)
-		return deployerrors.NewErrFrameworkExportNotInstalled(framework, packagePath, "npm install in "+exportDirectory)
+		return deployerrors.NewErrFrameworkExportNotInstalled(framework, packagePath+" not found", "npm install in "+exportDirectory)
 	}
 	return nil
 }
@@ -237,7 +241,7 @@ func mayAutoApproveAfterCanary(deployment *deploymodels.Deployment) bool {
 // guardLoggedInWhenSpecCallsAModel refuses to deploy a workflow with llm or agent nodes while no OpenRouter key is
 // saved: its scheduled runs would all fail (ADR 0008). A workflow without model calls needs no key.
 func (service *deployService) guardLoggedInWhenSpecCallsAModel(spec *designmodels.WorkflowSpec) error {
-	if !specCallsAModel(spec) {
+	if !definitions.CallsAModel(spec) {
 		return nil
 	}
 	if _, err := service.loginService.SavedOpenRouterAPIKey(); err != nil {
@@ -245,14 +249,4 @@ func (service *deployService) guardLoggedInWhenSpecCallsAModel(spec *designmodel
 		return err
 	}
 	return nil
-}
-
-// specCallsAModel reports whether any node of the spec is an llm or agent node.
-func specCallsAModel(spec *designmodels.WorkflowSpec) bool {
-	for _, node := range spec.Nodes {
-		if node.Kind == designmodels.NodeKindLLM || node.Kind == designmodels.NodeKindAgent {
-			return true
-		}
-	}
-	return false
 }

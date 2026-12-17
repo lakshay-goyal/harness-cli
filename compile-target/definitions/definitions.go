@@ -93,8 +93,8 @@ var defaultRetryOn = []string{retryOnTooManyRequests, retryOnAnyServerError, ret
 // Patterns of the spec text the target parses.
 var (
 	typeScriptUsesPattern = regexp.MustCompile(`^mcp:([a-z0-9][a-z0-9._-]*)/([A-Za-z0-9_.-]+)$`)
-	// BindingPattern matches an input binding such as <node>.out or <node>.out.<field>.
-	BindingPattern = regexp.MustCompile(`^([a-z][a-z0-9_]*)\.out(?:\.([A-Za-z_][A-Za-z0-9_]*))?$`)
+	// BindingPattern matches an input binding such as <node>.out, <node>.out.<field> or an optional <node>.out.<field>?.
+	BindingPattern = regexp.MustCompile(`^([a-z][a-z0-9_]*)\.out(?:\.([A-Za-z_][A-Za-z0-9_]*)(\?)?)?$`)
 	// NodeIDPattern matches a node id: lower-case letters, digits and underscores, starting with a letter.
 	NodeIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 )
@@ -124,15 +124,17 @@ type typeScriptNodeDefinition struct {
 
 // typeScriptInputBinding names an earlier node's output, or one field of it.
 type typeScriptInputBinding struct {
-	Node  string `json:"node"`
-	Field string `json:"field,omitempty"`
+	Node     string `json:"node"`
+	Field    string `json:"field,omitempty"`
+	Optional bool   `json:"optional,omitempty"`
 }
 
 // typeScriptKeyPart is one idempotency key part: {"run_id":true} or a binding.
 type typeScriptKeyPart struct {
-	RunID bool   `json:"run_id,omitempty"`
-	Node  string `json:"node,omitempty"`
-	Field string `json:"field,omitempty"`
+	RunID    bool   `json:"run_id,omitempty"`
+	Node     string `json:"node,omitempty"`
+	Field    string `json:"field,omitempty"`
+	Optional bool   `json:"optional,omitempty"`
 }
 
 // typeScriptRetryPolicy is S26's RetryPolicy, in its key order.
@@ -303,7 +305,7 @@ func parseInputBinding(node designmodels.SpecNode, bindingText string, runPositi
 	if !runsBefore(match[1], node.ID, runPositions) {
 		return typeScriptInputBinding{}, builderrors.NewErrCompileSpecUnsupported(node.ID, "in", fmt.Sprintf(unsupportedBindingOrderReason, match[1]))
 	}
-	return typeScriptInputBinding{Node: match[1], Field: match[2]}, nil
+	return typeScriptInputBinding{Node: match[1], Field: match[2], Optional: match[3] == "?"}, nil
 }
 
 // runsBefore reports whether the earlier node exists and comes before the later node in the run order.
@@ -351,7 +353,7 @@ func parseKeyPart(partText string, nodeID string, runPositions map[string]int) (
 	if len(match) == 0 || !runsBefore(match[1], nodeID, runPositions) {
 		return typeScriptKeyPart{}, false
 	}
-	return typeScriptKeyPart{Node: match[1], Field: match[2]}, true
+	return typeScriptKeyPart{Node: match[1], Field: match[2], Optional: match[3] == "?"}, true
 }
 
 // mapRetryPolicy maps a node's retry block to S26's RetryPolicy (S34 R19).

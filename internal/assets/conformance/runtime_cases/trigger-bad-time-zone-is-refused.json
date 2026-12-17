@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "id": "trigger-bad-time-zone-is-refused",
+  "about": "A trigger names an unknown time zone: both runtimes refuse it with invalid_time_zone.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "Mars/Base"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      }
+    ],
+    "edges": []
+  },
+  "runs": [
+    {
+      "name": "bad zone",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "trigger",
+        "error_code": "invalid_time_zone"
+      }
+    }
+  ]
+}

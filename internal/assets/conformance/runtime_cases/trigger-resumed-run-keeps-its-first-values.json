@@ -1,0 +1,75 @@
+{
+  "schema_version": 1,
+  "id": "trigger-resumed-run-keeps-its-first-values",
+  "about": "A run killed after its first step and resumed later keeps fired_at, run_date and the window of its first start.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "pull",
+        "kind": "transform"
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "pull"
+      ]
+    ]
+  },
+  "answers": {
+    "steps": {
+      "pull": [
+        {
+          "kill": true
+        },
+        {
+          "returns": {
+            "rows": 1
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "killed before pull",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "killed",
+        "ran": [
+          "trigger"
+        ]
+      }
+    },
+    {
+      "name": "resumed 40 minutes later",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:40:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "ran": [
+          "pull"
+        ],
+        "outputs": {
+          "trigger": {
+            "fired_at": "2026-11-28T09:00:00.000Z",
+            "run_id": "run-20261128T090000-3fa9c1",
+            "run_date": "2026-11-28",
+            "window_start": "2026-11-28T08:00:00.000Z",
+            "window_end": "2026-11-28T09:00:00.000Z"
+          }
+        }
+      }
+    }
+  ]
+}

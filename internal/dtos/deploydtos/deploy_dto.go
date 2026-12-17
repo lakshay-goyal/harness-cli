@@ -32,6 +32,7 @@ type RunOutcomeDTO struct {
 	AutoApproved       int    `json:"auto_approved"`
 	GoodCanaryRuns     int    `json:"good_canary_runs"`
 	CanaryRunsRequired int    `json:"canary_runs_required"`
+	Warning            string `json:"warning,omitempty"` // what did not work although the run could start
 }
 
 // RunListDTO is what `forge runs` shows: the latest state of each run, newest first.
