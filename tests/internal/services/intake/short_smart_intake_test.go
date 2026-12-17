@@ -1146,3 +1146,53 @@ func TestScheduleAnswerIsNormalizedAndStored(t *testing.T) {
 		})
 	}
 }
+
+// Final validation: generic filler-word answers are not specific sources and still block signing.
+func TestSpecificitySourceRejectsGenericFillerAnswers(t *testing.T) {
+	for _, testCase := range []struct {
+		value string
+		want  bool
+	}{
+		{"news feed please", false},
+		{"search the internet please", false},
+		{"feed please", false},
+		{"rss feed please", false},
+		{"news feed thanks", false},
+		{"search online please", false},
+		{"please", false},
+		{"my Gmail inbox", true},
+		{"https://example.com/feed.xml", true},
+		{`Google News search for "AI news"`, true},
+		{"Google News search for AI news", true},
+		{"my Gmail under the label job-alerts", true},
+		{"RSS feed from my blog", true},
+		{"search the internet for AI agents", true},
+	} {
+		if got := intake.IsSpecificValue("source", testCase.value); got != testCase.want {
+			t.Errorf("source %q = %v, want %v", testCase.value, got, testCase.want)
+		}
+	}
+	for _, probe := range []string{"news feed please", "search the internet please"} {
+		t.Run(probe, func(t *testing.T) {
+			harness := newFixedFrameworkHarness(t, "typescript")
+			harness.prompter.answers["autonomy"] = []string{"L1"}
+			harness.prompter.answers["accounts"] = []string{"Gmail"}
+			harness.prompter.answers["schedule"] = []string{"daily 09:00"}
+			harness.prompter.answers["outputs"] = []string{"me"}
+			harness.prompter.answers["inputs"] = []string{probe, probe}
+			_, err := harness.runIntake(requests.IntakeRequest{Goal: "Every day at 9am, email me the news."})
+			incomplete := intakeRequireDraftIncomplete(t, err)
+			if intakeProblemWithPrefix(incomplete.Problems, "slot inputs: unresolved source") == "" {
+				t.Errorf("expected unresolved source problem, got %v", incomplete.Problems)
+			}
+			inputs := intakeFindAssumption(t, harness.savedIntent(t), "inputs")
+			if !inputs.Unresolved {
+				t.Errorf("inputs = %+v, want unresolved", inputs)
+			}
+			_, signErr := harness.signIntent()
+			if !errors.As(signErr, new(*intakeerrors.ErrIntentNotSignable)) {
+				t.Errorf("expected signing refused, got %v", signErr)
+			}
+		})
+	}
+}
