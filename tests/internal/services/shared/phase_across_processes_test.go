@@ -1,6 +1,7 @@
 package shared_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -161,7 +162,7 @@ func TestContinuePhaseNeedsARunningPhaseAndKeepsTheState(t *testing.T) {
 	requireAllWorked(t, err, process.phases.ContinuePhase(sharedmodels.PhaseIntake))
 	stateAfter, err := fileStore.ReadFile(testStateFileName)
 
-	if err != nil || string(stateBefore) != string(stateAfter) {
+	if err != nil || !bytes.Equal(stateBefore, stateAfter) {
 		t.Errorf("expected the same state.json, got\n%s\nand then\n%s (%v)", stateBefore, stateAfter, err)
 	}
 	requirePhaseEvents(t, fileStore, "intake started")
@@ -224,7 +225,7 @@ func TestAKeptPhaseEndsOnceAfterTheLastTry(t *testing.T) {
 		expectedEnd  string
 		expectedStop sharedmodels.PhaseStatus
 	}{
-		{"the last try passes", func(phases types.PhaseService) error { return passIntake(phases) },
+		{"the last try passes", passIntake,
 			context.Background(), nil, "intake passed 3000ms", sharedmodels.PhaseStatusPassed},
 		{"the last try fails too", func(phases types.PhaseService) error { return phases.BlockPhase(phase, "L1 failed again") },
 			context.Background(), errors.New("the fix budget is spent"), "intake failed 3000ms", sharedmodels.PhaseStatusBlocked},
