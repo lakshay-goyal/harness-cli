@@ -32,11 +32,13 @@
     },
     "title": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "maxLength": 80
     },
     "summary": {
       "type": "string",
-      "minLength": 1
+      "minLength": 1,
+      "maxLength": 600
     },
     "tradeoffs": {
       "type": "array",
@@ -44,7 +46,8 @@
       "maxItems": 5,
       "items": {
         "type": "string",
-        "minLength": 1
+        "minLength": 1,
+        "maxLength": 200
       }
     },
     "spec": {
@@ -410,7 +413,7 @@
           },
           "additionalProperties": {
             "type": "string",
-            "pattern": "^[a-z][a-z0-9_]*\\.out(\\.[A-Za-z_][A-Za-z0-9_]*)?$"
+            "pattern": "^[a-z][a-z0-9_]*\\.out(?:\\.[A-Za-z_][A-Za-z0-9_]*)+(?:\\?)?$|^[a-z][a-z0-9_]*\\.out$"
           }
         },
         "out": {

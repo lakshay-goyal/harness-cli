@@ -1233,6 +1233,7 @@ func newDesignDependencies(application *App, builtRepositories RepositorySet,
 		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, SpecLintService: specLintService,
 		LintRules:         NewLintRules(application.CostService, application.SecretScanner, application.SpecBuildChecker), // same rules, same order
+		SpecBuildChecker:  application.SpecBuildChecker,
 		SpecReviewService: application.SpecReviewService, CostService: application.CostService,
 		DesignScoringService: application.DesignScoringService, WorkingDirectory: application.AbsoluteProjectDirectory,
 		Logger: application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,

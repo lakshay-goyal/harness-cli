@@ -34,6 +34,7 @@ type VariantProposal struct {
 	Summary       string        `json:"summary"`
 	Tradeoffs     []string      `json:"tradeoffs"`
 	Spec          *WorkflowSpec `json:"spec"`
+	SummaryFull   string        `json:"-"`
 }
 
 // VariantRecord is variants/<x>/variant.json: what Forge knows about one saved variant.
@@ -43,6 +44,7 @@ type VariantRecord struct {
 	Style                     string                       `json:"style"`
 	Title                     string                       `json:"title"`
 	Summary                   string                       `json:"summary"`
+	SummaryFull               string                       `json:"summary_full,omitempty"` // original text when Summary was cut at a sentence end
 	Tradeoffs                 []string                     `json:"tradeoffs"`
 	DesignRunID               string                       `json:"design_run_id"`
 	SessionID                 string                       `json:"session_id"`                             // the forked session (builder side only)

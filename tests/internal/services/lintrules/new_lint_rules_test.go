@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/testutil"
@@ -43,13 +44,27 @@ func TestConcreteSourceRuleRefusesAReadStepWithNoSource(t *testing.T) {
 			t.Errorf("expected settings %v to pass, got %+v", settings, got)
 		}
 	}
-	old := &designmodels.WorkflowSpec{
+	oldSpec := &designmodels.WorkflowSpec{
 		Version: 1, ID: "x", Intent: ".forge/intent.yaml", Trigger: designmodels.SpecTrigger{Type: "manual"},
 		Nodes: []designmodels.SpecNode{{ID: "read_news", Kind: designmodels.NodeKindAction, Effects: designmodels.NodeEffectRead}},
 	}
-	oldFindings := policyCheckWithoutPanic(t, rule, newRuleInput(old))
-	if len(oldFindings) != 1 || oldFindings[0].Severity != designmodels.LintSeverityWarning {
-		t.Errorf("old spec without target should get a warning, got %+v", oldFindings)
+	mustNot := newRuleInput(oldSpec)
+	if findings := policyCheckWithoutPanic(t, lintrules.NewConcreteSourceRule(), mustNot); len(findings) != 1 || findings[0].Severity != designmodels.LintSeverityWarning {
+		t.Errorf("old spec without target should get a warning, got %+v", findings)
+	}
+}
+
+// T2 (S05-106): L0-11 refuses trigger.webhook for CrewAI and accepts it for n8n.
+func TestTargetSupportedRuleCrewAINotYetRefusedAndN8nAccepted(t *testing.T) {
+	rule := lintrules.NewTargetSupportedRule()
+	crewAI := LintInputWithBlockFor(intakemodels.FrameworkCrewAI, "trigger.webhook")
+	crewAIFindings := policyCheckWithoutPanic(t, rule, crewAI)
+	if len(crewAIFindings) != 1 || crewAIFindings[0].Severity != designmodels.LintSeverityError || !strings.Contains(crewAIFindings[0].Message, "trigger.webhook") {
+		t.Errorf("expected one L0-11 error for trigger.webhook on crewai, got %+v", crewAIFindings)
+	}
+	n8nFindings := policyCheckWithoutPanic(t, rule, LintInputWithBlockFor(intakemodels.FrameworkN8n, "trigger.webhook"))
+	if len(n8nFindings) != 0 {
+		t.Errorf("expected trigger.webhook accepted on n8n, got %+v", n8nFindings)
 	}
 }
 

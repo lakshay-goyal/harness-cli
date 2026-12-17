@@ -16,6 +16,7 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
@@ -23,6 +24,22 @@ import (
 
 // errDesignTestCostFailure is a cost error that is neither "not projectable" nor "unknown model price".
 var errDesignTestCostFailure = errors.New("pricing table exploded")
+
+// permissiveSpecBuildChecker accepts every spec for tests that do not exercise L0-17.
+type permissiveSpecBuildChecker struct{}
+
+// CheckSpecForFramework returns no problems.
+func (permissiveSpecBuildChecker) CheckSpecForFramework(string, *designmodels.WorkflowSpec, *intakemodels.IntentContract) ([]designmodels.SpecValidationProblem, error) {
+	return nil, nil
+}
+
+// rejectingSpecBuildChecker refuses every spec with one L0-17 problem.
+type rejectingSpecBuildChecker struct{}
+
+// CheckSpecForFramework returns one problem.
+func (rejectingSpecBuildChecker) CheckSpecForFramework(string, *designmodels.WorkflowSpec, *intakemodels.IntentContract) ([]designmodels.SpecValidationProblem, error) {
+	return []designmodels.SpecValidationProblem{{Path: "nodes[0]", Message: "patch is not buildable"}}, nil
+}
 
 // designTestIndiaClock is testutil.FixedTime seen from a +05:30 zone (edge case E-13).
 func designTestIndiaClock() time.Time {
