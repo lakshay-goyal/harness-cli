@@ -113,12 +113,6 @@ func TestCheckProposalReportsEveryProblemInOrder(t *testing.T) {
 		{name: "blank title", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Title = "  "
 		})}, expectedProblems: []string{"title must be 1 to 80 characters"}},
-		{name: "title of 81 multi-byte runes", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
-			proposal.Title = strings.Repeat("界", 81)
-		})}, expectedProblems: []string{"title must be 1 to 80 characters"}},
-		{name: "trade-off of 201 runes", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
-			proposal.Tradeoffs = []string{strings.Repeat("x", 201)}
-		})}, expectedProblems: []string{"tradeoffs[0] must be 1 to 200 characters"}},
 		{name: "title with an escape sequence", reply: designCoreReply{structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterB, func(proposal *designmodels.VariantProposal) {
 			proposal.Title = "Red \x1b[31malert"
 		})}, expectedProblems: []string{"title contains a control character"}},
@@ -472,5 +466,53 @@ func TestProposeVariantsAcceptsTextAtTheRuneLimits(t *testing.T) {
 	requireNoError(t, err, "FindVariantRecord")
 	if record.Attempts != 1 || len(record.Tradeoffs) != 5 {
 		t.Errorf("expected one attempt and five trade-offs, got %d and %d", record.Attempts, len(record.Tradeoffs))
+	}
+}
+
+// S05-060: a title or trade-off over its limit is cut at a sentence end in Go, the full text stays in the variant
+// file and no second model call is made.
+func TestLongTitleAndTradeoffsAreShortenedWithoutASecondModelCall(t *testing.T) {
+	harness := newDesignTestHarness(t)
+	longTitle := strings.Repeat("A short title sentence here. ", 5)
+	longTradeoff := strings.Repeat("This trade-off is explained in a sentence. ", 8)
+	harness.coreAdapter.replies[designmodels.VariantLetterA] = []designCoreReply{{
+		structuredOutput: designMutatedProposalJSON(t, designmodels.VariantLetterA, func(proposal *designmodels.VariantProposal) {
+			proposal.Title = longTitle
+			proposal.Tradeoffs = []string{longTradeoff, "short trade-off"}
+		}),
+	}}
+
+	_, err := harness.newService().ProposeVariants(t.Context(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(harness.coreAdapter.requestsWithKey("a-repair")) != 0 {
+		t.Errorf("long title or trade-offs must not cause another model call, got %d", len(harness.coreAdapter.requestsWithKey("a-repair")))
+	}
+	record, err := harness.variantRepository().FindVariantRecord(designmodels.VariantLetterA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len([]rune(record.Title)) > 80 || !strings.HasSuffix(record.Title, ".") || record.Title == longTitle {
+		t.Errorf("expected title cut at a sentence end within 80 runes, got %q (%d runes)", record.Title, len([]rune(record.Title)))
+	}
+	if record.TitleFull != longTitle {
+		t.Errorf("expected the full title kept in the variant file, got %q", record.TitleFull)
+	}
+	if len(record.Tradeoffs) != 2 || len([]rune(record.Tradeoffs[0])) > 200 || !strings.HasSuffix(record.Tradeoffs[0], ".") || record.Tradeoffs[0] == longTradeoff {
+		t.Errorf("expected the first trade-off cut at a sentence end within 200 runes, got %q", record.Tradeoffs)
+	}
+	if record.Tradeoffs[1] != "short trade-off" {
+		t.Errorf("expected a short trade-off unchanged, got %q", record.Tradeoffs[1])
+	}
+	if len(record.TradeoffsFull) != 2 || record.TradeoffsFull[0] != longTradeoff {
+		t.Errorf("expected the full trade-offs kept in the variant file, got %q", record.TradeoffsFull)
+	}
+	rawFile, err := harness.memoryStore.ReadFile("variants/a/variant.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(rawFile), longTitle) || !strings.Contains(string(rawFile), longTradeoff) {
+		t.Errorf("expected the variant file to keep the full title and trade-off text")
 	}
 }
