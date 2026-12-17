@@ -41,13 +41,15 @@ func NewRunUsagePricer(runCostService types.RunCostService, sessionRepository ty
 	return &runUsagePricer{runCostService: runCostService, sessionRepository: sessionRepository, generationCosts: generationCosts, eventSink: eventSink, logger: logger, currentTime: currentTime}
 }
 
-// PriceReportedUsage prices one run. The ids of its helper calls are only needed for the price, so they are removed.
+// PriceReportedUsage prices one run. What the sidecar said about its helper calls is only needed for the price, so it is
+// removed.
 func (pricer *runUsagePricer) PriceReportedUsage(ctx context.Context, usage types.Usage, resumedSessionID string) types.Usage {
 	if len(usage.HelperCalls) > 0 {
 		usage.HelperCosts = pricer.readHelperCosts(ctx, usage.HelperCalls)
 	}
 	pricedUsage := pricer.priceInSession(usage, resumedSessionID)
 	pricedUsage.HelperCalls = nil
+	pricedUsage.HasUnreadableHelperCalls = false
 	return pricedUsage
 }
 
@@ -66,8 +68,12 @@ func (pricer *runUsagePricer) priceInSession(usage types.Usage, resumedSessionID
 	return pricer.runCostService.PriceRun(usage, savedRecord)
 }
 
-// readHelperCosts asks OpenRouter what the helper calls cost. A cost nobody could read stays an estimate.
+// readHelperCosts asks OpenRouter what the helper calls cost. A cost nobody could read stays an estimate. After an abort
+// there is no wait, so the user is not told about one.
 func (pricer *runUsagePricer) readHelperCosts(ctx context.Context, helperCalls []types.HelperCall) []types.ReportedCost {
+	if ctx.Err() != nil {
+		return nil
+	}
 	waitLimit, isFirstWait := pricer.startWait()
 	if isFirstWait {
 		pricer.tellUserAboutWait()

@@ -2,6 +2,7 @@ package coreadapters_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	coreadapters "harness_cli/internal/adapters/coreadapters"
@@ -17,6 +18,8 @@ type sidecarCoreFakePricer struct {
 	resumedSessionID  string
 	forkedSessionIDs  []string
 	sessionCostSource string // blank: the same as costSource
+	duringPricing     func() // what happens while the pricer waits for costs, or nil
+	contextError      error  // whether the context had ended when the price was ready
 }
 
 // RecordForkedSession keeps the id of the new session.
@@ -25,9 +28,13 @@ func (pricer *sidecarCoreFakePricer) RecordForkedSession(_ string, forkedSession
 }
 
 // PriceReportedUsage fills the fixed price into the usage.
-func (pricer *sidecarCoreFakePricer) PriceReportedUsage(_ context.Context, usage types.Usage, resumedSessionID string) types.Usage {
+func (pricer *sidecarCoreFakePricer) PriceReportedUsage(ctx context.Context, usage types.Usage, resumedSessionID string) types.Usage {
 	pricer.reportedUsage = usage
 	pricer.resumedSessionID = resumedSessionID
+	if pricer.duringPricing != nil {
+		pricer.duringPricing()
+	}
+	pricer.contextError = ctx.Err()
 	usage.CostUSD = pricer.costUSD
 	usage.SessionCostUSD = pricer.sessionCostUSD
 	usage.CostSource = pricer.costSource
@@ -151,5 +158,23 @@ func TestForkRecordsTheNewSessionWithThePricer(t *testing.T) {
 
 	if err != nil || len(pricer.forkedSessionIDs) != 1 || pricer.forkedSessionIDs[0] != "sess-fork" {
 		t.Errorf("expected the fork recorded once, got %v (error %v)", pricer.forkedSessionIDs, err)
+	}
+}
+
+// D103 (F01): Ctrl-C after the model has finished reaches the pricer, which can wait for the costs of helper calls.
+func TestRunPassesAnAbortToThePricer(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	pricer := &sidecarCoreFakePricer{costSource: types.CostSourceOpenRouterListPrice, duringPricing: cancel}
+	fixture := newSidecarCoreFixture()
+	fixture.client.defaultRunScript = sidecarCoreFakeRunScript{resultJSON: sidecarCoreSessionModelsResultJSON}
+	adapter := coreadapters.NewSidecarCoreAdapterWithPricer(fixture.starter, fixture.decider, pricer)
+
+	if _, err := adapter.Run(ctx, sidecarCoreBuilderRequest(), &sidecarCoreRecordingSink{}); err != nil {
+		t.Fatalf("expected the finished run, got %v", err)
+	}
+
+	if !errors.Is(pricer.contextError, context.Canceled) {
+		t.Errorf("expected the pricer to see the abort, got %v", pricer.contextError)
 	}
 }

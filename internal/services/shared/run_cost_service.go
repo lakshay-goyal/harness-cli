@@ -39,7 +39,7 @@ func (service *runCostService) PriceRun(usage types.Usage, savedRecord *types.Se
 
 	// 4. The sum is an estimate when a cost is missing in it: of a call that was still running when the run ended early
 	// (such a run reports no totals), or of a helper call that was seen (D98).
-	costIsMissing := len(usage.SessionModels) == 0 || len(helperCosts) < len(usage.HelperCalls)
+	costIsMissing := len(usage.SessionModels) == 0 || len(helperCosts) < len(usage.HelperCalls) || usage.HasUnreadableHelperCalls
 	if costIsMissing && costSource == types.CostSourceOpenRouterCost {
 		costSource = types.CostSourceOpenRouterListPrice
 	}
