@@ -138,16 +138,20 @@ func (e *ErrFrameworkCheckMissing) ErrorCode() string { return "framework_check_
 type ErrSigningFrameworkDiffers struct {
 	Contract string
 	Settings string
+	// Source says where the chosen framework comes from, for example "your settings say".
+	Source string
+	// Subject says who named the other framework, for example "the contract says".
+	Subject string
 }
 
 // NewErrSigningFrameworkDiffers creates an ErrSigningFrameworkDiffers.
-func NewErrSigningFrameworkDiffers(contract string, settings string) error {
-	return &ErrSigningFrameworkDiffers{Contract: contract, Settings: settings}
+func NewErrSigningFrameworkDiffers(contract string, settings string, source string, subject string) error {
+	return &ErrSigningFrameworkDiffers{Contract: contract, Settings: settings, Source: source, Subject: subject}
 }
 
 func (e *ErrSigningFrameworkDiffers) Error() string {
-	return fmt.Sprintf("the contract says %s, your settings say %s; nothing was signed. Run forge in a terminal or chat and say yes to sign for %s, "+
-		"or set \"framework\" in .forge/config.json to %s", e.Contract, e.Settings, e.Settings, e.Contract)
+	return fmt.Sprintf("%s %s, %s %s; nothing was signed. Run forge in a terminal or chat and say yes to sign for %s, "+
+		"or set \"framework\" in .forge/config.json to %s", e.Subject, e.Contract, e.Source, e.Settings, e.Settings, e.Contract)
 }
 
 func (e *ErrSigningFrameworkDiffers) ExitCode() int     { return ExitCodeCheckFailed }
