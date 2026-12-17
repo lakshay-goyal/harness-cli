@@ -124,8 +124,11 @@ func TestAgentSDKNpmCiRunsAfterYesAndNotWithout(t *testing.T) {
 	manifest := "exports/agent-sdk/node_modules/@anthropic-ai/claude-agent-sdk/package.json"
 	runner.Handler = func(request types.ProcessRequest) *testutil.FakeAnswer {
 		if strings.Join(request.Command, " ") == "npm ci" {
-			_ = projectStore.WriteFile(manifest, []byte(`{"version":"0.3.332"}`))
+			_ = projectStore.WriteFile(manifest, []byte(`{"name":"@anthropic-ai/claude-agent-sdk","version":"0.3.332"}`))
 			return &testutil.FakeAnswer{}
+		}
+		if len(request.Command) >= 2 && request.Command[0] == "node" && request.Command[1] == "-e" {
+			return &testutil.FakeAnswer{Result: types.ProcessResult{Stdout: []byte("ok\n")}}
 		}
 		return nil
 	}
@@ -152,8 +155,13 @@ func TestAgentSDKNpmCiRunsAfterYesAndNotWithout(t *testing.T) {
 	if ready.Status != types.ProductEnvironmentReady {
 		t.Fatalf("with yes expected ready, got %+v (%v)", ready, runner.CommandLines())
 	}
-	if len(runner.Requests) != 1 || strings.Join(runner.Requests[0].Command, " ") != "npm ci" ||
-		filepath.Base(runner.Requests[0].WorkingDirectory) != "agent-sdk" {
+	installRequests := []types.ProcessRequest{}
+	for _, request := range runner.Requests {
+		if strings.Join(request.Command, " ") == "npm ci" {
+			installRequests = append(installRequests, request)
+		}
+	}
+	if len(installRequests) != 1 || filepath.Base(installRequests[0].WorkingDirectory) != "agent-sdk" {
 		t.Errorf("expected one npm ci in exports/agent-sdk, got %+v", runner.Requests)
 	}
 }
@@ -331,5 +339,91 @@ func TestAgentSDKPreflightCaseCarriesAModelAnswerForAnAgentTaskBlock(t *testing.
 	}
 	if !foundAnswer || !sawNodesTotal {
 		t.Errorf("expected a preflight sample case with nodes_total %d and a model answer for agent.task; got answer=%v nodes=%v", len(spec.Nodes), foundAnswer, sawNodesTotal)
+	}
+}
+
+// Slice 22 F1: a failing simple product proof run never reports its guard as checked.
+func TestAgentSDKSimpleProofFailingProductReportsCheckedFalse(t *testing.T) {
+	nodeCommand := typeScriptNodeCommandOrSkip(t)
+	project := t.TempDir()
+	target := newAgentSDKRealTargetForTest(t)
+	spec := newAgentSDKMinimalSpec()
+	store := storage.NewLocalFileStore(project)
+	if _, err := target.Compile(spec, agentSDKJobSearchIntent(), store); err != nil {
+		t.Fatal(err)
+	}
+	pkgDir := filepath.Join(project, "node_modules", "@anthropic-ai", "claude-agent-sdk")
+	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkgDir, "package.json"), []byte(`{"name":"@anthropic-ai/claude-agent-sdk","version":"0.3.332","type":"module","main":"index.mjs"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	failingScript := `export async function* query() {
+  yield { type: "system", subtype: "init", session_id: "fail-session" };
+  yield { type: "result", subtype: "error_during_execution", is_error: true, errors: ["boom"], session_id: "fail-session" };
+}`
+	if err := os.WriteFile(filepath.Join(pkgDir, "index.mjs"), []byte(failingScript), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	casePath := filepath.Join(project, "case.json")
+	caseDoc := `{"schema_version":1,"id":"simple-fail","nodes_total":1,"run_id":"run-20270104T090000-000001","now":"2027-01-04T09:00:00Z","expect":{"status":"failed"},"answers":{"models":{"*":[{"returns":{"text":"unused"}}]}}}`
+	if err := os.WriteFile(casePath, []byte(caseDoc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output, stderr, exitCode := typeScriptNodeRun(t, nodeCommand, project, "src/main.ts", "--proof", casePath)
+	if exitCode != 0 {
+		t.Fatalf("failing proof exited %d:\nstdout:\n%s\nstderr:\n%s", exitCode, output, stderr)
+	}
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	var line map[string]any
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &line); err != nil {
+		t.Fatalf("proof output is not JSON: %v\n%s", err, output)
+	}
+	if line["status"] != "failed" || line["agent_proof_checked"] != false || line["agent_tool_calls"] != float64(0) {
+		t.Errorf("a failing simple product must report checked false and no tool calls, got %v", line)
+	}
+}
+
+// Slice 22 F1: a zero-tool run and a failed guard probe never report agent_proof_checked true.
+func TestAgentSDKSimpleProofFailedProbeReportsCheckedFalse(t *testing.T) {
+	nodeCommand := typeScriptNodeCommandOrSkip(t)
+	project := t.TempDir()
+	target := newAgentSDKRealTargetForTest(t)
+	spec := newAgentSDKMinimalSpec()
+	store := storage.NewLocalFileStore(project)
+	if _, err := target.Compile(spec, agentSDKJobSearchIntent(), store); err != nil {
+		t.Fatal(err)
+	}
+	pkgDir := filepath.Join(project, "node_modules", "@anthropic-ai", "claude-agent-sdk")
+	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkgDir, "package.json"), []byte(`{"name":"@anthropic-ai/claude-agent-sdk","version":"0.3.332","type":"module","main":"index.mjs"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	script := `export async function* query() {
+  yield { type: "system", subtype: "init", session_id: "probe-fail" };
+  yield { type: "result", subtype: "error_during_execution", is_error: true, errors: ["probe failed"], session_id: "probe-fail" };
+}`
+	if err := os.WriteFile(filepath.Join(pkgDir, "index.mjs"), []byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	casePath := filepath.Join(project, "case.json")
+	caseDoc := `{"schema_version":1,"id":"simple-zero","nodes_total":1,"run_id":"run-20270104T090000-000001","now":"2027-01-04T09:00:00Z","answers":{"models":{"*":[{"returns":{"text":"hello"}}]}}}`
+	if err := os.WriteFile(casePath, []byte(caseDoc), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	output, stderr, exitCode := typeScriptNodeRun(t, nodeCommand, project, "src/main.ts", "--proof", casePath)
+	if exitCode != 0 {
+		t.Fatalf("proof exited %d:\nstdout:\n%s\nstderr:\n%s", exitCode, output, stderr)
+	}
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	var line map[string]any
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &line); err != nil {
+		t.Fatalf("proof output is not JSON: %v\n%s", err, output)
+	}
+	if line["agent_proof_checked"] != false {
+		t.Errorf("a failed probe must leave agent_proof_checked false, got %v", line)
 	}
 }

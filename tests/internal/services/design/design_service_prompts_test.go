@@ -183,6 +183,20 @@ func TestRepairPromptQuotesProblemsAsJSONData(t *testing.T) {
 	}
 }
 
+// Slice 22 S02-053: the Agent SDK design prompt warns that a cheap model must support tools for agent.task.
+func TestAgentSDKDesignPromptWarnsAboutToolSupportForCheapModels(t *testing.T) {
+	harness := newDesignTestHarness(t)
+	saveIntentForFramework(t, harness, "agent-sdk")
+
+	prompt := designContextPrompt(t, harness)
+
+	for _, wanted := range []string{"A cheap model must support tools for `agent.task`", "bench"} {
+		if !strings.Contains(prompt, wanted) {
+			t.Errorf("agent-sdk design prompt misses %q", wanted)
+		}
+	}
+}
+
 // T7 (S05-019): the designer only sees the blocks ready for the chosen framework and that framework's page.
 func TestDesignerPromptShowsOnlyBlocksReadyForChosenFrameworkAndThePage(t *testing.T) {
 	cases := []struct {

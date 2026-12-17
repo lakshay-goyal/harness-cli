@@ -14,6 +14,7 @@ let toolCalls = 0;
 let deniedToolCalls = 0;
 let outsideAllowlistDenials = 0;
 let stoppedAtLimit = false;
+let failed = false;
 
 function answersFrom(models: unknown): AgentProofAnswer[] {
   const flattened: AgentProofAnswer[] = [];
@@ -42,6 +43,7 @@ export function configureAgentProof(answers: Record<string, unknown> | undefined
   deniedToolCalls = 0;
   outsideAllowlistDenials = 0;
   stoppedAtLimit = false;
+  failed = false;
 }
 
 export function isAgentProofActive(): boolean {
@@ -92,22 +94,33 @@ export interface AgentStepRecordOptions {
 }
 
 // recordAgentStep adds the facts of one SDK step. A failed step still counts as a step that ran, but it is never
-// counted as a passed guard check.
+// counted as a passed guard check. A successful step counts as checked only when it really evaluated a tool call:
+// tool_calls > 0, or a step-cap probe that stops the agent at its limit.
 export function recordAgentStep(result: { summary: AgentStepResultSummary }, _tools: string[], _stepCap?: number, options?: AgentStepRecordOptions): void {
   runSteps += 1;
   if (maxSteps < runSteps) {
     maxSteps = runSteps;
   }
   if (options?.succeeded === false) {
+    failed = true;
+    return;
+  }
+  const isStepCapProbe = result.summary.abort_reason === "step_cap";
+  if (result.summary.tool_calls <= 0 && !isStepCapProbe) {
     return;
   }
   checkedSteps += 1;
   toolCalls += result.summary.tool_calls;
   deniedToolCalls += result.summary.denied_tool_calls;
   outsideAllowlistDenials += options?.outsideAllowlistDenials ?? 0;
-  if (result.summary.abort_reason === "step_cap" || result.summary.stop_reason === "max_turns") {
+  if (isStepCapProbe || result.summary.stop_reason === "max_turns") {
     stoppedAtLimit = true;
   }
+}
+
+// markAgentProofFailed records that one proof run failed, so the guard probe is not claimed as a passed check.
+export function markAgentProofFailed(): void {
+  failed = true;
 }
 
 interface AgentStepResultSummary {
@@ -129,6 +142,7 @@ export interface AgentProofFacts {
   stoppedAtLimit: boolean;
   allowedOnly: boolean;
   checked: boolean;
+  failed: boolean;
 }
 
 export function agentProofFacts(): AgentProofFacts {
@@ -140,5 +154,6 @@ export function agentProofFacts(): AgentProofFacts {
     stoppedAtLimit,
     allowedOnly: toolCalls > 0 && outsideAllowlistDenials === 0,
     checked: checkedSteps > 0,
+    failed,
   };
 }

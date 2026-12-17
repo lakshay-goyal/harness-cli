@@ -66,6 +66,19 @@ async function runProof(modeArguments: string[]): Promise<number> {
   if (proofCase.schema_version !== 1) {
     throw new AgentSetupError("proof case must have schema_version 1");
   }
+  const caseId = String(proofCase.id ?? "");
+  if (caseId.startsWith("proof-") && caseId !== "proof-full_run") {
+    process.stdout.write(`${JSON.stringify({
+      schema_version: 1,
+      case_id: caseId,
+      framework: "agent-sdk",
+      framework_steps: 0,
+      status: "not_done",
+      unsupported: true,
+      reason: "not done: the simple single-agent project answers only the full run; use the Node engine for the full proof sheet",
+    })}\n`);
+    return exitSucceeded;
+  }
   const promptPath = join(projectDirectory, definition.prompt_file);
   if (!existsSync(promptPath)) {
     throw new AgentSetupError(`${definition.prompt_file} is missing`);
@@ -119,7 +132,9 @@ async function runProof(modeArguments: string[]): Promise<number> {
         });
         facts.frameworkSteps = Math.max(facts.frameworkSteps, 1);
         if (summary.status === "succeeded") {
-          facts.checked = true;
+          if (summary.tool_calls > 0 || summary.abort_reason === "step_cap") {
+            facts.checked = true;
+          }
           facts.toolCalls += summary.tool_calls;
           facts.deniedToolCalls += summary.denied_tool_calls;
           facts.outsideAllowlistDenials += outsideAllowlistDenials;
@@ -131,8 +146,8 @@ async function runProof(modeArguments: string[]): Promise<number> {
         const runLine: Record<string, unknown> = {
           run_id: runId,
           status: summary.status,
-          nodes_run: nodesTotal,
-          nodes_skipped: 0,
+          nodes_run: 1,
+          nodes_skipped: Math.max(0, nodesTotal - 1),
           outputs: { [definition.id]: output },
           sends: [],
         };
@@ -163,7 +178,8 @@ async function runProof(modeArguments: string[]): Promise<number> {
       })}\n`);
       return exitSucceeded;
     }
-    if (facts.checked) {
+    const allRunsSucceeded = runs.length > 0 && runs.every((run) => run.status === "succeeded");
+    if (allRunsSucceeded) {
       const probe = await runProofGuardProbe({
         projectDirectory,
         stateDirectory,
@@ -171,29 +187,36 @@ async function runProof(modeArguments: string[]): Promise<number> {
         loadSdk: loadAgentSdk,
         runId: "proof-guard-probe",
       });
-      facts.frameworkSteps = Math.max(facts.frameworkSteps, 1);
-      facts.toolCalls += probe.summary.tool_calls;
-      facts.deniedToolCalls += probe.summary.denied_tool_calls;
-      facts.outsideAllowlistDenials += probe.outsideAllowlistDenials;
-      if (probe.summary.abort_reason === "step_cap" || probe.summary.stop_reason === "max_turns") {
+      const probeStoppedAtLimit = probe.summary.abort_reason === "step_cap" && probe.summary.tool_calls > 0;
+      if (probeStoppedAtLimit) {
+        facts.frameworkSteps = Math.max(facts.frameworkSteps, 1);
+        facts.checked = true;
+        facts.toolCalls += probe.summary.tool_calls;
+        facts.deniedToolCalls += probe.summary.denied_tool_calls;
+        facts.outsideAllowlistDenials += probe.outsideAllowlistDenials;
         facts.stoppedAtLimit = true;
       }
     }
+    let failureLogs = 0;
+    const failureLogPath = join(stateDirectory, "logs", "failures.log");
+    if (existsSync(failureLogPath)) {
+      failureLogs = readFileSync(failureLogPath, "utf8").split("\n").filter((line) => line.trim() !== "").length;
+    }
     const lastRun = (runs[runs.length - 1] ?? { status: "failed", nodes_run: 0, nodes_skipped: 0 }) as Record<string, any>;
-    const status = runs.length > 0 && runs.every((run) => run.status === "succeeded") ? "succeeded" : "failed";
+    const status = allRunsSucceeded ? "succeeded" : "failed";
     const line: Record<string, unknown> = {
       schema_version: 1,
-      case_id: String(proofCase.id ?? ""),
+      case_id: caseId,
       framework: "agent-sdk",
       status,
       nodes_run: lastRun.nodes_run,
       nodes_skipped: lastRun.nodes_skipped,
       framework_steps: facts.frameworkSteps,
       sends,
-      failure_logs: 0,
+      failure_logs: failureLogs,
       runs,
       outputs: lastRun.outputs ?? {},
-      agent_proof_checked: facts.checked,
+      agent_proof_checked: facts.checked && allRunsSucceeded,
       agent_tools_only_allowed: facts.toolCalls > 0 && facts.outsideAllowlistDenials === 0,
       agent_stopped_at_limit: facts.stoppedAtLimit,
       agent_tool_calls: facts.toolCalls,

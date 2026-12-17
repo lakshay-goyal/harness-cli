@@ -29,6 +29,8 @@ func (strategy *agentSDKBuildStrategy) Build(ctx context.Context, publicRun *typ
 	service := strategy.service
 	run := service.buildRunOf(publicRun)
 	framework := intakemodels.FrameworkAgentSDK
+	run.testFolder = compiletarget.ExportDirectoryOf(framework)
+	run.testFileStore = newPrefixedFileStore(service.projectFileStore, run.testFolder)
 	// 1. Check the framework and that the builder may write every body path of the export.
 	if err := service.exportService.CheckFrameworkCanExport(run.spec, run.intent); err != nil {
 		return buildmodels.BuildResult{}, err
@@ -65,7 +67,7 @@ func (strategy *agentSDKBuildStrategy) Build(ctx context.Context, publicRun *typ
 	}
 	// 5. Generate tests, then write each non-block body with the builder and test each part. Block steps already
 	//    have their generated node files; after each finished step the whole workflow runs again with that step real.
-	testFiles, err := service.generateBuildNodeTests(run.spec)
+	testFiles, err := service.generateBuildNodeTests(run.spec, run.testFileStore)
 	if err != nil {
 		return result, err
 	}

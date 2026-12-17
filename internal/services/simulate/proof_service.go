@@ -76,6 +76,7 @@ type ProofOutcome struct {
 	ErrorCode      string
 	Reason         string
 	NotInstalled   bool
+	Unsupported    bool // this product does not support this proof scenario; shown as not done on this row only
 	Outputs        map[string]any
 	Sends          []ProofSend
 	FailureLogs    int
@@ -202,8 +203,9 @@ func RunProofScenariosWithSpec(ctx context.Context, spec *designmodels.WorkflowS
 
 // proofRowResult is the judged result of one scenario for one sheet row.
 type proofRowResult struct {
-	passed bool
-	detail string
+	passed  bool
+	notDone bool
+	detail  string
 }
 
 // RunProofScenarios is the judge of one proof sheet: it fills each scenario case from the spec, runs the runner
@@ -273,6 +275,10 @@ func runOneProofScenario(ctx context.Context, sheet *verifymodels.ProofSheet, in
 			return "", ctx.Err()
 		}
 		return proofNotDoneText(err.Error()), nil
+	}
+	if outcome.Unsupported {
+		addProofRowResult(byRow, scenario.RowID, proofRowResult{notDone: true, detail: proofNotDoneText(outcome.Reason)})
+		return "", nil
 	}
 	if outcome.AgentProofChecked {
 		*agentProofChecked = true
@@ -384,6 +390,11 @@ func insertAgentSDKProofRow(rows []verifymodels.ProofRow, checked bool, passed b
 func setProofRowFromResults(row *verifymodels.ProofRow, results []proofRowResult) {
 	row.Status = verifymodels.ProofStatusPassed
 	for _, result := range results {
+		if result.notDone {
+			row.Status = verifymodels.ProofStatusNotDone
+			row.Detail = result.detail
+			return
+		}
 		if !result.passed {
 			row.Status = verifymodels.ProofStatusFailed
 			row.Detail = result.detail
@@ -909,7 +920,7 @@ func proofOutcomeFromResult(result types.NodeRunResult) ProofOutcome {
 		}
 		return ProofOutcome{Status: proofStatusNotDone, Reason: detail}
 	}
-	if outcome.Status == proofStatusNotDone {
+	if outcome.Status == proofStatusNotDone && !outcome.Unsupported {
 		outcome.NotInstalled = true
 	}
 	return outcome
@@ -939,6 +950,7 @@ func parseProofOutcome(stdout string) (ProofOutcome, bool) {
 			AgentProofChecked     bool              `json:"agent_proof_checked"`
 			AgentToolsOnlyAllowed bool              `json:"agent_tools_only_allowed"`
 			AgentStoppedAtLimit   bool              `json:"agent_stopped_at_limit"`
+			Unsupported           bool              `json:"unsupported"`
 		}
 		if err := json.Unmarshal([]byte(line), &parsed); err != nil {
 			continue
@@ -947,7 +959,7 @@ func parseProofOutcome(stdout string) (ProofOutcome, bool) {
 			Status: parsed.Status, Framework: parsed.Framework, FrameworkSteps: parsed.FrameworkSteps,
 			NodesRun: parsed.NodesRun, NodesSkipped: parsed.NodesSkipped, FailedNode: parsed.FailedNode,
 			ErrorCode: parsed.ErrorCode, Reason: parsed.Reason, Sends: parsed.Sends, FailureLogs: parsed.FailureLogs,
-			Outputs: parsed.Outputs, Runs: parsed.Runs,
+			Outputs: parsed.Outputs, Runs: parsed.Runs, Unsupported: parsed.Unsupported,
 			AgentProofChecked: parsed.AgentProofChecked, AgentToolsOnlyAllowed: parsed.AgentToolsOnlyAllowed,
 			AgentStoppedAtLimit: parsed.AgentStoppedAtLimit,
 		}, true

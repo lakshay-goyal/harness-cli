@@ -2,10 +2,14 @@
 import { resolveSettings, runBlock } from "../runtime/blocks.ts";
 import type { BlockContext } from "../runtime/blocks.ts";
 import { approvalFilePath, checkApproval } from "../runtime/approvals.ts";
+import { TimeoutError } from "../runtime/errors.ts";
+import { RetryExhaustedError } from "../runtime/errors.ts";
+import { withRetry } from "../runtime/retry.ts";
 import { schemas } from "../schemas.ts";
 import type { NodeContext, NodeDefinition } from "./node_context.ts";
-import { performWrite, runHumanNode } from "./run_node.ts";
+import { performWrite, retryPolicyFor, runHumanNode } from "./run_node.ts";
 import { WorkflowError } from "./workflow_errors.ts";
+import type { WorkflowErrorCode } from "./workflow_errors.ts";
 import { loadAgentSdk, pointSdkAtOpenRouter, readSavedOpenRouterApiKey } from "./sdk_loader.ts";
 import { pointSdkAtLocalProof, runAgentStep, startProofModelServer } from "./run_agent.ts";
 import type { AgentStepResult, ProofModelServer } from "./run_agent.ts";
@@ -25,31 +29,34 @@ export async function runBlockNode(definition: NodeDefinition, context: NodeCont
     fetchText: context.fetchText,
     resolveHost: context.resolveHost,
   };
-  if (definition.block === "text.write" || definition.block === "agent.task") {
-    return runAgentBlockNode(definition, context, inputs);
-  }
-  if (definition.block === "email.send") {
-    const writeDefinition: NodeDefinition = {
-      ...definition,
-      connector: definition.connector ?? "gmail",
-      operation: definition.operation ?? "send",
-      effects: "external_write",
-    };
-    blockContext.writeEmail = async (payload) => performWrite(writeDefinition, context, payload);
-  }
-  if (definition.block === "approval.ask") {
-    blockContext.askApproval = async (settings, humanInputs) => {
-      await runHumanNode(definition, context, humanInputs);
-      const path = approvalFilePath(context.stateDirectory, context.runId);
-      const entry = checkApproval(path, definition.id, () => context.clock.now());
-      return { approved: true, decidedBy: entry?.decided_by ?? "person" };
-    };
-  }
   try {
+    if (definition.block === "text.write" || definition.block === "agent.task") {
+      return await runAgentBlockNode(definition, context, inputs);
+    }
+    if (definition.block === "email.send") {
+      const writeDefinition: NodeDefinition = {
+        ...definition,
+        connector: definition.connector ?? "gmail",
+        operation: definition.operation ?? "send",
+        effects: "external_write",
+      };
+      blockContext.writeEmail = async (payload) => performWrite(writeDefinition, context, payload);
+    }
+    if (definition.block === "approval.ask") {
+      blockContext.askApproval = async (settings, humanInputs) => {
+        await runHumanNode(definition, context, humanInputs);
+        const path = approvalFilePath(context.stateDirectory, context.runId);
+        const entry = checkApproval(path, definition.id, () => context.clock.now());
+        return { approved: true, decidedBy: entry?.decided_by ?? "person" };
+      };
+    }
     return await runBlock(definition.block ?? "", definition.settings ?? {}, inputs, blockContext);
   } catch (error) {
+    if (error instanceof WorkflowError) {
+      throw error;
+    }
     if (error instanceof Error && "code" in error) {
-      throw new WorkflowError((error as any).code, definition.id, error.message, error);
+      throw new WorkflowError((error as { code: WorkflowErrorCode }).code, definition.id, error.message, error);
     }
     throw error;
   }
@@ -115,29 +122,57 @@ async function runAgentBlockNode(definition: NodeDefinition, context: NodeContex
     }
     : undefined;
   try {
-    const result = await runAgentStep({
-      nodeId: definition.id,
-      runId: context.runId,
-      projectDirectory: context.projectDirectory,
-      stateDirectory: context.stateDirectory,
-      prompt: String(settings.prompt ?? ""),
-      system: typeof settings.system === "string" ? settings.system : undefined,
-      model: typeof settings.model === "string" && settings.model !== "" ? settings.model : definition.model,
-      tools,
-      stepCap,
-      timeoutMs: definition.timeout_ms,
-      dataEgress: definition.data_egress,
-      outputSchema,
-      inputs,
-      environment: process.env,
-      now: () => context.clock.now(),
-      loadSdk: loadAgentSdk,
-      setTimer: (milliseconds, callback) => {
-        const timer = setTimeout(callback, milliseconds);
-        return () => clearTimeout(timer);
-      },
-      onToolDecision,
-    });
+    const runAttempt = async (): Promise<AgentStepResult> => {
+      try {
+        return await runAgentStep({
+          nodeId: definition.id,
+          runId: context.runId,
+          projectDirectory: context.projectDirectory,
+          stateDirectory: context.stateDirectory,
+          prompt: String(settings.prompt ?? ""),
+          system: typeof settings.system === "string" ? settings.system : undefined,
+          model: typeof settings.model === "string" && settings.model !== "" ? settings.model : definition.model,
+          tools,
+          stepCap,
+          timeoutMs: definition.timeout_ms,
+          dataEgress: definition.data_egress,
+          outputSchema,
+          inputs,
+          environment: process.env,
+          now: () => context.clock.now(),
+          loadSdk: loadAgentSdk,
+          setTimer: (milliseconds, callback) => {
+            const timer = setTimeout(callback, milliseconds);
+            return () => clearTimeout(timer);
+          },
+          onToolDecision,
+        });
+      } catch (error) {
+        if (error instanceof Error && (error as { code?: string }).code === "timeout") {
+          const timeoutError = new TimeoutError({
+            connector: "agent-sdk",
+            operation: definition.id,
+            timeoutMilliseconds: definition.timeout_ms,
+            cause: error,
+          });
+          const summary = (error as { summary?: AgentStepResult["summary"] }).summary;
+          if (summary !== undefined) {
+            Object.defineProperty(timeoutError, "summary", { value: summary, enumerable: false, configurable: true });
+          }
+          throw timeoutError;
+        }
+        throw error;
+      }
+    };
+    let result: AgentStepResult;
+    try {
+      result = await withRetry(runAttempt, retryPolicyFor(definition, context.seedBase), context.clock);
+    } catch (error) {
+      if (error instanceof RetryExhaustedError && error.attempts === 1 && error.lastError instanceof TimeoutError) {
+        throw error.lastError;
+      }
+      throw error;
+    }
     recordAgentUsage(context.llm, result);
     const output = proofActive ? replaceAgentProofOutput(result.output, answer) : result.output;
     if (proofActive) {
@@ -145,7 +180,8 @@ async function runAgentBlockNode(definition: NodeDefinition, context: NodeContex
     }
     return output;
   } catch (error) {
-    const summary = (error as { summary?: AgentStepResult["summary"] }).summary;
+    const summary = (error as { summary?: AgentStepResult["summary"] }).summary
+      ?? (error as { lastError?: { summary?: AgentStepResult["summary"] } }).lastError?.summary;
     if (summary !== undefined) {
       recordAgentUsage(context.llm, { output: { text: "" }, summary });
       if (proofActive) {

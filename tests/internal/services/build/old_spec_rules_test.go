@@ -257,5 +257,4 @@ func TestOnFailWarningSaysTheTextIsIgnored(t *testing.T) {
 	if len(problems) != 1 || !strings.Contains(problems[0].Message, "ignore") {
 		t.Errorf("agent-sdk: expected one warning that says the text is ignored, got %+v", problems)
 	}
-	_ = agentSpec
 }
