@@ -51,6 +51,8 @@ type BenchTask struct {
 	PersonaFile       string                     `yaml:"persona_file,omitempty" json:"persona_file,omitempty"`               // blank → persona.yaml
 	ReferenceSpecFile string                     `yaml:"reference_spec_file,omitempty" json:"reference_spec_file,omitempty"` // blank → reference_spec.yaml
 	MustCatchGaps     []BenchGap                 `yaml:"must_catch_gaps" json:"must_catch_gaps"`
+	MustAsk           []string                   `yaml:"must_ask,omitempty" json:"must_ask,omitempty"`
+	MustNotAsk        []string                   `yaml:"must_not_ask,omitempty" json:"must_not_ask,omitempty"`
 	StateOracle       BenchStateOracle           `yaml:"state_oracle" json:"state_oracle"`
 	Persona           *sharedmodels.Persona      `yaml:"-" json:"-"`
 	ReferenceSpec     *designmodels.WorkflowSpec `yaml:"-" json:"-"`
