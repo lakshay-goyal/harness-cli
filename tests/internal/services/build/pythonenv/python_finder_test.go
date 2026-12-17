@@ -103,10 +103,9 @@ func TestFindPythonForTakesTheFirstFittingPlaceInOrder(t *testing.T) {
 	testCases := []struct {
 		name       string
 		arrange    func(t *testing.T, fixture *pythonFinderFixture) (wantPath string)
-		wantSource string
 		wantPrefix string
 	}{
-		{name: "FORGE_PYTHON_COMMAND first", wantSource: types.PythonSourceForcedCommand, wantPrefix: "3.12", arrange: func(t *testing.T, fixture *pythonFinderFixture) string {
+		{name: "FORGE_PYTHON_COMMAND first", wantPrefix: "3.12", arrange: func(t *testing.T, fixture *pythonFinderFixture) string {
 			t.Helper()
 			fixture.forcedCommand = "/opt/forced/python"
 			fixture.versionOutputs["/opt/forced/python"] = "Python 3.12.4"
@@ -115,48 +114,48 @@ func TestFindPythonForTakesTheFirstFittingPlaceInOrder(t *testing.T) {
 			fixture.addProjectEnvironment(t, "crewai", "Python 3.12.2")
 			return "/opt/forced/python"
 		}},
-		{name: "the project's own environment before PATH", wantSource: types.PythonSourceProjectEnvironment, wantPrefix: "3.13", arrange: func(t *testing.T, fixture *pythonFinderFixture) string {
+		{name: "the project's own environment before PATH", wantPrefix: "3.13", arrange: func(t *testing.T, fixture *pythonFinderFixture) string {
 			t.Helper()
 			fixture.addProgram("python3.12", "Python 3.12.1")
 			return fixture.addProjectEnvironment(t, "crewai", "Python 3.13.1")
 		}},
-		{name: "python3.12 before python3.13, python3.11 and python3", wantSource: types.PythonSourcePath, wantPrefix: "3.12", arrange: func(t *testing.T, fixture *pythonFinderFixture) string {
+		{name: "python3.12 before python3.13, python3.11 and python3", wantPrefix: "3.12", arrange: func(t *testing.T, fixture *pythonFinderFixture) string {
 			t.Helper()
 			fixture.addProgram("python3", "Python 3.12.9")
 			fixture.addProgram("python3.11", "Python 3.11.9")
 			fixture.addProgram("python3.13", "Python 3.13.1")
 			return fixture.addProgram("python3.12", "Python 3.12.1")
 		}},
-		{name: "python3.13 before python3.11", wantSource: types.PythonSourcePath, wantPrefix: "3.13", arrange: func(t *testing.T, fixture *pythonFinderFixture) string {
+		{name: "python3.13 before python3.11", wantPrefix: "3.13", arrange: func(t *testing.T, fixture *pythonFinderFixture) string {
 			t.Helper()
 			fixture.addProgram("python3.11", "Python 3.11.9")
 			return fixture.addProgram("python3.13", "Python 3.13.1")
 		}},
-		{name: "python3.11 before python3", wantSource: types.PythonSourcePath, wantPrefix: "3.11", arrange: func(t *testing.T, fixture *pythonFinderFixture) string {
+		{name: "python3.11 before python3", wantPrefix: "3.11", arrange: func(t *testing.T, fixture *pythonFinderFixture) string {
 			t.Helper()
 			fixture.addProgram("python3", "Python 3.12.9")
 			return fixture.addProgram("python3.11", "Python 3.11.9")
 		}},
-		{name: "plain python3 that fits", wantSource: types.PythonSourcePath, wantPrefix: "3.12", arrange: func(t *testing.T, fixture *pythonFinderFixture) string {
+		{name: "plain python3 that fits", wantPrefix: "3.12", arrange: func(t *testing.T, fixture *pythonFinderFixture) string {
 			t.Helper()
 			return fixture.addProgram("python3", "Python 3.12.9")
 		}},
-		{name: "uv python find when nothing on PATH fits", wantSource: types.PythonSourceUv, wantPrefix: "3.12", arrange: func(t *testing.T, fixture *pythonFinderFixture) string {
+		{name: "uv python find when nothing on PATH fits", wantPrefix: "3.12", arrange: func(t *testing.T, fixture *pythonFinderFixture) string {
 			t.Helper()
 			fixture.addProgram("python3", "Python 3.15.0")
 			fixture.addUv("/home/me/.local/share/uv/python/cpython-3.12/bin/python3", "Python 3.12.7")
 			return "/home/me/.local/share/uv/python/cpython-3.12/bin/python3"
 		}},
-		{name: "a release candidate suffix is read as its version", wantSource: types.PythonSourcePath, wantPrefix: "3.13", arrange: func(t *testing.T, fixture *pythonFinderFixture) string {
+		{name: "a release candidate suffix is read as its version", wantPrefix: "3.13", arrange: func(t *testing.T, fixture *pythonFinderFixture) string {
 			t.Helper()
 			return fixture.addProgram("python3.13", "Python 3.13.0rc1")
 		}},
-		{name: "a program with odd output is skipped", wantSource: types.PythonSourcePath, wantPrefix: "3.13", arrange: func(t *testing.T, fixture *pythonFinderFixture) string {
+		{name: "a program with odd output is skipped", wantPrefix: "3.13", arrange: func(t *testing.T, fixture *pythonFinderFixture) string {
 			t.Helper()
 			fixture.addProgram("python3.12", "this is not a version")
 			return fixture.addProgram("python3.13", "Python 3.13.1")
 		}},
-		{name: "a Python that is too new is skipped", wantSource: types.PythonSourcePath, wantPrefix: "3.11", arrange: func(t *testing.T, fixture *pythonFinderFixture) string {
+		{name: "a Python that is too new is skipped", wantPrefix: "3.11", arrange: func(t *testing.T, fixture *pythonFinderFixture) string {
 			t.Helper()
 			fixture.addProgram("python3.12", "Python 3.15.0")
 			return fixture.addProgram("python3.11", "Python 3.11.9")
@@ -175,8 +174,8 @@ func TestFindPythonForTakesTheFirstFittingPlaceInOrder(t *testing.T) {
 			if found.Path != wantPath && filepath.Base(found.Path) != filepath.Base(wantPath) {
 				t.Errorf("path = %q, want %q", found.Path, wantPath)
 			}
-			if found.Source != testCase.wantSource || !strings.HasPrefix(found.Version, testCase.wantPrefix) {
-				t.Errorf("source = %q, version = %q; want source %q and version %s…", found.Source, found.Version, testCase.wantSource, testCase.wantPrefix)
+			if !strings.HasPrefix(found.Version, testCase.wantPrefix) {
+				t.Errorf("version = %q; want version %s…", found.Version, testCase.wantPrefix)
 			}
 		})
 	}
@@ -241,7 +240,7 @@ func TestFindPythonForWithPython315AndUvPython312UsesUvsPython(t *testing.T) {
 
 	found, err := fixture.finder().FindPythonFor(context.Background(), "crewai")
 
-	if err != nil || found.Path != "/uv/cpython-3.12/bin/python3" || found.Source != types.PythonSourceUv {
+	if err != nil || found.Path != "/uv/cpython-3.12/bin/python3" {
 		t.Errorf("found = %+v, err = %v; want uv's 3.12", found, err)
 	}
 }
@@ -272,7 +271,7 @@ func TestFindPythonForForcedCommandThatDoesNotFit(t *testing.T) {
 
 		found, err := fixture.finder().FindPythonFor(context.Background(), "python")
 
-		if err != nil || found.Path != "/opt/py315/python" || found.Source != types.PythonSourceForcedCommand {
+		if err != nil || found.Path != "/opt/py315/python" {
 			t.Errorf("found = %+v, err = %v; want the forced 3.15 for python", found, err)
 		}
 	})

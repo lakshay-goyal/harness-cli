@@ -68,9 +68,14 @@ func NewErrPythonEnvironmentIsLink(framework string, environmentDirectory string
 }
 
 func (e *ErrPythonEnvironmentIsLink) Error() string {
+	advice := "Remove the link, not the folder it points to, then start the same command again"
+	if e.LinkPath != e.EnvironmentDirectory {
+		advice = "Move the link away and put the real folder in its place, because the product's files may live in it, " +
+			"then start the same command again"
+	}
 	return fmt.Sprintf("the Python packages of %s must be installed into %s (%s), but %s is a link, and Forge never empties or writes "+
-		"a folder through a link, so nothing was changed. Remove the link, not the folder it points to, or put a real folder in its place, "+
-		"then start the same command again", e.Framework, e.EnvironmentDirectory, printableCompileText(e.Reason), e.LinkPath)
+		"a folder through a link, so nothing was changed. %s", e.Framework, e.EnvironmentDirectory,
+		printableCompileText(e.Reason), e.LinkPath, advice)
 }
 
 func (e *ErrPythonEnvironmentIsLink) ExitCode() int     { return sharederrors.ExitCodeBlocked }

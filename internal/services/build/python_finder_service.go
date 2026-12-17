@@ -108,7 +108,7 @@ func (finder *pythonFinder) checkForcedCommand(ctx context.Context, framework st
 		reason := "FORGE_PYTHON_COMMAND is " + command + ", which is Python " + version.text + "; " + framework + " needs Python " + allowedRange.describe()
 		return types.FoundPython{}, sharederrors.NewErrFrameworkRuntimeMissing(framework, reason, pythonForcedFix)
 	}
-	return types.FoundPython{Path: command, Version: version.text, Source: types.PythonSourceForcedCommand}, nil
+	return types.FoundPython{Path: command, Version: version.text}, nil
 }
 
 // lookInProjectEnvironment tries the python of exports/<framework>/.venv.
@@ -122,7 +122,7 @@ func (finder *pythonFinder) lookInProjectEnvironment(ctx context.Context, framew
 		return types.FoundPython{}, false, nil
 	}
 	programPath := filepath.Join(finder.dependencies.ProjectStore.RootDirectory(), filepath.FromSlash(relativePath))
-	found, fits := finder.tryProgram(ctx, programPath, allowedRange, types.PythonSourceProjectEnvironment)
+	found, fits := finder.tryProgram(ctx, programPath, allowedRange)
 	return found, fits, nil
 }
 
@@ -132,7 +132,7 @@ func (finder *pythonFinder) lookOnPath(ctx context.Context, programName string, 
 	if err != nil {
 		return types.FoundPython{}, false
 	}
-	return finder.tryProgram(ctx, programPath, allowedRange, types.PythonSourcePath)
+	return finder.tryProgram(ctx, programPath, allowedRange)
 }
 
 // lookWithUv asks uv for a Python in the range. uv also knows the Pythons it downloaded itself, which are not on PATH.
@@ -149,7 +149,7 @@ func (finder *pythonFinder) lookWithUv(ctx context.Context, allowedRange pythonR
 	if err != nil || result.ExitCode != 0 || programPath == "" {
 		return types.FoundPython{}, false
 	}
-	return finder.tryProgram(ctx, programPath, allowedRange, types.PythonSourceUv)
+	return finder.tryProgram(ctx, programPath, allowedRange)
 }
 
 // hasUv reports whether uv is on PATH.
@@ -159,12 +159,12 @@ func (finder *pythonFinder) hasUv() bool {
 }
 
 // tryProgram starts one program with --version and keeps it when the version fits.
-func (finder *pythonFinder) tryProgram(ctx context.Context, programPath string, allowedRange pythonRange, source string) (types.FoundPython, bool) {
+func (finder *pythonFinder) tryProgram(ctx context.Context, programPath string, allowedRange pythonRange) (types.FoundPython, bool) {
 	version, isReadable := finder.askVersion(ctx, programPath)
 	if !isReadable || !allowedRange.contains(version) {
 		return types.FoundPython{}, false
 	}
-	return types.FoundPython{Path: programPath, Version: version.text, Source: source}, true
+	return types.FoundPython{Path: programPath, Version: version.text}, true
 }
 
 // askVersion runs `<program> --version`. A program that cannot start or prints something else has no version.

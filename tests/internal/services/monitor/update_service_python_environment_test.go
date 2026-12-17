@@ -7,8 +7,10 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/deployerrors"
+	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/storage"
 	"harness_cli/internal/types"
 )
 
@@ -235,5 +237,67 @@ func TestReinstallRepairsAPythonThatCannotSendTheNotice(t *testing.T) {
 
 	if err != nil || result.Status != monitormodels.UpdateStatusRepaired || len(kit.environment.RepairPrompters) != 1 {
 		t.Errorf("result = %+v, err = %v; want repaired", result, err)
+	}
+}
+
+// F10: a redeploy after changing the Python passes the warning of the restored version on.
+func TestReinstallPassesTheRestoredWarningOn(t *testing.T) {
+	kit := newPythonUpdateTestKit(t)
+	kit.environment.Checked = types.ProductEnvironment{Status: types.ProductEnvironmentNotAllowed, Reason: "its .venv is gone"}
+	kit.environment.Repaired = types.ProductEnvironment{Status: types.ProductEnvironmentReady, PythonPath: "/moved/project/.venv/bin/python"}
+	kit.deployService.restoreWarning = "its Python environment is not ready"
+
+	result, err := kit.service(t).ReinstallLiveVersion(kit.ctx, kit.prompter)
+
+	if err != nil || result.Status != monitormodels.UpdateStatusRepaired || result.Warning != kit.deployService.restoreWarning {
+		t.Errorf("result = %+v, err = %v; want repaired with the restored warning", result, err)
+	}
+}
+
+// F10: when the restore fails after the undeploy, the error says the workflow is not deployed now and to run forge
+// deploy.
+func TestReinstallRestoreFailureSaysTheWorkflowIsNotDeployed(t *testing.T) {
+	kit := newPythonUpdateTestKit(t)
+	kit.environment.Checked = types.ProductEnvironment{Status: types.ProductEnvironmentNotAllowed, Reason: "its .venv is gone"}
+	kit.environment.Repaired = types.ProductEnvironment{Status: types.ProductEnvironmentReady, PythonPath: "/moved/project/.venv/bin/python"}
+	restoreError := errors.New("crontab locked")
+	kit.deployService.deployErrors = []error{restoreError}
+
+	_, err := kit.service(t).ReinstallLiveVersion(kit.ctx, kit.prompter)
+
+	var deployFailed *monitorerrors.ErrReinstallDeployFailed
+	if !errors.As(err, &deployFailed) || !errors.Is(err, restoreError) || !strings.Contains(err.Error(), "not deployed now") || !strings.Contains(err.Error(), "forge deploy") {
+		t.Errorf("err = %v, want ErrReinstallDeployFailed with the cause, not deployed now and forge deploy", err)
+	}
+}
+
+// cleanupFailingWorkspaceRepository makes DeleteWorkspace fail.
+type cleanupFailingWorkspaceRepository struct {
+	types.UpdateWorkspaceRepository
+	deleteError error
+}
+
+func (repository *cleanupFailingWorkspaceRepository) DeleteWorkspace(monitormodels.UpdateWorkspace) error {
+	return repository.deleteError
+}
+
+// V2: when .forge/updates leaves the Forge folder through a link, the update record is saved but the files stay, and
+// the error says so clearly instead of saying the record could not be saved.
+func TestAbortSaysWhenTheWorkFilesStayUnderALink(t *testing.T) {
+	kit := newUpdateTestKit(t)
+	kit.seedRecordWithWorkspaces(t, monitormodels.UpdateStatusPreparing)
+	kit.dependencies.WorkspaceRepository = &cleanupFailingWorkspaceRepository{
+		UpdateWorkspaceRepository: kit.dependencies.WorkspaceRepository, deleteError: storage.ErrNotInsideStore}
+
+	_, err := kit.service(t).AbortUpdate(kit.ctx)
+
+	var filesLeft *monitorerrors.ErrUpdateFilesLeft
+	if !errors.As(err, &filesLeft) || !errors.Is(err, storage.ErrNotInsideStore) {
+		t.Fatalf("err = %v, want ErrUpdateFilesLeft keeping the cause", err)
+	}
+	for _, want := range []string{"recorded as aborted", ".forge/updates/current", "left behind", "remove them yourself"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("err = %q, want %q", err, want)
+		}
 	}
 }

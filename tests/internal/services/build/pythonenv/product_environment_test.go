@@ -65,7 +65,7 @@ const environmentTestPythonRelativePath = "exports/crewai/.venv/bin/python"
 func newEnvironmentFixture() *environmentFixture {
 	fixture := &environmentFixture{
 		runner:       testutil.NewFakeProcessRunner(),
-		finder:       &fakePythonFinder{Found: types.FoundPython{Path: "/usr/bin/python3.12", Version: "3.12.4", Source: types.PythonSourcePath}},
+		finder:       &fakePythonFinder{Found: types.FoundPython{Path: "/usr/bin/python3.12", Version: "3.12.4"}},
 		projectStore: storage.NewMemoryFileStore(),
 		forgeStore:   storage.NewMemoryFileStore(),
 	}

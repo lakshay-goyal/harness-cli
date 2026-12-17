@@ -214,3 +214,22 @@ func TestAStopDuringAnInstallIsACancelledCommand(t *testing.T) {
 		})
 	}
 }
+
+// V4: a stop during the repair of a working product that only adds missing packages is a cancelled command too.
+func TestAStopDuringARepairOfAWorkingProductIsACancelledCommand(t *testing.T) {
+	fixture, service := newNoticeOnlyFixture(t, false)
+	ctx, stop := context.WithCancel(context.Background())
+	answer := fixture.runner.Handler
+	fixture.runner.Handler = func(request types.ProcessRequest) *testutil.FakeAnswer {
+		if installsPackages(request.Command) {
+			stop()
+		}
+		return answer(request)
+	}
+
+	_, err := service.RepairProductEnvironment(ctx, "crewai", nil)
+
+	if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled || !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v with exit %d, want a cancelled command with exit 10", err, sharederrors.ExitCodeFor(err))
+	}
+}

@@ -146,17 +146,15 @@ func pythonEnvironmentQuestion(run productEnvironmentRun) (sharedmodels.Question
 	if err != nil {
 		return sharedmodels.Question{}, err
 	}
-	size := ""
-	if megabytes > 0 {
-		size = " (about " + strconv.Itoa(megabytes) + " MB)"
-	}
 	why := pythonEnvironmentQuestionWhy + strings.Join(run.packages, ", ")
 	if len(run.packages) == 0 {
 		why = pythonEnvironmentQuestionNoPackages
+	} else if megabytes > 0 {
+		why += " (about " + strconv.Itoa(megabytes) + " MB)"
 	}
 	return sharedmodels.Question{
 		ID: pythonEnvironmentQuestionPrefix + run.framework,
-		Text: pythonEnvironmentQuestionStart + run.framework + size + pythonEnvironmentQuestionMiddle +
+		Text: pythonEnvironmentQuestionStart + run.framework + pythonEnvironmentQuestionMiddle +
 			compiletarget.PythonEnvironmentDirectoryOf(run.framework) + pythonEnvironmentQuestionEnd,
 		Kind:    sharedmodels.QuestionKindConfirm,
 		Default: sharedmodels.ConfirmAnswerNo,

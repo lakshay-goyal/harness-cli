@@ -20,8 +20,15 @@ const DefaultPythonCommand = "python3"
 // and VIRTUAL_ENV are left out too, because they can load packages from outside the export's own environment.
 var pythonCheckPassedVariables = []string{"PATH", "HOME", "LANG", "TMPDIR"}
 
+// pythonWindowsPassedVariables are the system folders Windows needs to start a program; they are not network settings.
+var pythonWindowsPassedVariables = []string{"SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PATHEXT", "TEMP", "TMP"}
+
 // pythonCheckFixedVariables are always set for the load check: no .pyc files land in the export.
 var pythonCheckFixedVariables = []string{"PYTHONDONTWRITEBYTECODE=1"}
+
+// pythonStartPassedVariables are the variables of the short start: the harmless check variables and the system folders
+// of Windows, without PYTHONDONTWRITEBYTECODE (the next start is faster) and without any network setting.
+var pythonStartPassedVariables = append(append([]string{}, pythonCheckPassedVariables...), pythonWindowsPassedVariables...)
 
 // pythonInstallPassedVariables are passed on top when Forge looks for a Python or installs packages: where the user's
 // proxy, certificates, package index and uv folders are. Installed packages can run code, so API keys stay out, and
@@ -40,6 +47,7 @@ func LoadPythonConfig() (types.PythonConfig, error) {
 		Command:            DefaultPythonCommand,
 		CheckEnvironment:   append(passedPythonVariables(pythonCheckPassedVariables), pythonCheckFixedVariables...),
 		InstallEnvironment: append(passedPythonVariables(pythonCheckPassedVariables), passedPythonVariables(pythonInstallPassedVariables)...),
+		StartEnvironment:   passedPythonVariables(pythonStartPassedVariables),
 	}
 	commandValue := os.Getenv(PythonCommandEnvName)
 	if strings.TrimSpace(commandValue) == "" {

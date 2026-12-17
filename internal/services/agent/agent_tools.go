@@ -463,6 +463,15 @@ func (toolbox *Toolbox) showDiagram(_ context.Context, _ json.RawMessage, _ type
 // runBuild builds the workflow from the picked spec. It first asks, once per project, whether the packages of a Python
 // product may be installed; after a no the product is built but not run.
 func (toolbox *Toolbox) runBuild(ctx context.Context, _ json.RawMessage, prompter types.Prompter) (any, error) {
+	// The build can refuse before it starts when the design has not passed. Check that first, so nobody is asked to
+	// install packages for a build that cannot start.
+	state, err := toolbox.dependencies.PhaseService.CurrentState()
+	if err != nil {
+		return nil, err
+	}
+	if err := shared.GuardPhaseCanStart(state, sharedmodels.PhaseBuild); err != nil {
+		return nil, err
+	}
 	if err := build.AskBeforeBuild(ctx, toolbox.dependencies.ProductEnvironmentService, toolbox.dependencies.IntentService, prompter); err != nil {
 		return nil, err
 	}

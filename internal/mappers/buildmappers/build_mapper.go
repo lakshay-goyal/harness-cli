@@ -74,7 +74,7 @@ func toBuildExportDTO(export buildmodels.FrameworkExport) builddtos.BuildExportD
 		Files:        export.Files,
 		Checked:      export.Checked,
 		BuiltNotRun:  export.BuiltNotRun,
-		NotRunReason: export.NotRunReason,
+		NotRunReason: buildPrintableText(export.NotRunReason),
 		PortedNodes:  portedNodes,
 	}
 }

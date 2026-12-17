@@ -68,8 +68,16 @@ func TestNoInstallGoesThroughALink(t *testing.T) {
 				if !errors.As(err, &linkError) || linkError.LinkPath != linkPath || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeBlocked {
 					t.Fatalf("err = %v, want ErrPythonEnvironmentIsLink about %s", err, linkPath)
 				}
-				if text := err.Error(); !strings.Contains(text, "Remove the link") || !strings.Contains(text, "never finished") {
-					t.Errorf("text = %q, want why an install is needed and what to do", text)
+				text := err.Error()
+				if linkPath == "exports/crewai/.venv" {
+					if !strings.Contains(text, "Remove the link") || strings.Contains(text, "Move the link away") {
+						t.Errorf("text = %q, want the advice to remove the environment link", text)
+					}
+				} else if !strings.Contains(text, "Move the link away and put the real folder in its place") || strings.Contains(text, "Remove the link") {
+					t.Errorf("text = %q, want the advice to put the real folder in the link's place", text)
+				}
+				if !strings.Contains(text, "never finished") {
+					t.Errorf("text = %q, want why an install is needed", text)
 				}
 				fixture.requireNothingChanged(t)
 				if _, err := os.Stat(userFile); err != nil {
