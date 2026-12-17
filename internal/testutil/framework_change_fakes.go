@@ -20,6 +20,10 @@ type FakeFrameworkChangeService struct {
 	Announcements    int
 	// DeployedFrameworks are the frameworks given to CheckFrameworkBeforeRun, in order.
 	DeployedFrameworks []string
+	// GuardCalls are the calls of GuardFrameworkMatches as "<stage> <moment>", in order (slice 5).
+	GuardCalls []string
+	// GuardErrors holds the error GuardFrameworkMatches returns for a "<stage> <moment>" key (slice 5).
+	GuardErrors map[string]error
 }
 
 // CheckFrameworkBeforeStage records the prompter and returns the fixed error.
@@ -52,3 +56,11 @@ func (service *FakeFrameworkChangeService) AnnounceFramework() {
 
 // FrameworkNotice returns the fixed notice.
 func (service *FakeFrameworkChangeService) FrameworkNotice() string { return service.Notice }
+
+// GuardFrameworkMatches records "<stage> <moment>" and returns the error set for that key, else nil. It does not
+// count as a prompter check: the existing tests count only CheckFrameworkBeforeStage.
+func (service *FakeFrameworkChangeService) GuardFrameworkMatches(_ context.Context, _ types.Prompter, stage string, moment string) error {
+	key := stage + " " + moment
+	service.GuardCalls = append(service.GuardCalls, key)
+	return service.GuardErrors[key]
+}

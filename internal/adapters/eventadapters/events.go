@@ -26,6 +26,9 @@ const (
 	EventTypeOutcomeCheck  = "outcome_check" // a final-state check of one agent eval run (S54 §4.4, S41 R05)
 	// EventTypeAblationApplied marks a forge exec run that switched off one part of Forge (S75 R11).
 	EventTypeAblationApplied = "ablation_applied"
+	// EventTypeFrameworkCheck is saved at the start and the end of each stage (S01 step 2, S08).
+	// STUB for the red tests of slice 5: the slice must also add it to EventTypes.
+	EventTypeFrameworkCheck = "framework_check"
 )
 
 // EventTypes lists every valid event type in a fixed order (used by checks and tests).
