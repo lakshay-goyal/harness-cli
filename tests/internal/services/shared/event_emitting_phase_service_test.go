@@ -119,6 +119,9 @@ func TestPhaseServiceEmitsStartedAndFinishedWithTheDuration(t *testing.T) {
 	if sink.Events[0].RunID != testRunID || sink.Events[1].RunID != testRunID {
 		t.Errorf("expected the run id on both events, got %q and %q", sink.Events[0].RunID, sink.Events[1].RunID)
 	}
+	if !sink.Events[0].At.Equal(testutil.FixedTime) || !sink.Events[1].At.Equal(testutil.FixedTime.Add(1500*time.Millisecond)) {
+		t.Errorf("expected event times to match the measured duration, got %v and %v", sink.Events[0].At, sink.Events[1].At)
+	}
 	var started types.PhaseStartedData
 	if err := json.Unmarshal(sink.Events[0].Data, &started); err != nil || started.Phase != "research" {
 		t.Errorf("expected phase research, got %s", sink.Events[0].Data)
