@@ -122,3 +122,23 @@ func TestSlice27FixCodePlanCoversIntentAndFixedValues(t *testing.T) {
 	}
 	_ = intakemodels.FrameworkTypeScript
 }
+
+// Final major: a valid custom-code plan for an approval intent is not refused by the missing-approval check.
+func TestSlice27FinalCodePlanKeepsRealAutonomyForFixedValues(t *testing.T) {
+	intent := testutil.NewNewsEmailIntent()
+	intent.Autonomy = intakemodels.AutonomyApproveEach
+	intent.SuccessCriteria = append(intent.SuccessCriteria, intakemodels.SuccessCriterion{ID: "SC4", Text: "I approve each email", Check: intakemodels.CriterionCheckDeterministic})
+	spec := buildPromptTestSpec()
+	node := spec.Nodes[0]
+	plan := `{"plan":[{"step":"implement","serves":["R1","R2","R3","R4"],"because":"writes the one function"},{"step":"approval.ask","serves":["R4"],"because":"a person approves each email"}],"conflicts":[],"missing":[]}`
+	raw := json.RawMessage(`{"node_id":"draft","body_ts":"export function run(i){return i}\n","prompt_md":"prompt","notes":"ok","plan":` + plan + `}`)
+	if _, err := build.ParseNodeBodyOutputWithIntent(raw, node, intent); err != nil {
+		t.Fatalf("expected custom-code plan with approval wording accepted, got %v", err)
+	}
+	// Fixed values still use the real autonomy/trigger: a wrong schedule is refused.
+	badSchedule := `{"plan":[{"step":"implement","serves":["R1","R2","R3","R4"],"because":"runs once a day"}],"conflicts":[],"missing":[]}`
+	badRaw := json.RawMessage(`{"node_id":"draft","body_ts":"export function run(i){return i}\n","prompt_md":"prompt","notes":"ok","plan":` + badSchedule + `}`)
+	if _, err := build.ParseNodeBodyOutputWithIntent(badRaw, node, intent); err == nil {
+		t.Errorf("expected wrong schedule fixed value refused for code plan")
+	}
+}
