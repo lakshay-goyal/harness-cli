@@ -7,9 +7,10 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-const supportFolder = dirname(fileURLToPath(import.meta.url));
-// The source support file lives six folders below the TypeScript assets root.
-const typescriptAssets = resolve(supportFolder, "../../../../../../");
+const testsFolder = dirname(fileURLToPath(import.meta.url));
+// The source support file is embedded with the generated test templates under tests/nodes.
+const supportFolder = join(testsFolder, "nodes", "support", "tests", "nodes", "support");
+const typescriptAssets = resolve(testsFolder, "..");
 const temporaryRoot = mkdtempSync(join(tmpdir(), "forge-node-test-kit-"));
 
 after(() => {
