@@ -36,12 +36,15 @@ type FrameworkVersions struct {
 type FrameworkVersion struct {
 	Package string `json:"package"` // "" for plain python, which needs no framework package
 	// Module is what a short start imports to see that a Python package works, for example "langgraph.graph".
-	Module           string `json:"module,omitempty"`
-	InstallMegabytes int    `json:"install_megabytes,omitempty"` // about how big a new environment with it is
-	Version          string `json:"version"`
-	PythonMin        string `json:"python_min,omitempty"`   // the oldest Python that works, for example "3.11"
-	PythonBelow      string `json:"python_below,omitempty"` // the first Python that does not work; "" = no upper limit
-	NodeMin          string `json:"node_min,omitempty"`     // for packages that run on Node
+	Module string `json:"module,omitempty"`
+	// LatePackages are what the AI step of the product imports only when it runs, so importing Module does not find that
+	// one is missing. CrewAI loads the OpenAI client that way; LangGraph and the MCP client load nothing late.
+	LatePackages     []string `json:"late_packages,omitempty"`
+	InstallMegabytes int      `json:"install_megabytes,omitempty"` // about how big a new environment with it is
+	Version          string   `json:"version"`
+	PythonMin        string   `json:"python_min,omitempty"`   // the oldest Python that works, for example "3.11"
+	PythonBelow      string   `json:"python_below,omitempty"` // the first Python that does not work; "" = no upper limit
+	NodeMin          string   `json:"node_min,omitempty"`     // for packages that run on Node
 }
 
 // CompileTarget turns a workflow spec into a runnable project inside one file store.

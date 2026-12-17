@@ -20,7 +20,8 @@ keeps serving the whole time.
   - `CheckUpdate(ctx)`. While the canary runs, it reports progress. A `tripped` monitor rolls the canary back.
     Once the deployment is `live`, it calls S56 `Promote`, and a refusal rolls back.
   - `AbortUpdate(ctx)`. For `canary`, `installing` and `recovery_failed` it rolls back with cause `user` (status
-    `aborted`). For any other status it discards the update.
+    `aborted`). For any other status it discards the update, and warns when the live version's Python cannot run it
+    (feature 012).
   - `ReinstallLiveVersion(ctx)`. It restores the stored `spec.yaml`, `forge.lock` and `prompts/*`, then rebuilds,
     runs a full verify, records the simulate gate by `verifier`, and installs without `RecordVersion`.
 - `ShadowRunService` (`NewShadowRunService(logger)`) and the pure `CompareShadowLedgers`.

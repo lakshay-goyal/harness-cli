@@ -709,6 +709,9 @@ type updateFakeDeployService struct {
 	cancelOnUndeploy     context.CancelFunc
 	restoreRequests      []types.RestoreDeploymentRequest // of every RestoreDeployment call
 	restoreWarning       string                           // what RestoreDeployment says about the old version
+	keptPython           string                           // what KeepDeployedPython finds for a record without a Python
+	keepError            error
+	liveWarning          string // of DeployedProductWarning
 }
 
 // scriptedError returns the error of call number callNumber (1-based), or nil.
@@ -775,6 +778,24 @@ func (fakeDeploy *updateFakeDeployService) RestoreDeployment(ctx context.Context
 		return types.RestoredDeployment{}, err
 	}
 	return types.RestoredDeployment{Deployment: deployment, Warning: fakeDeploy.restoreWarning}, nil
+}
+
+// KeepDeployedPython records the call, and returns the saved Python or the fixed one for a record without it.
+func (fakeDeploy *updateFakeDeployService) KeepDeployedPython(context.Context) (string, error) {
+	*fakeDeploy.callOrder = append(*fakeDeploy.callOrder, "KeepDeployedPython")
+	if fakeDeploy.keepError != nil {
+		return "", fakeDeploy.keepError
+	}
+	deployment, err := fakeDeploy.deploymentRepository.FindDeployment()
+	if err != nil || deployment.PythonPath != "" {
+		return deployment.PythonPath, err
+	}
+	return fakeDeploy.keptPython, nil
+}
+
+// DeployedProductWarning returns the fixed warning.
+func (fakeDeploy *updateFakeDeployService) DeployedProductWarning(context.Context) string {
+	return fakeDeploy.liveWarning
 }
 
 // restoredFrameworks returns the framework of every restore.

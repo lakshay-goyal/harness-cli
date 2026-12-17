@@ -100,6 +100,9 @@ func TestRunsCommandListsRunsAndStartsOne(t *testing.T) {
 		{name: "skipped run", outcome: deploymodels.RunOutcome{RunID: deployCommandRunID, Status: deploymodels.RunStatusSkipped, Trigger: deploymodels.RunTriggerSchedule,
 			Reason: "run run-20261130T115900-aaaaaa is still running"},
 			expectedLine: "Run " + deployCommandRunID + " skipped: run run-20261130T115900-aaaaaa is still running"},
+		{name: "run whose notice does not work", outcome: deploymodels.RunOutcome{RunID: deployCommandRunID, Status: deploymodels.RunStatusSucceeded, Trigger: deploymodels.RunTriggerManual,
+			Warning: "mcp is not installed"},
+			expectedLine: "Run " + deployCommandRunID + " succeeded\nWarning: mcp is not installed."},
 	}
 	for _, startCase := range startCases {
 		t.Run("start: "+startCase.name, func(t *testing.T) {

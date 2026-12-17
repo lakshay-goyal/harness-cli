@@ -280,7 +280,10 @@ type ProductEnvironment struct {
 	Reason        string // why it is not ready, in words; "" when ready
 	PythonPath    string // the python to start; "" when not ready
 	PythonVersion string
-	Reused        bool // true when the environment was ready before this call
+	// Warning says what of a deployed product does not work although it can run: the notice of a failed run. "" when
+	// everything works.
+	Warning string
+	Reused  bool // true when the environment was ready before this call
 }
 
 // ProductEnvironmentRequest names the product CheckProductEnvironment looks at.
@@ -295,7 +298,8 @@ type ProductEnvironmentRequest struct {
 // update and every live run ask it, so they can never disagree.
 type ProductEnvironmentChecker interface {
 	// CheckProductEnvironment installs nothing and asks nobody. The packages come from the requirements.txt of the built
-	// product. Plain Python without packages is ready with any Python that fits.
+	// product. Plain Python without packages is ready with any Python that fits. A package that only the notice of a
+	// failed run needs stops a new deploy, but is only a Warning for a product that is deployed.
 	// Errors: *sharederrors.ErrFrameworkRuntimeMissing when FORGE_PYTHON_COMMAND does not fit, or when a product
 	// without packages has no Python at all.
 	CheckProductEnvironment(ctx context.Context, request ProductEnvironmentRequest) (ProductEnvironment, error)
@@ -316,7 +320,9 @@ type ProductEnvironmentService interface {
 	// PrepareProductEnvironment makes exports/<framework>/.venv for a build, with the packages this Forge pins, after one
 	// recorded yes. A nil prompter asks nobody: only an earlier recorded yes installs. A no is the status not_allowed,
 	// not an error.
-	// Errors: the finder's error when no Python fits; *builderrors.ErrPythonEnvironmentFailed when a step fails.
+	// Errors: the finder's error when no Python fits; *builderrors.ErrPythonEnvironmentFailed when a step fails;
+	// *builderrors.ErrPythonEnvironmentIsLink when the install would go through a link;
+	// *builderrors.ErrPythonInstallRunning when another Forge installs into this project now.
 	PrepareProductEnvironment(ctx context.Context, framework string, prompter Prompter) (ProductEnvironment, error)
 	// RepairProductEnvironment makes the environment of the built product again, in place, also while it is deployed.
 	// Nothing happens when it is ready.
@@ -324,7 +330,8 @@ type ProductEnvironmentService interface {
 	RepairProductEnvironment(ctx context.Context, framework string, prompter Prompter) (ProductEnvironment, error)
 	// AllowInstall gets the yes for an install that comes later, and installs nothing. A product without packages needs
 	// none.
-	// Errors: *builderrors.ErrPythonInstallNotAllowed after a no, or when there is nobody to ask.
+	// Errors: *builderrors.ErrPythonInstallNotAllowed after a no, or when there is nobody to ask;
+	// *builderrors.ErrPythonEnvironmentIsLink when the later install would go through a link.
 	AllowInstall(ctx context.Context, framework string, prompter Prompter) error
 }
 
@@ -343,5 +350,9 @@ type ProductEnvironmentDependencies struct {
 	ProgressInterval time.Duration
 	// DeploymentRepository stops a change while a deployment runs from the environment; nil skips the check.
 	DeploymentRepository DeploymentRepository
-	Logger               *slog.Logger // nil logs nothing
+	// InstallLock lets one Forge at a time install into this project; nil takes no lock.
+	InstallLock RunLock
+	// IsProcessRunning tells the lock of a running install from one that a killed Forge left behind.
+	IsProcessRunning func(processID int) bool
+	Logger           *slog.Logger // nil logs nothing
 }

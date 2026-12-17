@@ -217,8 +217,9 @@ func (service *UpdateServiceImpl) UpdateWithRequest(ctx context.Context, request
 		return monitormodels.UpdateResult{}, err
 	}
 
-	// The new version gets its own Python packages. Ask for that now, before live is touched or the architect is paid.
-	if err := service.allowPythonInstall(ctx, live.deployment, prompter); err != nil {
+	// The new version gets its own Python packages. Ask for that now, before live is touched or the architect is paid, and
+	// keep the Python of the version that runs meanwhile.
+	if err := service.prepareForPythonInstall(ctx, live.deployment, prompter); err != nil {
 		return monitormodels.UpdateResult{}, err
 	}
 
@@ -337,11 +338,14 @@ func (service *UpdateServiceImpl) AbortUpdate(ctx context.Context) (monitormodel
 		return service.rollBackCanary(ctx, record, monitormodels.UpdateCauseUser, nil)
 	}
 
-	// 3. Any other status never touched live: archive the record and delete the workspaces.
+	// 3. Any other status never touched live: archive the record and delete the workspaces. The install of the Python
+	//    packages may have been stopped half way, so say when the live version cannot run.
 	if err := service.finishUpdate(record, monitormodels.UpdateStatusAborted, ""); err != nil {
 		return monitormodels.UpdateResult{}, err
 	}
-	return updateResultOf(record, 0, nil), nil
+	result := updateResultOf(record, 0, nil)
+	result.Warning = service.Dependencies.DeployService.DeployedProductWarning(ctx)
+	return result, nil
 }
 
 // ReinstallLiveVersion is `forge update --reinstall`: after `forge rollback` moved the live pointer, it rebuilds,
@@ -367,7 +371,7 @@ func (service *UpdateServiceImpl) ReinstallLiveVersion(ctx context.Context, prom
 	if err := service.guardFrameworkIsSigned(ctx); err != nil {
 		return monitormodels.UpdateResult{}, err
 	}
-	if err := service.allowPythonInstall(ctx, live.deployment, prompter); err != nil {
+	if err := service.prepareForPythonInstall(ctx, live.deployment, prompter); err != nil {
 		return monitormodels.UpdateResult{}, err
 	}
 
@@ -447,10 +451,13 @@ func (service *UpdateServiceImpl) repairDeployedProduct(ctx context.Context, dep
 	if !intake.IsPythonFamilyFramework(framework) {
 		return false, nil
 	}
-	// 1. Nothing happens when the deployed Python can run the product.
+	// 1. Nothing happens when everything of the product works with the deployed Python, also the notice of a failed run.
+	if err := service.keepLivePython(ctx, deployment); err != nil {
+		return false, err
+	}
 	environmentService := service.Dependencies.ProductEnvironmentService
 	environment, err := environmentService.CheckProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: framework, DeployedPython: deployment.PythonPath})
-	if err != nil || environment.Status == types.ProductEnvironmentReady {
+	if err != nil || (environment.Status == types.ProductEnvironmentReady && environment.Warning == "") {
 		return false, err
 	}
 	// 2. Ask when needed, and install the packages again.
@@ -473,14 +480,31 @@ func (service *UpdateServiceImpl) repairDeployedProduct(ctx context.Context, dep
 
 // --- Start checks, in the order the feature functions call them ---
 
-// allowPythonInstall makes sure the person said yes to installing the Python packages of the new version. Only a
-// Python product has any.
-func (service *UpdateServiceImpl) allowPythonInstall(ctx context.Context, deployment *deploymodels.Deployment, prompter types.Prompter) error {
+// prepareForPythonInstall makes sure the person said yes to installing the Python packages of the new version, then saves
+// the Python of the live one. Only a Python product has any.
+func (service *UpdateServiceImpl) prepareForPythonInstall(ctx context.Context, deployment *deploymodels.Deployment, prompter types.Prompter) error {
 	framework := liveFrameworkOf(deployment)
 	if !intake.IsPythonFamilyFramework(framework) {
 		return nil
 	}
-	return service.Dependencies.ProductEnvironmentService.AllowInstall(ctx, framework, prompter)
+	if err := service.Dependencies.ProductEnvironmentService.AllowInstall(ctx, framework, prompter); err != nil {
+		return err
+	}
+	return service.keepLivePython(ctx, deployment)
+}
+
+// keepLivePython saves the Python the live product uses now, before anything is installed. A deployment from before
+// Forge saved it would else look for one in the folder the new packages go into.
+func (service *UpdateServiceImpl) keepLivePython(ctx context.Context, deployment *deploymodels.Deployment) error {
+	if !intake.IsPythonFamilyFramework(liveFrameworkOf(deployment)) {
+		return nil
+	}
+	pythonPath, err := service.Dependencies.DeployService.KeepDeployedPython(ctx)
+	if err != nil {
+		return err
+	}
+	deployment.PythonPath = pythonPath
+	return nil
 }
 
 // loadLiveForUpdate loads the live state for a change: the deployment must be live and the live version's meta.json

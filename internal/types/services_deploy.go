@@ -157,6 +157,12 @@ type RestoringDeployService interface {
 	// looks for no other Python, installs nothing and asks nobody: a Python that cannot run the version is a warning,
 	// never a reason to leave the workflow undeployed (D76).
 	RestoreDeployment(ctx context.Context, request RestoreDeploymentRequest) (RestoredDeployment, error)
+	// KeepDeployedPython returns the Python the deployed product uses now. A deployment from before the path was saved
+	// gets it saved, when it can run the product; "" means that no Python can.
+	KeepDeployedPython(ctx context.Context) (string, error)
+	// DeployedProductWarning says why the next run of the deployed product would fail and the command that repairs it;
+	// "" when it can run.
+	DeployedProductWarning(ctx context.Context) string
 }
 
 // RestoreDeploymentRequest names the version that ran before, as its deployment record did.

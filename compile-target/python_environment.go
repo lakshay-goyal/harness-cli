@@ -11,6 +11,10 @@ import (
 // hashes or cleans it.
 const PythonEnvironmentFolder = ".venv"
 
+// pythonReadyMarkFile is written last into an environment. Without it the environment was never finished: an install
+// failed, or Forge was stopped half way. It holds the packages that were installed.
+const pythonReadyMarkFile = "forge-ready.txt"
+
 // CrewAIStorageFolder is the folder of a CrewAI export that CrewAI writes its own files into. Without it CrewAI
 // writes into the user's home folder (D87).
 const CrewAIStorageFolder = ".crewai"
@@ -60,6 +64,11 @@ func PythonEnvironmentDirectoryOf(framework string) string {
 // PythonEnvironmentProgramOf is the python of a framework's environment, relative to the project folder.
 func PythonEnvironmentProgramOf(framework string) string {
 	return ExportDirectoryOf(framework) + "/" + PythonEnvironmentProgramPath()
+}
+
+// PythonReadyMarkOf is the ready mark of a framework's environment, relative to the project folder.
+func PythonReadyMarkOf(framework string) string {
+	return PythonEnvironmentDirectoryOf(framework) + "/" + pythonReadyMarkFile
 }
 
 // WithoutForeignPythonVariables returns the environment without PYTHONPATH and VIRTUAL_ENV. It never returns nil,

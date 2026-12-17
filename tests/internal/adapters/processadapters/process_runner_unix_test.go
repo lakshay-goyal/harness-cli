@@ -123,3 +123,21 @@ func TestProcessRunnerExitLeavingChildKeepsResultAndReturnsSoon(t *testing.T) {
 		t.Errorf("Run waited %v for the leftover child", time.Since(startedAt))
 	}
 }
+
+// N5: the lock of an install counts only while its process lives. This process does; one that ended does not, and 0 and
+// negative numbers name no process.
+func TestIsProcessRunningSeesOnlyLivingProcesses(t *testing.T) {
+	endedProgram := exec.CommandContext(context.Background(), "true")
+	if err := endedProgram.Run(); err != nil {
+		t.Fatal(err)
+	}
+
+	if !processadapters.IsProcessRunning(os.Getpid()) {
+		t.Error("this process runs")
+	}
+	for _, processID := range []int{endedProgram.Process.Pid, 0, -1} {
+		if processadapters.IsProcessRunning(processID) {
+			t.Errorf("process %d does not run", processID)
+		}
+	}
+}

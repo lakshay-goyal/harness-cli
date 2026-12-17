@@ -16,6 +16,17 @@ const pinnedVersionSeparator = "=="
 // requirementsCommentStart starts a comment line in a requirements.txt.
 const requirementsCommentStart = "#"
 
+// NameOfPackage is the package of a line such as "crewai==1.15.52".
+func NameOfPackage(packageLine string) string {
+	packageName, _, _ := strings.Cut(packageLine, pinnedVersionSeparator)
+	return packageName
+}
+
+// IsConnectorPackage reports whether a versions.json entry is the MCP client, which only a connector starts.
+func IsConnectorPackage(packageVersion types.FrameworkVersion) bool {
+	return packageVersion.Package == mcpPackageEntry
+}
+
 // VersionOfPackage returns the versions.json entry of a package line such as "crewai==1.15.52". A package that is not
 // listed there gives an empty entry: nobody knows its module or its size.
 func VersionOfPackage(packageLine string) (types.FrameworkVersion, error) {
@@ -23,7 +34,7 @@ func VersionOfPackage(packageLine string) (types.FrameworkVersion, error) {
 	if err != nil {
 		return types.FrameworkVersion{}, err
 	}
-	packageName, _, _ := strings.Cut(packageLine, pinnedVersionSeparator)
+	packageName := NameOfPackage(packageLine)
 	for _, version := range versions.Frameworks {
 		if packageName != "" && version.Package == packageName {
 			return version, nil

@@ -72,7 +72,9 @@ func NewApproveCommand(deployService types.DeployService) *cobra.Command {
 			}
 
 			// 2. Map to a DTO and print one line.
-			fmt.Fprintln(command.OutOrStdout(), approvalDecidedRunText(approveCommandVerb, decision, deploymappers.ToRunOutcomeDTO(outcome)))
+			outcomeDTO := deploymappers.ToRunOutcomeDTO(outcome)
+			fmt.Fprintln(command.OutOrStdout(), approvalDecidedRunText(approveCommandVerb, decision, outcomeDTO))
+			sharedcommands.PrintWarning(command.OutOrStdout(), outcomeDTO.Warning)
 			return nil
 		},
 	}
@@ -106,7 +108,9 @@ func NewRejectCommand(deployService types.DeployService) *cobra.Command {
 			}
 
 			// 3. Map to a DTO and print one line.
-			fmt.Fprintln(command.OutOrStdout(), approvalDecidedRunText(rejectCommandVerb, decision, deploymappers.ToRunOutcomeDTO(outcome)))
+			outcomeDTO := deploymappers.ToRunOutcomeDTO(outcome)
+			fmt.Fprintln(command.OutOrStdout(), approvalDecidedRunText(rejectCommandVerb, decision, outcomeDTO))
+			sharedcommands.PrintWarning(command.OutOrStdout(), outcomeDTO.Warning)
 			return nil
 		},
 	}

@@ -94,10 +94,12 @@ that the harness starts.
 | `framework_runtime_missing` (exit 9) | no Python on this computer fits the framework; research and build stop before any model call and name the install command |
 | `built_not_run` (exit 7) | the product was built but cannot run yet, and nobody said yes to the install; the message says what is missing and holds the line to add to `.forge/config.json` |
 | `python_install_not_allowed` (exit 7) | `forge update` needs to install Python packages and nobody said yes; nothing was changed and live stays up. The message holds the same line |
+| `python_environment_is_link` (exit 7) | the packages must be installed, but `.venv` or a folder above it is a link; Forge never empties a folder through a link. Remove the link and start the command again |
+| `python_install_running` (exit 4) | another Forge installs Python packages into this project now; try again when it ends |
 | `restored_version_not_ready` (exit 9) | joined to the error of a failed update: the old version is deployed again, but its Python environment is broken; `forge update --reinstall` repairs it |
 | `python_environment_failed` (exit 9) | making `exports/<framework>/.venv` failed; the next build makes it again |
 | `unknown_framework` on deploy (exit 2) | `forge deploy` refuses a framework Forge cannot run instead of silently running the TypeScript project |
-| `deploy/deployment.json` | new optional `framework` field; absent means typescript, so older files are unchanged. Since feature 012 also `python_path`, the python every run starts; absent means the configured python, as before |
+| `deploy/deployment.json` | new optional `framework` field; absent means typescript, so older files are unchanged. Since feature 012 also `python_path`, the python every run starts; absent means the product's `.venv` when its install finished, else the configured python. `forge update` fills it in before it installs anything |
 | `forge compile --target` | now also accepts `python`, `crewai` and `langgraph`. Without `--out` these three write into `exports/<target>/`, never the project root (their `README.md` and `requirements.txt` would replace the user's), and the summary says `check:  python loaded main.py (N nodes)` |
 
 ## Limits
@@ -113,6 +115,8 @@ that the harness starts.
   builds in its own workspace and makes its own environment there, after a yes that it asks for before anything else.
 - A rollback, an abort and a failed install never install, search for a Python or ask. They deploy the old version with
   the Python saved in the update record, and warn when that Python cannot run it.
+- A deployed product whose Python lacks only what the notice of a failed run needs (`mcp`) runs. `forge runs start`,
+  `approve` and `reject` print a warning with the repair command.
 - CrewAI keeps its own files in `exports/crewai/.crewai`, not in the user's home folder.
 - agent-sdk: run `npm install` in `exports/agent-sdk` (deploy refuses until it is done) and put a `connectors.json`
   in `exports/agent-sdk` when the agent uses connectors; that runtime reads only its own folder.

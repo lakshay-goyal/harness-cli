@@ -130,15 +130,32 @@ func TestScheduledRunStartsTheSavedPython(t *testing.T) {
 	}
 }
 
-// V09 (S01-105): a deployment.json from before the path was saved runs with the product's own environment when there is
-// one, else with the python on PATH. It never falls back to whatever the runner starts.
+// writePythonEnvironment puts a python into the product's own environment. Only a finished install has the ready mark.
+func writePythonEnvironment(t *testing.T, fixture *deployServiceFixture, isFinished bool) {
+	t.Helper()
+
+	paths := []string{"exports/crewai/.venv/bin/python"}
+	if isFinished {
+		paths = append(paths, "exports/crewai/.venv/forge-ready.txt")
+	}
+	for _, path := range paths {
+		if err := fixture.projectStore.WriteFile(path, []byte("x\n")); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// V09 (S01-105), N2: a deployment.json from before the path was saved runs with the product's own environment when its
+// install finished, else with the python on PATH. It never falls back to whatever the runner starts.
 func TestRunOfADeploymentWithoutASavedPythonFindsItsPython(t *testing.T) {
 	for _, testCase := range []struct {
 		name           string
 		hasEnvironment bool
+		isFinished     bool
 		wantProgram    string
 	}{
-		{name: "with .venv", hasEnvironment: true, wantProgram: pythonEnvironmentPathOf("crewai")},
+		{name: "with .venv", hasEnvironment: true, isFinished: true, wantProgram: pythonEnvironmentPathOf("crewai")},
+		{name: "with a .venv that an update installs right now", hasEnvironment: true, wantProgram: deployTestPythonPath},
 		{name: "without .venv", wantProgram: deployTestPythonPath},
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -146,9 +163,7 @@ func TestRunOfADeploymentWithoutASavedPythonFindsItsPython(t *testing.T) {
 			writeDeploymentWithPythonPath(t, fixture, "crewai", "")
 			fixture.processRunner.paths["python3"] = deployTestPythonPath
 			if testCase.hasEnvironment {
-				if err := fixture.projectStore.WriteFile("exports/crewai/.venv/bin/python", []byte("#!python\n")); err != nil {
-					t.Fatal(err)
-				}
+				writePythonEnvironment(t, fixture, testCase.isFinished)
 			}
 			fixture.clock.now = deployTestMonday
 			fixture.pythonRunner.steps = []deployNodeStep{{exitCode: 0, stdout: deploySummaryLine(deploymodels.RunStatusSucceeded, "", "")}}
@@ -162,6 +177,117 @@ func TestRunOfADeploymentWithoutASavedPythonFindsItsPython(t *testing.T) {
 				t.Errorf("requests = %+v, want %s", fixture.pythonRunner.requests, testCase.wantProgram)
 			}
 		})
+	}
+}
+
+// N2: before an update installs anything, the Python the live product uses now is saved, so the run during the install,
+// after a killed update and after --abort starts the same one, whatever the folder of the new packages holds by then.
+func TestKeepDeployedPythonSavesWhatTheProductUsesNow(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	writeDeploymentWithPythonPath(t, fixture, "crewai", "")
+	fixture.processRunner.paths["python3"] = deployTestPythonPath
+
+	keptPython, err := fixture.build().KeepDeployedPython(context.Background())
+
+	if err != nil || keptPython != deployTestPythonPath || deploymentFileFields(t, fixture)["python_path"] != deployTestPythonPath {
+		t.Fatalf("kept %q, err = %v, saved %v; want %s saved", keptPython, err, deploymentFileFields(t, fixture)["python_path"], deployTestPythonPath)
+	}
+	deployRequireLockReleased(t, fixture)
+
+	writePythonEnvironment(t, fixture, true) // the install of the update finished
+	fixture.clock.now = deployTestMonday
+	fixture.pythonRunner.steps = []deployNodeStep{{exitCode: 0, stdout: deploySummaryLine(deploymodels.RunStatusSucceeded, "", "")}}
+	if _, err := fixture.build().StartRun(context.Background(), true); err != nil || deployProgramOf(fixture.pythonRunner.requests[0]) != deployTestPythonPath {
+		t.Errorf("requests = %+v, err = %v; want the kept Python", fixture.pythonRunner.requests, err)
+	}
+}
+
+// N2: a saved Python stays, one that cannot run the product is not saved, a product without Python has none, and a run
+// that is going on keeps its file while the update still gets the path.
+func TestKeepDeployedPythonChangesNothingWithoutNeed(t *testing.T) {
+	for _, testCase := range []struct {
+		name        string
+		framework   string
+		savedPython string
+		status      string
+		isRunning   bool
+		wantKept    string
+	}{
+		{name: "already saved", framework: "crewai", savedPython: "/saved/python", wantKept: "/saved/python"},
+		{name: "not ready", framework: "crewai", status: types.ProductEnvironmentNotReady},
+		{name: "runs on node", framework: "typescript"},
+		{name: "a run is going on", framework: "crewai", isRunning: true, wantKept: deployTestPythonPath},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newDeployServiceFixture(t)
+			writeDeploymentWithPythonPath(t, fixture, testCase.framework, testCase.savedPython)
+			fixture.processRunner.paths["python3"] = deployTestPythonPath
+			if testCase.isRunning {
+				fixture.runLock.holder = deployLockHolder("run-1", fixture.clock.currentTime())
+			}
+			if testCase.status != "" {
+				fixture.environmentChecker = &testutil.FakeProductEnvironmentService{Checked: types.ProductEnvironment{Status: testCase.status, Reason: "no mcp"}}
+			}
+			before := deploymentFileFields(t, fixture)
+
+			keptPython, err := fixture.build().KeepDeployedPython(context.Background())
+
+			if err != nil || keptPython != testCase.wantKept {
+				t.Errorf("kept %q, err = %v; want %q", keptPython, err, testCase.wantKept)
+			}
+			if after := deploymentFileFields(t, fixture); !reflect.DeepEqual(before, after) {
+				t.Errorf("deployment.json changed from %v to %v", before, after)
+			}
+		})
+	}
+}
+
+// N2: forge update --abort says when the live version cannot run, with the command that repairs it.
+func TestDeployedProductWarningSaysWhenTheLiveVersionCannotRun(t *testing.T) {
+	for _, testCase := range []struct {
+		name    string
+		checked types.ProductEnvironment
+		want    []string
+	}{
+		{name: "ready"},
+		{name: "not ready", checked: types.ProductEnvironment{Status: types.ProductEnvironmentNotReady, Reason: "the install never finished"}, want: []string{"the live version cannot run now (the install never finished)", "forge update --reinstall"}},
+		{name: "only the notice", checked: types.ProductEnvironment{Status: types.ProductEnvironmentReady, Warning: "mcp is not installed"}, want: []string{"mcp is not installed. To repair it", "forge update --reinstall"}},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newDeployServiceFixture(t)
+			writeDeploymentWithPythonPath(t, fixture, "crewai", "/saved/python")
+			fixture.environmentChecker = &testutil.FakeProductEnvironmentService{Checked: testCase.checked}
+
+			warning := fixture.build().DeployedProductWarning(context.Background())
+
+			if len(testCase.want) == 0 && warning != "" {
+				t.Errorf("warning = %q, want none", warning)
+			}
+			for _, want := range testCase.want {
+				if !strings.Contains(warning, want) {
+					t.Errorf("warning = %q, want %q in it", warning, want)
+				}
+			}
+		})
+	}
+}
+
+// N3, D101: a package that only the notice of a failed run needs does not stop a live run. Its outcome carries the
+// warning.
+func TestLiveRunWithoutTheNoticePackageRunsWithAWarning(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	writeDeploymentWithPythonPath(t, fixture, "crewai", "/outside/python")
+	fixture.environmentChecker = &testutil.FakeProductEnvironmentService{Checked: types.ProductEnvironment{Status: types.ProductEnvironmentReady, PythonPath: "/outside/python", Warning: "mcp is not installed"}}
+	fixture.clock.now = deployTestMonday
+	fixture.pythonRunner.steps = []deployNodeStep{{exitCode: 0, stdout: deploySummaryLine(deploymodels.RunStatusSucceeded, "", "")}}
+
+	outcome, err := fixture.build().StartRun(context.Background(), true)
+
+	if err != nil || outcome.Status != deploymodels.RunStatusSucceeded || len(fixture.pythonRunner.requests) != 1 {
+		t.Fatalf("outcome = %+v, err = %v; want the run to succeed", outcome, err)
+	}
+	if !strings.Contains(outcome.Warning, "mcp is not installed") || !strings.Contains(outcome.Warning, "forge update --reinstall") {
+		t.Errorf("warning = %q, want the package and the repair command", outcome.Warning)
 	}
 }
 
