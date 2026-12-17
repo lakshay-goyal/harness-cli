@@ -81,6 +81,19 @@ func NewL1RunnerServiceWithPython(
 	}
 }
 
+// RunNodeTestsInFolder runs the node tests in one folder of the project, such as an Agent SDK export. The spec
+// still comes from the project root, while test files and node's working folder live under folder.
+func (service *L1RunnerServiceImpl) RunNodeTestsInFolder(ctx context.Context, folder string, nodeIDs []string) (verifymodels.LayerResult, error) {
+	if folder == "" || folder == "." {
+		return service.RunNodeTests(ctx, nodeIDs)
+	}
+	scoped := *service
+	if service.TestFileRunner != nil {
+		scoped.TestFileRunner = service.TestFileRunner.WithProjectFolder(folder)
+	}
+	return scoped.RunNodeTests(ctx, nodeIDs)
+}
+
 // RunNodeTests runs the test file of each chosen node and returns the L1 layer.
 func (service *L1RunnerServiceImpl) RunNodeTests(ctx context.Context, nodeIDs []string) (verifymodels.LayerResult, error) {
 	// 1. Stop at once when the run is already cancelled.

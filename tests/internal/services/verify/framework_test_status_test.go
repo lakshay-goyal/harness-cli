@@ -9,9 +9,9 @@ import (
 	"harness_cli/internal/requests"
 )
 
-// S01-009: the notes that `forge verify` prints, not only the saved report, say that an export was converted and not
-// tested. A partial run says it too, because its result is read in the same way.
-func TestTheVerifyResultTheUserReadsSaysConvertedNotTested(t *testing.T) {
+// S01-009: since slice 22 the Agent SDK product is built and tested directly; the printed notes say so for both a
+// full and a partial verify and never call it converted.
+func TestTheVerifyResultTheUserReadsSaysTestedForDirectAgentSDK(t *testing.T) {
 	for name, request := range map[string]requests.VerifyRequest{"full": {}, "partial": {NodeID: "fetch"}} {
 		t.Run(name, func(t *testing.T) {
 			fixture := newVerifyLadderServiceFixture(t)
@@ -23,8 +23,11 @@ func TestTheVerifyResultTheUserReadsSaysConvertedNotTested(t *testing.T) {
 				t.Fatal("verify saved no report")
 			}
 			notes := verifymappers.ToVerifyReportDTO(outcome.Report, outcome.ReportPath, outcome.HTMLReportPath, outcome.GateRecorded).Notes
-			if !slices.Contains(notes, "agent-sdk: converted, not tested") {
-				t.Errorf("notes = %q, want the text in the printed result", notes)
+			if !slices.Contains(notes, "tested folder: exports/agent-sdk (tested)") {
+				t.Errorf("notes = %q, want the tested folder in the printed result", notes)
+			}
+			if slices.Contains(notes, "agent-sdk: converted, not tested") {
+				t.Errorf("notes = %q; agent-sdk is tested directly", notes)
 			}
 		})
 	}

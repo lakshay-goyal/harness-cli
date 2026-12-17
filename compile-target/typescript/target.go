@@ -18,10 +18,13 @@ import (
 
 // typeScriptCompileTarget turns a workflow spec into a TypeScript project that Node runs with type stripping.
 type typeScriptCompileTarget struct {
-	framework    string
-	renderer     *compiletarget.TemplateRenderer
-	runtimeFiles []types.RenderedFile
-	hashSpec     func(*designmodels.WorkflowSpec) (string, error)
+	framework       string
+	renderer        *compiletarget.TemplateRenderer
+	runtimeFiles    []types.RenderedFile
+	hashSpec        func(*designmodels.WorkflowSpec) (string, error)
+	overlayRenderer *compiletarget.TemplateRenderer
+	overlayRoot     string
+	extraFiles      []types.RenderedFile
 }
 
 // NewTarget builds the TypeScript target.
@@ -32,6 +35,13 @@ func NewTarget(templateFiles fs.FS, runtimeFiles fs.FS, hashSpec func(*designmod
 // NewTargetForFramework builds the Node runtime project for typescript or agent-sdk. Both frameworks share the Node
 // engine; only the framework's block support list and target label differ.
 func NewTargetForFramework(framework string, templateFiles fs.FS, runtimeFiles fs.FS, hashSpec func(*designmodels.WorkflowSpec) (string, error)) (types.CompileTarget, error) {
+	return NewTargetForFrameworkWithOverlay(framework, templateFiles, runtimeFiles, hashSpec, nil, "", nil)
+}
+
+// NewTargetForFrameworkWithOverlay builds the Node runtime project for typescript or agent-sdk and lets one
+// overlay folder replace project files and add extra verbatim files, such as the Agent SDK engine overlay.
+func NewTargetForFrameworkWithOverlay(framework string, templateFiles fs.FS, runtimeFiles fs.FS, hashSpec func(*designmodels.WorkflowSpec) (string, error),
+	overlayFiles fs.FS, overlayRoot string, extraFiles []types.RenderedFile) (types.CompileTarget, error) {
 	renderer, err := compiletarget.NewTemplateRenderer(templateFiles)
 	if err != nil {
 		return nil, err
@@ -40,7 +50,16 @@ func NewTargetForFramework(framework string, templateFiles fs.FS, runtimeFiles f
 	if err != nil {
 		return nil, err
 	}
-	return &typeScriptCompileTarget{framework: framework, renderer: renderer, runtimeFiles: copiedRuntimeFiles, hashSpec: hashSpec}, nil
+	target := &typeScriptCompileTarget{framework: framework, renderer: renderer, runtimeFiles: copiedRuntimeFiles, hashSpec: hashSpec, extraFiles: extraFiles}
+	if overlayFiles != nil && overlayRoot != "" {
+		overlayRenderer, err := compiletarget.NewTemplateRendererForFolders(overlayFiles, overlayRoot)
+		if err != nil {
+			return nil, err
+		}
+		target.overlayRenderer = overlayRenderer
+		target.overlayRoot = overlayRoot
+	}
+	return target, nil
 }
 
 // Name returns "typescript".
@@ -112,6 +131,24 @@ func (target *typeScriptCompileTarget) renderEveryFile(spec *designmodels.Workfl
 	if err != nil {
 		return nil, err
 	}
+	if target.overlayRenderer != nil {
+		overlayFiles, err := target.overlayRenderer.RenderFolder(target.overlayRoot, "", projectData)
+		if err != nil {
+			return nil, err
+		}
+		overlayPaths := map[string]bool{}
+		for _, file := range overlayFiles {
+			overlayPaths[file.Path] = true
+		}
+		keptFiles := []types.RenderedFile{}
+		for _, file := range renderedFiles {
+			if !overlayPaths[file.Path] {
+				keptFiles = append(keptFiles, file)
+			}
+		}
+		renderedFiles = append(keptFiles, overlayFiles...)
+	}
+	renderedFiles = append(renderedFiles, target.extraFiles...)
 	for _, node := range spec.Nodes {
 		if node.Block != "" {
 			blockFiles, err := renderNodeBlockFiles(spec, intent, node, target.Name())

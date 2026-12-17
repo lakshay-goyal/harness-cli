@@ -8,12 +8,18 @@ import (
 
 	agentsdk "harness_cli/compile-target/agent-sdk"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/storage"
 	"harness_cli/internal/types"
 )
 
 // agentSDKNotAllowedReasonOf is the §4.4 reason for a tool name outside the allowed set.
 func agentSDKNotAllowedReasonOf(toolName string) string {
-	return `tool "` + toolName + `" is not allowed; use Edit, Glob, Grep, NotebookEdit, Read, WebFetch, WebSearch, Write or mcp:<connector>/<operation>`
+	return `tool "` + toolName + `" is not allowed; use Glob, Grep, Read, WebFetch, WebSearch or mcp:<connector>/<operation>`
+}
+
+// agentSDKForbiddenReasonOf is the reason for a tool an agent step may never use: it writes files or sends messages.
+func agentSDKForbiddenReasonOf(toolName string) string {
+	return `tool "` + toolName + `" writes files or sends messages; an agent never gets a write or send tool`
 }
 
 // agentSDKMCPGrammarReason is the §4.4 reason for an mcp tool that breaks the grammar.
@@ -28,115 +34,101 @@ func agentSDKCompileForRefusal(t *testing.T, spec *designmodels.WorkflowSpec) (*
 	return outputStore, err
 }
 
-// T03 (R02, E01–E04): a spec that is not one agent node plus at most one trigger node is refused; the store stays empty.
-func TestAgentSDKTargetRefusesSpecsThatAreNotOneAgentNode(t *testing.T) {
-	agentNode := func(identifier string) designmodels.SpecNode {
-		return designmodels.SpecNode{ID: identifier, Kind: designmodels.NodeKindAgent, Effects: designmodels.NodeEffectRead, Tools: []string{"Read"}, StepCap: 3}
-	}
+// T03/T04/T05 (slice 22): every design shape is compiled on the shared Node engine; the old single-agent-only
+// refusals are gone and CheckSpec agrees with Compile.
+func TestAgentSDKTargetCompilesWorkflowShapesOnTheNodeEngine(t *testing.T) {
 	testCases := []struct {
-		name           string
-		nodes          []designmodels.SpecNode
-		expectedNode   string
-		expectedField  string
-		expectedReason string
+		name string
+		spec *designmodels.WorkflowSpec
 	}{
-		{name: "no agent node", nodes: []designmodels.SpecNode{{ID: "daily", Kind: designmodels.NodeKindTrigger}, {ID: "draft", Kind: designmodels.NodeKindLLM}},
-			expectedNode: "nodes", expectedField: "kind", expectedReason: "the agent-sdk target needs exactly one agent node; found 0"},
-		{name: "two agent nodes", nodes: []designmodels.SpecNode{agentNode("one"), agentNode("two")},
-			expectedNode: "nodes", expectedField: "kind", expectedReason: "the agent-sdk target needs exactly one agent node; found 2"},
-		{name: "an llm node beside the agent", nodes: []designmodels.SpecNode{agentNode("one"), {ID: "draft", Kind: designmodels.NodeKindLLM}},
-			expectedNode: "draft", expectedField: "kind", expectedReason: `the agent-sdk target compiles one agent node and at most one trigger node; node kind is "llm"; use --target typescript`},
-		{name: "a transform node beside the agent", nodes: []designmodels.SpecNode{{ID: "shape", Kind: designmodels.NodeKindTransform}, agentNode("one")},
-			expectedNode: "shape", expectedField: "kind", expectedReason: `the agent-sdk target compiles one agent node and at most one trigger node; node kind is "transform"; use --target typescript`},
-		{name: "two trigger nodes", nodes: []designmodels.SpecNode{{ID: "first", Kind: designmodels.NodeKindTrigger}, agentNode("one"), {ID: "second", Kind: designmodels.NodeKindTrigger}},
-			expectedNode: "second", expectedField: "kind", expectedReason: "the agent-sdk target allows at most one trigger node"},
+		{name: "no agent node", spec: func() *designmodels.WorkflowSpec {
+			spec := newAgentSDKJobSearchSpec()
+			spec.Nodes = []designmodels.SpecNode{{ID: "daily", Kind: designmodels.NodeKindTrigger}, {ID: "draft", Kind: designmodels.NodeKindLLM}}
+			spec.Edges = [][2]string{{"daily", "draft"}}
+			return spec
+		}()},
+		{name: "two agent nodes", spec: func() *designmodels.WorkflowSpec {
+			spec := newAgentSDKJobSearchSpec()
+			second := spec.Nodes[1]
+			second.ID = "find_more"
+			spec.Nodes = append(spec.Nodes, second)
+			return spec
+		}()},
+		{name: "an approval beside the agent", spec: func() *designmodels.WorkflowSpec {
+			spec := newAgentSDKJobSearchSpec()
+			spec.Nodes = append(spec.Nodes, designmodels.SpecNode{ID: "approve", Kind: designmodels.NodeKindHuman, Human: &designmodels.HumanGate{Channel: "email", Timeout: "1h"}})
+			return spec
+		}()},
+		{name: "retry and rules fields", spec: func() *designmodels.WorkflowSpec {
+			spec := newAgentSDKJobSearchSpec()
+			spec.Nodes[1].Retry = &designmodels.RetryPolicy{On: []string{"429"}, Max: 2}
+			spec.Nodes[1].Rules = []string{"non_empty"}
+			return spec
+		}()},
+		{name: "edge that is not trigger to agent", spec: func() *designmodels.WorkflowSpec {
+			spec := newAgentSDKJobSearchSpec()
+			spec.Nodes = append(spec.Nodes, designmodels.SpecNode{ID: "finish", Kind: designmodels.NodeKindTransform})
+			spec.Edges = [][2]string{{"daily", "find_jobs"}, {"find_jobs", "finish"}}
+			return spec
+		}()},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			spec := newAgentSDKJobSearchSpec()
-			spec.Nodes = testCase.nodes
-			spec.Edges = nil
-
-			outputStore, err := agentSDKCompileForRefusal(t, spec)
-
-			typeScriptTargetExpectUnsupported(t, err, testCase.expectedNode, testCase.expectedField, testCase.expectedReason)
-			typeScriptTargetExpectNothingWritten(t, outputStore)
-		})
-	}
-}
-
-// T04 (R03, E05): only the edge [trigger, agent] is accepted; every other edge is refused with field edges.
-func TestAgentSDKTargetAcceptsOnlyTheTriggerToAgentEdge(t *testing.T) {
-	testCases := []struct {
-		name           string
-		changeSpec     func(spec *designmodels.WorkflowSpec)
-		expectedReason string
-	}{
-		{name: "reversed edge", changeSpec: func(spec *designmodels.WorkflowSpec) { spec.Edges = [][2]string{{"find_jobs", "daily"}} },
-			expectedReason: "the only edge allowed is [daily, find_jobs]"},
-		{name: "an edge to a missing node", changeSpec: func(spec *designmodels.WorkflowSpec) { spec.Edges = [][2]string{{"daily", "ghost"}} },
-			expectedReason: "the only edge allowed is [daily, find_jobs]"},
-		{name: "the edge twice", changeSpec: func(spec *designmodels.WorkflowSpec) {
-			spec.Edges = [][2]string{{"daily", "find_jobs"}, {"daily", "find_jobs"}}
-		},
-			expectedReason: "the only edge allowed is [daily, find_jobs]"},
-		{name: "an edge with no trigger node", changeSpec: func(spec *designmodels.WorkflowSpec) {
-			spec.Nodes = spec.Nodes[1:]
-			spec.Nodes[0].In = nil
-			spec.Edges = [][2]string{{"find_jobs", "find_jobs"}}
-		}, expectedReason: "the agent-sdk target allows no edges"},
-	}
-	for _, testCase := range testCases {
-		t.Run(testCase.name, func(t *testing.T) {
-			spec := newAgentSDKJobSearchSpec()
-			testCase.changeSpec(spec)
-
-			outputStore, err := agentSDKCompileForRefusal(t, spec)
-
-			typeScriptTargetExpectUnsupported(t, err, "edges", "edges", testCase.expectedReason)
-			typeScriptTargetExpectNothingWritten(t, outputStore)
-		})
-	}
-	t.Run("the one allowed edge and an agent alone with no edges", func(t *testing.T) {
-		aloneSpec := newAgentSDKJobSearchSpec()
-		aloneSpec.Nodes = aloneSpec.Nodes[1:]
-		aloneSpec.Nodes[0].In = nil
-		aloneSpec.Edges = nil
-
-		for _, spec := range []*designmodels.WorkflowSpec{newAgentSDKJobSearchSpec(), aloneSpec} {
-			if _, err := agentSDKCompileForRefusal(t, spec); err != nil {
-				t.Errorf("expected the spec to compile, got %v", err)
+			target := newAgentSDKRealTargetForTest(t)
+			store := storage.NewMemoryFileStore()
+			if _, err := target.Compile(testCase.spec, agentSDKJobSearchIntent(), store); err != nil {
+				t.Fatalf("expected the Node engine to compile the design, got %v", err)
 			}
-		}
-	})
+			if problems := target.CheckSpec(testCase.spec, agentSDKJobSearchIntent()); len(problems) != 0 {
+				t.Errorf("CheckSpec refused a design Compile accepted: %+v", problems)
+			}
+			if _, err := store.ReadFile("src/forge/run_workflow.ts"); err != nil {
+				t.Errorf("expected the shared Node engine files, got %v", err)
+			}
+			if _, err := store.ReadFile("src/runtime/clock.ts"); err != nil {
+				t.Errorf("expected the shared runtime copied, got %v", err)
+			}
+		})
+	}
 }
 
-// T05 (R04, E06): each of the seven fields the target cannot compile is refused by name.
-func TestAgentSDKTargetRefusesFieldsItCannotCompile(t *testing.T) {
-	testCases := []struct {
-		field      string
-		changeNode func(node *designmodels.SpecNode)
-	}{
-		{field: "uses", changeNode: func(node *designmodels.SpecNode) { node.Uses = "mcp:x/y" }},
-		{field: "retry", changeNode: func(node *designmodels.SpecNode) { node.Retry = &designmodels.RetryPolicy{On: []string{"429"}, Max: 2} }},
-		{field: "idempotency_key", changeNode: func(node *designmodels.SpecNode) { node.IdempotencyKey = "sha256(run_id)" }},
-		{field: "replay", changeNode: func(node *designmodels.SpecNode) { node.Replay = designmodels.NodeReplayUnsafe }},
-		{field: "human", changeNode: func(node *designmodels.SpecNode) {
-			node.Human = &designmodels.HumanGate{Channel: "email", Timeout: "1h"}
-		}},
-		{field: "rules", changeNode: func(node *designmodels.SpecNode) { node.Rules = []string{"non_empty"} }},
-		{field: "on_fail", changeNode: func(node *designmodels.SpecNode) { node.OnFail = "stop" }},
+// T05 (R04, E06): fields the old small project refused are accepted on the shared Node engine.
+func TestAgentSDKTargetAcceptsFormerSingleAgentFieldsOnTheNodeEngine(t *testing.T) {
+	spec := newAgentSDKJobSearchSpec()
+	spec.Nodes[1].Uses = "mcp:x/y"
+	spec.Nodes[1].Retry = &designmodels.RetryPolicy{On: []string{"429"}, Max: 2}
+	spec.Nodes[1].IdempotencyKey = "sha256(run_id)"
+	spec.Nodes[1].Replay = designmodels.NodeReplayUnsafe
+	spec.Nodes[1].Human = &designmodels.HumanGate{Channel: "email", Timeout: "1h"}
+	spec.Nodes[1].Rules = []string{"non_empty"}
+	spec.Nodes[1].OnFail = "stop"
+
+	target := newAgentSDKRealTargetForTest(t)
+	problems := target.CheckSpec(spec, agentSDKJobSearchIntent())
+	if len(problems) != 0 {
+		t.Fatalf("expected the Node engine to accept the fields, got %+v", problems)
 	}
-	for _, testCase := range testCases {
-		t.Run(testCase.field, func(t *testing.T) {
-			spec := newAgentSDKJobSearchSpec()
-			testCase.changeNode(&spec.Nodes[1])
+	if _, err := target.Compile(spec, agentSDKJobSearchIntent(), storage.NewMemoryFileStore()); err != nil {
+		t.Errorf("expected Compile to accept the fields, got %v", err)
+	}
+}
 
-			outputStore, err := agentSDKCompileForRefusal(t, spec)
+// Slice 22 M2: an old single-agent spec with an on_fail route uses the Node engine, where routing works.
+func TestAgentSDKRouteOnFailForcesTheNodeEngine(t *testing.T) {
+	spec := newAgentSDKJobSearchSpec()
+	spec.Nodes[0].OnFail = "route(find_jobs)"
+	target := newAgentSDKRealTargetForTest(t)
+	store := storage.NewMemoryFileStore()
 
-			typeScriptTargetExpectUnsupported(t, err, "find_jobs", testCase.field, "field "+testCase.field+" cannot be compiled by the agent-sdk target")
-			typeScriptTargetExpectNothingWritten(t, outputStore)
-		})
+	problems := target.CheckSpec(spec, agentSDKJobSearchIntent())
+	if len(problems) != 0 {
+		t.Fatalf("expected the route to be accepted, got %+v", problems)
+	}
+	if _, err := target.Compile(spec, agentSDKJobSearchIntent(), store); err != nil {
+		t.Fatalf("expected the routed spec to compile, got %v", err)
+	}
+	if _, err := store.ReadFile("src/workflow.ts"); err != nil {
+		t.Errorf("expected the Node engine workflow.ts for a routed spec, got %v", err)
 	}
 }
 
@@ -174,8 +166,19 @@ func TestMapAgentToolsMapsBuiltinAndMCPToolNames(t *testing.T) {
 		tools  []string
 		reason string
 	}{
-		{tools: []string{"Bash"}, reason: agentSDKNotAllowedReasonOf("Bash")},
-		{tools: []string{"Agent"}, reason: agentSDKNotAllowedReasonOf("Agent")},
+		{tools: []string{"Bash"}, reason: agentSDKForbiddenReasonOf("Bash")},
+		{tools: []string{"Agent"}, reason: agentSDKForbiddenReasonOf("Agent")},
+		{tools: []string{"Write"}, reason: agentSDKForbiddenReasonOf("Write")},
+		{tools: []string{"Edit"}, reason: agentSDKForbiddenReasonOf("Edit")},
+		{tools: []string{"NotebookEdit"}, reason: agentSDKForbiddenReasonOf("NotebookEdit")},
+		{tools: []string{"WRITE"}, reason: agentSDKForbiddenReasonOf("WRITE")},
+		{tools: []string{"EDIT"}, reason: agentSDKForbiddenReasonOf("EDIT")},
+		{tools: []string{"NOTEBOOKEDIT"}, reason: agentSDKForbiddenReasonOf("NOTEBOOKEDIT")},
+		{tools: []string{"BASH"}, reason: agentSDKForbiddenReasonOf("BASH")},
+		{tools: []string{"SEND"}, reason: agentSDKForbiddenReasonOf("SEND")},
+		{tools: []string{"mcp:gmail/send_email"}, reason: agentSDKForbiddenReasonOf("mcp:gmail/send_email")},
+		{tools: []string{"mcp:gmail/SEND"}, reason: agentSDKForbiddenReasonOf("mcp:gmail/SEND")},
+		{tools: []string{"mcp:jobs/create_issue"}, reason: agentSDKForbiddenReasonOf("mcp:jobs/create_issue")},
 		{tools: []string{"read"}, reason: agentSDKNotAllowedReasonOf("read")},
 		{tools: []string{"mcp:job.feed/list"}, reason: agentSDKMCPGrammarReason},
 		{tools: []string{"mcp:job__feed/list"}, reason: agentSDKMCPGrammarReason},
@@ -195,24 +198,24 @@ func TestMapAgentToolsMapsBuiltinAndMCPToolNames(t *testing.T) {
 	}
 }
 
-// T07 (R06, E11): Write, Edit and NotebookEdit need effects write or external_write.
-func TestAgentSDKTargetRequiresWriteEffectsForFileChangingTools(t *testing.T) {
-	for _, toolName := range []string{"Write", "Edit", "NotebookEdit"} {
-		for _, effects := range []string{designmodels.NodeEffectNone, designmodels.NodeEffectRead, "", designmodels.NodeEffectWrite, designmodels.NodeEffectExternalWrite} {
-			t.Run(toolName+" with effects "+effects, func(t *testing.T) {
-				node := designmodels.SpecNode{ID: "find_jobs", Kind: designmodels.NodeKindAgent, Effects: effects, Tools: []string{"Read", toolName}}
+// Slice 22 B1/M11: a simple single-agent spec may not give its agent a write, send or shell tool, in any spelling.
+func TestAgentSDKTargetRefusesWriteAndSendToolsOnSimpleAgent(t *testing.T) {
+	for _, toolName := range []string{"Write", "Edit", "NotebookEdit", "WRITE", "BASH", "SEND", "mcp:gmail/send_email", "mcp:gmail/SEND", "mcp:gmail/sendmail", "mcp:filesystem/writefile", "resend", "powershell"} {
+		t.Run(toolName, func(t *testing.T) {
+			spec := newAgentSDKMinimalSpec()
+			spec.Nodes[0].Tools = []string{"Read", toolName}
+			target := newAgentSDKRealTargetForTest(t)
 
-				_, err := agentsdk.MapAgentTools(node)
+			problems := target.CheckSpec(spec, agentSDKJobSearchIntent())
 
-				if effects == designmodels.NodeEffectWrite || effects == designmodels.NodeEffectExternalWrite {
-					if err != nil {
-						t.Errorf("expected %s to be accepted with effects %s, got %v", toolName, effects, err)
-					}
-					return
-				}
-				typeScriptTargetExpectUnsupported(t, err, "find_jobs", "effects", `tool "`+toolName+`" changes files, so effects must be write or external_write`)
-			})
-		}
+			if len(problems) != 1 || problems[0].Path != "nodes[0].tools[1]" || !strings.Contains(problems[0].Message, agentSDKForbiddenReasonOf(toolName)) {
+				t.Errorf("expected one forbidden tool problem at nodes[0].tools[1], got %+v", problems)
+			}
+			outputStore := newTypeScriptTargetRecordingStore()
+			_, err := target.Compile(spec, agentSDKJobSearchIntent(), outputStore)
+			typeScriptTargetExpectUnsupported(t, err, "read_notes", "tools", agentSDKForbiddenReasonOf(toolName))
+			typeScriptTargetExpectNothingWritten(t, outputStore)
+		})
 	}
 }
 

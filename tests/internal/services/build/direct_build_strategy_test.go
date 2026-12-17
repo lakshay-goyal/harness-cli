@@ -22,6 +22,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/services/build"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -272,27 +273,12 @@ func TestPythonStrategyStopsWhenAPartFailsItsSharedCases(t *testing.T) {
 	}
 }
 
-// T4: unfinished frameworks keep today's path and say "converted, not tested", never "tested".
-func TestUnfinishedFrameworksAreLabelledConvertedNotTested(t *testing.T) {
-	for _, framework := range []string{"agent-sdk"} {
+// T4: after slice 22 all six frameworks are built directly and tested; none is labelled converted, not tested.
+func TestEveryFrameworkIsBuiltDirectlyAndTested(t *testing.T) {
+	for _, framework := range intakemodels.FrameworkOptions() {
 		t.Run(framework, func(t *testing.T) {
-			fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
-			fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: framework, Hosting: sharedmodels.HostingThisComputer}
-			fixture.exportService.export = buildmodels.FrameworkExport{Framework: framework, Exported: true, Directory: "exports/" + framework, Files: 4, Checked: true}
-
-			result, err := directBuildRun(fixture, directBuildDependencies(fixture, nil, nil))
-
-			if err != nil {
-				t.Fatalf("expected the legacy path to pass, got %v", err)
-			}
-			if result.TestStatus != shared.TestStatusConverted || result.Export.TestStatus != shared.TestStatusConverted {
-				t.Errorf("expected converted, not tested on result and export, got %q and %q", result.TestStatus, result.Export.TestStatus)
-			}
-			if result.TestedFolder != "exports/"+framework || result.Export.TestedFolder != "exports/"+framework {
-				t.Errorf("expected tested folder exports/%s, got %q and %q", framework, result.TestedFolder, result.Export.TestedFolder)
-			}
-			if result.TestStatus == shared.TestStatusTested || result.Export.TestStatus == shared.TestStatusTested {
-				t.Error("an unfinished framework must never say tested")
+			if got := intake.FrameworkTestStatus(framework); got != shared.TestStatusTested {
+				t.Errorf("FrameworkTestStatus(%q) = %q, want %q", framework, got, shared.TestStatusTested)
 			}
 		})
 	}

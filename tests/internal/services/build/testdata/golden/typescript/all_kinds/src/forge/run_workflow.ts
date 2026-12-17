@@ -258,7 +258,7 @@ async function runOneNode(
   const countingClient = createCountingLlmClient(options.llm);
   try {
     const inputs = resolveInputs(node.definition, outputs);
-    const context = createNodeContext({ ...options, llm: countingClient }, nodeId, outputs, surroundingsFor(workflow, node.definition, firedAt));
+    const context = createNodeContext({ ...options, llm: countingClient, secrets: workflow.secrets ?? [] }, nodeId, outputs, surroundingsFor(workflow, node.definition, firedAt));
     const output = await node.run(context, inputs);
     requireOutputShape(node.definition, context, output);
     requireDirectSuccessors(workflow, node.definition, output);

@@ -190,3 +190,19 @@ test("a denied sandbox write does not use a step", () => {
   assert.equal(allowed.allow, true);
   assert.equal(guard.allowedCalls(), 1);
 });
+
+// M3: the SDK's StructuredOutput tool is allowed without using a step when the agent has an output schema.
+test("the guard allows the SDK StructuredOutput tool only when an output schema is set and does not count it", () => {
+  const schema = { type: "object", properties: {} };
+  const withSchema = guardTestRecord(guardTestDefinition({ step_cap: 1, output_schema: schema }));
+  const withoutSchema = guardTestRecord(guardTestDefinition({ step_cap: 1 }));
+
+  const output = withSchema.guard.decide("StructuredOutput", { text: "done" }, "t1");
+  const read = withSchema.guard.decide("Read", { file_path: "a.md" }, "t2");
+  const denied = withoutSchema.guard.decide("StructuredOutput", { text: "done" }, "t3");
+
+  assert.equal(output.allow, true);
+  assert.equal(read.allow, true, "StructuredOutput must not use the step cap");
+  assert.equal(withSchema.guard.allowedCalls(), 1);
+  assert.equal(denied.allow, false);
+});
