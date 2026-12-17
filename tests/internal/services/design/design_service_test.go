@@ -17,6 +17,7 @@ import (
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
 )
 
@@ -336,7 +337,7 @@ func TestProposeVariantsForksTheBaseSessionOncePerVariantInLetterOrder(t *testin
 		if !bytes.Equal(request.OutputSchemaJSON, assets.VariantProposalSchemaJSON) {
 			t.Errorf("variant %s: expected the proposal schema asset as output schema", letter)
 		}
-		expectedFirstLine := "variant: " + letter + " · style: " + designTestStyleOf(letter)
+		expectedFirstLine := shared.ProductLine("typescript") + "\n" + assets.FrameworkPage("typescript") + "variant: " + letter + " · style: " + designTestStyleOf(letter)
 		if !strings.HasPrefix(request.Prompt, expectedFirstLine+"\n") {
 			t.Errorf("variant %s: expected the prompt to start with %q, got %q", letter, expectedFirstLine, request.Prompt)
 		}

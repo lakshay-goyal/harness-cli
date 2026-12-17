@@ -1,0 +1,42 @@
+{
+  "block": "email.send",
+  "cases": [
+    {
+      "name": "sends through gmail",
+      "settings": {
+        "to": "news@example.com",
+        "subject": "AI ニュース",
+        "body": "Summary"
+      },
+      "inputs": {},
+      "context": {
+        "connector": {
+          "result": {
+            "message_id": "m-42"
+          }
+        }
+      },
+      "expect": {
+        "sent": true,
+        "to": "news@example.com",
+        "subject": "AI ニュース",
+        "message_id": "m-42"
+      }
+    },
+    {
+      "name": "reports a failed send",
+      "settings": {
+        "to": "news@example.com",
+        "subject": "News",
+        "body": "Summary"
+      },
+      "inputs": {},
+      "context": {
+        "connector": {
+          "error": "down"
+        }
+      },
+      "expect_error": "send_failed"
+    }
+  ]
+}

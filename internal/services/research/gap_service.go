@@ -420,7 +420,12 @@ func buildGapAnalysisPrompt(intent *intakemodels.IntentContract, verifiedClaims 
 	if err != nil {
 		return "", researcherrors.NewErrGapAnalysisFailed("cannot write the claims into the prompt", err)
 	}
+	framework, err := intake.FrameworkOf(intent)
+	if err != nil {
+		return "", err
+	}
 	lines := []string{
+		shared.ProductLine(framework),
 		gapPromptTaskLine, gapPromptDataWarning, gapPromptWorkflowRule, gapPromptGapRule,
 		"<user_request>", string(userRequestJSON), "</user_request>",
 		"<verified_claims>", string(claimsJSON), "</verified_claims>",

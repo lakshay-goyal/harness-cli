@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"strings"
 
+	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -24,6 +27,9 @@ const (
 // It is pure and exported so S62 (fix loop) reuses it. Empty optional blocks are left out.
 func BuildNodePrompt(input types.NodePromptInput) string {
 	var prompt strings.Builder
+	framework := inputFramework(input.Intent)
+	prompt.WriteString(shared.ProductLine(framework) + "\n")
+	prompt.WriteString(assets.FrameworkPage(framework))
 	fmt.Fprintf(&prompt, "Write the body of workflow node %q (kind %s). Return only the node_body JSON object.\n", input.Node.ID, input.Node.Kind)
 	prompt.WriteString(builderPromptRulesLine)
 	writeForgeDataBlock(&prompt, "node", nodeDefinitionText(input.Node))
@@ -40,6 +46,14 @@ func BuildNodePrompt(input types.NodePromptInput) string {
 		writeForgeDataBlock(&prompt, "answer_problem", input.AnswerProblem)
 	}
 	return prompt.String()
+}
+
+// inputFramework returns the framework of the contract, or typescript when there is no contract in a test.
+func inputFramework(intent *intakemodels.IntentContract) string {
+	if framework, err := intake.FrameworkOf(intent); err == nil {
+		return framework
+	}
+	return "typescript"
 }
 
 // writeForgeDataBlock writes one named data block on its own line, with every closing tag inside escaped.

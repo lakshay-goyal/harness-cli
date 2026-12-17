@@ -1,0 +1,42 @@
+{
+  "block": "approval.ask",
+  "cases": [
+    {
+      "name": "approved",
+      "settings": {
+        "channel": "email:news@example.com",
+        "message": "Approve the news email"
+      },
+      "inputs": {
+        "subject": "News"
+      },
+      "context": {
+        "approval": "approved"
+      },
+      "expect": {
+        "approved": true,
+        "decided_by": "person"
+      }
+    },
+    {
+      "name": "rejected",
+      "settings": {
+        "channel": "email:news@example.com"
+      },
+      "inputs": {},
+      "context": {
+        "approval": "rejected"
+      },
+      "expect_error": "approval_rejected"
+    },
+    {
+      "name": "pending waits",
+      "settings": {
+        "channel": "email:news@example.com"
+      },
+      "inputs": {},
+      "context": {},
+      "expect_error": "awaiting_approval"
+    }
+  ]
+}
