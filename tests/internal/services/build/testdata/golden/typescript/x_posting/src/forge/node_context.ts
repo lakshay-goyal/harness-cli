@@ -47,6 +47,7 @@ export interface NodeDefinition {
   on_fail?: string;
   rules?: string[];
   covers?: string[];
+  data_egress?: string[];
 }
 
 // ConnectorRegistry hands out connector clients by name. A missing one is WorkflowError connector_not_configured.
@@ -74,6 +75,8 @@ export interface NodeContext {
   readonly decideApproval?: (question: ApprovalQuestion) => Promise<ApprovalDecision>;
   // The fields below are what the run knows about a step; a test that runs one step alone leaves them out.
   readonly surroundings: StepSurroundings;
+  // secrets names environment variables whose values are hidden in failure and agent records.
+  readonly secrets?: string[];
   // fetchText and resolveHost are the network seam used by proof runs and by tests.
   readonly fetchText?: (url: string, options: { timeoutSeconds: number; maxBytes: number; method?: string; headers?: Record<string, string>; body?: string }) => Promise<any>;
   readonly resolveHost?: (hostname: string) => Promise<string[]> | string[];
@@ -112,6 +115,8 @@ export interface NodeContextOptions {
   reportNodeStart?: (nodeId: string) => void;
   // Set only by simulation_adapter.ts: told which node failed and why, so a simulation can name the step.
   reportNodeFailure?: (failure: NodeFailure) => void;
+  // secrets names the workflow's environment variables whose values are hidden in records.
+  secrets?: string[];
   fetchText?: (url: string, options: { timeoutSeconds: number; maxBytes: number; method?: string; headers?: Record<string, string>; body?: string }) => Promise<any>;
   resolveHost?: (hostname: string) => Promise<string[]> | string[];
 }
@@ -135,6 +140,7 @@ export function createNodeContext(options: NodeContextOptions, nodeId: string, o
     traceFile: options.traceFile,
     decideApproval: options.decideApproval,
     surroundings,
+    secrets: options.secrets ?? [],
     fetchText: options.fetchText,
     resolveHost: options.resolveHost,
   };

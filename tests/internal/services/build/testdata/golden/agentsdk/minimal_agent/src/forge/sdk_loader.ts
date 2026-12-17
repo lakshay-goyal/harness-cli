@@ -8,7 +8,7 @@ import { AgentSetupError } from "./agent_types.ts";
 import type { AgentSdkModule } from "./agent_types.ts";
 
 // agentSdkPackageName is the package the compiled project runs on.
-const agentSdkPackageName = "@anthropic-ai/claude-agent-sdk";
+export const agentSdkPackageName = "@anthropic-ai/claude-agent-sdk";
 
 // loadAgentSdk loads the SDK. A package that cannot be loaded is a setup error with the install hint.
 // The package name can be given so a test can try a package that does not exist.

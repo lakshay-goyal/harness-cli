@@ -37,3 +37,14 @@ func TestEveryFrameworkHasAShortPage(t *testing.T) {
 		t.Errorf("typescript page must point code.custom to node.ts")
 	}
 }
+
+// Slice 22 S02-053: the design-time Agent SDK page warns that a cheap model must support tools for agent.task
+// until the live bench tool-support check is run.
+func TestAgentSDKFrameworkPageWarnsAboutToolSupportForCheapModels(t *testing.T) {
+	page := assets.FrameworkPage("agent-sdk")
+	for _, wanted := range []string{"cheap model", "support tools", "agent.task", "bench"} {
+		if !strings.Contains(page, wanted) {
+			t.Errorf("agent-sdk page misses the tool-support warning word %q:\n%s", wanted, page)
+		}
+	}
+}

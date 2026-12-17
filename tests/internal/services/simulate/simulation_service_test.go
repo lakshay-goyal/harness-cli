@@ -1437,6 +1437,9 @@ func TestFindLatestSimulationRejectsDanglingOrHostilePointer(t *testing.T) {
 func TestSimulateCopiesTheSignedTarget(t *testing.T) {
 	fixture := newSimulationServiceFixture(t)
 	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "agent-sdk", Hosting: sharedmodels.HostingThisComputer}
+	if err := fixture.projectStore.WriteFile("exports/agent-sdk/src/main.ts", []byte("// main\n")); err != nil {
+		t.Fatal(err)
+	}
 
 	layer, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
 

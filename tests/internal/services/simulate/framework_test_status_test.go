@@ -14,11 +14,9 @@ import (
 	"harness_cli/internal/testutil"
 )
 
-// S01-009: until slices 19 to 22 a simulation runs the TypeScript project for the export frameworks it does not
-// build directly. TypeScript and Python are tested from slice 17, CrewAI from slice 20, LangGraph from slice 21;
-// n8n and Agent SDK still say "converted, not tested". The first note is the settings line, which the command does
-// not print again, so this text must come after it.
-func TestASimulationSaysConvertedNotTestedForEveryExportFramework(t *testing.T) {
+// After slices 17 and 19 to 22 every framework is built and tested directly; a simulation never says
+// "converted, not tested".
+func TestASimulationSaysTestedForEveryFramework(t *testing.T) {
 	for _, framework := range intakemodels.FrameworkOptions() {
 		t.Run(framework, func(t *testing.T) {
 			fixture := newSimulationServiceFixture(t)
@@ -34,6 +32,11 @@ func TestASimulationSaysConvertedNotTestedForEveryExportFramework(t *testing.T) 
 					t.Fatalf("could not write exports/n8n/workflow.json: %v", err)
 				}
 			}
+			if framework == intakemodels.FrameworkAgentSDK {
+				if err := fixture.projectStore.WriteFile("exports/agent-sdk/src/main.ts", []byte("// main\n")); err != nil {
+					t.Fatalf("could not write exports/agent-sdk/src/main.ts: %v", err)
+				}
+			}
 
 			_, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
 
@@ -41,17 +44,8 @@ func TestASimulationSaysConvertedNotTestedForEveryExportFramework(t *testing.T) 
 				t.Fatalf("expected a simulation, got %v", err)
 			}
 			notes := simulatemappers.ToSimulationDTO(fixture.savedRun(t, runID)).Notes
-			want := framework + ": converted, not tested"
-			if framework == intakemodels.FrameworkTypeScript || framework == intakemodels.FrameworkPython ||
-				framework == intakemodels.FrameworkN8n || framework == intakemodels.FrameworkCrewAI ||
-				framework == intakemodels.FrameworkLangGraph {
-				if strings.Contains(strings.Join(notes, "\n"), "converted, not tested") {
-					t.Errorf("notes = %q; %s is tested", notes, framework)
-				}
-				return
-			}
-			if len(notes) == 0 || !slices.Contains(notes[1:], want) {
-				t.Errorf("notes = %q, want %q after the settings note", notes, want)
+			if strings.Contains(strings.Join(notes, "\n"), "converted, not tested") {
+				t.Errorf("notes = %q; %s is tested", notes, framework)
 			}
 		})
 	}

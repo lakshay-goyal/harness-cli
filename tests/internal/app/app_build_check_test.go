@@ -44,7 +44,7 @@ func TestTheWiredAppLintsWithTheRealBuildCheckOfTheChosenFramework(t *testing.T)
 		{name: "n8n builds it", framework: intakemodels.FrameworkN8n, onFail: "route(approve)"},
 		{name: "typescript refuses free text in on_fail", framework: intakemodels.FrameworkTypeScript, onFail: "tell the owner", expectedPath: "nodes[2].on_fail"},
 		{name: "n8n refuses free text in on_fail", framework: intakemodels.FrameworkN8n, onFail: "tell the owner", expectedPath: "nodes[2].on_fail"},
-		{name: "agent-sdk refuses a design without an agent", framework: intakemodels.FrameworkAgentSDK, onFail: "route(approve)", expectedPath: "nodes"},
+		{name: "agent-sdk builds x-posting on the Node engine", framework: intakemodels.FrameworkAgentSDK, onFail: "route(approve)"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

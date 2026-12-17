@@ -105,6 +105,28 @@ func TestCompileCommandPrintsCheckNotRunForAnUncheckedTarget(t *testing.T) {
 	}
 }
 
+// Slice 22 re-review F9: an unchecked simple agent-sdk project says this project's shape was not checked, not that
+// the target has no node check (the target checks engine projects).
+func TestCompileCommandPrintsProjectShapeNotCheckedForUncheckedAgentSDK(t *testing.T) {
+	uncheckedResult := compileCommandSuccessResult()
+	uncheckedResult.Target = "agent-sdk"
+	uncheckedResult.Checked = false
+	uncheckedResult.NodeVersion = ""
+	compileService := &compileCommandFakeService{result: uncheckedResult}
+
+	result := clitest.RunCommand(t, buildcommands.NewCompileCommand(compileService), "", "--target", "agent-sdk")
+
+	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
+		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
+	}
+	expectedText := "Compiled spec x-scheduled-posts to agent-sdk in /home/user/my-x-scheduler\n" +
+		"  files:  41 (templated 38, LLM-owned 3, kept 0)\n" +
+		"  check:  not run (the agent-sdk target does not check this project's shape)\n"
+	if result.Stdout != expectedText {
+		t.Errorf("expected:\n%s\ngot:\n%s", expectedText, result.Stdout)
+	}
+}
+
 // Review F05: a checked python-family project says python ran main.py, not node.
 func TestCompileCommandPrintsThePythonCheckForAPythonTarget(t *testing.T) {
 	pythonResult := compileCommandSuccessResult()
@@ -194,5 +216,36 @@ func TestCompileCommandMapsErrorsToExitCodes(t *testing.T) {
 				t.Errorf("expected no summary on failure, got %q", result.Stdout)
 			}
 		})
+	}
+}
+
+// Slice 22 F3: an agent-sdk compile says node loaded src/main.ts, never python loaded main.py.
+func TestCompileCommandPrintsTheNodeCheckForAgentSDK(t *testing.T) {
+	agentResult := compileCommandSuccessResult()
+	agentResult.Target = "agent-sdk"
+	agentResult.OutDirectory = "/home/user/my-x-scheduler/exports/agent-sdk"
+	result := clitest.RunCommand(t, buildcommands.NewCompileCommand(&compileCommandFakeService{result: agentResult}), "", "--target", "agent-sdk")
+
+	if result.ExitCode != sharederrors.ExitCodeSuccess || result.Stderr != "" {
+		t.Fatalf("expected success, got exit %d and stderr %q", result.ExitCode, result.Stderr)
+	}
+	expected := "  check:  node v22.18.0 loaded src/main.ts (5 nodes)\n"
+	if !strings.HasSuffix(result.Stdout, expected) || strings.Contains(result.Stdout, "python") {
+		t.Errorf("expected agent-sdk node check ending %q, got:\n%s", expected, result.Stdout)
+	}
+}
+
+// Slice 22 F3: an agent-sdk product built but not run says node loaded src/main.ts, not python loaded main.py.
+func TestCompileCommandPrintsAgentSDKBuiltNotRunWithNodeWording(t *testing.T) {
+	agentResult := compileCommandSuccessResult()
+	agentResult.Target = "agent-sdk"
+	agentResult.OutDirectory = "/home/user/my-x-scheduler/exports/agent-sdk"
+	agentResult.BuiltNotRun = true
+	agentResult.NotRunReason = "its packages are not installed"
+	result := clitest.RunCommand(t, buildcommands.NewCompileCommand(&compileCommandFakeService{result: agentResult}), "", "--target", "agent-sdk")
+
+	expected := "  check:  built, not run: node v22.18.0 loaded src/main.ts (5 nodes), but it cannot run yet: its packages are not installed\n"
+	if !strings.HasSuffix(result.Stdout, expected) || strings.Contains(result.Stdout, "python") {
+		t.Errorf("expected %q, got:\n%s", expected, result.Stdout)
 	}
 }

@@ -34,6 +34,8 @@ const defaultStateFolder = ".forge";
 // The optional modules other specs add to a project, relative to this file.
 const simulationModulePath = "./runtime/sim/run_simulation.ts";
 const evalRunnerModulePath = "./eval_runner.ts";
+// The optional Agent SDK proof hooks of a Node engine product.
+const agentSdkProofModulePath = "./forge/agent_sdk_proof.ts";
 
 // Exit codes of main.ts.
 const exitSucceeded = 0;
@@ -143,6 +145,17 @@ async function evaluateNode(commandArguments: string[]): Promise<number> {
   return runEvalCommand(commandArguments, workflow);
 }
 
+// productFramework reads forge.target from package.json, or "typescript" when there is none.
+function productFramework(): string {
+  try {
+    const packageDocument = JSON.parse(readFileSync(join(projectDirectory, "package.json"), "utf8")) as { forge?: { target?: unknown } };
+    const target = packageDocument.forge?.target;
+    return typeof target === "string" && target !== "" ? target : "typescript";
+  } catch {
+    return "typescript";
+  }
+}
+
 // runProof runs one shared proof case (S01 step 6, S18) with fake clock, connectors and model answers.
 async function runProof(commandArguments: string[]): Promise<number> {
   const casePath = commandArguments[1];
@@ -159,17 +172,25 @@ async function runProof(commandArguments: string[]): Promise<number> {
   const answers = (proofCase.answers ?? {}) as Record<string, any>;
   const stateDirectory = mkdtempSync(join(tmpdir(), "forge-proof-"));
   try {
+    const framework = productFramework();
+    let agentProofHook: any = undefined;
+    if (isPartOfProject(agentSdkProofModulePath)) {
+      const hookModule = await import(agentSdkProofModulePath);
+      agentProofHook = hookModule.createProofAgentHook(proofCase);
+    }
     const runsInput = Array.isArray(proofCase.runs) && proofCase.runs.length > 0
       ? proofCase.runs
       : [{ run_id: proofCase.run_id, now: proofCase.now }];
     const sends: Record<string, unknown>[] = [];
     const runs: Record<string, unknown>[] = [];
+    let sdkMissing = false;
     for (const runSpec of runsInput) {
       const clock = new VirtualClock(new Date(runSpec.now ?? proofCase.now ?? Date.now()));
       const now = (): Date => clock.now();
       const runId = String(runSpec.run_id ?? proofCase.run_id ?? newRunId(now));
       const runSends: Record<string, unknown>[] = [];
       const proofWorkflow = workflowForProof(workflow, answers, sampleStubs, stubNodes, proofCase.stub_outputs);
+      agentProofHook?.beginRun();
       const summary = await runWorkflowOnce(proofWorkflow, {
         runId,
         mode: "simulate",
@@ -193,6 +214,14 @@ async function runProof(commandArguments: string[]): Promise<number> {
         decideApproval: proofApproval(answers),
         fetchText: proofFetch(answers.feeds ?? {}),
       });
+      if (summary.status !== "succeeded") {
+        agentProofHook?.failRun?.();
+      }
+      const runFacts = agentProofHook?.finishRun();
+      if (runFacts?.sdkMissing === true) {
+        sdkMissing = true;
+        break;
+      }
       sends.push(...runSends);
       const runLine: Record<string, unknown> = {
         run_id: runId,
@@ -210,6 +239,24 @@ async function runProof(commandArguments: string[]): Promise<number> {
       }
       runs.push(runLine);
     }
+    if (!sdkMissing && agentProofHook !== undefined && typeof agentProofHook.probe === "function") {
+      await agentProofHook.probe({ projectDirectory, stateDirectory, now: () => new Date() });
+      if (agentProofHook.facts?.().sdkMissing === true) {
+        sdkMissing = true;
+      }
+    }
+    if (sdkMissing) {
+      const missingLine = {
+        schema_version: 1,
+        case_id: String(proofCase.id ?? ""),
+        framework,
+        framework_steps: 0,
+        status: "not_done",
+        reason: "not done: Agent SDK is not installed",
+      };
+      process.stdout.write(`${JSON.stringify(missingLine)}\n`);
+      return exitSucceeded;
+    }
     let failureLogs = 0;
     const failureLogPath = join(stateDirectory, "logs", "failures.log");
     if (existsSync(failureLogPath)) {
@@ -217,19 +264,26 @@ async function runProof(commandArguments: string[]): Promise<number> {
     }
     const lastRun = (runs[runs.length - 1] ?? { status: "failed", nodes_run: 0, nodes_skipped: 0 }) as Record<string, any>;
     const status = runs.length > 0 && runs.every((run) => run.status === "succeeded") ? "succeeded" : "failed";
+    const facts = agentProofHook?.facts() ?? {};
     const line: Record<string, unknown> = {
       schema_version: 1,
       case_id: String(proofCase.id ?? ""),
-      framework: "typescript",
+      framework,
       status,
       nodes_run: lastRun.nodes_run,
       nodes_skipped: lastRun.nodes_skipped,
-      framework_steps: 0,
+      framework_steps: typeof facts.frameworkSteps === "number" ? facts.frameworkSteps : 0,
       sends,
       failure_logs: failureLogs,
       runs,
       outputs: lastRun.outputs ?? {},
     };
+    if (agentProofHook !== undefined) {
+      line.agent_proof_checked = facts.checked === true && facts.failed !== true;
+      line.agent_tools_only_allowed = facts.allowedOnly === true && facts.failed !== true;
+      line.agent_stopped_at_limit = facts.stoppedAtLimit === true;
+      line.agent_tool_calls = facts.toolCalls ?? 0;
+    }
     if (lastRun.failed_node !== undefined) {
       line.failed_node = lastRun.failed_node;
     }

@@ -1,4 +1,5 @@
 connectors.example.json
+package-lock.json
 package.json
 prompts/read_notes.md
 src/agent.ts

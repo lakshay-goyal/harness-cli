@@ -127,6 +127,10 @@ type pythonStart struct {
 // CheckProductEnvironment says whether the product can run: ready, not ready with the reason, or not allowed yet. Build,
 // the load check, deploy, update and every live run ask this one function (D85).
 func (service *productEnvironmentService) CheckProductEnvironment(ctx context.Context, request types.ProductEnvironmentRequest) (types.ProductEnvironment, error) {
+	if request.Framework == agentSDKFrameworkName {
+		environment, err := service.checkAgentSDKEnvironment(ctx)
+		return environment, buildCancelledWhenContextEnded(ctx, err)
+	}
 	// 1. A build or deploy of today uses FORGE_PYTHON_COMMAND when it is set, so it must fit. A deployed product keeps
 	//    the Python it was deployed with.
 	if request.DeployedPython == "" {
@@ -155,6 +159,10 @@ func (service *productEnvironmentService) CheckProductEnvironment(ctx context.Co
 // PrepareProductEnvironment makes sure that a build can run its product: exports/<framework>/.venv with a fitting Python
 // and the packages this Forge pins.
 func (service *productEnvironmentService) PrepareProductEnvironment(ctx context.Context, framework string, prompter types.Prompter) (types.ProductEnvironment, error) {
+	if framework == agentSDKFrameworkName {
+		environment, err := service.prepareAgentSDKEnvironment(ctx, prompter)
+		return environment, buildCancelledWhenContextEnded(ctx, err)
+	}
 	// 1. A FORGE_PYTHON_COMMAND that does not fit stops the build, also when an environment is ready.
 	if err := service.dependencies.PythonFinder.CheckForcedPython(ctx, framework); err != nil {
 		return types.ProductEnvironment{}, buildCancelledWhenContextEnded(ctx, err)
@@ -214,6 +222,23 @@ func (service *productEnvironmentService) RepairProductEnvironment(ctx context.C
 // AllowInstall makes sure that a yes is recorded for an install that comes later, so the person is asked before
 // anything else happens.
 func (service *productEnvironmentService) AllowInstall(ctx context.Context, framework string, prompter types.Prompter) error {
+	if framework == agentSDKFrameworkName {
+		if err := service.guardFolderInstallUsesNoLink(agentSDKFrameworkName, agentSDKInstallDirectory, ""); err != nil {
+			return err
+		}
+		question := service.agentSDKInstallQuestion()
+		if isAllowed, err := service.hasRecordedYes(question.ID); err != nil || isAllowed {
+			return err
+		}
+		isAllowed, err := service.ask(question, prompter)
+		if err != nil {
+			return err
+		}
+		if !isAllowed {
+			return builderrors.NewErrPythonInstallNotAllowed(framework, compiletarget.ExportDirectoryOf(framework), question.ID)
+		}
+		return nil
+	}
 	if err := service.dependencies.PythonFinder.CheckForcedPython(ctx, framework); err != nil {
 		return err
 	}
@@ -893,7 +918,7 @@ func PrepareEnvironmentOfIntent(ctx context.Context, environmentService types.Pr
 	if err != nil {
 		return err
 	}
-	if !intake.IsPythonFamilyFramework(framework) {
+	if !intake.IsPythonFamilyFramework(framework) && framework != agentSDKFrameworkName {
 		return nil
 	}
 	_, err = environmentService.PrepareProductEnvironment(ctx, framework, prompter)
@@ -909,6 +934,21 @@ func AskBeforeBuild(ctx context.Context, environmentService types.ProductEnviron
 	intent, err := intentService.GetIntent()
 	if err != nil {
 		return err
+	}
+	framework, err := intake.FrameworkOf(intent)
+	if err != nil {
+		return err
+	}
+	if framework == agentSDKFrameworkName {
+		// npm ci needs the compiled package files, so only record the yes here; the build installs after compile.
+		if askError := environmentService.AllowInstall(ctx, framework, prompter); askError != nil {
+			var notAllowed *builderrors.ErrPythonInstallNotAllowed
+			if errors.As(askError, &notAllowed) {
+				return nil
+			}
+			return askError
+		}
+		return nil
 	}
 	return PrepareEnvironmentOfIntent(ctx, environmentService, intent, prompter)
 }

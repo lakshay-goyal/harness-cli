@@ -24,10 +24,12 @@ const (
 	ProofRowApproval         = "approval_rejected"
 	ProofRowHours24          = "hours_24"
 	ProofRowRealEmail        = "real_email"
+	ProofRowAgentSDKTools    = "agent_sdk_tools"
 	ProofRealEmailDetail     = `not done yet. Say "send one test" (needs your explicit yes; only to you; never headless)`
 	ProofSpeedNote           = "Forge does not test speed or heavy use."
 	ProofN8n24HourNote       = "the 24-hour case checks the schedule with internal/cron and runs the workflow twice, not 24 times"
 	ProofRealEmailLabel      = "One real email to you"
+	ProofAgentSDKToolsLabel  = "The agent used only its allowed tools and stopped at its limit"
 	ProofNotDonePrefix       = "not done"
 	CurrentProofSheetVersion = 1
 )

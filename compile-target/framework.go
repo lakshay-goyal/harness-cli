@@ -14,3 +14,12 @@ func FrameworkNeedsExport(framework string) bool {
 func ExportDirectoryOf(framework string) string {
 	return ExportsFolder + "/" + framework
 }
+
+// PackageInstallDirectoryOf is where a framework product installs its own packages: exports/<framework> for the
+// Agent SDK's node_modules, else the Python environment folder exports/<framework>/.venv.
+func PackageInstallDirectoryOf(framework string) string {
+	if framework == "agent-sdk" {
+		return ExportDirectoryOf(framework)
+	}
+	return PythonEnvironmentDirectoryOf(framework)
+}
