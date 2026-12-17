@@ -59,3 +59,7 @@ Two more mutexes are allowed (feature 012, slice 2). Neither adds a goroutine or
 
 The lock works inside one process. Two Forge processes that write in the same project at the very same moment can
 still give two events the same `seq`.
+
+One done-signal channel is allowed as well: `SessionModel.turnEnded` in `internal/cli/agentcommands` (ADR 0009 allows
+channels there). It is closed exactly once, when the goroutine of a turn ended. `forge` waits for it at most five seconds
+when the user quits during a turn, so that a cancelled phase still gets its `phase_finished` event.

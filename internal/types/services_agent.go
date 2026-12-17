@@ -15,6 +15,7 @@ import (
 type ToolboxDependencies struct {
 	ProjectService       ProjectService
 	PhaseService         PhaseService
+	PhaseRuns            PhaseRunReporter // told how every tool call ended; nil tells nobody
 	IntentService        IntentService
 	IntakeService        IntakeService
 	ResearchFacetService ResearchFacetService
