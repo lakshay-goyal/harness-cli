@@ -363,7 +363,7 @@ func TestBenchABWithTwoScriptedBuildsShips(t *testing.T) {
 	baselinePath := buildForgeBinary(t, t.TempDir())
 	candidatePath := buildForgeBinary(t, t.TempDir())
 	outDirectory := filepath.Join(workingDirectory, "out") // --out is relative to the project folder
-	environment := scriptedWaveEightEnvironment(t, workingDirectory, waveNinePipelineScript())
+	environment := scriptedWaveEightEnvironment(t, workingDirectory, waveNineBenchPipelineScript(t))
 
 	standardOutput, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment,
 		"bench", "ab", "--baseline", baselinePath, "--candidate", candidatePath, "--filter", "outreach_email", "--out", "out")
