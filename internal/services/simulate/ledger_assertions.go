@@ -364,12 +364,14 @@ type simulationAssertionInputs struct {
 	window          types.SimulationWindow
 	notifyConnector string // "" when there is none
 	secretValues    []string
+	explicitWindow  bool // the user chose the window, so it was not moved to a planned run (D58)
+	plannedFires    int  // what the schedule plans in the window; -1 when the trigger has no schedule to count
 }
 
 // buildLedgerAssertions evaluates the built-in assertions, then every simulated-clock criterion, recognised
 // constraint and `ledger:` verify entry, in that order.
 func buildLedgerAssertions(inputs simulationAssertionInputs) []verifymodels.LedgerAssertionResult {
-	assertions := evaluateBuiltInAssertions(inputs.outputs, inputs.notifyConnector)
+	assertions := evaluateBuiltInAssertions(inputs)
 	assertions = append(assertions, evaluateCriterionAssertions(inputs)...)
 	assertions = append(assertions, evaluateConstraintAssertions(inputs)...)
 	assertions = append(assertions, evaluateNodeVerifyAssertions(inputs)...)
@@ -378,25 +380,26 @@ func buildLedgerAssertions(inputs simulationAssertionInputs) []verifymodels.Ledg
 
 // evaluateBuiltInAssertions runs the four checks every simulation has: runs succeed, no duplicates, no lost items,
 // failures notified.
-func evaluateBuiltInAssertions(outputs *verifymodels.SimulationOutputs, notifyConnector string) []verifymodels.LedgerAssertionResult {
+func evaluateBuiltInAssertions(inputs simulationAssertionInputs) []verifymodels.LedgerAssertionResult {
+	outputs := inputs.outputs
 	return []verifymodels.LedgerAssertionResult{
-		checkRunsSucceed(outputs.Summary),
+		checkRunsSucceed(outputs.Summary, inputs.explicitWindow),
 		checkNoDuplicateEffects(outputs),
-		checkNoLostItems(outputs),
-		checkFailuresNotified(outputs, notifyConnector),
+		checkNoLostItems(outputs, inputs.plannedFires),
+		checkFailuresNotified(outputs, inputs.notifyConnector),
 	}
 }
 
 // checkRunsSucceed fails when no planned run worked, or when one failed for a reason of its own. It reads the counts
 // and the failures, not the summary's status, so a wrong "completed" does not pass. It names the first problem's step.
-func checkRunsSucceed(summary verifymodels.SimulationSummary) verifymodels.LedgerAssertionResult {
+func checkRunsSucceed(summary verifymodels.SimulationSummary, explicitWindow bool) verifymodels.LedgerAssertionResult {
 	result := verifymodels.LedgerAssertionResult{
 		ID: verifymodels.AssertionRunsSucceed, Source: verifymodels.AssertionSourceBuiltIn, Status: sharedmodels.CheckStatusPass,
 		Text: "every planned run worked, except the runs an injected fault made fail", Observed: fmt.Sprintf("%d of %d runs worked", summary.Fires.Succeeded, summary.Fires.Planned),
 	}
 	if plannedRunsFailed(summary) {
 		result.Status = sharedmodels.CheckStatusFail
-		result.Message = describeFailedRuns(summary)
+		result.Message = describeFailedRuns(summary, explicitWindow)
 		if problems := failuresToExplain(summary.Failures); len(problems) > 0 {
 			result.NodeID = problems[0].NodeID
 		}
@@ -431,14 +434,17 @@ func isCausedByInjectedFault(failure verifymodels.SimulationFailure) bool {
 		return false
 	}
 	if failure.Fault.Kind == verifymodels.FaultKindKill {
-		return isStopAtKilledUnsafeWrite(failure)
+		return isStopAtUnsafeWrite(failure)
+	}
+	if failure.Fault.Kind == verifymodels.FaultKindTimeout && isStopAtUnsafeWrite(failure) {
+		return true
 	}
 	return failure.Fault.Message != "" && strings.Contains(failure.Message, failure.Fault.Message)
 }
 
-// isStopAtKilledUnsafeWrite reports whether the run was killed at a write with replay "unsafe" and the resumed run
-// stopped on purpose at that same write, so that nothing is sent twice (D41).
-func isStopAtKilledUnsafeWrite(failure verifymodels.SimulationFailure) bool {
+// isStopAtUnsafeWrite reports whether a kill or a timeout hit a write with replay "unsafe" and the resumed or retried
+// run stopped on purpose at that same write, so that nothing is sent twice (D41, D57).
+func isStopAtUnsafeWrite(failure verifymodels.SimulationFailure) bool {
 	key := failure.Fault.IdempotencyKey
 	if failure.Fault.Replay != designmodels.NodeReplayUnsafe || key == "" || failure.Reason != unresolvedWriteReason {
 		return false
@@ -466,10 +472,10 @@ type simulationFailureGroup struct {
 // describeFailedRuns is "Failed: 0 of 24 runs worked. First problem: step `fetch`: timeout: no answer. 24 runs failed
 // for the same reason." Every other reason follows as "Next problem", at most three reasons in all. Runs that a fault
 // made fail are counted on their own, so the numbers add up.
-func describeFailedRuns(summary verifymodels.SimulationSummary) string {
+func describeFailedRuns(summary verifymodels.SimulationSummary, explicitWindow bool) string {
 	sentences := []string{fmt.Sprintf("Failed: %d of %d runs worked.", summary.Fires.Succeeded, summary.Fires.Planned)}
 	if summary.Fires.Planned == 0 {
-		return sentences[0] + " No run was planned in this time window, so nothing was tested."
+		return sentences[0] + " No run was planned in this time window, so nothing was tested." + longerWindowAdvice(explicitWindow)
 	}
 	problems := failuresToExplain(summary.Failures)
 	groups := groupEqualFailures(problems)
@@ -491,6 +497,14 @@ func describeFailedRuns(summary verifymodels.SimulationSummary) string {
 		sentences = append(sentences, fmt.Sprintf("Runs that waited for an approval nobody gave: %d.", summary.Fires.WaitingApproval))
 	}
 	return strings.Join(sentences, " ")
+}
+
+// longerWindowAdvice tells the user who chose the window to use a longer one; a default window already looked ahead.
+func longerWindowAdvice(explicitWindow bool) string {
+	if !explicitWindow {
+		return ""
+	}
+	return " Use a longer window (--window) that holds a planned run."
 }
 
 // describeFaultedRuns is "An injected fault made 3 more runs fail."
@@ -618,8 +632,9 @@ func duplicateKeyMessage(entries []verifymodels.LedgerEntry, key string) string 
 	return fmt.Sprintf("key %s appears %d times (nodes %s)", shortenLedgerText(key, maxKeyRunesInMessage), appearances, strings.Join(nodeIDs, ", "))
 }
 
-// checkNoLostItems fails when the fire counts do not add up, or a planned fire has no finished event.
-func checkNoLostItems(outputs *verifymodels.SimulationOutputs) verifymodels.LedgerAssertionResult {
+// checkNoLostItems fails when the fire counts do not add up, do not match the schedule or the transcript, or a planned
+// fire has no finished event. plannedFires is -1 when the trigger has no schedule to count (a webhook).
+func checkNoLostItems(outputs *verifymodels.SimulationOutputs, plannedFires int) verifymodels.LedgerAssertionResult {
 	fires := outputs.Summary.Fires
 	finishedFires := findFinishedFires(outputs.Transcript)
 	result := verifymodels.LedgerAssertionResult{
@@ -632,19 +647,50 @@ func checkNoLostItems(outputs *verifymodels.SimulationOutputs) verifymodels.Ledg
 		return result
 	}
 	for fire := 1; fire <= fires.Planned; fire++ {
-		if !finishedFires[fire] {
+		if _, finished := finishedFires[fire]; !finished {
 			result.Status = sharedmodels.CheckStatusFail
 			result.Message = fmt.Sprintf("fire %d has no finished event", fire)
 			return result
 		}
 	}
+	if message := describeCountDisagreement(fires, finishedFires, plannedFires); message != "" {
+		result.Status = sharedmodels.CheckStatusFail
+		result.Message = message
+	}
 	return result
 }
 
-// findFinishedFires returns the fires with a readable fire_finished event that succeeded or failed.
-// An event whose data cannot be read does not count (fail closed); a retried fire counts once.
-func findFinishedFires(transcript []verifymodels.TranscriptEvent) map[int]bool {
-	finishedFires := map[int]bool{}
+// describeCountDisagreement says where summary.json disagrees with the finished events of the transcript or with the
+// schedule, or returns "" when it does not.
+func describeCountDisagreement(fires verifymodels.SimulationFireCounts, finishedFires map[int]string, plannedFires int) string {
+	succeededInTranscript, failedInTranscript := countFinishedStatuses(finishedFires)
+	if succeededInTranscript != fires.Succeeded || failedInTranscript != fires.Failed {
+		return fmt.Sprintf("%s shows %d runs that worked and %d that failed, but %s says %d and %d",
+			verifymodels.SimulationTranscriptFileName, succeededInTranscript, failedInTranscript, verifymodels.SimulationSummaryFileName, fires.Succeeded, fires.Failed)
+	}
+	if plannedFires >= 0 && fires.Planned != plannedFires {
+		return fmt.Sprintf("%s says %d runs were planned, but the schedule has %d in this window", verifymodels.SimulationSummaryFileName, fires.Planned, plannedFires)
+	}
+	return ""
+}
+
+// countFinishedStatuses counts the finished fires that succeeded and those that failed.
+func countFinishedStatuses(finishedFires map[int]string) (succeeded int, failed int) {
+	for _, status := range finishedFires {
+		if status == verifymodels.FireStatusSucceeded {
+			succeeded++
+		}
+		if status == verifymodels.FireStatusFailed {
+			failed++
+		}
+	}
+	return succeeded, failed
+}
+
+// findFinishedFires returns the status of the fires with a readable fire_finished event that succeeded or failed.
+// An event whose data cannot be read does not count (fail closed); a retried fire counts once, with its last status.
+func findFinishedFires(transcript []verifymodels.TranscriptEvent) map[int]string {
+	finishedFires := map[int]string{}
 	for _, event := range transcript {
 		if event.Type != verifymodels.TranscriptFireFinished {
 			continue
@@ -654,17 +700,17 @@ func findFinishedFires(transcript []verifymodels.TranscriptEvent) map[int]bool {
 			continue
 		}
 		if data.Status == verifymodels.FireStatusSucceeded || data.Status == verifymodels.FireStatusFailed {
-			finishedFires[data.Fire] = true
+			finishedFires[data.Fire] = data.Status
 		}
 	}
 	return finishedFires
 }
 
 // countFinishedFires counts the finished fires among 1…planned.
-func countFinishedFires(finishedFires map[int]bool, planned int) int {
+func countFinishedFires(finishedFires map[int]string, planned int) int {
 	finishedCount := 0
 	for fire := 1; fire <= planned; fire++ {
-		if finishedFires[fire] {
+		if _, finished := finishedFires[fire]; finished {
 			finishedCount++
 		}
 	}

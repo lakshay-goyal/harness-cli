@@ -143,6 +143,11 @@ func TestSimulatePhaseExitFourIsANormalPhaseFailure(t *testing.T) {
 	}
 }
 
+// honestFaultsOnRequest is the default simulation with faults on: only then can a failure be one an injected fault caused.
+func honestFaultsOnRequest() requests.SimulateRequest {
+	return requests.SimulateRequest{Window: requests.DefaultSimulationWindow, Faults: true, Seed: 1}
+}
+
 // honestFaultText is the text of the injected error in these tests.
 const honestFaultText = "news.rows.read failed with status 429"
 
@@ -209,7 +214,7 @@ func TestSimulateRunsSucceedIgnoresRunsWithInjectedFaults(t *testing.T) {
 			fixture := newSimulationServiceFixture(t)
 			testCase.changeOutputs(fixture.nodeRunner.outputs)
 
-			_, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+			_, runID, err := fixture.build().Simulate(context.Background(), honestFaultsOnRequest())
 
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)
@@ -276,7 +281,62 @@ func TestSimulateExcusesOnlyTheStopAtTheKilledUnsafeWrite(t *testing.T) {
 			honestExcuseKilledWrite(failure)
 			testCase.changeFailure(failure)
 
-			_, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+			_, runID, err := fixture.build().Simulate(context.Background(), honestFaultsOnRequest())
+
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			assertion := simulationFindAssertion(t, fixture.savedRun(t, runID), verifymodels.AssertionRunsSucceed)
+			if assertion.Status != testCase.expectedStatus {
+				t.Errorf("expected runs_succeed %s, got %s (%q)", testCase.expectedStatus, assertion.Status, assertion.Message)
+			}
+		})
+	}
+}
+
+// honestExcuseTimedOutWrite makes a failure the stop after a timeout: the write timed out, its replay is unsafe, and the
+// retry stopped at that same write.
+func honestExcuseTimedOutWrite(failure *verifymodels.SimulationFailure) {
+	honestExcuseKilledWrite(failure)
+	failure.Fault.Kind = verifymodels.FaultKindTimeout
+	failure.Fault.Message = "news.create_post timed out after 30000 ms"
+}
+
+// Feature 012, D57: a timeout at a write with replay "unsafe" ends in the same correct stop as a kill. Only exactly that
+// is excused; every detail is checked, and the same counter-cases as for the kill stay failures.
+func TestSimulateExcusesOnlyTheStopAtTheTimedOutUnsafeWrite(t *testing.T) {
+	testCases := []struct {
+		name           string
+		changeFailure  func(failure *verifymodels.SimulationFailure)
+		expectedStatus sharedmodels.CheckStatus
+	}{
+		{name: "the stop at the timed out write", changeFailure: func(*verifymodels.SimulationFailure) {}, expectedStatus: sharedmodels.CheckStatusPass},
+		{name: "another step failed", changeFailure: func(failure *verifymodels.SimulationFailure) { failure.NodeID = "guard" }, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "another error at the same step", changeFailure: func(failure *verifymodels.SimulationFailure) {
+			failure.Message = "TypeError: guard is broken"
+		}, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "another reason", changeFailure: func(failure *verifymodels.SimulationFailure) { failure.Reason = "workflow_failed" }, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "the error is about another write", changeFailure: func(failure *verifymodels.SimulationFailure) {
+			failure.Fault.IdempotencyKey = "newsletter:run-7:send_email:1"
+		}, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "no key", changeFailure: func(failure *verifymodels.SimulationFailure) { failure.Fault.IdempotencyKey = "" }, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "the write is safe to repeat", changeFailure: func(failure *verifymodels.SimulationFailure) { failure.Fault.Replay = "safe" }, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "the timed out call was no write", changeFailure: func(failure *verifymodels.SimulationFailure) { failure.Fault.Replay = "" }, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "the fault hit another step", changeFailure: func(failure *verifymodels.SimulationFailure) { failure.Fault.NodeID = "guard" }, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "the label says no fault", changeFailure: func(failure *verifymodels.SimulationFailure) { failure.FaultInjected = false }, expectedStatus: sharedmodels.CheckStatusFail},
+		{name: "a too many requests fault claims an unsafe write", changeFailure: func(failure *verifymodels.SimulationFailure) {
+			failure.Fault.Kind = verifymodels.FaultKindTooManyRequests
+		}, expectedStatus: sharedmodels.CheckStatusFail},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newSimulationServiceFixture(t)
+			simulationFailFire(fixture.nodeRunner.outputs, 7, "unresolved")
+			failure := &fixture.nodeRunner.outputs.summary.Failures[0]
+			honestExcuseTimedOutWrite(failure)
+			testCase.changeFailure(failure)
+
+			_, runID, err := fixture.build().Simulate(context.Background(), honestFaultsOnRequest())
 
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)
@@ -504,7 +564,7 @@ func TestSimulateFailureCountsIncludeTheRunsWithAFault(t *testing.T) {
 		honestExcuseFailure(&outputs.summary.Failures[index])
 	}
 
-	_, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+	_, runID, err := fixture.build().Simulate(context.Background(), honestFaultsOnRequest())
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -523,7 +583,7 @@ func TestSimulateRunsSucceedNamesTheStepOfTheFirstProblem(t *testing.T) {
 	fixture.nodeRunner.outputs.summary.Failures[0].NodeID = "other_step"
 	fixture.nodeRunner.outputs.summary.Failures[0].Fault.NodeID = "other_step"
 
-	layer, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+	layer, runID, err := fixture.build().Simulate(context.Background(), honestFaultsOnRequest())
 
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
@@ -654,6 +714,7 @@ func TestSimulateSaysWhenTheKillOfTheOnlyRunWasNotTried(t *testing.T) {
 func TestSimulatePhaseOfOneRunNamesTheUnknownCheckAndNotTheUntriedFaults(t *testing.T) {
 	fixture := newSimulationServiceFixture(t)
 	fixture.specService.spec.Trigger.Cron = "0 9 * * 1"
+	fixture.nodeRunner.outputs = simulationOutputsForTimes([]time.Time{time.Date(2026, 11, 30, 9, 0, 0, 0, time.UTC)}) // the one Monday run, as the schedule plans
 	fixture.nodeRunner.outputs.summary.FaultsInjected = map[string]int{verifymodels.FaultKindKill: 1}
 	fixture.intentService.intent.SuccessCriteria = []intakemodels.SuccessCriterion{{ID: "SC1", Text: "replies feel human", Check: intakemodels.CriterionCheckSimulatedClock}}
 
@@ -667,5 +728,65 @@ func TestSimulatePhaseOfOneRunNamesTheUnknownCheckAndNotTheUntriedFaults(t *test
 	}
 	if !simulationNotesContain(run.Layer.Notes, "were not tried") {
 		t.Errorf("expected the note about untried faults too, got %v", run.Layer.Notes)
+	}
+}
+
+// Review F04: Forge does not trust the counts of summary.json alone. They must agree with the finished events of the
+// transcript, and the planned count with the schedule over the simulated window.
+func TestSimulateNoLostItemsComparesTheSummaryWithTheTranscriptAndTheSchedule(t *testing.T) {
+	testCases := []struct {
+		name            string
+		changeOutputs   func(outputs *simulationHarnessOutputs)
+		expectedStatus  sharedmodels.CheckStatus
+		expectedMessage string
+	}{
+		{name: "everything agrees", changeOutputs: func(*simulationHarnessOutputs) {}, expectedStatus: sharedmodels.CheckStatusPass},
+		{name: "the transcript shows a failed run the summary does not count", changeOutputs: func(outputs *simulationHarnessOutputs) {
+			at := outputs.ledger[6].At
+			outputs.transcript[6] = simulationFireFinished(7, 7, at, 1, verifymodels.FireStatusFailed)
+		}, expectedStatus: sharedmodels.CheckStatusFail, expectedMessage: "transcript.jsonl shows 14 runs that worked and 1 that failed, but summary.json says 15 and 0"},
+		{name: "the summary counts a failure the transcript does not show", changeOutputs: func(outputs *simulationHarnessOutputs) {
+			outputs.summary.Fires.Succeeded = 14
+			outputs.summary.Fires.Failed = 1
+		}, expectedStatus: sharedmodels.CheckStatusFail, expectedMessage: "transcript.jsonl shows 15 runs that worked and 0 that failed, but summary.json says 14 and 1"},
+		{name: "the planned count is not the schedule's", changeOutputs: func(outputs *simulationHarnessOutputs) {
+			outputs.summary.Fires = verifymodels.SimulationFireCounts{Planned: 14, Succeeded: 14}
+			outputs.transcript = outputs.transcript[:14]
+		}, expectedStatus: sharedmodels.CheckStatusFail, expectedMessage: "summary.json says 14 runs were planned, but the schedule has 15 in this window"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newSimulationServiceFixture(t)
+			testCase.changeOutputs(fixture.nodeRunner.outputs)
+
+			_, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			assertion := simulationFindAssertion(t, fixture.savedRun(t, runID), verifymodels.AssertionNoLostItems)
+			if assertion.Status != testCase.expectedStatus || !strings.Contains(assertion.Message, testCase.expectedMessage) {
+				t.Errorf("expected %s with %q, got %s with %q", testCase.expectedStatus, testCase.expectedMessage, assertion.Status, assertion.Message)
+			}
+		})
+	}
+}
+
+// Review F05: with faults off nothing was injected, so a failure that the summary blames on a fault is excused by nothing.
+func TestSimulateWithFaultsOffExcusesNoFailure(t *testing.T) {
+	fixture := newSimulationServiceFixture(t)
+	simulationFailFire(fixture.nodeRunner.outputs, 7, "retry_exhausted")
+	honestExcuseFailure(&fixture.nodeRunner.outputs.summary.Failures[0])
+	fixture.nodeRunner.exitCode = honestHarnessExitRunsFailed
+	fixture.nodeRunner.outputs.summary.Status = verifymodels.SimulationStatusFailed
+
+	_, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	assertion := simulationFindAssertion(t, fixture.savedRun(t, runID), verifymodels.AssertionRunsSucceed)
+	if assertion.Status != sharedmodels.CheckStatusFail || !strings.Contains(assertion.Message, "step `fetch_news`") {
+		t.Errorf("expected runs_succeed to fail on the failure, got %s %q", assertion.Status, assertion.Message)
 	}
 }

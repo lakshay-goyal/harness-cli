@@ -547,3 +547,191 @@ test("a kill that finds only an unsafe write is not tried", async () => {
   assert.equal(summary.fires.succeeded, 1);
   assert.equal(summary.faults_injected.kill, 0);
 });
+
+// honestTimeoutOfRunThreeAtTheWrite hits the write of run 3 (call 2) with a timeout.
+const honestTimeoutOfRunThreeAtTheWrite: FaultPlan = { faults: [{ kind: "timeout", fire: 3, call: 2 }], approvals: {} };
+
+// honestReadThenRetriedPost is like honestReadThenPost, but the write is retried after a timeout, like a generated step.
+function honestReadThenRetriedPost(publishReplay: "safe" | "unsafe"): (context: SimulationRunContext) => Promise<FireOutcome> {
+  return async (context) => {
+    context.reportNodeStart?.("fetch_news");
+    try {
+      await withRetry(() => context.runtime.connectorClient.call("rows.read", {}), honestRetryPolicy, context.clock);
+    } catch (error) {
+      context.reportNodeFailure?.({ nodeId: "fetch_news", message: (error as Error).message });
+      throw error;
+    }
+    await withRetry(() => honestWrite(context, "publish", publishReplay), honestRetryPolicy, context.clock);
+    return { status: "succeeded" };
+  };
+}
+
+// D57: a timeout during an unsafe write leaves its result unknown, so the retry stops at that same write on purpose.
+// That stop is excused as the fault's own failure, like the stop after a kill (D41).
+test("the stop at an unsafe write after a timeout is excused", async () => {
+  const project = honestNewProject();
+
+  const result = await honestRun(project, honestWorkflow(honestReadThenRetriedPost("unsafe")), honestTimeoutOfRunThreeAtTheWrite);
+
+  assert.equal(result.exitCode, 0);
+  const summary = honestReadSummary(project);
+  assert.deepEqual(summary.fires, { planned: 24, succeeded: 23, failed: 1, waiting_approval: 0 });
+  const failure = summary.failures[0];
+  assert.equal(failure.reason, "unresolved");
+  assert.equal(failure.fault_injected, true);
+  assert.equal(failure.fault.kind, "timeout");
+  assert.equal(failure.fault.node_id, "publish");
+  assert.equal(failure.fault.replay, "unsafe");
+  assert.equal(failure.fault.idempotency_key, `publish-${failure.fire_run_id}`);
+});
+
+// D57: every other failure after a timeout stays real.
+test("any other failure after a timeout is a real failure", async (suite) => {
+  const cases: Array<{ name: string; plan: FaultPlan; workflow: (context: SimulationRunContext) => Promise<FireOutcome> }> = [
+    {
+      name: "the timeout hit a read, and the write stops by itself",
+      plan: { faults: [{ kind: "timeout", fire: 3, call: 1 }], approvals: {} },
+      workflow: async (context) => {
+        context.reportNodeStart?.("fetch_news");
+        try {
+          await context.runtime.connectorClient.call("rows.read", {});
+        } catch {
+          // The read failed; the step goes on and its write finds a begun key of its own.
+        }
+        if (context.fire === 3) {
+          context.runtime.idempotencyStore.begin(`publish-${context.runId}`, { run_id: context.runId, node_id: "publish" });
+        }
+        await honestWrite(context, "publish", "unsafe");
+        return { status: "succeeded" };
+      },
+    },
+    {
+      name: "another step reports the stop",
+      plan: honestTimeoutOfRunThreeAtTheWrite,
+      workflow: async (context) => {
+        try {
+          await honestReadThenRetriedPost("unsafe")(context);
+        } catch (error) {
+          context.reportNodeStart?.("guard");
+          context.reportNodeFailure?.({ nodeId: "guard", message: (error as Error).message });
+          throw error;
+        }
+        return { status: "succeeded" };
+      },
+    },
+    {
+      name: "the retry fails with an error of its own",
+      plan: honestTimeoutOfRunThreeAtTheWrite,
+      workflow: async (context) => {
+        context.reportNodeStart?.("fetch_news");
+        await context.runtime.connectorClient.call("rows.read", {});
+        context.reportNodeStart?.("publish");
+        try {
+          await withRetry(() => honestWrite(context, "publish", "unsafe"), honestRetryPolicy, context.clock);
+        } catch {
+          context.reportNodeFailure?.({ nodeId: "publish", message: "rows is undefined" });
+          throw new TypeError("rows is undefined");
+        }
+        return { status: "succeeded" };
+      },
+    },
+  ];
+  for (const testCase of cases) {
+    await suite.test(testCase.name, async () => {
+      const project = honestNewProject();
+
+      const result = await honestRun(project, honestWorkflow(testCase.workflow), testCase.plan);
+
+      assert.equal(result.exitCode, 4);
+      const summary = honestReadSummary(project);
+      assert.equal(summary.failures.length, 1);
+      assert.equal(summary.failures[0].fault_injected, false);
+      assert.equal("fault" in summary.failures[0], false);
+    });
+  }
+});
+
+// F06: a step that wraps the injected error (cause) still failed because of it.
+test("an injected error wrapped with a cause is still the fault's own failure", async () => {
+  const project = honestNewProject();
+  const workflow = honestWorkflow(async (context) => {
+    context.reportNodeStart?.("fetch_news");
+    try {
+      await context.runtime.connectorClient.call("rows.read", {});
+    } catch (error) {
+      context.reportNodeFailure?.({ nodeId: "fetch_news", message: "could not read the news" });
+      throw new Error("could not read the news", { cause: error });
+    }
+    return { status: "succeeded" };
+  });
+
+  const result = await honestRun(project, workflow, honestFaultOnRunThree);
+
+  assert.equal(result.exitCode, 0);
+  const failure = honestReadSummary(project).failures[0];
+  assert.equal(failure.fault_injected, true);
+  assert.equal(failure.fault.kind, "429");
+});
+
+// honestDefaultFaultPlan is the plan Go's BuildFaultPlan gives for two or more planned runs: a 429 and a timeout from run 2
+// on, and one kill at run 1 + seed mod runs (moved off run 1), call 1 + (seed div runs) mod 2.
+function honestDefaultFaultPlan(seed: number, plannedRuns: number): FaultPlan {
+  const killFire = 1 + (seed % plannedRuns) === 1 ? 2 : 1 + (seed % plannedRuns);
+  const killCall = 1 + (Math.floor(seed / plannedRuns) % 2);
+  return {
+    faults: [
+      { kind: "429", probability: 0.2, fromFire: 2, retryAfterSeconds: 30 },
+      { kind: "timeout", probability: 0.05, fromFire: 2, timeoutSeconds: 20 },
+      { kind: "kill", fire: killFire, call: killCall },
+    ],
+    approvals: {},
+  };
+}
+
+// honestRunWithSeed runs the workflow over the window with the seed.
+async function honestRunWithSeed(project: string, workflow: SimulationWorkflow, windowText: string, seed: number, plannedRuns: number) {
+  const windowMilliseconds = windowText === "24h" ? 24 * honestHourMilliseconds : 7 * 24 * honestHourMilliseconds;
+  return runSimulation({
+    workflow,
+    projectDirectory: project,
+    runId: honestRunId,
+    start: honestStart,
+    windowMilliseconds,
+    windowText,
+    seed,
+    faultPlan: honestDefaultFaultPlan(seed, plannedRuns),
+    createRuntime: honestCreateRuntime,
+  });
+}
+
+// D57: a correct read-then-post workflow with retries never fails because of the default faults, whatever the seed, for
+// hourly and daily plans; the same workflow with a step that is broken always fails.
+test("the default faults never fail a correct read then post workflow, for seeds 1 to 10", async (suite) => {
+  const plans = [
+    { name: "hourly", trigger: honestHourlyTrigger, windowText: "24h", plannedRuns: 24 },
+    { name: "daily", trigger: honestOneRunTrigger, windowText: "7d", plannedRuns: 7 },
+  ];
+  for (const plan of plans) {
+    for (let seed = 1; seed <= 10; seed += 1) {
+      await suite.test(`${plan.name} seed ${seed}`, async () => {
+        const correct: SimulationWorkflow = { name: "honest_check", version: "v0.0.1", trigger: plan.trigger, runOnce: honestReadThenRetriedPost("unsafe") };
+        const broken: SimulationWorkflow = {
+          ...correct,
+          runOnce: async (context) => {
+            await honestReadThenRetriedPost("unsafe")(context);
+            context.reportNodeStart?.("guard");
+            context.reportNodeFailure?.({ nodeId: "guard", message: "boom" });
+            throw new TypeError("boom");
+          },
+        };
+
+        const correctProject = honestNewProject();
+        const correctResult = await honestRunWithSeed(correctProject, correct, plan.windowText, seed, plan.plannedRuns);
+        const brokenResult = await honestRunWithSeed(honestNewProject(), broken, plan.windowText, seed, plan.plannedRuns);
+
+        assert.equal(correctResult.exitCode, 0, JSON.stringify(honestReadSummary(correctProject).failures.slice(0, 2)));
+        assert.equal(brokenResult.exitCode, 4);
+      });
+    }
+  }
+});

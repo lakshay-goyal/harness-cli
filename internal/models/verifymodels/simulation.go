@@ -141,7 +141,7 @@ type SimulationFailureFault struct {
 	Connector string `json:"connector"`
 	Operation string `json:"operation"`
 	Message   string `json:"message"`
-	// Replay and IdempotencyKey are set only when a kill hit a write whose replay is unsafe (D41).
+	// Replay and IdempotencyKey are set only when a kill or a timeout hit a write whose replay is unsafe (D41, D57).
 	Replay         string `json:"replay,omitempty"`
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 }
@@ -206,6 +206,7 @@ type SimulationRun struct {
 	TimeZone        string                  `json:"time_zone"`
 	Seed            int64                   `json:"seed"`
 	Faults          bool                    `json:"faults"`
+	WindowMoved     bool                    `json:"window_moved,omitempty"` // the default window started just before the next planned run (D58)
 	FaultPlanPath   string                  `json:"fault_plan_path,omitempty"`
 	UntriedFaults   []string                `json:"untried_faults,omitempty"` // fault kinds not tried because the window has one fire
 	HarnessExitCode int                     `json:"harness_exit_code"`
