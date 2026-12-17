@@ -503,6 +503,9 @@ func (toolbox *Toolbox) repairSpec(ctx context.Context, arguments json.RawMessag
 	if err := decoder.Decode(&input); err != nil {
 		return nil, agenterrors.NewErrInvalidToolArguments("repair_spec", err)
 	}
+	if err := requireJSONEOF(decoder); err != nil {
+		return nil, agenterrors.NewErrInvalidToolArguments("repair_spec", err)
+	}
 	if err := validateRepairSpecChanges(input.Changes); err != nil {
 		return nil, agenterrors.NewErrInvalidToolArguments("repair_spec", err)
 	}
@@ -534,6 +537,9 @@ func validateRepairSpecChanges(raw json.RawMessage) error {
 	if err := decoder.Decode(&rawChanges); err != nil {
 		return err
 	}
+	if err := requireJSONEOF(decoder); err != nil {
+		return err
+	}
 	for _, rawChange := range rawChanges {
 		changeDecoder := json.NewDecoder(bytes.NewReader(rawChange))
 		changeDecoder.DisallowUnknownFields()
@@ -541,9 +547,23 @@ func validateRepairSpecChanges(raw json.RawMessage) error {
 		if err := changeDecoder.Decode(&change); err != nil {
 			return err
 		}
+		if err := requireJSONEOF(changeDecoder); err != nil {
+			return err
+		}
 		if !isRepairSpecOperation(change.Op) {
 			return errors.New("op must be set, remove, add_node, remove_node, add_edge or remove_edge")
 		}
+	}
+	return nil
+}
+
+// requireJSONEOF accepts only whitespace after the decoded JSON value.
+func requireJSONEOF(decoder *json.Decoder) error {
+	if _, err := decoder.Token(); err != io.EOF {
+		if err == nil {
+			return errors.New("text after the JSON object")
+		}
+		return err
 	}
 	return nil
 }

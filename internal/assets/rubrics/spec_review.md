@@ -28,11 +28,19 @@ The materials include `spec`, `framework`, `framework_page`, `blocks` (the block
 Set `node` to the id of the node the finding is about. Use `node: ""` only for a finding about the
 whole spec.
 
+## Category
+Set `category` to one of:
+- `approval_rule`: the spec breaks the signed approval rule or a person's gate. A block finding with this
+  category can never be overridden, even when the node is not itself an approval node.
+- `safety`: the spec is unsafe or would not run.
+- `correctness`: wrong behaviour, a missing safeguard, an extra step or a contradiction.
+- `clarity`: clarity or polish.
+
 ## Evidence
-`evidence` is the exact line of the spec the finding is about. Go drops any finding whose evidence is not
-found in the spec. Copy the line word for word from the spec. A finding without evidence is invalid.
+`evidence` is the exact line or value of the spec the finding is about. Go drops any finding whose evidence is not
+a complete line or value in the spec. Copy the line word for word from the spec. A finding without evidence is invalid.
 
 ## Answer
 Answer only the JSON object of the schema, with no other text:
-`{"findings": [{"severity": "...", "node": "...", "problem": "...", "fix": "...", "evidence": "..."}]}`.
+`{"findings": [{"severity": "...", "category": "...", "node": "...", "problem": "...", "fix": "...", "evidence": "..."}]}`.
 Answer `{"findings": []}` when there is nothing to report. Keep every `problem`, `fix` and `evidence` under 1000 characters.

@@ -748,6 +748,8 @@ type designTestHarness struct {
 	// frameworkChangeService checks the framework; nil skips the check.
 	frameworkChangeService types.FrameworkChangeService
 	deploymentRepository   types.DeploymentRepository
+	// specRepositoryOverride replaces the real spec repository when set.
+	specRepositoryOverride types.SpecRepository
 }
 
 // newDesignTestHarness saves the x-posting intent and claim C7 and builds every fake with its default answers.
@@ -790,7 +792,24 @@ func newDesignTestHarness(t *testing.T) *designTestHarness {
 
 // newService builds the real design service with real S04/S05/S06 services and this spec's repository on the store.
 func (harness *designTestHarness) newService() types.DesignService {
-	specRepository := designrepositories.NewSpecRepository(harness.fileStore)
+	specRepository := harness.specRepositoryOverride
+	if specRepository == nil {
+		specRepository = designrepositories.NewSpecRepository(harness.fileStore)
+	}
+	return harness.newServiceWith(harness.phaseService, specRepository)
+}
+
+// newServiceWithPhaseService builds the service with another phase service, for tests that use the real one.
+func (harness *designTestHarness) newServiceWithPhaseService(phaseService types.PhaseService) types.DesignService {
+	specRepository := harness.specRepositoryOverride
+	if specRepository == nil {
+		specRepository = designrepositories.NewSpecRepository(harness.fileStore)
+	}
+	return harness.newServiceWith(phaseService, specRepository)
+}
+
+// newServiceWith builds the design service with the given phase service and spec repository.
+func (harness *designTestHarness) newServiceWith(phaseService types.PhaseService, specRepository types.SpecRepository) types.DesignService {
 	specService := design.NewSpecService(specRepository, testutil.DiscardLogger())
 	harness.reviewService.specService = specService
 	logger := slog.New(slog.NewJSONHandler(harness.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
@@ -798,7 +817,7 @@ func (harness *designTestHarness) newService() types.DesignService {
 		harness.frameworkChangeService = &testutil.FakeFrameworkChangeService{}
 	}
 	return design.NewDesignService(types.DesignServiceDependencies{
-		PhaseService:           harness.phaseService,
+		PhaseService:           phaseService,
 		IntentService:          intake.NewIntentService(intakerepositories.NewIntentRepository(harness.fileStore), testutil.DiscardLogger()),
 		ResearchRepository:     researchrepositories.NewResearchRepository(harness.fileStore),
 		SpecService:            specService,

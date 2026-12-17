@@ -1633,3 +1633,48 @@ func TestPhaseErrorsCarryTheContractErrorCodes(t *testing.T) {
 		})
 	}
 }
+
+// B01: a design rerun after repair_spec accepts the spec_repaired gate from this run.
+func TestCompletePhaseDesignAcceptsSpecRepairedFromThisRun(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	state := newVersionTwoState(sharedmodels.PhaseResearch)
+	state.Gates = append(state.Gates, sharedmodels.GateRecord{
+		Gate: sharedmodels.GateVariantPicked, Decision: sharedmodels.GateDecisionApproved,
+		DecidedBy: sharedmodels.GateDeciderUser, DecidedAt: testutil.FixedTime,
+	})
+	saveState(t, fileStore, state)
+	clock := newTestClock()
+	clock.advance(time.Hour)
+	service := newTestPhaseService(fileStore, clock.currentTime)
+
+	requireNoError(t, service.StartPhase(sharedmodels.PhaseDesign), "StartPhase(design)")
+	requireNoError(t, service.RecordGate(sharedmodels.GateRecord{
+		Gate: sharedmodels.GateSpecRepaired, Decision: sharedmodels.GateDecisionApproved, DecidedBy: sharedmodels.GateDeciderUser,
+	}), "RecordGate(spec_repaired)")
+	requireNoError(t, service.CompletePhase(sharedmodels.PhaseDesign), "CompletePhase(design)")
+
+	storedState := loadStoredState(t, fileStore)
+	if storedState.Phases[sharedmodels.PhaseDesign].Status != sharedmodels.PhaseStatusPassed {
+		t.Errorf("expected design passed, got %+v", storedState.Phases[sharedmodels.PhaseDesign])
+	}
+}
+
+// B01: a rejected spec_repaired gate does not let the design rerun pass.
+func TestCompletePhaseDesignRefusesRejectedSpecRepaired(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	state := newVersionTwoState(sharedmodels.PhaseResearch)
+	saveState(t, fileStore, state)
+	clock := newTestClock()
+	clock.advance(time.Hour)
+	service := newTestPhaseService(fileStore, clock.currentTime)
+
+	requireNoError(t, service.StartPhase(sharedmodels.PhaseDesign), "StartPhase(design)")
+	requireNoError(t, service.RecordGate(sharedmodels.GateRecord{
+		Gate: sharedmodels.GateSpecRepaired, Decision: sharedmodels.GateDecisionRejected, DecidedBy: sharedmodels.GateDeciderUser,
+	}), "RecordGate(spec_repaired rejected)")
+	err := service.CompletePhase(sharedmodels.PhaseDesign)
+
+	if err == nil || !strings.Contains(err.Error(), "gate_not_approved") && !strings.Contains(err.Error(), "spec_repaired") {
+		t.Errorf("expected gate_not_approved naming spec_repaired, got %v", err)
+	}
+}
