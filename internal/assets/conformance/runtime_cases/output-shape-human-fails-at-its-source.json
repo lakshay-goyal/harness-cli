@@ -1,0 +1,136 @@
+{
+  "schema_version": 1,
+  "id": "output-shape-human-fails-at-its-source",
+  "about": "An approved human step passes its inputs on; inputs without a title fail the output check at the human step.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "schemas": {
+      "Title": {
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "notify_target": "chat:#ops",
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "seed",
+        "kind": "transform",
+        "inputs": {}
+      },
+      {
+        "id": "under_test",
+        "kind": "human",
+        "output_schema": "Title",
+        "inputs": {
+          "word": {
+            "node": "seed",
+            "field": "word"
+          }
+        },
+        "human": {
+          "channel": "cli",
+          "timeout_ms": 60000
+        }
+      },
+      {
+        "id": "after",
+        "kind": "transform"
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "seed"
+      ],
+      [
+        "seed",
+        "under_test"
+      ],
+      [
+        "under_test",
+        "after"
+      ]
+    ]
+  },
+  "answers": {
+    "steps": {
+      "seed": [
+        {
+          "returns": {
+            "items": [
+              1,
+              2
+            ],
+            "word": "w"
+          }
+        }
+      ],
+      "after": [
+        {
+          "returns": {
+            "ok": true
+          }
+        }
+      ]
+    },
+    "connectors": {
+      "chat.notify": [
+        {
+          "returns": {
+            "ok": true
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "asks",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "waiting_approval"
+      }
+    },
+    {
+      "name": "approved",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "before": [
+        {
+          "op": "approve",
+          "node": "under_test"
+        }
+      ],
+      "expect": {
+        "status": "failed",
+        "failed_node": "under_test",
+        "error_code": "bad_output_shape",
+        "calls": [
+          {
+            "target": "chat.notify",
+            "input_contains": [
+              "title",
+              "under_test"
+            ]
+          }
+        ]
+      }
+    }
+  ]
+}

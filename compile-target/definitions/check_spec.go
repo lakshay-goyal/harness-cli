@@ -5,6 +5,7 @@ import (
 	"sort"
 	"strings"
 
+	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/services/shared"
@@ -66,8 +67,19 @@ func findUnsupportedNodeParts(spec *designmodels.WorkflowSpec, node designmodels
 	}
 	if node.Kind != designmodels.NodeKindCheck { // the rule of a check node below is stricter
 		parts = AppendNewRefusal(parts, spec, nodePath+"."+onFailField, CheckOnFailForm(node))
+		// Slice 14a (D45, D117): the four runtimes obey route(<id>) on every step, so it must name a direct successor.
+		parts = AppendNewRefusal(parts, spec, nodePath+"."+onFailField, checkNonCheckOnFailSuccessor(spec, node))
 	}
 	return AppendRefusal(parts, nodePath+"."+nodeKindRuleField(node), checkNodeKindRules(spec, node))
+}
+
+// checkNonCheckOnFailSuccessor refuses route(<id>) on a step that is not a check unless <id> is a direct successor.
+func checkNonCheckOnFailSuccessor(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) error {
+	routeTarget, isRoute := OnFailRouteTarget(strings.TrimSpace(node.OnFail))
+	if !isRoute || isDirectSuccessor(spec, node.ID, routeTarget) {
+		return nil
+	}
+	return builderrors.NewErrCompileSpecUnsupported(node.ID, onFailField, unsupportedOnFailReason)
 }
 
 // findUnsupportedRetryParts lists a too high retry.max and every retry.on entry the runtime cannot recognise.

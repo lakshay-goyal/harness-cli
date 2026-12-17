@@ -19,7 +19,7 @@ const bindingsRuleTitle = "inputs-bound-and-types-match"
 // InputBindingPatternText is the shape of a binding: "<node>.out" or "<node>.out.<field>…".
 // It is the same pattern as S05's rule W21 (BindingPattern in internal/services/design/spec_service_guards.go),
 // copied because lintrules cannot import services. A test in package design (spec_lint_service_test.go) checks the two stay equal.
-const InputBindingPatternText = `^[a-z][a-z0-9_]*\.out(\.[A-Za-z_][A-Za-z0-9_]*)*$`
+const InputBindingPatternText = `^[a-z][a-z0-9_]*\.out(?:\.[A-Za-z_][A-Za-z0-9_]*)+(?:\?)?$|^[a-z][a-z0-9_]*\.out$`
 
 // inputBindingPattern is InputBindingPatternText, compiled once.
 var inputBindingPattern = regexp.MustCompile(InputBindingPatternText)
@@ -93,7 +93,9 @@ func checkBinding(spec *designmodels.WorkflowSpec, graph specGraph, consumerID s
 		return designmodels.LintSeverityError, fmt.Sprintf("%s binds %s, which is not <node>.out or <node>.out.<field>", opening, DisplayName(binding))
 	}
 
-	bindingParts := strings.Split(binding, ".")
+	optionalBinding := strings.HasSuffix(binding, "?")
+	plainBinding := strings.TrimSuffix(binding, "?")
+	bindingParts := strings.Split(plainBinding, ".")
 	producerID := bindingParts[0]
 	shownProducer := DisplayName(producerID)
 	if !graph.isKnownNode(producerID) {
@@ -109,12 +111,12 @@ func checkBinding(spec *designmodels.WorkflowSpec, graph specGraph, consumerID s
 
 	producer := spec.Nodes[graph.nodeIndex[producerID]]
 	fieldNames := bindingParts[2:]
-	return checkBoundSchema(spec, producer, consumerID, opening, binding, fieldNames)
+	return checkBoundSchema(spec, producer, consumerID, opening, binding, fieldNames, optionalBinding)
 }
 
 // checkBoundSchema checks that the producer's output schema exists and that the bound fields exist, are typed
 // and are required. It gives an error for the first problem, or a warning when some field is optional.
-func checkBoundSchema(spec *designmodels.WorkflowSpec, producer designmodels.SpecNode, consumerID string, opening string, binding string, fieldNames []string) (string, string) {
+func checkBoundSchema(spec *designmodels.WorkflowSpec, producer designmodels.SpecNode, consumerID string, opening string, binding string, fieldNames []string, optionalBinding bool) (string, string) {
 	shownProducer := DisplayName(producer.ID)
 	schemaName := producer.Out.Schema
 	if isBlank(schemaName) {
@@ -130,7 +132,7 @@ func checkBoundSchema(spec *designmodels.WorkflowSpec, producer designmodels.Spe
 	if fieldProblem != "" {
 		return designmodels.LintSeverityError, fmt.Sprintf("%s binds %s: %s", opening, shownBinding, fieldProblem)
 	}
-	if !everyFieldRequired {
+	if !everyFieldRequired && !optionalBinding {
 		return designmodels.LintSeverityWarning, fmt.Sprintf("%s binds %s, which %s does not require; %s may receive no value",
 			opening, shownBinding, DisplayName(schemaName), DisplayName(consumerID))
 	}

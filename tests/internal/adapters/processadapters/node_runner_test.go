@@ -170,3 +170,22 @@ func TestNodeRunnerRunReturnsTimeoutErrorsUnchanged(t *testing.T) {
 		t.Fatalf("expected context.DeadlineExceeded to come back unchanged, got %v", err)
 	}
 }
+
+// Slice 012-06: a request may name its own program, for example the python saved in deployment.json.
+func TestNodeRunnerStartsTheProgramOfTheRequest(t *testing.T) {
+	processRunner := &nodeRunnerFakeProcessRunner{}
+	pythonRunner := processadapters.NewNodeRunner("python3", processRunner, time.Now)
+
+	for _, program := range []string{"/work/exports/crewai/.venv/bin/python", ""} {
+		if _, err := pythonRunner.Run(context.Background(), types.NodeRunRequest{Program: program, Arguments: []string{"main.py"}}); err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+	}
+
+	wantCommands := [][]string{{"/work/exports/crewai/.venv/bin/python", "main.py"}, {"python3", "main.py"}}
+	for index, wantCommand := range wantCommands {
+		if !reflect.DeepEqual(processRunner.requests[index].Command, wantCommand) {
+			t.Errorf("command = %v, want %v", processRunner.requests[index].Command, wantCommand)
+		}
+	}
+}

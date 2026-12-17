@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "id": "output-shape-good-output-passes",
+  "about": "An output that fits its schema (extra fields allowed) goes on.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "schemas": {
+      "Title": {
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "pull",
+        "kind": "transform",
+        "output_schema": "Title"
+      },
+      {
+        "id": "after",
+        "kind": "transform"
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "pull"
+      ],
+      [
+        "pull",
+        "after"
+      ]
+    ]
+  },
+  "answers": {
+    "steps": {
+      "pull": [
+        {
+          "returns": {
+            "title": "Hello",
+            "extra": 1
+          }
+        }
+      ],
+      "after": [
+        {
+          "returns": {
+            "ok": true
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "fits",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "ran": [
+          "trigger",
+          "pull",
+          "after"
+        ],
+        "outputs": {
+          "pull": {
+            "title": "Hello",
+            "extra": 1
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "id": "trigger-window-ny-gap-cron",
+  "about": "A daily cron whose local time is skipped by the spring clock change fires at the first instant after the gap; the previous planned time starts the window.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "cron": "30 2 * * *",
+      "time_zone": "America/New_York"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      }
+    ],
+    "edges": []
+  },
+  "runs": [
+    {
+      "name": "spring forward day",
+      "run_id": "run-20260308T070000-3fa9c1",
+      "now": "2026-03-08T07:00:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "ran": [
+          "trigger"
+        ],
+        "span_outputs": {
+          "trigger": {
+            "fired_at": "2026-03-08T07:00:00.000Z",
+            "run_id": "run-20260308T070000-3fa9c1",
+            "run_date": "2026-03-08",
+            "window_start": "2026-03-07T07:30:00.000Z",
+            "window_end": "2026-03-08T07:00:00.000Z"
+          }
+        }
+      }
+    }
+  ]
+}

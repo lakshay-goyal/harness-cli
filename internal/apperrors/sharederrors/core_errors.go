@@ -109,9 +109,9 @@ func NewErrEventLogCorrupt(lineNumber int, reason string, err error) error {
 
 func (e *ErrEventLogCorrupt) Error() string {
 	if e.Err == nil {
-		return fmt.Sprintf("events.jsonl line %d is corrupt: %s", e.LineNumber, e.Reason)
+		return fmt.Sprintf("events.jsonl line %d is corrupt: %s; remove that line and run the command again", e.LineNumber, e.Reason)
 	}
-	return fmt.Sprintf("events.jsonl line %d is corrupt: %s: %v", e.LineNumber, e.Reason, e.Err)
+	return fmt.Sprintf("events.jsonl line %d is corrupt: %s: %v; remove that line and run the command again", e.LineNumber, e.Reason, e.Err)
 }
 
 func (e *ErrEventLogCorrupt) Unwrap() error     { return e.Err }
