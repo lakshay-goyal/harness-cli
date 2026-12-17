@@ -238,20 +238,31 @@ func (service *simulationService) runProofSheet(ctx context.Context, run *verify
 		run.Layer.Simulation.Ledger["proof_not_done"] = fmt.Sprint(notDone)
 	}
 	if sheet.Failed() {
+		failure := sheet.FirstFailure()
 		run.Layer.Status = sharedmodels.CheckStatusFail
+		run.Assertions = append(run.Assertions, verifymodels.LedgerAssertionResult{
+			ID: "proof_sheet", Source: verifymodels.AssertionSourceBuiltIn, Text: "S06 proof sheet",
+			Status: sharedmodels.CheckStatusFail, Observed: proofCountsText(sheet), Message: failure,
+		})
 		if run.Layer.Simulation != nil {
 			run.Layer.Simulation.Failures = append(run.Layer.Simulation.Failures, sharedmodels.CheckFailure{
-				Assertion: "proof_sheet", Message: sheet.FirstFailure(),
+				Assertion: "proof_sheet", Message: failure,
 			})
 		}
-		insertSimulationNoteAfterSettings(run, "proof sheet failed: "+sheet.FirstFailure())
+		insertSimulationNoteAfterSettings(run, "proof sheet failed: "+failure)
 	} else if sheet.HasUnrun() {
-		if run.Layer.Status == sharedmodels.CheckStatusPass || run.Layer.Status == "" {
+		if run.Layer.Status == sharedmodels.CheckStatusPass || run.Layer.Status == sharedmodels.CheckStatusWarn || run.Layer.Status == "" {
 			run.Layer.Status = sharedmodels.CheckStatusUnknown
 		}
 		insertSimulationNoteAfterSettings(run, "proof sheet is not done: "+firstUnrunProofDetail(sheet))
 	}
 	return nil
+}
+
+// proofCountsText is "6 passed, 1 failed, 1 not done" of a proof sheet's rows.
+func proofCountsText(sheet *verifymodels.ProofSheet) string {
+	passed, failed, notDone := sheet.Counts()
+	return fmt.Sprintf("%d passed, %d failed, %d not done", passed, failed, notDone)
 }
 
 // firstUnrunProofDetail is the reason of the first scenario row that did not run.

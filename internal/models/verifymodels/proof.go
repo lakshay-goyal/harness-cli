@@ -26,10 +26,19 @@ const (
 	ProofRowRealEmail        = "real_email"
 	ProofRealEmailDetail     = `not done yet. Say "send one test" (needs your explicit yes; only to you; never headless)`
 	ProofSpeedNote           = "Forge does not test speed or heavy use."
+	ProofN8n24HourNote       = "the 24-hour case checks the schedule with internal/cron and runs the workflow twice, not 24 times"
 	ProofRealEmailLabel      = "One real email to you"
 	ProofNotDonePrefix       = "not done"
 	CurrentProofSheetVersion = 1
 )
+
+// Proof24HourNote returns a note for the 24-hour row when a framework runs the case differently (n8n).
+func Proof24HourNote(framework string) string {
+	if framework == "n8n" {
+		return ProofN8n24HourNote
+	}
+	return ""
+}
 
 // ProofRow is one row of the proof sheet: what was proven, its status and the reason.
 type ProofRow struct {

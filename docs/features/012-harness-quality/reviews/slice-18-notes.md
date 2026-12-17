@@ -19,3 +19,15 @@
 - Tests: `tests/internal/services/build/whole_workflow_preflight_test.go`,
   `tests/internal/services/simulate/{proof_service_test,proof_demo_test,proof_simulation_test}.go`, mapper/CLI/report
   proof tests, and updated slice 17 order tests and TypeScript golden project files.
+
+## Review fix round and decisions
+
+- S06-087 decision (for the coordinator's main decision row): if nothing is new, send no email — suggested answer
+  "yes, send nothing". The proof scenarios treat a second run with the same news as passing only when the second
+  run sends nothing (or, when the workflow agrees to send a "nothing new" message, that message alone).
+- Agent SDK `--proof` mode in `internal/assets/agentsdk/project/src/main.ts` accepts the shared case and reports
+  `not_done` with the real framework name and zero framework steps; slice 22 replaces it with the direct Agent SDK
+  runner. The Node product runner already uses `node src/main.ts --proof <case>` for agent-sdk.
+- Proof runner checks `intake.CheckFrameworkRunProof` for every scenario outcome (wrong/empty framework fails,
+  missing or zero framework steps for CrewAI/LangGraph/Agent SDK fails). Runner infrastructure errors are recorded
+  as not done with the reason, never failed as a product failure or passed.
