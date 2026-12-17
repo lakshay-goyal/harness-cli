@@ -85,11 +85,17 @@ func TestCheckTestGeneratorWritesStubsForCasesAndMutants(t *testing.T) {
 	if !strings.Contains(deadRow["link"].(string), ".invalid") {
 		t.Errorf("expected dead_link to use a .invalid link, got %v", deadRow)
 	}
-	if len(emptyPlan.Fixtures) != 1 || emptyPlan.Fixtures[0].Name != "good_example" {
-		t.Errorf("expected one generated good case, got %+v", emptyPlan.Fixtures)
-	}
-	if len(emptyPlan.Mutants) == 0 || len(emptyStubs) != len(emptyPlan.Fixtures)+len(emptyPlan.Mutants) {
-		t.Errorf("expected Go-made bad examples and one file per entry, got plan %+v and %d stubs", emptyPlan, len(emptyStubs))
+	expectedEmptyPlan := `{"schema_version":1,"node_id":"guard","kind":"check","asserts":[],` +
+		`"fixtures":[{"name":"good_example","path":"tests/fixtures/guard/cases/good_example.json","problem":""}],` +
+		`"mutants":[{"name":"missing_required_field","path":"tests/fixtures/guard/mutants/missing_required_field.json","problem":""},` +
+		`{"name":"old_date","path":"tests/fixtures/guard/mutants/old_date.json","problem":""},` +
+		`{"name":"changed_value","path":"tests/fixtures/guard/mutants/changed_value.json","problem":""},` +
+		`{"name":"wrong_status","path":"tests/fixtures/guard/mutants/wrong_status.json","problem":""},` +
+		`{"name":"dead_link","path":"tests/fixtures/guard/mutants/dead_link.json","problem":""},` +
+		`{"name":"banned_term","path":"tests/fixtures/guard/mutants/banned_term.json","problem":""}],` +
+		`"input_schemas":{},"property_runs":0,"trigger":null}`
+	if planJSON := testGenerationPlanJSON(t, emptyPlan); planJSON != expectedEmptyPlan || len(emptyStubs) != len(emptyPlan.Fixtures)+len(emptyPlan.Mutants) {
+		t.Errorf("expected %s and one file per entry, got %s and %+v", expectedEmptyPlan, planJSON, emptyStubs)
 	}
 	for path, content := range testGenerationStubsByPath(t, emptyStubs) {
 		if _, isObject := testGenerationDecodeFixture(t, content)["inputs"].(map[string]any); !isObject {

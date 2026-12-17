@@ -741,7 +741,10 @@ func TestGenerateNodeTestsLogsCountsOnly(t *testing.T) {
 			t.Errorf("expected %s=%v, got %v", key, expectedCount, generatedRecord[key])
 		}
 	}
-	for _, privateText := range []string{"queued", "dead_link", "duplicate_post", "calendar", "schema_version", "out.status", "PostRow"} {
+	if !strings.Contains(logBuffer.String(), `"kept_paths":["tests/fixtures/guard/mutants/dead_link.json"]`) {
+		t.Errorf("expected the kept path in the log, got %s", logBuffer.String())
+	}
+	for _, privateText := range []string{"queued", "duplicate_post", "calendar", "schema_version", "out.status", "PostRow"} {
 		if strings.Contains(logBuffer.String(), privateText) {
 			t.Errorf("expected no %q in the log, got %s", privateText, logBuffer.String())
 		}

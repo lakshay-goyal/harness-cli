@@ -17,7 +17,11 @@ import (
 	"harness_cli/internal/types"
 
 	"harness_cli/internal/assets"
+	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -310,7 +314,10 @@ func TestCheckExampleModelCallAddsOnlyValidExtraMutants(t *testing.T) {
 	if !testGenerationContains(paths, "tests/fixtures/review/mutants/extra_bad.json") {
 		t.Errorf("expected the valid model proposal file, got %v", paths)
 	}
-	for _, ignored := range []string{"Bad Name", "unchanged", "missing_name", "extra_key"} {
+	if !testGenerationContains(paths, "tests/fixtures/review/mutants/extra_key.json") {
+		t.Errorf("expected the valid proposal with an extra property accepted, got %v", paths)
+	}
+	for _, ignored := range []string{"Bad Name", "unchanged", "missing_name"} {
 		if testGenerationContains(paths, "tests/fixtures/review/mutants/"+ignored+".json") {
 			t.Errorf("expected invalid proposal %q ignored", ignored)
 		}
@@ -381,8 +388,39 @@ func TestCheckExampleOriginKeepsPersonEditsAndRegeneratesGeneratedFiles(t *testi
 				t.Errorf("expected %s kept, listed, and not written; wrote %v", keptPath, store.writtenPaths)
 			}
 		}
-		if !strings.Contains(logBuffer.String(), `"kept_person_edited":2`) {
-			t.Errorf("expected the log to say two person-edited files were kept, got %s", logBuffer.String())
+		logText := logBuffer.String()
+		for _, text := range []string{`"kept_person_edited":2`,
+			`"tests/fixtures/review/mutants/empty_list.json"`,
+			`"tests/fixtures/review/mutants/old_date.json"`} {
+			if !strings.Contains(logText, text) {
+				t.Errorf("expected the log to contain %s, got %s", text, logText)
+			}
+		}
+	})
+	t.Run("old non-example stub is kept but not counted as person edited", func(t *testing.T) {
+		store := &testGenerationRecordingStore{FileStore: storage.NewMemoryFileStore()}
+		legacy := `{"schema_version":1,"node_id":"seed","name":"old_case","inputs":null,"expected":null}` + "\n"
+		oldPath := "tests/fixtures/seed/cases/old_case.json"
+		if err := store.WriteFile(oldPath, []byte(legacy)); err != nil {
+			t.Fatal(err)
+		}
+		store.writtenPaths = nil
+		var logBuffer bytes.Buffer
+		logger := slog.New(slog.NewJSONHandler(&logBuffer, nil))
+		spec := checkExampleChainSpec()
+		spec.Nodes[0].Verify = designmodels.NodeVerify{Fixtures: []string{"old_case"}}
+
+		paths, err := newCheckExampleTestService(t, types.CheckExampleSettings{}, logger).GenerateNodeTests(spec, store)
+
+		if err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+		if testGenerationReadFile(t, store, oldPath) != legacy || testGenerationContains(store.writtenPaths, oldPath) || !testGenerationContains(paths, oldPath) {
+			t.Errorf("expected the old stub kept byte for byte, listed and not written")
+		}
+		logText := logBuffer.String()
+		if !strings.Contains(logText, `"kept_person_edited":0`) || !strings.Contains(logText, oldPath) || !strings.Contains(logText, `"kept_old_stubs":1`) {
+			t.Errorf("expected the old stub logged as old rather than person edited, got %s", logText)
 		}
 	})
 	t.Run("generated file refreshes when input changes and stays put when it does not", func(t *testing.T) {
@@ -526,5 +564,190 @@ export async function body(inputs: Record<string, unknown>, context: NodeContext
 	shape := checkExampleFixture(t, store, "tests/fixtures/review/cases/good_example.json")["inputs"].(map[string]any)["shape"].(map[string]any)
 	if shape["value"] != "seed-runtime-middle" || shape["count"] != float64(2) {
 		t.Errorf("expected the real runtime output through seed and middle, got %v", shape)
+	}
+}
+
+// T3/T6: object-only and null-only schemas still get a distinct mutant that a correct check catches.
+func TestGeneratedCheckExamplesMutateObjectAndNullOnlySchemas(t *testing.T) {
+	cases := []struct {
+		name   string
+		schema designmodels.JSONSchemaSubset
+		body   string
+	}{
+		{name: "object only", schema: designmodels.JSONSchemaSubset{Type: "object"},
+			body: `import type { NodeContext } from "../../forge/node_context.ts";
+export async function body(inputs: Record<string, unknown>, context: NodeContext): Promise<unknown> {
+  const item = inputs.item;
+  const passed = typeof item === "object" && item !== null && !Array.isArray(item);
+  return { passed, failures: passed ? [] : ["item must be an object"] };
+}
+`},
+		{name: "null only", schema: designmodels.JSONSchemaSubset{Type: "null"},
+			body: `import type { NodeContext } from "../../forge/node_context.ts";
+export async function body(inputs: Record<string, unknown>, context: NodeContext): Promise<unknown> {
+  const passed = inputs.item === null;
+  return { passed, failures: passed ? [] : ["item must be null"] };
+}
+`},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			spec := checkExampleInputSpec(designmodels.NodeVerify{Mutants: []string{"wrong_shape"}})
+			spec.Schemas["CheckerInput"] = testCase.schema
+			store := storage.NewMemoryFileStore()
+			if _, err := newCheckExampleTestService(t, types.CheckExampleSettings{}, nil).GenerateNodeTests(spec, store); err != nil {
+				t.Fatalf("expected generated fixtures, got %v", err)
+			}
+			good := checkExampleFixture(t, store, "tests/fixtures/review/cases/good_example.json")["inputs"]
+			mutant := checkExampleFixture(t, store, "tests/fixtures/review/mutants/wrong_shape.json")["inputs"]
+			if canonicalFixtureText(good) == canonicalFixtureText(mutant) {
+				t.Fatalf("expected the mutant to differ from the good example, both %v", good)
+			}
+			project := testGenerationBuildRealProject(t, spec)
+			project.writeFile(t, "src/nodes/review/body.ts", testCase.body)
+			project.expectPass(t, "tests/nodes/review.test.ts", "known good: good_example passes", "mutant: wrong_shape is caught")
+		})
+	}
+}
+
+// canonicalFixtureText encodes a fixture value for comparison.
+func canonicalFixtureText(value any) string {
+	encoded, _ := json.Marshal(value)
+	return string(encoded)
+}
+
+// T3/MINOR: an https rule gets a non-https link mutant that an https-only correct check catches.
+func TestGeneratedCheckExamplesHTTPSRuleMutationBreaksHTTPS(t *testing.T) {
+	schema := designmodels.JSONSchemaSubset{Type: "object", Required: []string{"link"},
+		Properties: map[string]designmodels.JSONSchemaSubset{"link": {Type: "string", Format: "uri"}}}
+	spec := typeScriptTargetSpecWithNodes([]designmodels.SpecNode{
+		{ID: "source", Kind: designmodels.NodeKindTransform, Out: designmodels.NodeOutput{Schema: "LinkInput"}},
+		{ID: "review", Kind: designmodels.NodeKindCheck, Rules: []string{"link must use https"}, In: map[string]string{"item": "source.out"},
+			Verify: designmodels.NodeVerify{Mutants: []string{"dead_link"}}},
+	}, [][2]string{{"source", "review"}})
+	spec.Schemas = map[string]designmodels.JSONSchemaSubset{"LinkInput": schema}
+	store := storage.NewMemoryFileStore()
+	if _, err := newCheckExampleTestService(t, types.CheckExampleSettings{}, nil).GenerateNodeTests(spec, store); err != nil {
+		t.Fatalf("expected generated fixtures, got %v", err)
+	}
+	mutant := checkExampleFixture(t, store, "tests/fixtures/review/mutants/dead_link.json")["inputs"].(map[string]any)["item"].(map[string]any)
+	link, _ := mutant["link"].(string)
+	if strings.HasPrefix(link, "https://") || !strings.HasPrefix(link, "http://") {
+		t.Fatalf("expected a non-https link mutant for the https rule, got %q", link)
+	}
+	project := testGenerationBuildRealProject(t, spec)
+	project.writeFile(t, "src/nodes/review/body.ts", `import type { NodeContext } from "../../forge/node_context.ts";
+export async function body(inputs: Record<string, unknown>, context: NodeContext): Promise<unknown> {
+  const item = (inputs.item ?? {}) as Record<string, unknown>;
+  const passed = typeof item.link === "string" && item.link.startsWith("https://");
+  return { passed, failures: passed ? [] : ["link must use https"] };
+}
+`)
+	project.expectPass(t, "tests/nodes/review.test.ts", "known good: good_example passes", "mutant: dead_link is caught")
+}
+
+// MINOR: a refused mutant entry does not shift the rule matched to a later safe mutant.
+func TestGeneratedCheckExamplesRuleIndexUsesSafeMutantIndex(t *testing.T) {
+	schema := designmodels.JSONSchemaSubset{Type: "object", Required: []string{"name"},
+		Properties: map[string]designmodels.JSONSchemaSubset{
+			"name": {Type: "string"},
+			"link": {Type: "string", Format: "uri"},
+		}}
+	spec := typeScriptTargetSpecWithNodes([]designmodels.SpecNode{
+		{ID: "source", Kind: designmodels.NodeKindTransform, Out: designmodels.NodeOutput{Schema: "Input"}},
+		{ID: "review", Kind: designmodels.NodeKindCheck, Rules: []string{"remove name", "dead link"}, In: map[string]string{"item": "source.out"},
+			Verify: designmodels.NodeVerify{Mutants: []string{"../escape", "custom_mutant"}}},
+	}, [][2]string{{"source", "review"}})
+	spec.Schemas = map[string]designmodels.JSONSchemaSubset{"Input": schema}
+	store := storage.NewMemoryFileStore()
+	if _, err := newCheckExampleTestService(t, types.CheckExampleSettings{}, nil).GenerateNodeTests(spec, store); err != nil {
+		t.Fatalf("expected generated fixtures, got %v", err)
+	}
+	mutant := checkExampleFixture(t, store, "tests/fixtures/review/mutants/custom_mutant.json")["inputs"].(map[string]any)["item"].(map[string]any)
+	if _, found := mutant["name"]; found {
+		t.Errorf("expected the first safe mutant to follow rule 0 (remove name), got %v", mutant)
+	}
+}
+
+// T2/fresh first build: a fresh compile's first build derives the check example through built earlier bodies.
+func TestFreshCompileFirstBuildDerivesGoodExampleFromRealRuntime(t *testing.T) {
+	nodeCommand := typeScriptNodeCommandOrSkip(t)
+	projectFolder := filepath.Join(t.TempDir(), "fresh build")
+	projectStore := storage.NewLocalFileStore(projectFolder)
+	seedSchema := designmodels.JSONSchemaSubset{Type: "object", Required: []string{"value"},
+		Properties: map[string]designmodels.JSONSchemaSubset{"value": {Type: "string"}}}
+	middleSchema := designmodels.JSONSchemaSubset{Type: "object", Required: []string{"value", "count"},
+		Properties: map[string]designmodels.JSONSchemaSubset{"value": {Type: "string"}, "count": {Type: "integer"}}}
+	spec := typeScriptTargetSpecWithNodes([]designmodels.SpecNode{
+		{ID: "seed", Kind: designmodels.NodeKindTransform, Out: designmodels.NodeOutput{Schema: "Seed"}},
+		{ID: "middle", Kind: designmodels.NodeKindTransform, In: map[string]string{"seed": "seed.out"}, Out: designmodels.NodeOutput{Schema: "Middle"}},
+		{ID: "review", Kind: designmodels.NodeKindCheck, Rules: []string{"non_empty"}, In: map[string]string{"shape": "middle.out"}},
+	}, [][2]string{{"seed", "middle"}, {"middle", "review"}})
+	spec.Schemas = map[string]designmodels.JSONSchemaSubset{"Seed": seedSchema, "Middle": middleSchema}
+	if _, err := newRealTypeScriptTargetForTest(t).Compile(spec, testutil.NewJobSearchIntent(), projectStore); err != nil {
+		t.Fatalf("could not compile the fresh project: %v", err)
+	}
+	runner := build.NewTypeScriptCheckExampleRunner(processadapters.NewNodeRunner(nodeCommand, processadapters.NewProcessRunner(), time.Now), projectFolder)
+	testGenerationService, err := build.NewTestGenerationServiceWithExamples(assets.NodeTestTemplateFiles, types.CheckExampleSettings{Runner: runner}, testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("could not build test generation: %v", err)
+	}
+	callLog := &buildServiceCallLog{}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	profile := testutil.TestAgentProfile(sharedmodels.ProfileBuilder, sharedmodels.ProfileModeBuild,
+		[]string{"Read", "Glob", "Grep", "Write", "Edit"}, []string{"src/nodes/*/body.ts", "prompts/**"}, []string{".forge/judge/**"})
+	seedBody := `import type { NodeContext } from "../../forge/node_context.ts";
+
+export async function body(inputs: Record<string, unknown>, context: NodeContext): Promise<unknown> {
+  return { value: "seed-runtime" };
+}
+`
+	middleBody := `import type { NodeContext } from "../../forge/node_context.ts";
+
+export async function body(inputs: Record<string, unknown>, context: NodeContext): Promise<unknown> {
+  const seed = inputs.seed as { value?: string };
+  return { value: String(seed.value) + "-middle", count: 2 };
+}
+`
+	reviewBody := `import type { NodeContext } from "../../forge/node_context.ts";
+
+export async function body(inputs: Record<string, unknown>, context: NodeContext): Promise<unknown> {
+  return { passed: true, failures: [] };
+}
+`
+	core := &buildServiceFakeCoreAdapter{t: t, callLog: callLog, kindsByNode: map[string]string{
+		"seed": designmodels.NodeKindTransform, "middle": designmodels.NodeKindTransform, "review": designmodels.NodeKindCheck,
+	}, answersByNode: map[string][]buildServiceCoreAnswer{
+		"seed":   {buildServiceAnswer(string(nodeBodyAnswer(t, "seed", seedBody, "", "")), 0)},
+		"middle": {buildServiceAnswer(string(nodeBodyAnswer(t, "middle", middleBody, "", "")), 0)},
+		"review": {buildServiceAnswer(string(nodeBodyAnswer(t, "review", reviewBody, "", "")), 0)},
+	}}
+	dependencies := types.BuildDependencies{
+		PhaseService:          &buildServiceFakePhaseService{callLog: callLog},
+		SpecService:           &buildServiceFakeSpecService{callLog: callLog, spec: spec},
+		IntentService:         &buildServiceFakeIntentService{callLog: callLog, intent: testutil.NewXPostingIntent()},
+		ProfileService:        &buildServiceFakeProfileService{callLog: callLog, profile: profile},
+		CompileService:        &buildServiceFakeCompileService{callLog: callLog, spec: spec, memoryStore: storage.NewMemoryFileStore(), specHash: nodeBodyTestSpecHash, errorsByCall: map[int]error{}},
+		TestGenerationService: testGenerationService,
+		L1RunnerService: &buildServiceFakeL1Runner{callLog: callLog,
+			resultsByNode: map[string][]verifymodels.NodeResult{}, layersByNode: map[string]verifymodels.LayerResult{},
+			errorsByNode: map[string]error{}, cancel: cancel},
+		CoreAdapter:          core,
+		EventSink:            &testutil.RecordingEventSink{},
+		ProjectFileStore:     projectStore,
+		DeploymentRepository: deployrepositories.NewDeploymentRepository(storage.NewMemoryFileStore()),
+		ExportService:        &buildServiceFakeExportService{callLog: callLog, export: buildmodels.FrameworkExport{Framework: "typescript"}},
+	}
+	service := build.NewBuildService(dependencies, types.BuildSettings{
+		ProjectDirectory: projectFolder, RandomSource: bytes.NewReader(buildServiceTestRandomBytes),
+	}, testutil.DiscardLogger(), testutil.FixedClock())
+
+	if _, err := service.Build(ctx); err != nil {
+		t.Fatalf("expected the first build to pass, got %v", err)
+	}
+	shape := checkExampleFixture(t, projectStore, "tests/fixtures/review/cases/good_example.json")["inputs"].(map[string]any)["shape"].(map[string]any)
+	if shape["value"] != "seed-runtime-middle" || shape["count"] != float64(2) {
+		t.Errorf("expected the first build to derive the runtime output through seed and middle, got %v", shape)
 	}
 }
