@@ -181,6 +181,40 @@ func TestDesignCommandPrintsTheVariantTableAndThePick(t *testing.T) {
 	}
 }
 
+// 012 slice 8 review F07 (D64): the schema rename line stays in the pick question. The table prints it, on its own line
+// under the variant, only when no question was asked, so a design with a pick never shows it twice.
+func TestDesignCommandPrintsTheSchemaRenameLineOnlyWhenNoQuestionWasAsked(t *testing.T) {
+	renameLine := "Schema names corrected: digest is now Digest."
+	noQuestionOutcome := designCommandTestOutcome()
+	noQuestionOutcome.Variants[1].SchemaNote = renameLine
+	pickedOutcome := designCommandPickedOutcome()
+	pickedOutcome.Variants[1].SchemaNote = renameLine
+
+	noQuestion := clitest.RunCommand(t, designcommands.NewDesignCommand(&designCommandFakeService{outcome: noQuestionOutcome}), "", "--no-pick")
+	picked := clitest.RunCommand(t, designcommands.NewDesignCommand(&designCommandFakeService{outcome: pickedOutcome}), "")
+
+	if strings.Count(noQuestion.Stdout, renameLine) != 1 || !strings.Contains(noQuestion.Stdout, "review fix (1 major)\n    "+renameLine+"\n  c autonomous") {
+		t.Errorf("expected the line once on its own line under variant b, got:\n%s", noQuestion.Stdout)
+	}
+	if strings.Contains(picked.Stdout, renameLine) || strings.Contains(picked.Stdout, "review fix (1 major)  ") {
+		t.Errorf("expected the table not to repeat the line the question showed, got:\n%s", picked.Stdout)
+	}
+}
+
+// 012 slice 8 review 2, R03: --answers picks without showing the question, so the table must show the line then.
+func TestDesignCommandPrintsTheSchemaRenameLineWhenAnAnswerFilePicked(t *testing.T) {
+	renameLine := "Schema names corrected: digest is now Digest."
+	pickedOutcome := designCommandPickedOutcome()
+	pickedOutcome.Variants[1].SchemaNote = renameLine
+	answerFilePath := writeIntakeAnswerFile(t, "answers.json", `{"schema_version": 1, "answers": {"variant": "b"}}`)
+
+	result := clitest.RunCommand(t, designcommands.NewDesignCommand(&designCommandFakeService{outcome: pickedOutcome}), "", "--answers", answerFilePath)
+
+	if strings.Count(result.Stdout, renameLine) != 1 {
+		t.Errorf("expected the line once, got:\n%s", result.Stdout)
+	}
+}
+
 // T41 (R24, §4.9, E42, edge case E-55): --no-pick gives no prompter, --answers the answer file one, otherwise the terminal one.
 func TestDesignCommandChoosesThePrompterFromFlags(t *testing.T) {
 	t.Run("no pick", func(t *testing.T) {

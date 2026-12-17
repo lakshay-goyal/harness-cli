@@ -24,6 +24,7 @@ import (
 const (
 	adoptIntentPath          = "intent.yaml"
 	adoptPromptsFolder       = "prompts"
+	adoptAnswerTextField     = "text" // the one field of an llm answer that was plain text
 	adoptManualTriggerName   = "manual_trigger"
 	maxAdoptNodeIDLength     = 64
 	maxAdoptSpecIDLength     = 60

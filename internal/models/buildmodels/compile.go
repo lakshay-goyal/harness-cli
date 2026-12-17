@@ -17,4 +17,5 @@ type CompileResult struct {
 	NodeCount      int      `json:"node_count"`      // how many nodes the spec has, for the command summary
 	Checked        bool     `json:"checked"`
 	NodeVersion    string   `json:"node_version,omitempty"` // "v22.18.0"
+	Warnings       []string `json:"warnings,omitempty"`     // "<path>: <message>" of every build check warning; the build went on
 }

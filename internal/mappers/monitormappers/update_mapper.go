@@ -22,6 +22,8 @@ func ToUpdateResultDTO(result monitormodels.UpdateResult) monitordtos.UpdateResu
 		GoodCanaryRuns:     result.GoodCanaryRuns,
 		Cause:              result.Cause,
 		Reasons:            result.Reasons,
+		SchemaNote:         result.SchemaNote,
+		Warnings:           result.Warnings,
 	}
 }
 

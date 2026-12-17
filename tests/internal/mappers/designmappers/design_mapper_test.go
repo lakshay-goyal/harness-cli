@@ -149,6 +149,18 @@ func TestDesignMapperWritesTheVariantLineText(t *testing.T) {
 	}
 }
 
+// 012 slice 8: when Forge corrected schema names, the line the table and the pick question share ends by saying so.
+func TestDesignMapperEndsTheVariantLineWithTheSchemaNote(t *testing.T) {
+	variant := designMapperTestVariant()
+	variant.SchemaNote = "Schema names corrected: digest is now Digest."
+
+	lineText := designmappers.ToVariantLineText(designmappers.ToVariantSummaryDTO(variant))
+
+	if lineText != "score 0.88  $2.10/mo  ~15 approvals/wk  lint pass  review pass  Schema names corrected: digest is now Digest." {
+		t.Errorf("unexpected variant line %q", lineText)
+	}
+}
+
 // T39 (R24, §4.9): the design result, pick result and diff DTOs; diff criteria come from the left in S33 order, missing ones are null.
 func TestDesignMapperBuildsResultPickAndDiffDTOs(t *testing.T) {
 	pickedOutcome := designmodels.DesignOutcome{DesignRunID: "run-1", Variants: []designmodels.DesignVariant{designMapperTestVariant()}, Recommended: "b", Picked: "b"}
