@@ -69,7 +69,7 @@ type LabelEvalCaseService interface {
 }
 
 // AgentEvalRunner runs one agent node on one eval case in a sandbox with no live writes and appends the run's events
-// through S07's EventRepository under runID, in the producer-contract order of S54 §4.4 (D20). S58's
+// through the event log under runID, in the producer-contract order of S54 §4.4 (D20). S58's
 // NewAgentSDKEvalRunner satisfies it by its method set; S54 never names S58's type, and S58 never names this one.
 type AgentEvalRunner interface {
 	RunAgentEval(ctx context.Context, spec *designmodels.WorkflowSpec, node designmodels.SpecNode, runID string, caseID string, caseInput json.RawMessage) error
@@ -127,7 +127,7 @@ type AgentSDKEvalRunnerDependencies struct {
 	TemplateFiles       fs.FS                                            // assets.AgentSDKTemplateFiles
 	HashSpec            func(*designmodels.WorkflowSpec) (string, error) // SpecService.SpecHash
 	NodeRunner          NodeRunner                                       // S34
-	EventRepository     EventRepository                                  // S07; where the run is recorded
+	EventRepository     EventAppender                                    // EventLogService; where the run is recorded
 	ProjectFileStore    FileStore                                        // reads a prompt file that ends in .md
 	SandboxDirectory    string                                           // absolute, <FORGE_DIR>/sandbox/agent-eval
 	FixturesDirectory   string                                           // absolute, <project>/tests/fixtures (S35 Q06)
@@ -226,14 +226,15 @@ type OutcomeCheck struct {
 
 // FixLoopDependencies are the services, adapters and stores the loop calls.
 type FixLoopDependencies struct {
-	VerifyService           VerifyService  // S54
-	PhaseService            PhaseService   // S03
-	SpecService             SpecService    // S05
-	IntentService           IntentService  // S04
-	ProfileService          ProfileService // S08
-	CoreAdapter             CoreAdapter    // S07 / S17
-	EventSink               EventSink      // S07 EventLogService
-	ProjectFileStore        FileStore      // for NewNodeBodyWriter (S46)
+	VerifyService           VerifyService    // S54
+	PhaseService            PhaseService     // S03
+	PhaseRuns               PhaseRunReporter // keeps verify open in the events for the whole loop; nil without events
+	SpecService             SpecService      // S05
+	IntentService           IntentService    // S04
+	ProfileService          ProfileService   // S08
+	CoreAdapter             CoreAdapter      // S07 / S17
+	EventSink               EventSink        // S07 EventLogService
+	ProjectFileStore        FileStore        // for NewNodeBodyWriter (S46)
 	BlockedReportRepository BlockedReportRepository
 	DeploymentRepository    DeploymentRepository // S51; a canary or live deployment is never repaired in place
 	Clock                   func() time.Time

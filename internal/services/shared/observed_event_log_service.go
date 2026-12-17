@@ -1,10 +1,8 @@
 package shared
 
 import (
-	"encoding/json"
 	"sync"
 
-	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/types"
 )
 
@@ -48,10 +46,6 @@ func (service *observedEventLogService) redactedForListener(event types.Event) t
 	if len(event.Data) == 0 {
 		return event
 	}
-	redactedData := []byte(service.redactor.RedactText(string(event.Data)))
-	if !eventadapters.IsJSONObject(redactedData) {
-		redactedData = []byte(redactionFailedEventData)
-	}
-	event.Data = json.RawMessage(redactedData)
+	event.Data = redactedEventData(service.redactor, event)
 	return event
 }

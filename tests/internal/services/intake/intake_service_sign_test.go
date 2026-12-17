@@ -483,3 +483,18 @@ func TestSignIntentWithAWrongHashSignsAgain(t *testing.T) {
 		t.Errorf("expected intake passed, got %q", status)
 	}
 }
+
+// D102 point 2: signing in a later process goes on with the intake that still runs, so the events get their
+// phase_started again when the last command was cancelled.
+func TestSignIntentContinuesTheRunningIntake(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{})
+	harness.saveIntent(t, intakeSignableIntent())
+	requireNoError(t, harness.phaseService.StartPhase(sharedmodels.PhaseIntake), "starting intake")
+
+	_, err := harness.signIntent()
+
+	requireNoError(t, err, "SignIntent")
+	if continued := harness.phaseService.Continued; len(continued) != 1 || continued[0] != sharedmodels.PhaseIntake {
+		t.Errorf("expected intake to be continued once, got %v", continued)
+	}
+}

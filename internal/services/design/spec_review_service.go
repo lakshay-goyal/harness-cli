@@ -106,6 +106,7 @@ func (service *specReviewService) buildJudgeRequest(specPath string, specHash st
 		MaterialsJSON:    materials,
 		OutputSchemaJSON: assets.SpecReviewSchemaJSON,
 		Model:            model,
+		Role:             types.ModelRoleSpecReview,
 	}, nil
 }
 

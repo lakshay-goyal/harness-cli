@@ -2,6 +2,7 @@ package types
 
 import (
 	"context"
+	"time"
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
@@ -33,26 +34,57 @@ type ObservedEventLogService interface {
 }
 
 // PhaseService moves the project through its phases. It is used by one goroutine at a time (D23):
-// each method loads, changes and saves state.json, so callers never call it from RunBounded workers.
+// each method loads, changes and saves state.json, so callers never call it from RunBounded workers. The event log
+// calls it under its own lock, while the goroutine that started the workers waits for them.
 type PhaseService interface {
 	// CurrentState returns the saved project state, upgraded to the current version.
 	CurrentState() (*sharedmodels.ProjectState, error)
 	// StartPhase starts a phase, or resumes it when it is already running.
 	StartPhase(phase sharedmodels.ProjectPhase) error
+	// ContinuePhase tells that a running phase goes on, for example in a later Forge process. The saved state stays as
+	// it is; the events get a phase_started when the last command ended the phase with a cancel or a failure.
+	ContinuePhase(phase sharedmodels.ProjectPhase) error
 	// RecordGate saves one gate decision for a running phase.
 	RecordGate(gate sharedmodels.GateRecord) error
 	// CompletePhase marks a running phase passed once its gate is approved for this run.
 	CompletePhase(phase sharedmodels.ProjectPhase) error
 	// BlockPhase stops a running phase with a reason.
 	BlockPhase(phase sharedmodels.ProjectPhase, reason string) error
+	// CancelPhase stops a running phase like BlockPhase, because the user cancelled it. The events then say cancelled
+	// instead of failed, without reading the reason.
+	CancelPhase(phase sharedmodels.ProjectPhase, reason string) error
 	// AddBuildCost adds an amount in US dollars to the project's build cost. isEstimate marks a list price.
 	AddBuildCost(costUSD float64, isEstimate bool) error
 	// AddUnknownCostTokens adds the tokens (0 or more) of a run whose cost is unknown, so status shows them instead of $0.
 	AddUnknownCostTokens(tokens int) error
+	// AddCodexUsage counts one Codex call and its tokens (0 or more). Codex has no price, so no cost changes.
+	AddCodexUsage(tokens int) error
 	// AppendAudit adds one entry to .forge/audit.jsonl.
 	AppendAudit(entry sharedmodels.AuditEntry) error
 	// ListAudit returns every audit entry, oldest first.
 	ListAudit() ([]sharedmodels.AuditEntry, error)
+}
+
+// PhaseRunReporter makes sure that every phase_started event gets its phase_finished event, also when a command or a tool
+// call stops in the middle of a phase. It changes no saved phase: state.json keeps "running", so the phase can go on.
+type PhaseRunReporter interface {
+	// EndRun tells how a command or a tool call ended. A phase it started and left open is reported as cancelled or
+	// failed. A phase that waits for the user stays open.
+	EndRun(ctx context.Context, runError error)
+	// KeepPhaseOpen is called before a phase is tried several times. Until EndKeptPhase, a failed try saves the state as
+	// always, but the phase does not end in the events.
+	KeepPhaseOpen(phase sharedmodels.ProjectPhase)
+	// EndKeptPhase is called after the last try and sends its failed end. After a pass there is nothing left to send,
+	// and after a cancel EndRun ends the phase.
+	EndKeptPhase(ctx context.Context)
+	// AddCandidate makes the next EndRun also end the phases of a candidate project, which keeps its own event log.
+	AddCandidate(candidate PhaseRunReporter)
+}
+
+// EventEmittingPhaseService is a PhaseService that reports its phases as events.
+type EventEmittingPhaseService interface {
+	PhaseService
+	PhaseRunReporter
 }
 
 // LoginService keeps the user's own OpenRouter API key. Forge has no shared key: every model call uses the key
@@ -144,18 +176,41 @@ type ToolGateService interface {
 }
 
 // EventLogService is the EventSink every run writes to. It logs events, keeps session records and adds build cost.
-// It is used by one goroutine at a time; callers that fan out buffer events per worker and forward them afterwards.
+// It is the only writer of events.jsonl: it gives every event its number, phase and elapsed time. Workers may emit in
+// parallel.
 type EventLogService interface {
 	EventSink
+	EventAppender
+	OpenPhaseFinder
 	// ListEvents returns the events of one run in file order (every event when runID is blank).
 	ListEvents(runID string) ([]Event, error)
 	// FindSession returns the saved record of one agent session.
 	FindSession(sessionID string) (*SessionRecord, error)
 }
 
+// OpenPhase is a phase that has a phase_started event without its phase_finished event.
+type OpenPhase struct {
+	Phase     string
+	StartedAt time.Time
+}
+
+// OpenPhaseFinder tells which phases are open. The saved event log answers, so a phase that an earlier Forge process
+// started is found too.
+type OpenPhaseFinder interface {
+	// FindOpenPhases returns the open phases in the order they started. A log that cannot be read has none.
+	FindOpenPhases() []OpenPhase
+}
+
+// EventAppender stores an event of a run that another program recorded. It counts no session and no cost.
+type EventAppender interface {
+	// AppendEvent gives the event its number and writes it as one line.
+	AppendEvent(event Event) error
+}
+
 // CostService prices model usage and projects a workflow's monthly run cost. It does no I/O and no logging.
 type CostService interface {
-	// PriceUsage returns the USD cost of the tokens in one usage.
+	ModelPriceLookup
+	// PriceUsage returns the USD cost of the tokens in one usage. Every price of a model's tokens comes from here.
 	PriceUsage(usage Usage) (float64, error)
 	// ProjectMonthlyCost returns the expected monthly run cost of a spec.
 	ProjectMonthlyCost(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (sharedmodels.CostProjection, error)
@@ -192,8 +247,9 @@ type RunCostService interface {
 
 // RunUsagePricer prices the usage a core reported for one run. The sidecar core calls it before it reports the run.
 type RunUsagePricer interface {
-	// PriceReportedUsage returns the usage with its cost. resumedSessionID is "" for a new session.
-	PriceReportedUsage(usage Usage, resumedSessionID string) Usage
+	// PriceReportedUsage returns the usage with its cost. resumedSessionID is "" for a new session. For a run with
+	// helper calls it waits some seconds for their real cost, until ctx ends.
+	PriceReportedUsage(ctx context.Context, usage Usage, resumedSessionID string) Usage
 	// RecordForkedSession notes that a forked session starts counting its tokens at zero.
 	RecordForkedSession(sourceSessionID string, forkedSessionID string)
 }
@@ -241,6 +297,8 @@ type BuildCostRecorder interface {
 	AddBuildCost(costUSD float64, isEstimate bool) error
 	// AddUnknownCostTokens records the tokens of a run whose price is unknown.
 	AddUnknownCostTokens(tokens int) error
+	// AddCodexUsage counts one Codex call and its tokens.
+	AddCodexUsage(tokens int) error
 }
 
 // EventRedactor removes secrets from event text. S13 supplies the real one through wiring.

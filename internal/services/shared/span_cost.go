@@ -9,7 +9,7 @@ import (
 // only names the models and their tokens. When every model has a price, the span gets the dollars and the source of
 // the price. Otherwise it stays unknown: CostUSD is the part that is known, Tokens are the tokens without a price.
 // A span without model calls (an old one, or a node that called no model) comes back unchanged.
-func PriceSpan(span deploymodels.TraceSpan, prices types.ModelPriceLookup) deploymodels.TraceSpan {
+func PriceSpan(span deploymodels.TraceSpan, costService types.CostService) deploymodels.TraceSpan {
 	if span.CostSource != types.CostSourceUnknown || len(span.ModelCalls) == 0 {
 		return span
 	}
@@ -20,14 +20,15 @@ func PriceSpan(span deploymodels.TraceSpan, prices types.ModelPriceLookup) deplo
 	for _, modelCall := range span.ModelCalls {
 		inputTokens := max(0, modelCall.InputTokens)
 		outputTokens := max(0, modelCall.OutputTokens)
-		price, isPriced := prices.FindModelPrice(modelCall.Model)
+		callUSD, err := costService.PriceUsage(types.Usage{Model: modelCall.Model, InputTokens: inputTokens, OutputTokens: outputTokens})
 		// A call without a token count is not free: its framework reports none (CrewAI), or the call failed.
-		if !isPriced || inputTokens+outputTokens == 0 {
+		if err != nil || inputTokens+outputTokens == 0 {
 			isFullyPriced = false
 			unpricedTokens += inputTokens + outputTokens
 			continue
 		}
-		knownUSD += priceTokens(price, inputTokens, outputTokens, 0, 0)
+		knownUSD += callUSD
+		price, _ := costService.FindModelPrice(modelCall.Model)
 		priceSource = price.Source
 	}
 	span.CostUSD = knownUSD

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/charmbracelet/lipgloss"
@@ -24,6 +25,9 @@ const (
 	printFlagName = "print"
 	modelFlagName = "model"
 )
+
+// interruptedTurnWaitLimit is how long `forge` waits after the screen closed for a turn it interrupted.
+const interruptedTurnWaitLimit = 5 * time.Second
 
 // AttachSession makes the bare `forge` command start the agent: the interactive screen on a terminal, one prompt
 // with -p for scripts, and the help when nothing is a terminal and no prompt is given.
@@ -74,13 +78,15 @@ func runInteractiveSession(ctx context.Context, command *cobra.Command, services
 		MemoryService:  services.MemoryService,
 		ReflectOnExit:  services.ReflectOnExit,
 	}
-	program := tea.NewProgram(NewSessionModel(dependencies, sender),
+	sessionModel := NewSessionModel(dependencies, sender)
+	program := tea.NewProgram(sessionModel,
 		tea.WithInput(command.InOrStdin()), tea.WithOutput(command.OutOrStdout()), tea.WithContext(ctx))
 	sender.program = program
 	observer := ScreenObserver{Sender: sender}
 	services.EventObserver.SetListener(observer.forwardEvent)
 	defer services.EventObserver.SetListener(nil)
 	_, err := program.Run()
+	sessionModel.WaitForInterruptedTurn(interruptedTurnWaitLimit)
 	if err != nil && ctx.Err() == nil {
 		return sharederrors.NewErrWritingPrompt(err)
 	}

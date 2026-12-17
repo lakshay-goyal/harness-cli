@@ -308,7 +308,7 @@ func readAgentEvalEvents(sandboxDirectory string, runID string) ([]types.Event, 
 		if err := json.Unmarshal([]byte(line), &event); err != nil {
 			return nil, err
 		}
-		if event.SchemaVersion != eventadapters.CurrentEventSchemaVersion || !eventadapters.IsJSONObject(event.Data) {
+		if !eventadapters.IsKnownEventSchemaVersion(event.SchemaVersion) || !eventadapters.IsJSONObject(event.Data) {
 			return nil, errAgentEvalBadEventLine
 		}
 		hasRunFinished = hasRunFinished || event.Type == eventadapters.EventTypeRunFinished

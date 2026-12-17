@@ -19,11 +19,20 @@ export function toAgentRunResult(resultMessage: SdkResultMessage | null, runStat
     usage: usageOf(resultMessage, runState),
     stop_reason: stopReasonOf(resultMessage, runState.abortReason),
   };
+  if (resultMessage !== null) {
+    result.num_turns = numTurnsOf(resultMessage);
+  }
   const structuredOutput = resultMessage?.structured_output;
   if (structuredOutput !== undefined && structuredOutput !== null) {
     result.structured_output_json = structuredOutput;
   }
   return result;
+}
+
+// numTurnsOf returns how many turns the agent took. A missing or broken number counts as 0.
+function numTurnsOf(resultMessage: SdkResultMessage): number {
+  const turns = resultMessage.num_turns;
+  return typeof turns === "number" && Number.isSafeInteger(turns) && turns >= 0 ? turns : 0;
 }
 
 // stopReasonOf applies D11: the host's abort reason wins; then the result subtype decides. Unknown subtypes and a
@@ -97,7 +106,7 @@ function usageOf(resultMessage: SdkResultMessage | null, runState: RunState): Us
   if (overBudgetTokens > 0) {
     usage.over_budget_tokens = overBudgetTokens;
   }
-  return usage;
+  return { ...usage, ...runState.usageTracker?.helperCallUsage() };
 }
 
 // sessionModelsOf lists the session totals of every model in the SDK's modelUsage. Anything that is not an object

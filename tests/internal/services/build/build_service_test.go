@@ -147,6 +147,20 @@ func (phase *buildServiceFakePhaseService) AddUnknownCostTokens(tokens int) erro
 	return nil
 }
 
+// AddCodexUsage is the same for one Codex call.
+func (phase *buildServiceFakePhaseService) AddCodexUsage(tokens int) error {
+	phase.callLog.add("AddCodexUsage")
+	return nil
+}
+
+// ContinuePhase changes nothing, like the real one.
+func (*buildServiceFakePhaseService) ContinuePhase(sharedmodels.ProjectPhase) error { return nil }
+
+// CancelPhase is the same as BlockPhase: both stop the phase with a reason.
+func (phase *buildServiceFakePhaseService) CancelPhase(phaseToCancel sharedmodels.ProjectPhase, reason string) error {
+	return phase.BlockPhase(phaseToCancel, reason)
+}
+
 // buildServiceFakeSpecService returns a fixed spec or error.
 type buildServiceFakeSpecService struct {
 	types.SpecService

@@ -290,6 +290,19 @@ func (phase *updateFakePhaseService) AddUnknownCostTokens(tokens int) error {
 	return nil
 }
 
+// AddCodexUsage is the same for one Codex call.
+func (phase *updateFakePhaseService) AddCodexUsage(tokens int) error {
+	return nil
+}
+
+// ContinuePhase changes nothing, like the real one.
+func (*updateFakePhaseService) ContinuePhase(sharedmodels.ProjectPhase) error { return nil }
+
+// CancelPhase is the same as BlockPhase: both stop the phase with a reason.
+func (phase *updateFakePhaseService) CancelPhase(phaseToCancel sharedmodels.ProjectPhase, reason string) error {
+	return phase.BlockPhase(phaseToCancel, reason)
+}
+
 func (phase *updateFakePhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
 	phase.record(phase.name + " AppendAudit " + entry.Kind)
 	phase.auditEntries = append(phase.auditEntries, entry)
