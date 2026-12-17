@@ -68,7 +68,7 @@ func (service *frameworkChangeService) GuardFrameworkMatches(ctx context.Context
 }
 
 // checkContractAndConfig runs the check of slice 4 for the stage: a run of the deployed workflow has its own, milder
-// rules (the table above compareFrameworks).
+// rules (the table above compareFrameworks) and puts the signed framework back into a config.json that lost it.
 func (service *frameworkChangeService) checkContractAndConfig(ctx context.Context, prompter types.Prompter, stage string) error {
 	if stage != FrameworkStageRun {
 		return service.CheckFrameworkBeforeStage(ctx, prompter)
@@ -77,8 +77,16 @@ func (service *frameworkChangeService) checkContractAndConfig(ctx context.Contex
 	if err != nil || intent == nil {
 		return nil //nolint:nilerr // findIntentOfStage reports it, as a warning for a live run
 	}
-	_, _, err = service.compareContractAndConfigForRun(intent)
-	return err
+	signedFramework, verdict, err := service.compareContractAndConfigForRun(intent)
+	if err != nil {
+		return err
+	}
+	if verdict == configHasNoFramework {
+		if err := service.writeFrameworkBackToConfig(signedFramework); err != nil {
+			service.logger.Warn("the signed framework could not be saved in config.json; the run goes on", "error", err)
+		}
+	}
+	return nil
 }
 
 // findIntentOfStage loads the signed contract, or nil when there is none. A contract that cannot be read never stops a

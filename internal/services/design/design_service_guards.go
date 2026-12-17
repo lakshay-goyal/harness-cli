@@ -9,6 +9,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 )
@@ -118,17 +119,16 @@ func guardDesignUsesFramework(spec *designmodels.WorkflowSpec, intent *intakemod
 	return designerrors.NewErrDesignWithoutAIStep(framework)
 }
 
-// guardPickMayStart checks the framework before a pick. The first check saves its result; the second one is the question
-// about config.json, which is settled by then.
-func (service *DesignServiceImpl) guardPickMayStart(ctx context.Context) error {
+// startDesignPhase checks the framework and then starts or resumes the design phase.
+func (service *DesignServiceImpl) startDesignPhase(ctx context.Context) error {
 	if err := service.guardDesignFramework(ctx, intake.FrameworkCheckStart); err != nil {
 		return err
 	}
-	return intake.CheckFramework(ctx, service.frameworkChangeService, nil)
+	return service.phaseService.StartPhase(sharedmodels.PhaseDesign)
 }
 
-// guardDesignFramework checks the framework at the start or the end of a pick and saves the result. Nobody can be asked
-// here: another framework in config.json stops the pick.
+// guardDesignFramework checks the framework at the start or the end of design and saves the result. Nobody can be
+// asked here: another framework in config.json stops the stage.
 func (service *DesignServiceImpl) guardDesignFramework(ctx context.Context, moment string) error {
 	return intake.GuardStage(ctx, service.frameworkChangeService, nil, intake.FrameworkStageDesign, moment)
 }
