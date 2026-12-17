@@ -278,7 +278,7 @@ func TestPrintModePausesTheHeartbeatWhileThePrompterWaits(t *testing.T) {
 	if strings.Contains(output.String(), shared.HeartbeatPhrase) {
 		t.Fatalf("expected no heartbeat while waiting for the answer, got %q", output.String())
 	}
-	if _, err := inputWrite.Write([]byte("Alice\n")); err != nil {
+	if _, err := inputWrite.WriteString("Alice\n"); err != nil {
 		t.Fatal(err)
 	}
 	if err := <-done; err != nil {

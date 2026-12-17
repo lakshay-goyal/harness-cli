@@ -43,9 +43,12 @@ func TestFinishingARunLogsWorkingAndWaitingTimeSeparately(t *testing.T) {
 	now = now.Add(40 * time.Second)
 	emit(eventadapters.EventTypeWaitingForUser, types.WaitingForUserData{QuestionID: "q1", State: eventadapters.WaitingStateEnded, Result: eventadapters.WaitResultAnswered, WaitedMS: 40000})
 	now = now.Add(10 * time.Second)
-	runFinishedData, _ := json.Marshal(types.RunFinishedData{ProfileName: "p", SessionID: "sess-1", StopReason: "completed",
+	runFinishedData, marshalError := json.Marshal(types.RunFinishedData{ProfileName: "p", SessionID: "sess-1", StopReason: "completed",
 		Usage:      types.Usage{Model: "m", InputTokens: 1, OutputTokens: 1, CostUSD: 0.1, CostSource: types.CostSourceOpenRouterCost},
 		RunCostUSD: ptrCost(0.1), SessionCostUSD: ptrCost(0.1)})
+	if marshalError != nil {
+		t.Fatal(marshalError)
+	}
 	finished := types.Event{RunID: "run-time", Type: eventadapters.EventTypeRunFinished, Data: runFinishedData}
 	if err := service.Emit(finished); err != nil {
 		t.Fatalf("expected run_finished to be saved, got %v", err)
@@ -82,9 +85,12 @@ func TestFinishingARunLogsSkippedCorruptLines(t *testing.T) {
 	if err := fileStore.AppendFile("events.jsonl", []byte(`{"at":"cut`+"\n")); err != nil {
 		t.Fatal(err)
 	}
-	runFinishedData, _ := json.Marshal(types.RunFinishedData{ProfileName: "p", SessionID: "sess-1", StopReason: "completed",
+	runFinishedData, marshalError := json.Marshal(types.RunFinishedData{ProfileName: "p", SessionID: "sess-1", StopReason: "completed",
 		Usage:      types.Usage{Model: "m", InputTokens: 1, OutputTokens: 1, CostUSD: 0.1, CostSource: types.CostSourceOpenRouterCost},
 		RunCostUSD: ptrCost(0.1), SessionCostUSD: ptrCost(0.1)})
+	if marshalError != nil {
+		t.Fatal(marshalError)
+	}
 	if err := service.Emit(types.Event{RunID: "run-time", Type: eventadapters.EventTypeRunFinished, Data: runFinishedData}); err != nil {
 		t.Fatalf("expected run_finished to be saved, got %v", err)
 	}
