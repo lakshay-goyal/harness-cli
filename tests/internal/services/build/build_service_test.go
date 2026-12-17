@@ -2022,6 +2022,6 @@ func TestBuildResultStatusFollowsTheOutcome(t *testing.T) {
 }
 
 // CurrentState returns the default state for this test phase service.
-func (service *buildServiceFakePhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
+func (phase *buildServiceFakePhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
 	return &sharedmodels.ProjectState{SchemaVersion: sharedmodels.CurrentProjectStateSchemaVersion, Name: "demo", Phase: sharedmodels.PhaseVerify}, nil
 }

@@ -87,14 +87,9 @@ func NewWriter(runtime string) (BlockWriter, error) {
 
 // guardStep checks the block exists, is supported for the framework and the runtime, and settings are valid.
 func guardStep(step BlockStep, runtime string) (definitions.BlockDefinition, definitions.BlockCatalogue, error) {
-	catalogue := step.Catalogue
-	if len(catalogue.Names()) == 0 {
-		loaded, err := definitions.DefaultBlockCatalogue()
-		if err != nil {
-			return definitions.BlockDefinition{}, definitions.BlockCatalogue{}, err
-		}
-		catalogue = loaded
-		step.Catalogue = catalogue
+	catalogue, err := catalogueForStep(step)
+	if err != nil {
+		return definitions.BlockDefinition{}, definitions.BlockCatalogue{}, err
 	}
 	definition, found := catalogue.Definition(step.Node.Block)
 	if !found {
@@ -106,58 +101,90 @@ func guardStep(step BlockStep, runtime string) (definitions.BlockDefinition, def
 	if !containsText(definition.Writers, runtime) {
 		return definitions.BlockDefinition{}, definitions.BlockCatalogue{}, builderrors.NewErrBlockNotForFramework(step.Node.Block, step.Framework, catalogue.SupportingFrameworks(step.Node.Block))
 	}
-	if len(step.Node.Settings) == 0 {
-		return definitions.BlockDefinition{}, definitions.BlockCatalogue{}, builderrors.NewErrBlockSettingsInvalid(step.Node.Block, "", "settings must not be empty")
-	}
-	for _, problem := range catalogue.ValidateSettings(step.Node.Block, step.Node.Settings) {
-		return definitions.BlockDefinition{}, definitions.BlockCatalogue{}, builderrors.NewErrBlockSettingsInvalid(step.Node.Block, problem.Setting, problem.Reason)
-	}
-	if setting, reason := findUnsafeWriterSetting(step.Node.Settings, ""); reason != "" {
-		return definitions.BlockDefinition{}, definitions.BlockCatalogue{}, builderrors.NewErrBlockSettingsInvalid(step.Node.Block, setting, reason)
-	}
-	if step.Node.Block == "code.custom" {
-		if languageErr := definitions.CodeCustomLanguageProblem(step.Framework, step.Node.Settings); languageErr != nil {
-			return definitions.BlockDefinition{}, definitions.BlockCatalogue{}, languageErr
-		}
+	if err := validateStepSettings(step, catalogue); err != nil {
+		return definitions.BlockDefinition{}, definitions.BlockCatalogue{}, err
 	}
 	return definition, catalogue, nil
+}
+
+// catalogueForStep returns the step's catalogue, loading the default blocks when the step carries none.
+func catalogueForStep(step BlockStep) (definitions.BlockCatalogue, error) {
+	catalogue := step.Catalogue
+	if len(catalogue.Names()) > 0 {
+		return catalogue, nil
+	}
+	return definitions.DefaultBlockCatalogue()
+}
+
+// validateStepSettings refuses empty, invalid, unsafe or wrong-language settings for the step's block.
+func validateStepSettings(step BlockStep, catalogue definitions.BlockCatalogue) error {
+	if len(step.Node.Settings) == 0 {
+		return builderrors.NewErrBlockSettingsInvalid(step.Node.Block, "", "settings must not be empty")
+	}
+	for _, problem := range catalogue.ValidateSettings(step.Node.Block, step.Node.Settings) {
+		return builderrors.NewErrBlockSettingsInvalid(step.Node.Block, problem.Setting, problem.Reason)
+	}
+	if setting, reason := findUnsafeWriterSetting(step.Node.Settings, ""); reason != "" {
+		return builderrors.NewErrBlockSettingsInvalid(step.Node.Block, setting, reason)
+	}
+	if step.Node.Block == "code.custom" {
+		return definitions.CodeCustomLanguageProblem(step.Framework, step.Node.Settings)
+	}
+	return nil
 }
 
 // findUnsafeWriterSetting refuses empty values, placeholders and secret-like values in settings.
 func findUnsafeWriterSetting(value any, settingPath string) (string, string) {
 	switch typed := value.(type) {
 	case string:
-		trimmed := strings.TrimSpace(typed)
-		if trimmed == "" {
-			return settingPath, "must not be empty"
-		}
-		if isPlaceholderText(trimmed) {
-			return settingPath, "must not be a placeholder"
-		}
-		if isSecretValue(trimmed) {
-			return settingPath, "must not hold a secret value; name it in secrets instead"
-		}
-		return "", ""
+		return unsafeStringSetting(typed, settingPath)
 	case map[string]any:
-		keys := make([]string, 0, len(typed))
-		for key := range typed {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		for _, key := range keys {
-			childPath := key
-			if settingPath != "" {
-				childPath = settingPath + "." + key
-			}
-			if setting, reason := findUnsafeWriterSetting(typed[key], childPath); reason != "" {
-				return setting, reason
-			}
-		}
+		return findUnsafeMapSetting(typed, settingPath)
 	case []any:
-		for index, item := range typed {
-			if setting, reason := findUnsafeWriterSetting(item, fmt.Sprintf("%s[%d]", settingPath, index)); reason != "" {
-				return setting, reason
-			}
+		return findUnsafeListSetting(typed, settingPath)
+	}
+	return "", ""
+}
+
+// unsafeStringSetting checks one string setting for empty, placeholder and secret-like values.
+func unsafeStringSetting(typed string, settingPath string) (string, string) {
+	trimmed := strings.TrimSpace(typed)
+	if trimmed == "" {
+		return settingPath, "must not be empty"
+	}
+	if isPlaceholderText(trimmed) {
+		return settingPath, "must not be a placeholder"
+	}
+	if isSecretValue(trimmed) {
+		return settingPath, "must not hold a secret value; name it in secrets instead"
+	}
+	return "", ""
+}
+
+// findUnsafeMapSetting checks every map entry in sorted key order.
+func findUnsafeMapSetting(typed map[string]any, settingPath string) (string, string) {
+	keys := make([]string, 0, len(typed))
+	for key := range typed {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		childPath := key
+		if settingPath != "" {
+			childPath = settingPath + "." + key
+		}
+		if setting, reason := findUnsafeWriterSetting(typed[key], childPath); reason != "" {
+			return setting, reason
+		}
+	}
+	return "", ""
+}
+
+// findUnsafeListSetting checks every list item in order.
+func findUnsafeListSetting(typed []any, settingPath string) (string, string) {
+	for index, item := range typed {
+		if setting, reason := findUnsafeWriterSetting(item, fmt.Sprintf("%s[%d]", settingPath, index)); reason != "" {
+			return setting, reason
 		}
 	}
 	return "", ""

@@ -36,14 +36,7 @@ func (rule targetSupportedRule) Check(input types.LintInput) []designmodels.Lint
 	if input.Spec == nil {
 		return nil
 	}
-	hasBlocks := false
-	for _, node := range input.Spec.Nodes {
-		if node.Block != "" {
-			hasBlocks = true
-			break
-		}
-	}
-	if !hasBlocks {
+	if !specHasBlock(input.Spec) {
 		return nil
 	}
 	framework, err := intake.FrameworkOf(input.Intent)
@@ -61,22 +54,36 @@ func (rule targetSupportedRule) Check(input types.LintInput) []designmodels.Lint
 		if node.Block == "" {
 			continue
 		}
-		if _, found := catalogue.Definition(node.Block); !found {
-			findings = append(findings, newLintFinding(TargetSupportedRuleID, designmodels.LintSeverityError, node.ID,
-				nodePath(index)+".block", printableText(fmt.Sprintf("unknown block %q; known blocks: %s", node.Block, strings.Join(catalogue.Names(), ", ")))))
-			continue
-		}
-		if err := catalogue.SupportProblem(framework, node.Block); err != nil {
-			findings = append(findings, newLintFinding(TargetSupportedRuleID, designmodels.LintSeverityError, node.ID,
-				nodePath(index)+".block", printableText(err.Error())))
-			continue
-		}
-		if node.Block == "code.custom" {
-			if err := definitions.CodeCustomLanguageProblem(framework, node.Settings); err != nil {
-				findings = append(findings, newLintFinding(TargetSupportedRuleID, designmodels.LintSeverityError, node.ID,
-					nodePath(index)+".settings.language", printableText(err.Error())))
-			}
-		}
+		findings = append(findings, rule.nodeFindings(index, node, framework, catalogue)...)
 	}
 	return findings
+}
+
+// specHasBlock reports whether any node in the spec names a block.
+func specHasBlock(spec *designmodels.WorkflowSpec) bool {
+	for _, node := range spec.Nodes {
+		if node.Block != "" {
+			return true
+		}
+	}
+	return false
+}
+
+// nodeFindings reports the block problems of one node for the chosen framework.
+func (rule targetSupportedRule) nodeFindings(index int, node designmodels.SpecNode, framework string, catalogue definitions.BlockCatalogue) []designmodels.LintFinding {
+	if _, found := catalogue.Definition(node.Block); !found {
+		return []designmodels.LintFinding{newLintFinding(TargetSupportedRuleID, designmodels.LintSeverityError, node.ID,
+			nodePath(index)+".block", printableText(fmt.Sprintf("unknown block %q; known blocks: %s", node.Block, strings.Join(catalogue.Names(), ", "))))}
+	}
+	if err := catalogue.SupportProblem(framework, node.Block); err != nil {
+		return []designmodels.LintFinding{newLintFinding(TargetSupportedRuleID, designmodels.LintSeverityError, node.ID,
+			nodePath(index)+".block", printableText(err.Error()))}
+	}
+	if node.Block == "code.custom" {
+		if err := definitions.CodeCustomLanguageProblem(framework, node.Settings); err != nil {
+			return []designmodels.LintFinding{newLintFinding(TargetSupportedRuleID, designmodels.LintSeverityError, node.ID,
+				nodePath(index)+".settings.language", printableText(err.Error()))}
+		}
+	}
+	return nil
 }

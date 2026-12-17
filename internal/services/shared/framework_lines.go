@@ -26,22 +26,7 @@ const FrameworkSettledAtSigningLine = "The framework is settled when you sign th
 // ProductLine tells every research, design, review and build prompt which framework the product is for, in one
 // exact line. It only helps the model: the validator and the build check never trust it.
 func ProductLine(framework string) string {
-	versionText := ""
-	environment := ""
-	if version, err := FrameworkVersionOf(framework); err == nil {
-		versionText = version.Version
-		if version.PythonMin != "" {
-			if versionText == "" {
-				versionText = version.PythonMin
-			}
-			environment = "Python " + version.PythonMin
-		} else if version.NodeMin != "" {
-			if versionText == "" {
-				versionText = version.NodeMin
-			}
-			environment = "Node " + version.NodeMin
-		}
-	}
+	versionText, environment := frameworkVersionLines(framework)
 	if versionText == "" {
 		versionText = framework
 	}
@@ -49,4 +34,27 @@ func ProductLine(framework string) string {
 		environment = "Python"
 	}
 	return fmt.Sprintf("Framework: %s %s (%s). Build only for this framework. Do not propose another one.", framework, versionText, environment)
+}
+
+// frameworkVersionLines returns the known version text and runtime environment, or blanks when the framework is unknown.
+func frameworkVersionLines(framework string) (string, string) {
+	version, err := FrameworkVersionOf(framework)
+	if err != nil {
+		return "", ""
+	}
+	if version.PythonMin != "" {
+		return firstNonBlank(version.Version, version.PythonMin), "Python " + version.PythonMin
+	}
+	if version.NodeMin != "" {
+		return firstNonBlank(version.Version, version.NodeMin), "Node " + version.NodeMin
+	}
+	return version.Version, ""
+}
+
+// firstNonBlank returns primary when it is not blank, else fallback.
+func firstNonBlank(primary string, fallback string) string {
+	if primary != "" {
+		return primary
+	}
+	return fallback
 }

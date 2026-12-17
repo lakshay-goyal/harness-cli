@@ -39,7 +39,7 @@ func (model *SessionModel) handleKey(key tea.KeyMsg) tea.Cmd {
 		return nil
 	case "enter":
 		return model.submitPrompt()
-	case "up", "down":
+	case "up", keyDown:
 		if model.Input.LineCount() <= 1 {
 			model.recallHistory(key.String())
 			return nil
@@ -141,7 +141,7 @@ func (model *SessionModel) recallHistory(direction string) {
 	if direction == "up" && model.historyIndex > 0 {
 		model.historyIndex--
 	}
-	if direction == "down" && model.historyIndex < len(model.History) {
+	if direction == keyDown && model.historyIndex < len(model.History) {
 		model.historyIndex++
 	}
 	if model.historyIndex == len(model.History) {
@@ -407,6 +407,8 @@ func (model *SessionModel) saveLogin(apiKey string, modelID string, framework st
 }
 
 // loginKeyPurposeLine explains what the saved OpenRouter key is for.
+const keyDown = "down"
+
 const loginKeyPurposeLine = "Forge uses this key for its own work and for the AI steps of your workflow."
 
 // handleLoginFinished reports the login, with the saved framework, and switches the session to the saved model.

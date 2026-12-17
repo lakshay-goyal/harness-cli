@@ -33,36 +33,7 @@ func RuntimeTemplateKey(runtime string) string {
 func ConvertSettingValue(value any, runtime string) any {
 	switch typed := value.(type) {
 	case string:
-		if !strings.Contains(typed, "{{") {
-			return typed
-		}
-		bindings := BindingTexts(typed)
-		if len(bindings) == 1 && strings.TrimSpace(typed) == "{{"+bindings[0]+"}}" {
-			return map[string]any{RuntimeBindingKey(runtime): bindings[0]}
-		}
-		parts := []any{}
-		remaining := typed
-		for {
-			openIndex := strings.Index(remaining, "{{")
-			if openIndex < 0 {
-				if remaining != "" {
-					parts = append(parts, remaining)
-				}
-				break
-			}
-			if openIndex > 0 {
-				parts = append(parts, remaining[:openIndex])
-			}
-			closeIndex := strings.Index(remaining[openIndex:], "}}")
-			if closeIndex < 0 {
-				parts = append(parts, remaining[openIndex:])
-				break
-			}
-			expression := strings.TrimSpace(remaining[openIndex+2 : openIndex+closeIndex])
-			parts = append(parts, map[string]any{RuntimeBindingKey(runtime): expression})
-			remaining = remaining[openIndex+closeIndex+2:]
-		}
-		return map[string]any{RuntimeTemplateKey(runtime): parts}
+		return convertSettingString(typed, runtime)
 	case map[string]any:
 		converted := map[string]any{}
 		for key, child := range typed {
@@ -78,6 +49,45 @@ func ConvertSettingValue(value any, runtime string) any {
 	default:
 		return value
 	}
+}
+
+// convertSettingString turns one string setting into its runtime binding or template form.
+func convertSettingString(typed string, runtime string) any {
+	if !strings.Contains(typed, "{{") {
+		return typed
+	}
+	bindings := BindingTexts(typed)
+	if len(bindings) == 1 && strings.TrimSpace(typed) == "{{"+bindings[0]+"}}" {
+		return map[string]any{RuntimeBindingKey(runtime): bindings[0]}
+	}
+	return map[string]any{RuntimeTemplateKey(runtime): convertTemplateParts(typed, runtime)}
+}
+
+// convertTemplateParts splits text with bindings into literal parts and binding objects.
+func convertTemplateParts(typed string, runtime string) []any {
+	parts := []any{}
+	remaining := typed
+	for {
+		openIndex := strings.Index(remaining, "{{")
+		if openIndex < 0 {
+			if remaining != "" {
+				parts = append(parts, remaining)
+			}
+			break
+		}
+		if openIndex > 0 {
+			parts = append(parts, remaining[:openIndex])
+		}
+		closeIndex := strings.Index(remaining[openIndex:], "}}")
+		if closeIndex < 0 {
+			parts = append(parts, remaining[openIndex:])
+			break
+		}
+		expression := strings.TrimSpace(remaining[openIndex+2 : openIndex+closeIndex])
+		parts = append(parts, map[string]any{RuntimeBindingKey(runtime): expression})
+		remaining = remaining[openIndex+closeIndex+2:]
+	}
+	return parts
 }
 
 // ConvertSettingsForRuntime converts every setting deterministically.
@@ -120,38 +130,7 @@ func ConvertSettingsForN8n(settings map[string]any) map[string]any {
 func convertSettingForN8n(value any) any {
 	switch typed := value.(type) {
 	case string:
-		if !strings.Contains(typed, "{{") {
-			return typed
-		}
-		bindings := BindingTexts(typed)
-		if len(bindings) == 1 && strings.TrimSpace(typed) == "{{"+bindings[0]+"}}" {
-			return n8nBindingExpression(bindings[0])
-		}
-		expression := ""
-		remaining := typed
-		for {
-			openIndex := strings.Index(remaining, "{{")
-			if openIndex < 0 {
-				if remaining != "" {
-					expression += jsonText(remaining)
-				}
-				break
-			}
-			if openIndex > 0 {
-				expression += jsonText(remaining[:openIndex])
-			}
-			closeIndex := strings.Index(remaining[openIndex:], "}}")
-			if closeIndex < 0 {
-				break
-			}
-			binding := strings.TrimSpace(remaining[openIndex+2 : openIndex+closeIndex])
-			if expression != "" {
-				expression += " + "
-			}
-			expression += strings.TrimPrefix(strings.TrimSuffix(n8nBindingExpression(binding), " }}"), "={{ ")
-			remaining = remaining[openIndex+closeIndex+2:]
-		}
-		return "={{ " + expression + " }}"
+		return convertStringSettingForN8n(typed)
 	case map[string]any:
 		converted := map[string]any{}
 		for key, child := range typed {
@@ -167,6 +146,47 @@ func convertSettingForN8n(value any) any {
 	default:
 		return value
 	}
+}
+
+// convertStringSettingForN8n turns one setting string with bindings into an n8n expression.
+func convertStringSettingForN8n(typed string) any {
+	if !strings.Contains(typed, "{{") {
+		return typed
+	}
+	bindings := BindingTexts(typed)
+	if len(bindings) == 1 && strings.TrimSpace(typed) == "{{"+bindings[0]+"}}" {
+		return n8nBindingExpression(bindings[0])
+	}
+	return "={{ " + n8nExpressionForText(typed) + " }}"
+}
+
+// n8nExpressionForText joins literal text and bindings with + for an n8n expression.
+func n8nExpressionForText(typed string) string {
+	expression := ""
+	remaining := typed
+	for {
+		openIndex := strings.Index(remaining, "{{")
+		if openIndex < 0 {
+			if remaining != "" {
+				expression += jsonText(remaining)
+			}
+			break
+		}
+		if openIndex > 0 {
+			expression += jsonText(remaining[:openIndex])
+		}
+		closeIndex := strings.Index(remaining[openIndex:], "}}")
+		if closeIndex < 0 {
+			break
+		}
+		binding := strings.TrimSpace(remaining[openIndex+2 : openIndex+closeIndex])
+		if expression != "" {
+			expression += " + "
+		}
+		expression += strings.TrimPrefix(strings.TrimSuffix(n8nBindingExpression(binding), " }}"), "={{ ")
+		remaining = remaining[openIndex+closeIndex+2:]
+	}
+	return expression
 }
 
 // jsonText writes a Go value as compact JSON text for an n8n expression string literal.
@@ -194,11 +214,7 @@ func BlockProblemsWithCatalogue(spec *designmodels.WorkflowSpec, framework strin
 		return nil
 	}
 	if catalogueErr != nil {
-		var invalid *builderrors.ErrBlockCatalogueInvalid
-		if !errors.As(catalogueErr, &invalid) {
-			catalogueErr = builderrors.NewErrBlockCatalogueInvalid("", catalogueErr.Error())
-		}
-		return AppendRefusal(nil, "blocks", catalogueErr)
+		return catalogueErrorRefusal(catalogueErr)
 	}
 	knownNodes := map[string]bool{}
 	for _, node := range spec.Nodes {
@@ -209,43 +225,63 @@ func BlockProblemsWithCatalogue(spec *designmodels.WorkflowSpec, framework strin
 		if node.Block == "" {
 			continue
 		}
-		nodePath := NodePath(index)
-		if _, found := catalogue.Definition(node.Block); !found {
-			parts = AppendRefusal(parts, nodePath+".block", builderrors.NewErrBlockUnknown(node.Block, catalogue.Names()))
-			continue
-		}
-		if err := catalogue.SupportProblem(framework, node.Block); err != nil {
-			parts = AppendRefusal(parts, nodePath+".block", err)
-			continue
-		}
-		if node.Block == "code.custom" {
-			if languageErr := CodeCustomLanguageProblem(framework, node.Settings); languageErr != nil {
-				parts = AppendRefusal(parts, nodePath+".settings.language", languageErr)
-				continue
-			}
-		}
-		for _, problem := range catalogue.ValidateSettings(node.Block, node.Settings) {
-			settingPath := nodePath + ".settings"
-			if problem.Setting != "" {
-				settingPath += "." + problem.Setting
-			}
-			parts = AppendRefusal(parts, settingPath, builderrors.NewErrBlockSettingsInvalid(node.Block, problem.Setting, problem.Reason))
-		}
-		for _, problem := range catalogue.CheckBlockNodeBindings(node.Settings, knownNodes) {
-			settingPath := nodePath + ".settings"
-			if problem.Setting != "" {
-				settingPath += "." + problem.Setting
-			}
-			parts = AppendRefusal(parts, settingPath, builderrors.NewErrBlockSettingsInvalid(node.Block, problem.Setting, problem.Reason))
-		}
+		parts = appendBlockNodeProblems(parts, index, node, framework, catalogue, knownNodes)
 	}
 	return parts
+}
+
+// catalogueErrorRefusal turns a broken catalogue into the refusal part every block problem list carries.
+func catalogueErrorRefusal(catalogueErr error) []types.UnsupportedSpecPart {
+	var invalid *builderrors.ErrBlockCatalogueInvalid
+	if !errors.As(catalogueErr, &invalid) {
+		catalogueErr = builderrors.NewErrBlockCatalogueInvalid("", catalogueErr.Error())
+	}
+	return AppendRefusal(nil, "blocks", catalogueErr)
+}
+
+// appendBlockNodeProblems adds every problem of one block node to parts.
+func appendBlockNodeProblems(parts []types.UnsupportedSpecPart, index int, node designmodels.SpecNode, framework string,
+	catalogue BlockCatalogue, knownNodes map[string]bool) []types.UnsupportedSpecPart {
+	nodePath := NodePath(index)
+	if _, found := catalogue.Definition(node.Block); !found {
+		return AppendRefusal(parts, nodePath+".block", builderrors.NewErrBlockUnknown(node.Block, catalogue.Names()))
+	}
+	if err := catalogue.SupportProblem(framework, node.Block); err != nil {
+		return AppendRefusal(parts, nodePath+".block", err)
+	}
+	if node.Block == "code.custom" {
+		if languageErr := CodeCustomLanguageProblem(framework, node.Settings); languageErr != nil {
+			return AppendRefusal(parts, nodePath+".settings.language", languageErr)
+		}
+	}
+	return appendBlockSettingProblems(parts, nodePath, node, catalogue, knownNodes)
+}
+
+// appendBlockSettingProblems adds the schema and binding problems of one node's settings.
+func appendBlockSettingProblems(parts []types.UnsupportedSpecPart, nodePath string, node designmodels.SpecNode,
+	catalogue BlockCatalogue, knownNodes map[string]bool) []types.UnsupportedSpecPart {
+	for _, problem := range catalogue.ValidateSettings(node.Block, node.Settings) {
+		parts = AppendRefusal(parts, blockSettingPath(nodePath, problem.Setting), builderrors.NewErrBlockSettingsInvalid(node.Block, problem.Setting, problem.Reason))
+	}
+	for _, problem := range catalogue.CheckBlockNodeBindings(node.Settings, knownNodes) {
+		parts = AppendRefusal(parts, blockSettingPath(nodePath, problem.Setting), builderrors.NewErrBlockSettingsInvalid(node.Block, problem.Setting, problem.Reason))
+	}
+	return parts
+}
+
+// blockSettingPath builds the spec path of one setting under a node.
+func blockSettingPath(nodePath string, setting string) string {
+	settingPath := nodePath + ".settings"
+	if setting != "" {
+		settingPath += "." + setting
+	}
+	return settingPath
 }
 
 // CodeCustomLanguageProblem refuses a code.custom language that is missing or not the framework runtime's language.
 func CodeCustomLanguageProblem(framework string, settings map[string]any) error {
 	language, _ := settings["language"].(string)
-	required := ""
+	var required string
 	switch framework {
 	case "typescript", "agent-sdk":
 		required = "typescript"

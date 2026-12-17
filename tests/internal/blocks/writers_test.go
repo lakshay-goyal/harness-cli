@@ -774,13 +774,13 @@ func TestCodeCustomExampleCompilesAndChecksForAllSixFrameworks(t *testing.T) {
 			dir := compileNewsCodeCustom(t, framework, spec)
 			switch framework {
 			case "typescript", "agent-sdk":
-				command := exec.Command("node", "src/main.ts", "--check")
+				command := exec.CommandContext(t.Context(), "node", "src/main.ts", "--check")
 				command.Dir = dir
 				if output, err := command.CombinedOutput(); err != nil {
 					t.Fatalf("node --check failed: %v\n%s", err, output)
 				}
 			case "python", "crewai", "langgraph":
-				command := exec.Command("python3", "main.py", "--check")
+				command := exec.CommandContext(t.Context(), "python3", "main.py", "--check")
 				command.Dir = dir
 				if output, err := command.CombinedOutput(); err != nil {
 					t.Fatalf("python --check failed: %v\n%s", err, output)
