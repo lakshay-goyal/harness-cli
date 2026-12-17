@@ -1,3 +1,4 @@
+tests/fixtures/guard/cases/good_example.json
 tests/fixtures/guard/mutants/banned_term.json
 tests/fixtures/guard/mutants/dead_link.json
 tests/fixtures/guard/mutants/duplicate_post.json
