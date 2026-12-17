@@ -13,6 +13,7 @@ import (
 
 	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
@@ -108,6 +109,10 @@ func ParseNodeBodyOutputWithIntent(raw json.RawMessage, node designmodels.SpecNo
 	}
 	result, planErr := design.CheckCodePlan(plan, intent)
 	if planErr != nil {
+		var missingIntent *designerrors.ErrPlanMissingIntent
+		if errors.As(planErr, &missingIntent) {
+			return buildmodels.NodeBodyOutput{}, planErr
+		}
 		if len(result.FailedPoints) > 0 {
 			return buildmodels.NodeBodyOutput{}, errors.New(strings.Join(result.FailedPoints, "; "))
 		}
