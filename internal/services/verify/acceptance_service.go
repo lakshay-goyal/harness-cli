@@ -128,8 +128,8 @@ func (service *acceptanceService) CollectAcceptance(ctx context.Context, simulat
 		return verifymodels.AcceptanceResult{}, err
 	}
 
-	// 8. Record the gate and finish or block the simulate phase.
-	return service.recordDecision(result, decision)
+	// 8. Check the framework again after a "yes", record the gate and finish or block the simulate phase.
+	return service.recordDecision(ctx, result, decision)
 }
 
 // resolveRunID returns the given run id, or the L3 run id of the latest verify report when it is blank.
@@ -275,8 +275,11 @@ func cutTextToBytes(text string, maximumBytes int) string {
 }
 
 // makeSureSimulatePhaseIsRunning starts the simulate phase unless it is already running. The phase start checks the
-// framework; a phase that is already running is checked here.
+// framework; a phase that is already running is checked here. Accepting is a stage of its own for the check.
 func (service *acceptanceService) makeSureSimulatePhaseIsRunning(ctx context.Context) error {
+	if err := service.guardAcceptance(ctx, intake.FrameworkCheckStart); err != nil {
+		return err
+	}
 	state, err := service.phaseService.CurrentState()
 	if err != nil {
 		return err
@@ -288,6 +291,19 @@ func (service *acceptanceService) makeSureSimulatePhaseIsRunning(ctx context.Con
 		return service.phaseService.ContinuePhase(sharedmodels.PhaseSimulate)
 	}
 	return service.phaseService.StartPhase(sharedmodels.PhaseSimulate)
+}
+
+// guardAcceptance checks the framework at the start or the end of the acceptance.
+func (service *acceptanceService) guardAcceptance(ctx context.Context, moment string) error {
+	return intake.GuardStage(ctx, service.frameworkChangeService, nil, intake.FrameworkStageAcceptance, moment)
+}
+
+// guardAcceptanceEnd checks the framework when the user accepted the outputs. A "no" completes nothing.
+func (service *acceptanceService) guardAcceptanceEnd(ctx context.Context, decision string) error {
+	if decision != sharedmodels.ConfirmAnswerYes {
+		return nil
+	}
+	return service.guardAcceptance(ctx, intake.FrameworkCheckEnd)
 }
 
 // askAboutEverySample asks the verdict and the reason of each sample, checking for cancel before each one.
@@ -429,7 +445,10 @@ func (service *acceptanceService) saveLabels(runID string, session int, labels [
 }
 
 // recordDecision records the gate, then completes the simulate phase (yes) or blocks it (no).
-func (service *acceptanceService) recordDecision(result verifymodels.AcceptanceResult, decision string) (verifymodels.AcceptanceResult, error) {
+func (service *acceptanceService) recordDecision(ctx context.Context, result verifymodels.AcceptanceResult, decision string) (verifymodels.AcceptanceResult, error) {
+	if err := service.guardAcceptanceEnd(ctx, decision); err != nil {
+		return verifymodels.AcceptanceResult{}, err
+	}
 	totalCount := result.PassedCount + result.FailedCount
 	gateDecision := sharedmodels.GateDecisionRejected
 	result.Decision = verifymodels.AcceptanceDecisionRejected
