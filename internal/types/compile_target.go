@@ -38,6 +38,7 @@ type CompileTarget interface {
 type UnsupportedSpecPart struct {
 	Path    string // where it is in the spec, for example "nodes[2].on_fail"
 	Refusal error  // the error Compile returns for it
+	Warning bool   // true: the build accepts the spec in spite of it (a rule new in slice 8 meeting a spec without a target)
 }
 
 // SpecBuildChecker says whether Forge can build a spec for a framework, without building it. Lint rule L0-17 uses it.

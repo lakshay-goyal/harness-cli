@@ -201,15 +201,22 @@ func (service *compileService) CheckSpecForFramework(framework string, spec *des
 	return appendNewProblems(problems, typeScriptTarget.CheckSpec(spec, intent)), nil
 }
 
-// appendNewProblems adds the problems whose path is not in the list yet, so one wrong part is reported once.
+// appendNewProblems adds the problems whose path is not in the list yet, so one wrong part is reported once. A warning
+// already in the list gives way to an error at the same path: the build refuses that part, so it must show as an error.
 func appendNewProblems(problems []designmodels.SpecValidationProblem, moreProblems []designmodels.SpecValidationProblem) []designmodels.SpecValidationProblem {
-	reportedPaths := map[string]bool{}
-	for _, problem := range problems {
-		reportedPaths[problem.Path] = true
+	positionsByPath := map[string]int{}
+	for position, problem := range problems {
+		positionsByPath[problem.Path] = position
 	}
 	for _, problem := range moreProblems {
-		if !reportedPaths[problem.Path] {
+		position, isReported := positionsByPath[problem.Path]
+		if !isReported {
+			positionsByPath[problem.Path] = len(problems)
 			problems = append(problems, problem)
+			continue
+		}
+		if problems[position].Warning && !problem.Warning {
+			problems[position] = problem
 		}
 	}
 	return problems

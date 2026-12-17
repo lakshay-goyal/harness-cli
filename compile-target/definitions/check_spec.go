@@ -33,7 +33,8 @@ func FindUnsupportedParts(spec *designmodels.WorkflowSpec, intent *intakemodels.
 	parts = AppendRefusal(parts, UnsupportedTimeZonePath, timeZoneError)
 	// 3. Every schema name becomes a type name.
 	for _, schemaName := range shared.SortedSchemaNames(spec.Schemas) {
-		parts = AppendRefusal(parts, unsupportedSchemasName+"."+schemaName, checkSchemaName(schemaName))
+		parts = AppendRefusal(parts, unsupportedSchemasName+"."+schemaName, checkSchemaNameShape(schemaName))
+		parts = AppendNewRefusal(parts, spec, unsupportedSchemasName+"."+schemaName, checkSchemaNameNotReserved(schemaName))
 	}
 	// 4. Every node must map to a node definition.
 	for nodeIndex, node := range spec.Nodes {
@@ -63,7 +64,7 @@ func findUnsupportedNodeParts(spec *designmodels.WorkflowSpec, node designmodels
 		parts = AppendRefusal(parts, nodePath+".human.timeout", humanTimeoutError)
 	}
 	if node.Kind != designmodels.NodeKindCheck { // the rule of a check node below is stricter
-		parts = AppendRefusal(parts, nodePath+"."+onFailField, CheckOnFailForm(node))
+		parts = AppendNewRefusal(parts, spec, nodePath+"."+onFailField, CheckOnFailForm(node))
 	}
 	return AppendRefusal(parts, nodePath+"."+nodeKindRuleField(node), checkNodeKindRules(spec, node))
 }
@@ -120,19 +121,35 @@ func AppendRefusal(parts []types.UnsupportedSpecPart, path string, refusal error
 	return append(parts, types.UnsupportedSpecPart{Path: path, Refusal: refusal})
 }
 
-// FirstRefusal returns the error of the first refused part, or nil when there is none.
-func FirstRefusal(parts []types.UnsupportedSpecPart) error {
-	if len(parts) == 0 {
-		return nil
+// IsOlderSpec reports whether the spec has no target: it was designed before the framework became a fixed field.
+// The refusals that slice 8 added are only warnings for such a spec, so a project that built before still builds.
+func IsOlderSpec(spec *designmodels.WorkflowSpec) bool {
+	return spec == nil || spec.Target == nil
+}
+
+// AppendNewRefusal adds a refusal that is new in slice 8: an error for a spec with a target, a warning for an older one.
+func AppendNewRefusal(parts []types.UnsupportedSpecPart, spec *designmodels.WorkflowSpec, path string, refusal error) []types.UnsupportedSpecPart {
+	if refusal == nil {
+		return parts
 	}
-	return parts[0].Refusal
+	return append(parts, types.UnsupportedSpecPart{Path: path, Refusal: refusal, Warning: IsOlderSpec(spec)})
+}
+
+// FirstRefusal returns the error of the first refused part that is not a warning, or nil when there is none.
+func FirstRefusal(parts []types.UnsupportedSpecPart) error {
+	for _, part := range parts {
+		if !part.Warning {
+			return part.Refusal
+		}
+	}
+	return nil
 }
 
 // ProblemsOf turns the refused parts into spec problems, in the same order and with the same texts.
 func ProblemsOf(parts []types.UnsupportedSpecPart) []designmodels.SpecValidationProblem {
 	problems := []designmodels.SpecValidationProblem{}
 	for _, part := range parts {
-		problems = append(problems, designmodels.SpecValidationProblem{Path: part.Path, Message: part.Refusal.Error()})
+		problems = append(problems, designmodels.SpecValidationProblem{Path: part.Path, Message: part.Refusal.Error(), Warning: part.Warning})
 	}
 	return problems
 }
