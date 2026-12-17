@@ -82,9 +82,10 @@ type SignIntentRequest struct {
 	SignedBy string
 	// Prompter is who can be asked when the contract's framework and config.json differ at signing; nil means nobody.
 	Prompter SignQuestioner
-	// FrameworkConfirmed is true when a person just said yes to a question that named the framework signing fixes
-	// (the sign question of the chat or of `forge new`); then Forge does not ask again.
-	FrameworkConfirmed bool
+	// ConfirmedFramework is the framework named in a question a person just said yes to (the sign question of the
+	// chat or of `forge new`). It is blank when no person was asked: an answers file is not a person. Signing skips its
+	// own question only when this equals the framework it is about to sign.
+	ConfirmedFramework string
 }
 
 // SignQuestioner asks one question. types.Prompter has the same method; this copy keeps requests free of types.
