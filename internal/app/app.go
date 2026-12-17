@@ -1058,7 +1058,8 @@ func addResearchHelpers(application *App, builtRepositories RepositorySet, proje
 	textExtractor := webadapters.NewTextExtractor(nil) // D05: Go extractor until S69 wires the Python sidecar
 	application.QuoteVerifierService = research.NewQuoteVerifierService(builtRepositories.researchRepository,
 		builtRepositories.pageCacheRepository, webFetcher, textExtractor, application.JudgeAdapter,
-		types.QuoteVerifierSettings{HelperModel: HelperModelName(application.LoginModel)}, application.Logger, application.CurrentTime)
+		application.EventLogService, types.QuoteVerifierSettings{HelperModel: HelperModelName(application.LoginModel)},
+		application.Logger, application.CurrentTime)
 }
 
 // addDesignHelpers builds the spec reviewer (S32) and the design scorer (S33).

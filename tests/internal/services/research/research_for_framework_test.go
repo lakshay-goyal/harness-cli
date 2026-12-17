@@ -100,7 +100,7 @@ func TestRunFacetsStartsAgainForAnotherFramework(t *testing.T) {
 		progress.Facets[index].Status = researchmodels.FacetStatusAppended
 	}
 	researchFacetSeedProgress(t, fixture.memoryStore, progress)
-	oldClaim := researchmodels.Claim{ID: "C1", Facet: researchmodels.ClaimFacetPlatform, Claim: "n8n has a nodes panel", Level: researchmodels.ClaimLevelMust}
+	oldClaim := researchmodels.Claim{ID: "C1", Facet: researchmodels.ClaimFacetPlatform, Fact: "n8n has a nodes panel", Level: researchmodels.ClaimLevelMust}
 	requireNoError(t, fixture.repositoryForSeeding().AppendClaims([]researchmodels.Claim{oldClaim}), "seeding the old claim")
 	intent := researchFacetSignedIntent()
 	intent.Target = crewAITarget()
@@ -112,7 +112,7 @@ func TestRunFacetsStartsAgainForAnotherFramework(t *testing.T) {
 		t.Errorf("ran %d facets, want all %d again", fixture.core.totalCalls(), len(researchFacetTestOrder()))
 	}
 	for _, claim := range claims {
-		if claim.Claim == oldClaim.Claim {
+		if claim.Fact == oldClaim.Fact {
 			t.Error("a claim about the old framework was kept")
 		}
 	}

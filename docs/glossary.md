@@ -25,7 +25,7 @@ The `domain-model` skill keeps this file up to date.
 | **Tier** | How much review a spec gets: `light`, `standard` or `deep`. | — |
 | **Stale** | A phase that passed before an earlier phase was re-run. It must run again. | blocked |
 | **Success criterion** | `SC1…` in the Intent Contract; a testable statement checked by a named check type. | a lint rule |
-| **Claim** | `C1…` in `research/claims.jsonl`: one cited fact with its source quote. Only verified claims shape the reference workflow. | an assumption |
+| **Claim** | `C1…` in `research/claims.jsonl`: one cited `fact` with its source quote and optional project `meaning`. Status `verified`, `quote_checked` (non-load-bearing quote found without the judge), `single_source`, `rejected` or `unverified`. Only verified claims, plus non-load-bearing `quote_checked` claims as weaker evidence, shape the reference workflow. | an assumption |
 | **Reference workflow** | `research/reference.json`: the good-practice version of the process built from verified claims. | Workflow Spec |
 | **Gap** | `G1…` in `research/gaps.json`: a difference between the reference workflow and the request. The user adopts, rejects or defers it. | a lint finding |
 | **Variant** | One of 2–3 alternative Workflow Specs `a`, `b`, `c` under `variants/<id>/`, each from a forked session. | an A/B comparison of Forge binaries |

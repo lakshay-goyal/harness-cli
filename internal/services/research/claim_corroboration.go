@@ -63,7 +63,7 @@ func IsLoadBearingClaim(claim researchmodels.Claim) bool {
 	if claim.Level == researchmodels.ClaimLevelMust {
 		return true
 	}
-	normalizedClaim := NormalizeForMatching(claim.Claim)
+	normalizedClaim := NormalizeForMatching(claim.Fact)
 	for _, word := range claimRateLimitWords {
 		if strings.Contains(normalizedClaim, word) {
 			return true
@@ -73,12 +73,16 @@ func IsLoadBearingClaim(claim researchmodels.Claim) bool {
 }
 
 // DecideClaimStatus applies the status table of §4.9 to a claim's checked sources. Corroboration is the number
-// of distinct registrable domains among the supported sources.
+// of distinct registrable domains among the supported sources. A found quote that was not judged is quote_checked:
+// weaker proof that is never verified and never satisfies a load-bearing (must or rate-limit) claim (slice 13, S04-059).
 func DecideClaimStatus(loadBearing bool, sources []types.SourceCheck, primaryHTTPSSupported bool) (status string, confidence string, corroboration int) {
 	corroboration = countSupportedClaimDomains(sources)
 	if !hasSupportedClaimSource(sources) {
 		if everyClaimQuoteMissing(sources) {
 			return researchmodels.ClaimStatusRejected, researchmodels.ClaimConfidenceLow, 0
+		}
+		if !loadBearing && hasQuoteCheckedClaimSource(sources) {
+			return researchmodels.ClaimStatusQuoteChecked, researchmodels.ClaimConfidenceLow, countQuoteCheckedClaimDomains(sources)
 		}
 		return researchmodels.ClaimStatusUnverified, researchmodels.ClaimConfidenceLow, 0
 	}
@@ -90,6 +94,27 @@ func DecideClaimStatus(loadBearing bool, sources []types.SourceCheck, primaryHTT
 		return researchmodels.ClaimStatusSingleSource, researchmodels.ClaimConfidenceMedium, corroboration
 	}
 	return researchmodels.ClaimStatusVerified, researchmodels.ClaimConfidenceMedium, corroboration
+}
+
+// hasQuoteCheckedClaimSource reports whether any source has a found quote that was not judged.
+func hasQuoteCheckedClaimSource(sources []types.SourceCheck) bool {
+	for _, source := range sources {
+		if source.Outcome == SourceOutcomeQuoteChecked {
+			return true
+		}
+	}
+	return false
+}
+
+// countQuoteCheckedClaimDomains counts the distinct domains of quote_checked sources.
+func countQuoteCheckedClaimDomains(sources []types.SourceCheck) int {
+	domains := map[string]bool{}
+	for _, source := range sources {
+		if source.Outcome == SourceOutcomeQuoteChecked {
+			domains[source.Domain] = true
+		}
+	}
+	return len(domains)
 }
 
 // countSupportedClaimDomains counts the distinct domains of the supported sources.
