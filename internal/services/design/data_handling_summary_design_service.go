@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"sort"
 
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/types"
@@ -167,6 +168,11 @@ type disclosingPrompter struct {
 	service     *disclosingDesignService
 	savedRecord bool
 	backup      previousRecordBackup
+}
+
+// AsksPerson says what the inner prompter says.
+func (prompter *disclosingPrompter) AsksPerson() bool {
+	return prompteradapters.AsksPerson(prompter.inner)
 }
 
 // Ask passes every question on; the pick question gets the data text and its answer is recorded.

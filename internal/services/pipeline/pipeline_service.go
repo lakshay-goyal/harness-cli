@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/pipelineerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -362,7 +363,7 @@ func (service *pipelineService) runIntakeStep(ctx context.Context, run *pipeline
 			return nil
 		}
 		// The yes covers the framework the question named, but only a person's yes counts (D89, F1).
-		if intake.AsksPerson(run.prompter) {
+		if prompteradapters.AsksPerson(run.prompter) {
 			signRequest.ConfirmedFramework = shownFramework
 		}
 	}

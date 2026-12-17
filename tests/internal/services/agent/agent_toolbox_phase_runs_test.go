@@ -48,3 +48,21 @@ func TestToolboxReportsHowEveryToolCallEnded(t *testing.T) {
 		t.Errorf("expected one cancelled call with the tool's error, got %+v", phaseRuns)
 	}
 }
+
+// D102: a signing that fails in the middle leaves intake open. The stage tool does not run then, but the call still
+// tells how it ended, so intake gets its phase_finished before the next call.
+func TestToolboxReportsAFailedFrameworkCheck(t *testing.T) {
+	phaseRuns := &recordingPhaseRuns{}
+	signingError := errors.New("signing stopped in the middle")
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{
+		PhaseRuns:              phaseRuns,
+		FrameworkChangeService: &testutil.FakeFrameworkChangeService{CheckError: signingError},
+		Logger:                 testutil.DiscardLogger(),
+	}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+
+	result := toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: "run_research", Arguments: "{}"}, nil)
+
+	if !result.IsError || len(phaseRuns.runErrors) != 1 || !errors.Is(phaseRuns.runErrors[0], signingError) {
+		t.Errorf("expected one ended call with the signing error, got %+v and %+v", phaseRuns, result)
+	}
+}
