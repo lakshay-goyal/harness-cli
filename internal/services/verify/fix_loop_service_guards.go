@@ -33,7 +33,7 @@ const (
 
 // Fixed texts of the target rules (S62 §4.4).
 const (
-	fixReasonLintFailed       = "L0 lint failed; fix spec.yaml (forge design), the builder cannot"
+	fixReasonLintFailed       = "L0 lint failed; ask Forge in the chat to fix the design, the builder cannot"
 	fixReasonNoFailingLayer   = "the report has no failing layer"
 	fixReasonNoNodeNamed      = "%s failed without naming a node"
 	fixReasonNoBody           = "node %s (kind %s) has no builder-written body"

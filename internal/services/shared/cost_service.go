@@ -15,7 +15,6 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/types"
 )
 
@@ -284,7 +283,7 @@ func mapNodeAssumptions(spec *designmodels.WorkflowSpec) []string {
 		if node.Kind != designmodels.NodeKindMap {
 			continue
 		}
-		name := lintrules.DisplayName(perNodeKey(node, index))
+		name := DisplayName(perNodeKey(node, index))
 		assumptions = append(assumptions, fmt.Sprintf("map node %s: the nodes it repeats are counted once per run; real cost grows with the number of items", name))
 	}
 	return assumptions
@@ -293,7 +292,7 @@ func mapNodeAssumptions(spec *designmodels.WorkflowSpec) []string {
 // priceNodeForMonth returns what one llm or agent node costs in a month, and the assumptions it needed.
 func (service *costService) priceNodeForMonth(node designmodels.SpecNode, index int, runsPerMonth int) (float64, []string, error) {
 	nodeKey := perNodeKey(node, index)
-	nodeName := lintrules.DisplayName(nodeKey)
+	nodeName := DisplayName(nodeKey)
 	assumptions := []string{}
 
 	model := node.Model
