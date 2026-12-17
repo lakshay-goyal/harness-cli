@@ -47,7 +47,13 @@ func nodeBodyShapeNode() designmodels.SpecNode {
 func nodeBodyAnswer(t *testing.T, nodeID string, bodyText string, promptText string, notes string) json.RawMessage {
 	t.Helper()
 
-	answer, err := json.Marshal(map[string]string{"node_id": nodeID, "body_ts": bodyText, "prompt_md": promptText, "notes": notes})
+	answer, err := json.Marshal(map[string]any{
+		"node_id": nodeID, "body_ts": bodyText, "prompt_md": promptText, "notes": notes,
+		"plan": map[string]any{
+			"plan":      []any{map[string]any{"step": "implement", "serves": []string{"R1", "R2", "R3"}, "because": "writes the one function"}},
+			"conflicts": []any{}, "missing": []any{},
+		},
+	})
 	if err != nil {
 		t.Fatalf("could not build the answer: %v", err)
 	}
@@ -132,8 +138,17 @@ func TestNodeBodySchemaIsStrictAndUsesOnlySupportedKeywords(t *testing.T) {
 		t.Errorf("expected an object with additionalProperties false, got type %v and additionalProperties %v", schema["type"], schema["additionalProperties"])
 	}
 	expectedFields := []any{"node_id", "body_ts", "prompt_md", "notes"}
-	if !reflect.DeepEqual(schema["required"], expectedFields) {
-		t.Errorf("expected required %v, got %v", expectedFields, schema["required"])
+	anyOf, hasAnyOf := schema["anyOf"].([]any)
+	if !hasAnyOf || len(anyOf) != 2 {
+		t.Fatalf("expected anyOf with the unknown escape and the full required answer, got %v", schema["anyOf"])
+	}
+	fullBranch, _ := anyOf[1].(map[string]any)
+	if !reflect.DeepEqual(fullBranch["required"], []any{"node_id", "body_ts", "prompt_md", "notes", "plan"}) {
+		t.Errorf("expected the full answer branch to require the plan, got %v", fullBranch["required"])
+	}
+	unknownBranch, _ := anyOf[0].(map[string]any)
+	if !reflect.DeepEqual(unknownBranch["required"], []any{"unknown"}) {
+		t.Errorf("expected the unknown branch to accept only unknown, got %v", unknownBranch["required"])
 	}
 	properties, isObject := schema["properties"].(map[string]any)
 	if !isObject || len(properties) != len(expectedFields)+2 {

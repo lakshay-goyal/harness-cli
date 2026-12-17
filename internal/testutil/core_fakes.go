@@ -2,6 +2,7 @@ package testutil
 
 import (
 	"strings"
+	"sync"
 
 	"harness_cli/internal/types"
 )
@@ -15,6 +16,7 @@ const (
 // RecordingEventSink keeps every event it is given. When FailOnCall > 0, that call (1-based)
 // returns ErrDiskFull and the event is not kept.
 type RecordingEventSink struct {
+	mutex      sync.Mutex
 	Events     []types.Event
 	FailOnCall int
 	calls      int
@@ -22,6 +24,8 @@ type RecordingEventSink struct {
 
 // Emit keeps the event, or fails on the call named by FailOnCall.
 func (sink *RecordingEventSink) Emit(event types.Event) error {
+	sink.mutex.Lock()
+	defer sink.mutex.Unlock()
 	sink.calls++
 	if sink.FailOnCall > 0 && sink.calls == sink.FailOnCall {
 		return ErrDiskFull

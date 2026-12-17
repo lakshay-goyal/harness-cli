@@ -281,3 +281,22 @@ func (e *ErrBuildPreflightFailed) Error() string {
 
 func (e *ErrBuildPreflightFailed) ExitCode() int     { return sharederrors.ExitCodeCheckFailed }
 func (e *ErrBuildPreflightFailed) ErrorCode() string { return "build_preflight_failed" }
+
+// ErrBuilderUnknown means the builder gave a legal unknown reason instead of a body, even after one retry.
+// Nothing was written for the node.
+type ErrBuilderUnknown struct {
+	NodeID string
+	Reason string
+}
+
+// NewErrBuilderUnknown creates an ErrBuilderUnknown naming the node and the builder's reason.
+func NewErrBuilderUnknown(nodeID string, reason string) error {
+	return &ErrBuilderUnknown{NodeID: nodeID, Reason: reason}
+}
+
+func (e *ErrBuilderUnknown) Error() string {
+	return fmt.Sprintf("the builder could not build node %q: unknown: %s", e.NodeID, e.Reason)
+}
+
+func (e *ErrBuilderUnknown) ExitCode() int     { return sharederrors.ExitCodeBlocked }
+func (e *ErrBuilderUnknown) ErrorCode() string { return "builder_unknown" }

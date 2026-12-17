@@ -4,7 +4,10 @@
   "description": "The TypeScript body of one workflow node, and its prompt for llm nodes.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["node_id", "body_ts", "prompt_md", "notes"],
+  "anyOf": [
+    {"required": ["unknown"]},
+    {"required": ["node_id", "body_ts", "prompt_md", "notes", "plan"]}
+  ],
   "properties": {
     "node_id": { "type": "string", "description": "The id of the node you were asked to build, exactly." },
     "body_ts": { "type": "string", "description": "The complete contents of src/nodes/<node_id>/body.ts, at most 65536 bytes. Keep the exports of the stub." },

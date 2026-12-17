@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"time"
 
 	compiletarget "harness_cli/compile-target"
@@ -496,16 +497,29 @@ func CurrentPromptOf(writer *NodeBodyWriter, node designmodels.SpecNode) (string
 	return writer.CurrentPrompt(node.ID)
 }
 
-// askBuilderForBody runs the builder, and once more with the problem quoted when the first answer breaks a rule (D08).
+// askBuilderForBody runs the builder, and once more with the problem quoted when the first answer breaks a rule
+// or gives a legal unknown reason. A second unknown stops with a typed block; nothing is written.
 func (service *buildService) askBuilderForBody(ctx context.Context, run *buildRun, promptInput types.NodePromptInput, allowedPaths []string, record *buildmodels.NodeBuildRecord) (buildmodels.NodeBodyOutput, error) {
-	output, problem, err := service.runBuilderOnce(ctx, run, promptInput, allowedPaths, record)
-	if err != nil || problem == "" {
-		return output, err
-	}
-	promptInput.AnswerProblem = problem
-	output, problem, err = service.runBuilderOnce(ctx, run, promptInput, allowedPaths, record)
-	if err != nil || problem == "" {
-		return output, err
+	problem := ""
+	for attempt := 1; attempt <= 2; attempt++ {
+		output, answerProblem, err := service.runBuilderOnce(ctx, run, promptInput, allowedPaths, record)
+		if err != nil {
+			return buildmodels.NodeBodyOutput{}, err
+		}
+		if strings.TrimSpace(output.Unknown) != "" {
+			if attempt == 2 {
+				service.logger.Error("the builder gave unknown twice", "node_id", promptInput.Node.ID, "reason", output.Unknown)
+				return buildmodels.NodeBodyOutput{}, builderrors.NewErrBuilderUnknown(promptInput.Node.ID, output.Unknown)
+			}
+			promptInput.AnswerProblem = "unknown: " + output.Unknown + "; write one function with a real body and plan"
+			problem = promptInput.AnswerProblem
+			continue
+		}
+		if answerProblem == "" {
+			return output, nil
+		}
+		problem = answerProblem
+		promptInput.AnswerProblem = problem
 	}
 	service.logger.Error("the builder's answer is invalid twice", "node_id", promptInput.Node.ID, "reason", problem)
 	return buildmodels.NodeBodyOutput{}, builderrors.NewErrBuilderOutputInvalid(promptInput.Node.ID, problem)
@@ -532,7 +546,7 @@ func (service *buildService) runBuilderOnce(ctx context.Context, run *buildRun, 
 		service.logger.Error("the builder run stopped", "node_id", nodeID, "run_id", runID, "stop_reason", runResult.StopReason, "error", err)
 		return buildmodels.NodeBodyOutput{}, "", err
 	}
-	output, problem := ParseNodeBodyOutput(runResult.StructuredOutputJSON, promptInput.Node)
+	output, problem := ParseNodeBodyOutputWithIntent(runResult.StructuredOutputJSON, promptInput.Node, promptInput.Intent)
 	if problem != nil {
 		return buildmodels.NodeBodyOutput{}, problem.Error(), nil //nolint:nilerr // an unparsable builder answer is a problem text for the retry, not a failure
 	}

@@ -157,7 +157,11 @@ test("toQueryOptions maps thinking_token_limit to a bounded thinking budget with
     const request = { ...optionsMapperMinimalRequest(), thinking_level: "high", thinking_token_limit: limit };
     const options = toQueryOptions(request, fakeGate.gate as never, new AbortController(), logger) as unknown as Record<string, unknown>;
     assert.deepEqual(options.thinking, { type: "enabled", budgetTokens: limit });
-    assert.equal(options.maxTokens, limit + 1024, "answer room is reserved above the thinking budget");
+    // The pinned SDK has no maxTokens option; send only SDK-declared keys.
+    assert.equal("maxTokens" in options, false);
+    for (const key of Object.keys(options)) {
+      assert.ok(["model","tools","abortController","permissionMode","settingSources","persistSession","includePartialMessages","hooks","canUseTool","stderr","thinking"].includes(key), `unexpected SDK option ${key}`);
+    }
   }
   const off = toQueryOptions({ ...optionsMapperMinimalRequest(), thinking_level: "off", thinking_token_limit: 1000 }, fakeGate.gate as never, new AbortController(), logger) as unknown as Record<string, unknown>;
   assert.deepEqual(off.thinking, { type: "disabled" });
