@@ -135,10 +135,11 @@ class CrewAiLlmClient:
             if step.max_iter:
                 agent_settings["max_iter"] = step.max_iter
             agent = crewai.Agent(**agent_settings)
+            output_schema = effective_output_schema(step)
             task_settings = {
                 "name": step.node_id,
-                "description": _task_description(step.request, step.output_schema),
-                "expected_output": _expected_output(step.request.output_schema),
+                "description": _task_description(step.request, output_schema),
+                "expected_output": _expected_output(output_schema),
                 "agent": agent,
             }
             if index > 0:
@@ -379,7 +380,7 @@ def agent_profile(node):
 
 def crew_tools(crewai, names):
     """Turns listed tool names into CrewAI tools (or named callables when the fake package has no BaseTool)."""
-    base_tool = getattr(crewai, "BaseTool", None)
+    base_tool = crewai_base_tool(crewai)
     tools = []
     for name in names:
         if base_tool is None:
@@ -391,6 +392,20 @@ def crew_tools(crewai, names):
         except Exception:
             tools.append(_named_tool(name))
     return tools
+
+
+def crewai_base_tool(crewai):
+    """The BaseTool class of CrewAI: on the package in old builds, under crewai.tools in 1.15.52."""
+    base_tool = getattr(crewai, "BaseTool", None)
+    if base_tool is not None:
+        return base_tool
+    tools_module = getattr(crewai, "tools", None)
+    if tools_module is None:
+        try:
+            tools_module = importlib.import_module("crewai.tools")
+        except (ImportError, AttributeError):
+            return None
+    return getattr(tools_module, "BaseTool", None)
 
 
 def _named_tool(name):
@@ -425,13 +440,18 @@ def _import_crewai():
         raise FrameworkNotInstalledError(FRAMEWORK) from cause
 
 
+def effective_output_schema(step):
+    """The schema the crew task must enforce: the request's own, else the block's fixed output schema."""
+    if step.request.output_schema is not None:
+        return step.request.output_schema
+    return step.output_schema
+
+
 def _task_description(request, output_schema=None):
-    if request.output_schema is not None:
-        schema_text = json.dumps(request.output_schema, indent=2)
+    schema = request.output_schema if request.output_schema is not None else output_schema
+    if schema is not None:
+        schema_text = json.dumps(schema, indent=2)
         return f"{request.prompt}\n\nAnswer with one JSON object only, matching this JSON Schema:\n{schema_text}\n"
-    if output_schema is not None:
-        schema_text = json.dumps(output_schema, indent=2)
-        return f"{request.prompt}\n\nThe step output has this JSON Schema:\n{schema_text}\n"
     return request.prompt
 
 
@@ -464,6 +484,8 @@ def _responses_of(steps, output, models, before):
         parsed = None
         if step.request.output_schema is not None:
             parsed = parse_json_object(_without_code_fence(text), _CREWAI_CONNECTOR_NAME, _CREWAI_OPERATION_NAME)
+        elif step.output_schema is not None:
+            parsed = _block_json_answer(text)
         prompt_tokens, completion_tokens, _step_total = usage[index]
         total_tokens += prompt_tokens + completion_tokens
         model = to_openrouter_model(step.request.model or DEFAULT_LLM_MODEL)
@@ -541,6 +563,18 @@ def _record_metrics(metrics, roles, tokens):
     agents = metrics.setdefault("agents", [])
     for role in roles:
         agents.append(role)
+
+
+def _block_json_answer(text):
+    """Parses a block task's JSON answer when the model gave one; a plain-text answer stays text."""
+    candidate = _without_code_fence(text)
+    if not candidate.startswith("{"):
+        return None
+    try:
+        parsed = json.loads(candidate)
+    except (TypeError, ValueError):
+        return None
+    return parsed if isinstance(parsed, dict) else None
 
 
 def _without_code_fence(text):

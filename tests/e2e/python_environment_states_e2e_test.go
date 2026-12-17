@@ -127,7 +127,10 @@ func TestTheLiveProductRunsWhileAnUpdateInstallsAndAfterItWasKilled(t *testing.T
 	waveEightAppendCoreEntries(t, workingDirectory, pythonPortEntries()...)
 	pythonRequireRunSucceeds(t, workingDirectory, environment, "before the update")
 
-	holdPath := filepath.Join(workingDirectory, "exports", "crewai", pythonHoldInstallFile)
+	holdPath := filepath.Join(workingDirectory, "exports", "crewai", filepath.FromSlash(pythonHoldInstallFile))
+	if err := os.MkdirAll(filepath.Dir(holdPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(holdPath, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}

@@ -672,6 +672,9 @@ def _run_text_write(settings, inputs, context, node_id):
         response = llm.complete(request)
     except Exception as cause:
         raise _error("llm_failed", node_id, f"model call failed: {cause}") from cause
+    parsed = getattr(response, "json", None) if not isinstance(response, str) else None
+    if isinstance(parsed, dict) and isinstance(parsed.get("text"), str):
+        return {"text": parsed["text"]}
     if isinstance(response, str):
         text = response
     else:

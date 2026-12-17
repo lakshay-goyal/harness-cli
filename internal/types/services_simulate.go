@@ -109,4 +109,7 @@ type SimulationSettings struct {
 	NodeCommand      string        // FORGE_NODE_COMMAND, used only in node error messages; blank → "node"
 	// PythonProgram overrides the Python product's program; "" uses the product's environment.
 	PythonProgram string
+	// FallbackPythonProgram is used when the product has no ready own environment, such as a shadow baseline
+	// workspace; "" uses no fallback.
+	FallbackPythonProgram string
 }
