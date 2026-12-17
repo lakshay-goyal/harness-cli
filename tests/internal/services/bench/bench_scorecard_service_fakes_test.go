@@ -75,6 +75,17 @@ func (store *scorecardTestRecordingStore) WriteFile(relativePath string, data []
 	return store.FileStore.WriteFile(relativePath, data)
 }
 
+// ListAllFiles delegates to the wrapped store when it can list recursively.
+func (store *scorecardTestRecordingStore) ListAllFiles(relativeDirectory string) ([]string, error) {
+	lister, canList := store.FileStore.(interface {
+		ListAllFiles(string) ([]string, error)
+	})
+	if !canList {
+		return []string{}, nil
+	}
+	return lister.ListAllFiles(relativeDirectory)
+}
+
 // AppendFile counts the call and passes it on.
 func (store *scorecardTestRecordingStore) AppendFile(relativePath string, data []byte) error {
 	store.changeCount++

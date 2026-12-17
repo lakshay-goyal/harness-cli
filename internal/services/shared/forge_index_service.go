@@ -195,17 +195,13 @@ func intakeIndexPoints(forgeFolder string) []sharedmodels.ForgeIndexPoint {
 
 func researchIndexPoints(forgeFolder string) []sharedmodels.ForgeIndexPoint {
 	return []sharedmodels.ForgeIndexPoint{
-		{Path: path.Join(forgeFolder, "research/brief.md"), Description: "research summary."},
-		{Path: path.Join(forgeFolder, "research/claims.jsonl"), Description: "cited facts."},
-		{Path: path.Join(forgeFolder, "research/gaps.json"), Description: "gaps between good practice and the request, with decisions."},
+		{Path: path.Join(forgeFolder, "research.md"), Description: "the facts that were used, with links."},
 	}
 }
 
 func designIndexPoints(forgeFolder string) []sharedmodels.ForgeIndexPoint {
 	return []sharedmodels.ForgeIndexPoint{
 		{Path: path.Join(forgeFolder, "spec.yaml"), Description: "the Workflow Spec, source of truth for the build."},
-		{Path: path.Join(forgeFolder, "traceability.json"), Description: "success criteria → nodes and tests."},
-		{Path: path.Join(forgeFolder, "data_handling.json"), Description: "where the workflow sends data."},
 	}
 }
 

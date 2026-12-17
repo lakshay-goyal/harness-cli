@@ -207,7 +207,7 @@ func TestRecheckClaimsWithNothingDueWritesNothing(t *testing.T) {
 		if err != nil || result.TotalClaims != 0 || len(result.Items) != 0 {
 			t.Fatalf("expected an empty result and no error, got %+v and %v", result, err)
 		}
-		if exists, _ := fixture.store.FileExists("research/claims.jsonl"); exists || len(fixture.core.requests) != 0 || len(fixture.phase.audit) != 0 {
+		if exists, _ := fixture.store.FileExists("runs/current/work/research/claims.jsonl"); exists || len(fixture.core.requests) != 0 || len(fixture.phase.audit) != 0 {
 			t.Errorf("nothing may be written or run")
 		}
 	})
@@ -306,7 +306,7 @@ func TestRecheckClaimsWithoutSpecUsesRecencyScopeOnly(t *testing.T) {
 	})
 	t.Run("corrupt claims file", func(t *testing.T) {
 		fixture := newClaimRecheckFixture(t, nil, nil)
-		if err := fixture.store.WriteFile("research/claims.jsonl", []byte("{not json}\n")); err != nil {
+		if err := fixture.store.WriteFile("runs/current/work/research/claims.jsonl", []byte("{not json}\n")); err != nil {
 			t.Fatal(err)
 		}
 
@@ -320,7 +320,7 @@ func TestRecheckClaimsWithoutSpecUsesRecencyScopeOnly(t *testing.T) {
 		fixture := newClaimRecheckFixture(t, []researchmodels.Claim{claimRecheckTestDueClaim("C1", "a")}, nil)
 		data := append(fixture.claimsFileBytes(), []byte("\n")...)
 		data = append(data, fixture.claimsFileBytes()...)
-		if err := fixture.store.WriteFile("research/claims.jsonl", data); err != nil {
+		if err := fixture.store.WriteFile("runs/current/work/research/claims.jsonl", data); err != nil {
 			t.Fatal(err)
 		}
 

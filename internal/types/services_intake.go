@@ -132,6 +132,7 @@ type IntakeDependencies struct {
 	Config           ProjectConfigService         // .forge/config.json: login choices and answers checked before asking
 	SpecRepository   SpecRepository               // S05: only the FrameworkChangeService reads spec.yaml; nil skips that check
 	EventRepository  EventRepository              // S07: only the FrameworkChangeService reads the saved checks, for the report
+	RubricRepository RubricRepository             // optional: creates a rubric file when a judge criterion is accepted
 	PythonFinder     PythonFinder                 // optional: framework fit check for CrewAI/LangGraph during intake
 	LookPath         func(string) (string, error) // optional: checks whether n8n is installed during intake
 }

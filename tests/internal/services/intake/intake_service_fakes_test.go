@@ -526,6 +526,7 @@ func (store *intakeAuditAppendFailingStore) AppendFile(relativePath string, data
 type intakeTestOptions struct {
 	skipInit     bool                                                       // no `forge init` first
 	withConfig   bool                                                       // wire .forge/config.json
+	withRubrics  bool                                                       // wire the rubric file repository
 	wrapStore    func(memoryStore *storage.MemoryFileStore) types.FileStore // wraps the store the service uses
 	clock        func() time.Time                                           // default testutil.FixedClock()
 	pythonFinder types.PythonFinder
@@ -607,6 +608,7 @@ func newTestIntakeService(t *testing.T, options intakeTestOptions) *intakeTestHa
 		EventSink:        harness.sink,
 		SavedAnswers:     harness.savedAnswers,
 		Config:           harness.config,
+		RubricRepository: rubricRepository(options.withRubrics, fileStore),
 		PythonFinder:     options.pythonFinder,
 		LookPath:         options.lookPath,
 	}, types.IntakeSettings{WorkingDirectory: intakeTestWorkingDirectory}, logger, clock)
@@ -753,4 +755,12 @@ func intakeFindAssumption(t *testing.T, intent *intakemodels.IntentContract, slo
 // complexityUnknownFormJSON is a valid facts form where every fact is unknown.
 func complexityUnknownFormJSON() string {
 	return `{"steps":{"value":"unknown","quote":""},"outside_services":{"value":"unknown","quote":""},"decisions":{"value":"unknown","quote":""},"ai_work":{"value":"unknown","quote":""},"own_logic":{"value":"unknown","quote":""},"risk":{"value":"unknown","quote":""}}`
+}
+
+// rubricRepository returns the real rubric repository when wired, else nil.
+func rubricRepository(enabled bool, fileStore types.FileStore) types.RubricRepository {
+	if !enabled {
+		return nil
+	}
+	return intakerepositories.NewRubricRepository(fileStore)
 }

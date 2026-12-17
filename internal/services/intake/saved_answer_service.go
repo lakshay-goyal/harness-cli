@@ -14,7 +14,7 @@ import (
 )
 
 // savedAnswersLocation names the file in error messages.
-const savedAnswersLocation = ".forge/answers.json"
+const savedAnswersLocation = ".forge/config.json"
 
 // errSavedAnswersNewerSchema is the reason a file written by a newer Forge is refused.
 var errSavedAnswersNewerSchema = errors.New("the file was written by a newer Forge (schema_version is too high)")

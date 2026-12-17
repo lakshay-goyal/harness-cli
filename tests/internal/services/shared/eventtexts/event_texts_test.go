@@ -88,7 +88,7 @@ func cutOf(fullText string) string {
 // storedEvents returns the data of every line of the event log.
 func storedEvents(t *testing.T, fileStore types.FileStore) []map[string]any {
 	t.Helper()
-	content, err := fileStore.ReadFile("events.jsonl")
+	content, err := fileStore.ReadFile("runs/" + runID + "/events.jsonl")
 	if err != nil {
 		t.Fatalf("expected an event log, got %v", err)
 	}
@@ -209,7 +209,7 @@ func TestASecretIsInNeitherTheEventNorTheFileAlsoAcrossTheCut(t *testing.T) {
 
 			emit(t, service, longEvent(t, eventadapters.EventTypeAssistantText, cutOf(testCase.fullText), testCase.fullText))
 
-			eventLine, err := fileStore.ReadFile("events.jsonl")
+			eventLine, err := fileStore.ReadFile("runs/" + runID + "/events.jsonl")
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -266,7 +266,7 @@ func TestThinkingTextIsInNeitherTheEventNorTheFile(t *testing.T) {
 
 	emit(t, service, types.Event{RunID: runID, Type: eventadapters.EventTypeAssistantText, Data: data})
 
-	eventLine, _ := fileStore.ReadFile("events.jsonl")
+	eventLine, _ := fileStore.ReadFile("runs/" + runID + "/events.jsonl")
 	if strings.Contains(string(eventLine), "PRIVATE-THOUGHT") {
 		t.Error("expected the thinking text to stay out of the event line")
 	}
@@ -430,7 +430,7 @@ func TestTheTextRepositorySavesOneFilePerHash(t *testing.T) {
 	if err != nil || string(content) != "text" {
 		t.Errorf("expected the text in the file, got %q and %v", content, err)
 	}
-	if _, err := fileStore.ReadFile("events.jsonl"); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := fileStore.ReadFile("runs/" + runID + "/events.jsonl"); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("expected no event log to be touched, got %v", err)
 	}
 }

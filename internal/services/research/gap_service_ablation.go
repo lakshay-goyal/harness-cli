@@ -116,7 +116,7 @@ func (service *noResearchGapService) saveEmptyResearch() (types.GapAnalysis, err
 func (service *noResearchGapService) saveEmptyResearchFiles(reference *researchmodels.ReferenceWorkflow, gapList *researchmodels.GapList) error {
 	researchRepository := service.gapService.dependencies.ResearchRepository
 	if err := researchRepository.SaveReference(reference); err != nil {
-		return service.gapService.logGapFailure("saving reference.json failed", researcherrors.NewErrSavingResearch(researchrepositories.ResearchReferenceFile, err))
+		return service.gapService.logGapFailure("saving reference.json failed", researcherrors.NewErrSavingResearch(researchrepositories.ReferenceLocation(researchRepository), err))
 	}
 	if err := researchRepository.SaveBrief([]byte(ablatedResearchBrief)); err != nil {
 		return service.gapService.logGapFailure("saving brief.md failed", researcherrors.NewErrSavingResearch(researchrepositories.ResearchBriefFile, err))

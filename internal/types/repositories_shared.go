@@ -126,3 +126,10 @@ type ModelPriceList struct {
 	FetchedAt time.Time        `json:"fetched_at"`
 	Models    []ModelListPrice `json:"models"`
 }
+
+// RunSummaryRepository saves and loads runs/<run-id>/summary.json.
+type RunSummaryRepository interface {
+	SaveRunSummary(summary *sharedmodels.RunSummary) error
+	FindRunSummary(runID string) (*sharedmodels.RunSummary, error)
+	RunSummaryExists(runID string) (bool, error)
+}

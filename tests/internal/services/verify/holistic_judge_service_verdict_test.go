@@ -298,7 +298,7 @@ func TestJudgeSimulationMapsTheVerdictToTheL4Layer(t *testing.T) {
 			memoryStore := storage.NewMemoryFileStore()
 			holisticWriteStandardProject(t, memoryStore)
 			if testCase.removeGaps {
-				if err := memoryStore.DeleteFile("research/gaps.json"); err != nil {
+				if err := memoryStore.DeleteFile("runs/current/work/research/gaps.json"); err != nil {
 					t.Fatalf("could not delete gaps.json: %v", err)
 				}
 			}

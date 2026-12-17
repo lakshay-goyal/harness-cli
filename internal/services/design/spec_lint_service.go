@@ -155,7 +155,7 @@ func (service *specLintService) loadClaimsForLint() ([]researchmodels.Claim, err
 	claims, err := service.researchRepository.FindClaims()
 	if err != nil {
 		service.logger.Error("loading the claims for lint failed", "error", err)
-		return nil, ClassifyLintLoadError(researchrepositories.ResearchClaimsFile, err)
+		return nil, ClassifyLintLoadError(researchrepositories.ClaimsLocation(service.researchRepository), err)
 	}
 	// FindClaims never returns nil today; the guard stays so rules always see a non-nil list,
 	// even if a later repository (or a test fake) returns nil.
