@@ -37,7 +37,7 @@ func defaultBuildStrategies(service *buildService) []types.BuildStrategy {
 		&legacyFrameworkBuildStrategy{service: service, framework: intakemodels.FrameworkN8n},
 		&legacyFrameworkBuildStrategy{service: service, framework: intakemodels.FrameworkCrewAI},
 		&legacyFrameworkBuildStrategy{service: service, framework: intakemodels.FrameworkLangGraph},
-		&legacyFrameworkBuildStrategy{service: service, framework: intakemodels.FrameworkAgentSDK},
+		&agentSDKBuildStrategy{service: service},
 	}
 }
 

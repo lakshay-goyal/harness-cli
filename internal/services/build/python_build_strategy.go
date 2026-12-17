@@ -118,7 +118,7 @@ func (service *buildService) buildEveryPythonNode(ctx context.Context, run *buil
 		if ctx.Err() != nil {
 			return builderrors.NewErrBuildCancelled(ctx.Err())
 		}
-		if !definitions.NodeKindHasBody(node.Kind) {
+		if node.Block != "" || !definitions.NodeKindHasBody(node.Kind) {
 			result.Nodes[index].Action = buildmodels.NodeBuildTemplated
 		} else if err := service.buildOnePythonNode(ctx, run, writer, framework, node, &result.Nodes[index]); err != nil {
 			result.FailedNodeID = node.ID

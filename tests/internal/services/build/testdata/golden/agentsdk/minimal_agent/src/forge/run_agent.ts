@@ -1,4 +1,8 @@
-// run_agent.ts — runs the compiled agent once and records the run (spec S58 R25 to R30).
+// run_agent.ts — runs the compiled agent once and records the run (spec S58 R25 to R30), and is the step runner
+// the Node engine calls for the text.write and agent.task blocks (feature 012 slice 22).
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
 import { agentRunDirectory, appendEvent, redactValue, secretValues, writeRunSummary } from "./agent_records.ts";
 import { buildQueryOptions } from "./agent_options.ts";
 import { openRouterKeyVariable } from "./sdk_loader.ts";
@@ -309,4 +313,193 @@ function finiteOrZero(value: unknown): number {
 // describeError returns the message of a thrown value.
 function describeError(thrown: unknown): string {
   return thrown instanceof Error ? thrown.message : String(thrown);
+}
+
+
+// AgentStepOptions is everything one engine agent step (text.write or agent.task) gives the step runner.
+export interface AgentStepOptions {
+  nodeId: string;
+  runId: string;
+  projectDirectory: string;
+  stateDirectory: string;
+  prompt: string;
+  system?: string;
+  model?: string;
+  tools: string[];
+  stepCap?: number;
+  timeoutMs?: number;
+  dataEgress?: string[];
+  outputSchema?: Record<string, unknown>;
+  inputs: Record<string, unknown>;
+  environment: Record<string, string | undefined>;
+  now: () => Date;
+  loadSdk: () => Promise<AgentSdkModule>;
+  mcpServers?: Record<string, McpStdioServer>;
+  setTimer?: (milliseconds: number, callback: () => void) => () => void;
+  workspaceDirectory?: string;
+}
+
+// AgentStepResult is what the engine gets back from one agent step: the output and the run summary (for spans).
+export interface AgentStepResult {
+  output: Record<string, unknown>;
+  summary: AgentRunSummary;
+}
+
+// defaultAgentStepCap is the step cap when neither the block nor the node sets one.
+const defaultAgentStepCap = 8;
+
+// forbiddenAgentTools are tools an agent step may never receive: file writes and shell bypass the engine's
+// checks, approvals and send-once rule.
+const forbiddenAgentTools = ["write", "edit", "notebookedit", "bash", "agent"];
+
+// toolAliases maps friendly block setting tool names to the SDK tool names.
+const toolAliases: Record<string, string> = {
+  read: "Read", glob: "Glob", grep: "Grep", websearch: "WebSearch", webfetch: "WebFetch",
+  write: "Write", edit: "Edit", notebookedit: "NotebookEdit", bash: "Bash", agent: "Agent",
+};
+
+// normalizeAgentStepTool maps one tool setting to its SDK name, or returns "" for a forbidden tool.
+export function normalizeAgentStepTool(toolName: string): string {
+  const trimmed = toolName.trim();
+  if (trimmed === "") {
+    return "";
+  }
+  if (trimmed.startsWith("mcp:")) {
+    const body = trimmed.slice("mcp:".length);
+    const slash = body.indexOf("/");
+    if (slash <= 0 || slash === body.length - 1) {
+      return "";
+    }
+    const operation = body.slice(slash + 1).toLowerCase();
+    for (const word of ["send", "write", "post", "create", "update", "delete", "publish", "submit"]) {
+      if (operation.includes(word)) {
+        return "";
+      }
+    }
+    return `mcp__${body.slice(0, slash)}__${body.slice(slash + 1)}`;
+  }
+  if (trimmed.startsWith("mcp__")) {
+    return trimmed;
+  }
+  const lower = trimmed.toLowerCase().replace(/[-_\s]/g, "");
+  if (forbiddenAgentTools.includes(lower)) {
+    return "";
+  }
+  return toolAliases[lower] ?? trimmed;
+}
+
+// buildAgentStepDefinition turns one engine step into the single-agent definition runAgentOnce expects.
+export function buildAgentStepDefinition(options: AgentStepOptions): AgentDefinition {
+  const mappedAllowed: string[] = [];
+  const mappedBuiltin: string[] = [];
+  const connectors: string[] = [];
+  for (const toolName of options.tools) {
+    const mapped = normalizeAgentStepTool(toolName);
+    if (mapped === "" || mappedAllowed.includes(mapped)) {
+      continue;
+    }
+    mappedAllowed.push(mapped);
+    if (mapped.startsWith("mcp__")) {
+      const connector = mapped.slice("mcp__".length).split("__")[0];
+      if (!connectors.includes(connector)) {
+        connectors.push(connector);
+      }
+    } else {
+      mappedBuiltin.push(mapped);
+    }
+  }
+  connectors.sort();
+  const stepCap = options.stepCap !== undefined && Number.isInteger(options.stepCap) && options.stepCap >= 1 ? options.stepCap : defaultAgentStepCap;
+  const definition: AgentDefinition = {
+    id: options.nodeId, spec_id: "", spec_hash: "", version: "", prompt_file: "",
+    builtin_tools: mappedBuiltin, allowed_tools: mappedAllowed, spec_tools: [...options.tools], mcp_connectors: connectors,
+    step_cap: stepCap, max_turns: stepCap + 1, effects: "read",
+    inputs: {}, data_egress: options.dataEgress ?? [], secrets: [], covers: [], trigger: { type: "manual" },
+  };
+  if (options.model !== undefined && options.model.trim() !== "") {
+    definition.model = options.model;
+  }
+  if (options.timeoutMs !== undefined && options.timeoutMs > 0) {
+    definition.timeout_ms = options.timeoutMs;
+  }
+  if (options.outputSchema !== undefined) {
+    definition.output_schema = options.outputSchema;
+  }
+  return definition;
+}
+
+// loadStepMcpServers reads connectors.json for the MCP connectors an agent step's allowlist names.
+function loadStepMcpServers(projectDirectory: string, connectors: string[]): Record<string, McpStdioServer> {
+  if (connectors.length === 0) {
+    return {};
+  }
+  const connectorsPath = join(projectDirectory, "connectors.json");
+  if (!existsSync(connectorsPath)) {
+    return {};
+  }
+  const parsed = JSON.parse(readFileSync(connectorsPath, "utf8")) as { connectors?: Record<string, { command?: string; args?: unknown[] }> };
+  const servers: Record<string, McpStdioServer> = {};
+  for (const name of connectors) {
+    const entry = parsed.connectors?.[name];
+    if (entry !== undefined && typeof entry.command === "string") {
+      servers[name] = { type: "stdio", command: entry.command, args: (entry.args ?? []).map((argument) => String(argument)) };
+    }
+  }
+  return servers;
+}
+
+// stepOutputOf turns a summary into the block output object { text }. A structured object with extra fields is
+// kept, with its text made a string.
+export function stepOutputOf(summary: AgentRunSummary): Record<string, unknown> {
+  const structured = summary.structured_output;
+  if (typeof structured === "object" && structured !== null && !Array.isArray(structured)) {
+    const record = structured as Record<string, unknown>;
+    const output: Record<string, unknown> = { ...record };
+    if (typeof record.text === "string") {
+      output.text = record.text;
+    } else if (record.text !== undefined) {
+      output.text = JSON.stringify(record.text);
+    } else if (typeof summary.final_text === "string") {
+      output.text = summary.final_text;
+    } else {
+      output.text = "";
+    }
+    return output;
+  }
+  return { text: typeof summary.final_text === "string" ? summary.final_text : "" };
+}
+
+// runAgentStep is the Node engine step runner for text.write and agent.task: it runs the SDK with the step's
+// allowed tools, step cap and timeout, records the run and returns { output, summary }.
+export async function runAgentStep(options: AgentStepOptions): Promise<AgentStepResult> {
+  const definition = buildAgentStepDefinition(options);
+  if (options.system !== undefined && options.system.trim() !== "") {
+    options.prompt = `${options.system.trim()}\n\n${options.prompt}`;
+  }
+  const mcpServers = options.mcpServers ?? loadStepMcpServers(options.projectDirectory, definition.mcp_connectors);
+  const setTimer = options.setTimer ?? ((milliseconds: number, callback: () => void) => {
+    const timer = setTimeout(callback, milliseconds);
+    return () => clearTimeout(timer);
+  });
+  const summary = await runAgentOnce({
+    definition,
+    runId: options.runId,
+    projectDirectory: options.projectDirectory,
+    stateDirectory: options.stateDirectory,
+    promptText: options.prompt,
+    environment: options.environment,
+    now: options.now,
+    loadSdk: options.loadSdk,
+    mcpServers,
+    setTimer,
+    workspaceDirectory: options.workspaceDirectory,
+    evalInputs: options.inputs,
+  });
+  if (summary.status !== "succeeded") {
+    const error = new Error(summary.error ?? `agent step ${options.nodeId} stopped: ${summary.stop_reason}`) as Error & { code: string; summary: AgentRunSummary };
+    error.code = summary.abort_reason === "step_cap" ? "step_cap" : summary.abort_reason === "timeout" ? "timeout" : "llm_failed";
+    error.summary = summary;
+    throw error;
+  }
+  return { output: stepOutputOf(summary), summary };
 }

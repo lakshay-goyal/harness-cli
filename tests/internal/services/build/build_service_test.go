@@ -422,6 +422,10 @@ func buildServiceNodeIDOfRequest(request types.AgentRunRequest) string {
 			afterNodes := strings.SplitN(path, "/nodes/", 2)[1]
 			return strings.TrimSuffix(afterNodes, "_body.py")
 		}
+		if strings.HasPrefix(path, "exports/") && strings.Contains(path, "/src/nodes/") && strings.HasSuffix(path, "/body.ts") {
+			afterNodes := strings.SplitN(path, "/src/nodes/", 2)[1]
+			return strings.TrimSuffix(afterNodes, "/body.ts")
+		}
 	}
 	return "?"
 }
@@ -493,7 +497,7 @@ func newBuildServiceFixture(t *testing.T, spec *designmodels.WorkflowSpec) *buil
 	}
 	builderProfile := testutil.TestAgentProfile(sharedmodels.ProfileBuilder, sharedmodels.ProfileModeBuild,
 		[]string{"Read", "Glob", "Grep", "Write", "Edit"},
-		[]string{"src/nodes/*/body.ts", "prompts/**", "exports/*/nodes/*_body.py", "exports/*/prompts/*.md"}, []string{".forge/judge/**"})
+		[]string{"src/nodes/*/body.ts", "prompts/**", "exports/*/src/nodes/*/body.ts", "exports/*/nodes/*_body.py", "exports/*/prompts/*.md"}, []string{".forge/judge/**"})
 	builderProfile.MaxTurns = 60
 	builderProfile.TokenBudget = 300000
 	return &buildServiceFixture{

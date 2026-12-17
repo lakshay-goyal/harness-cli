@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"harness_cli/compile-target/definitions"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/lintrules"
@@ -77,38 +78,37 @@ func TestN8nWarnsAboutARouteOnAStepThatIsNotACheck(t *testing.T) {
 	}
 }
 
-// T10 (D45, D117): the Agent SDK engine does not wire a route yet either: a warning that names the agent step.
-func TestAgentSDKWarnsAboutARouteOnTheAgentStep(t *testing.T) {
+// T10 (slice 22): the Agent SDK engine wires stop and route, so a route on the agent step is accepted with no warning.
+func TestAgentSDKAcceptsARouteOnTheAgentStep(t *testing.T) {
 	target := oneCheckAllTargets(t)[intakemodels.FrameworkAgentSDK]
 	spec := oldSpecWithTarget(newAgentSDKJobSearchSpec(), intakemodels.FrameworkAgentSDK)
-	spec.Nodes[1].OnFail = "route(daily)"
+	spec.Nodes = append(spec.Nodes, designmodels.SpecNode{ID: "finish", Kind: designmodels.NodeKindTransform})
+	spec.Nodes[1].OnFail = "route(finish)"
+	spec.Edges = append(spec.Edges, [2]string{"find_jobs", "finish"})
 
 	problems := target.CheckSpec(spec, agentSDKJobSearchIntent())
 
-	if len(problems) != 1 {
-		t.Fatalf("expected one warning, got %+v", problems)
+	if len(problems) != 0 {
+		t.Errorf("expected no warning or refusal for a route on the agent step, got %+v", problems)
 	}
-	if !problems[0].Warning || problems[0].Path != "nodes[1].on_fail" || !strings.Contains(problems[0].Message, `"find_jobs"`) {
-		t.Errorf("expected a warning at nodes[1].on_fail that names the step find_jobs, got %+v", problems[0])
+	if err := oneCheckCompiles(target, spec); err != nil {
+		t.Errorf("expected the route to compile, got %v", err)
 	}
 }
 
-// T10 (D45, D117): a route on the trigger node is not wired in agent-sdk yet either, and gets a warning naming it.
-func TestAgentSDKWarnsAboutARouteOnTheTrigger(t *testing.T) {
+// T10 (slice 22): a route on the trigger is accepted on the Agent SDK engine with no warning.
+func TestAgentSDKAcceptsARouteOnTheTrigger(t *testing.T) {
 	target := oneCheckAllTargets(t)[intakemodels.FrameworkAgentSDK]
 	spec := oldSpecWithTarget(newAgentSDKJobSearchSpec(), intakemodels.FrameworkAgentSDK)
-	spec.Nodes[0].OnFail = "route(find_jobs)"
+	spec.Nodes[0].OnFail = "stop"
 
 	problems := target.CheckSpec(spec, agentSDKJobSearchIntent())
 
-	if len(problems) != 1 {
-		t.Fatalf("expected one warning, got %+v", problems)
+	if len(problems) != 0 {
+		t.Errorf("expected no warning or refusal on the trigger, got %+v", problems)
 	}
-	if !problems[0].Warning || problems[0].Path != "nodes[0].on_fail" || !strings.Contains(problems[0].Message, `"daily"`) {
-		t.Errorf("expected a warning at nodes[0].on_fail that names the step daily, got %+v", problems[0])
-	}
-	if compileError := oneCheckCompiles(target, spec); compileError != nil {
-		t.Errorf("a warning must not stop the build, got %v", compileError)
+	if err := oneCheckCompiles(target, spec); err != nil {
+		t.Errorf("expected the spec to compile, got %v", err)
 	}
 }
 

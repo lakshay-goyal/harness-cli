@@ -215,11 +215,25 @@ func matchesOneWritePattern(relativePath string, pattern string) bool {
 type NodeBodyWriter struct {
 	projectFileStore types.FileStore
 	writeAllowlist   []string
+	prefix           string // "" for the project root, "exports/agent-sdk" for an Agent SDK export
 }
 
 // NewNodeBodyWriter builds a writer that may write only the paths the allowlist matches.
 func NewNodeBodyWriter(projectFileStore types.FileStore, writeAllowlist []string) *NodeBodyWriter {
 	return &NodeBodyWriter{projectFileStore: projectFileStore, writeAllowlist: writeAllowlist}
+}
+
+// NewPrefixedNodeBodyWriter builds a writer whose paths live under prefix (for example exports/agent-sdk).
+func NewPrefixedNodeBodyWriter(projectFileStore types.FileStore, writeAllowlist []string, prefix string) *NodeBodyWriter {
+	return &NodeBodyWriter{projectFileStore: projectFileStore, writeAllowlist: writeAllowlist, prefix: prefix}
+}
+
+// fullPath puts the writer's export prefix in front of one project path.
+func (writer *NodeBodyWriter) fullPath(relativePath string) string {
+	if writer.prefix == "" {
+		return relativePath
+	}
+	return writer.prefix + "/" + relativePath
 }
 
 // PathsFor returns the paths the builder may write for a node (prompt first), checked against the allowlist.
@@ -234,7 +248,11 @@ func (writer *NodeBodyWriter) PathsFor(node designmodels.SpecNode) ([]string, er
 			return nil, builderrors.NewErrBuildWriteNotAllowed(nodePath)
 		}
 	}
-	return nodePaths, nil
+	fullPaths := make([]string, 0, len(nodePaths))
+	for _, nodePath := range nodePaths {
+		fullPaths = append(fullPaths, writer.fullPath(nodePath))
+	}
+	return fullPaths, nil
 }
 
 // WriteNodeBody writes the prompt (llm only) and then the marked body. Returns the paths written.
@@ -245,16 +263,16 @@ func (writer *NodeBodyWriter) WriteNodeBody(node designmodels.SpecNode, output b
 	}
 	writtenPaths := []string{}
 	if NodeKindHasPrompt(node.Kind) {
-		if err := writer.writeNodeFile(NodePromptPath(node.ID), output.PromptMD); err != nil {
+		if err := writer.writeNodeFile(writer.fullPath(NodePromptPath(node.ID)), output.PromptMD); err != nil {
 			return writtenPaths, err
 		}
-		writtenPaths = append(writtenPaths, NodePromptPath(node.ID))
+		writtenPaths = append(writtenPaths, writer.fullPath(NodePromptPath(node.ID)))
 	}
 	markedBody := BuilderMarkerLine(node.ID, specHash) + "\n" + output.BodyTS
-	if err := writer.writeNodeFile(NodeBodyPath(node.ID), markedBody); err != nil {
+	if err := writer.writeNodeFile(writer.fullPath(NodeBodyPath(node.ID)), markedBody); err != nil {
 		return writtenPaths, err
 	}
-	writtenPaths = append(writtenPaths, NodeBodyPath(node.ID))
+	writtenPaths = append(writtenPaths, writer.fullPath(NodeBodyPath(node.ID)))
 	return writtenPaths, nil
 }
 
@@ -269,7 +287,7 @@ func (writer *NodeBodyWriter) writeNodeFile(relativePath string, content string)
 // CurrentBody returns the body text and whether it carries the marker for this spec hash.
 // Only a first line that is exactly the marker counts. A missing body is "", false, nil.
 func (writer *NodeBodyWriter) CurrentBody(nodeID string, specHash string) (string, bool, error) {
-	bodyText, err := writer.readNodeFile(NodeBodyPath(nodeID))
+	bodyText, err := writer.readNodeFile(writer.fullPath(NodeBodyPath(nodeID)))
 	if err != nil {
 		return "", false, err
 	}
@@ -279,7 +297,7 @@ func (writer *NodeBodyWriter) CurrentBody(nodeID string, specHash string) (strin
 
 // CurrentPrompt returns prompts/<id>.md, or "" when missing.
 func (writer *NodeBodyWriter) CurrentPrompt(nodeID string) (string, error) {
-	return writer.readNodeFile(NodePromptPath(nodeID))
+	return writer.readNodeFile(writer.fullPath(NodePromptPath(nodeID)))
 }
 
 // readNodeFile reads one file; a missing file is "", and any other failure is ErrLoadingNodeBody.

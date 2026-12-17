@@ -124,6 +124,12 @@ func NewErrBuiltNotRun(framework string, environmentDirectory string, questionID
 }
 
 func (e *ErrBuiltNotRun) Error() string {
+	if e.Framework == "agent-sdk" {
+		return fmt.Sprintf("built, not run: the %s product cannot run yet (%s), so the build is not finished. "+
+			"To allow npm ci in %s, build again and answer yes, or without a person to ask add "+
+			"%s and build again; finished parts are not paid for twice",
+			e.Framework, printableCompileText(e.Reason), e.EnvironmentDirectory, RecordedYesText(e.QuestionID))
+	}
 	return fmt.Sprintf("built, not run: the %s product cannot run yet (%s), so the build is not finished. "+
 		"To allow the install into %s, build again and answer yes, or without a person to ask add "+
 		"%s and build again; finished parts are not paid for twice",

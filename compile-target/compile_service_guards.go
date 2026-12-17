@@ -49,9 +49,9 @@ func (service *compileService) guardOutDirectory(outDirectory string) error {
 	return nil
 }
 
-// targetNeedsNode reports whether a target's output is checked with node; only TypeScript is (S34 D16).
+// targetNeedsNode reports whether a target's output is checked with node: TypeScript and the Agent SDK engine.
 func targetNeedsNode(target types.CompileTarget) bool {
-	return target.Name() == buildmodels.CompileTargetTypeScript
+	return target.Name() == buildmodels.CompileTargetTypeScript || target.Name() == FrameworkAgentSDK
 }
 
 // guardSpecHasNoProblems turns S05's problems into ErrCompileSpecInvalid with the count and the first problem.
