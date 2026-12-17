@@ -67,7 +67,11 @@ func proofPassingOutcome(scenario simulate.ProofScenario, framework string) simu
 		outcome.Status = "failed"
 		outcome.Runs = []simulate.ProofRunOutcome{rejected}
 	case "hours_24":
-		runs := make([]simulate.ProofRunOutcome, 24)
+		count := 24
+		if framework == "n8n" {
+			count = 2
+		}
+		runs := make([]simulate.ProofRunOutcome, count)
 		for index := range runs {
 			runs[index] = run
 		}

@@ -894,6 +894,9 @@ func (service *deployService) findRunnableProject(ctx context.Context, intent *i
 		service.logger.Error("the contract's framework is unknown", "error", err)
 		return types.RunnableProject{}, err
 	}
+	if framework == intakemodels.FrameworkN8n {
+		return types.RunnableProject{}, deployerrors.NewErrN8nRunsInN8n()
+	}
 	project := types.RunnableProject{Framework: framework}
 	nodePath, err := service.processRunner.LookPath(service.settings.NodeCommand)
 	if err != nil {
@@ -903,12 +906,6 @@ func (service *deployService) findRunnableProject(ctx context.Context, intent *i
 	program, err := shared.ProductProgramFor(&sharedmodels.ProductTarget{Framework: framework})
 	if err != nil {
 		return types.RunnableProject{}, err
-	}
-	if framework == intakemodels.FrameworkN8n {
-		// Legacy until slice 19: an n8n live run starts the verified TypeScript project, so src/main.ts must exist.
-		if err := service.guardCompiledProjectExists(); err != nil {
-			return types.RunnableProject{}, err
-		}
 	}
 	if err := service.guardProductProgramExists(program); err != nil {
 		return types.RunnableProject{}, err
@@ -1483,9 +1480,9 @@ func (service *deployService) runNodeOnce(ctx context.Context, run liveRun, trig
 }
 
 // liveRunProgram picks what one live run starts through productProgram: `node src/main.ts --run-once --run-id <id>`
-// for Node products and `<environment>/python main.py --run-once --run-id <id>` for Python products. n8n has an
-// explicit legacy branch until slice 19 makes it run inside n8n; an unknown framework returns its typed error and
-// never falls back to the TypeScript project.
+// for Node products and `<environment>/python main.py --run-once --run-id <id>` for Python products. An n8n
+// workflow runs inside n8n after the user activates it; an unknown framework returns its typed error and never
+// falls back to the TypeScript project.
 func (service *deployService) liveRunProgram(deployment *deploymodels.Deployment, run liveRun) (types.NodeRunner, types.NodeRunRequest, error) {
 	framework := deployment.Framework
 	runID := run.runID
@@ -1494,11 +1491,7 @@ func (service *deployService) liveRunProgram(deployment *deploymodels.Deployment
 		Timeout:     service.settings.RunTimeout,
 	}
 	if framework == intakemodels.FrameworkN8n {
-		// Legacy until slice 19: the n8n export itself runs inside n8n, so today's verified TypeScript project runs.
-		service.logger.Warn("n8n live runs use the legacy TypeScript project until slice 19", "run_id", runID)
-		request.Directory = service.settings.ProjectDirectory
-		request.Arguments = append(append([]string{}, liveRunNodeArguments...), runID)
-		return service.nodeRunner, request, nil
+		return nil, types.NodeRunRequest{}, deployerrors.NewErrN8nRunsInN8n()
 	}
 	program, err := shared.ProductProgramFor(&sharedmodels.ProductTarget{Framework: framework})
 	if err != nil {

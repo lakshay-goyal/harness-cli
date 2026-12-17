@@ -1,6 +1,7 @@
 package adopt
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
@@ -16,33 +17,41 @@ import (
 
 // The roles an n8n node type can play in the reverse mapping table (spec §4.3).
 const (
-	n8nRoleScheduleTrigger = "schedule_trigger"
-	n8nRoleWebhookTrigger  = "webhook_trigger"
-	n8nRoleManualTrigger   = "manual_trigger"
-	n8nRoleConnector       = "connector"
-	n8nRoleHTTP            = "http"
-	n8nRoleChain           = "chain"
-	n8nRoleChatModel       = "chat_model"
-	n8nRoleCode            = "code"
-	n8nRoleWait            = "wait"
-	n8nRoleDataTable       = "data_table"
-	n8nRoleBranch          = "branch"
-	n8nRolePlainTransform  = "plain_transform"
-	n8nRoleFilter          = "filter"
-	n8nRoleLoop            = "loop"
-	n8nRoleUnknown         = "unknown"
+	n8nRoleScheduleTrigger  = "schedule_trigger"
+	n8nRoleWebhookTrigger   = "webhook_trigger"
+	n8nRoleManualTrigger    = "manual_trigger"
+	n8nRoleConnector        = "connector"
+	n8nRoleHTTP             = "http"
+	n8nRoleChain            = "chain"
+	n8nRoleChatModel        = "chat_model"
+	n8nRoleCode             = "code"
+	n8nRoleWait             = "wait"
+	n8nRoleDataTable        = "data_table"
+	n8nRoleBranch           = "branch"
+	n8nRolePlainTransform   = "plain_transform"
+	n8nRoleFilter           = "filter"
+	n8nRoleLoop             = "loop"
+	n8nRoleRSS              = "rss_feed_read"
+	n8nRoleLimit            = "limit"
+	n8nRoleAggregate        = "aggregate"
+	n8nRoleRemoveDuplicates = "remove_duplicates"
+	n8nRoleUnknown          = "unknown"
 )
 
 // Fixed n8n node types of the reverse table that the catalog does not hold.
 const (
-	n8nTypeIf             = "n8n-nodes-base.if"
-	n8nTypeSwitch         = "n8n-nodes-base.switch"
-	n8nTypeSet            = "n8n-nodes-base.set"
-	n8nTypeMerge          = "n8n-nodes-base.merge"
-	n8nTypeNoOp           = "n8n-nodes-base.noOp"
-	n8nTypeFilter         = "n8n-nodes-base.filter"
-	n8nTypeSplitInBatches = "n8n-nodes-base.splitInBatches"
-	n8nTypeChatModelStart = "@n8n/n8n-nodes-langchain.lmChat"
+	n8nTypeIf               = "n8n-nodes-base.if"
+	n8nTypeSwitch           = "n8n-nodes-base.switch"
+	n8nTypeSet              = "n8n-nodes-base.set"
+	n8nTypeMerge            = "n8n-nodes-base.merge"
+	n8nTypeNoOp             = "n8n-nodes-base.noOp"
+	n8nTypeFilter           = "n8n-nodes-base.filter"
+	n8nTypeSplitInBatches   = "n8n-nodes-base.splitInBatches"
+	n8nTypeChatModelStart   = "@n8n/n8n-nodes-langchain.lmChat"
+	n8nTypeRSSFeedRead      = "n8n-nodes-base.rssFeedRead"
+	n8nTypeLimit            = "n8n-nodes-base.limit"
+	n8nTypeAggregate        = "n8n-nodes-base.aggregate"
+	n8nTypeRemoveDuplicates = "n8n-nodes-base.removeDuplicates"
 )
 
 // Values the importer writes when the file does not say.
@@ -102,6 +111,14 @@ func (state *n8nImportState) roleOfFixedType(nodeType string) string {
 		return n8nRoleFilter
 	case n8nTypeSplitInBatches:
 		return n8nRoleLoop
+	case n8nTypeRSSFeedRead:
+		return n8nRoleRSS
+	case n8nTypeLimit:
+		return n8nRoleLimit
+	case n8nTypeAggregate:
+		return n8nRoleAggregate
+	case n8nTypeRemoveDuplicates:
+		return n8nRoleRemoveDuplicates
 	}
 	return n8nRoleUnknown
 }
@@ -235,6 +252,14 @@ func (state *n8nImportState) mapNodeByLocalRole(kept n8nKeptNode, role string) d
 		return designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindMap}
 	case n8nRolePlainTransform:
 		return designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindTransform}
+	case n8nRoleRSS:
+		return state.mapRSSNode(kept)
+	case n8nRoleLimit:
+		return state.mapLimitNode(kept)
+	case n8nRoleAggregate:
+		return state.mapAggregateNode(kept)
+	case n8nRoleRemoveDuplicates:
+		return state.mapRemoveDuplicatesNode(kept)
 	}
 	return state.mapUnknownNode(kept)
 }
@@ -449,6 +474,75 @@ func (state *n8nImportState) mapUnknownNode(kept n8nKeptNode) designmodels.SpecN
 	state.setEffectsFromRead(&specNode, false)
 	state.addFinding(state.nodePart(kept.Node, true), "node type "+state.displayName(typeName)+" is not known to Forge")
 	return specNode
+}
+
+// mapRSSNode maps an rssFeedRead node to the feed.read block when its url is a plain address.
+func (state *n8nImportState) mapRSSNode(kept n8nKeptNode) designmodels.SpecNode {
+	urlText := state.readTextParameter(kept.Node, "url")
+	specNode := designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindAction, Effects: designmodels.NodeEffectRead}
+	if urlText != "" {
+		specNode.Block = "feed.read"
+		specNode.Settings = map[string]any{"url": urlText}
+	}
+	return specNode
+}
+
+// mapLimitNode maps a limit node to the list.limit block when maxItems is a whole number.
+func (state *n8nImportState) mapLimitNode(kept n8nKeptNode) designmodels.SpecNode {
+	specNode := designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindTransform}
+	maxItems, isWhole := readWholeNumber(kept.Node.Parameters["maxItems"])
+	if !isWhole {
+		return specNode
+	}
+	settings := map[string]any{"max": maxItems}
+	if keep, _ := kept.Node.Parameters["keep"].(string); keep == "lastItems" {
+		settings["from_end"] = true
+	}
+	specNode.Block = "list.limit"
+	specNode.Settings = settings
+	return specNode
+}
+
+// mapAggregateNode maps an aggregateAllItemData node to the list.combine block.
+func (state *n8nImportState) mapAggregateNode(kept n8nKeptNode) designmodels.SpecNode {
+	specNode := designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindTransform}
+	if state.readTextParameter(kept.Node, "aggregate") != "aggregateAllItemData" {
+		return specNode
+	}
+	specNode.Block = "list.combine"
+	specNode.Settings = map[string]any{"unique": false}
+	return specNode
+}
+
+// mapRemoveDuplicatesNode maps a removeDuplicates node to the list.new_only block with the dedupe key.
+func (state *n8nImportState) mapRemoveDuplicatesNode(kept n8nKeptNode) designmodels.SpecNode {
+	specNode := designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindTransform}
+	rawValue, _ := kept.Node.Parameters["dedupeValue"].(string)
+	key := parseDedupeKey(rawValue)
+	if key == "" {
+		return specNode
+	}
+	specNode.Block = "list.new_only"
+	specNode.Settings = map[string]any{"key": key}
+	return specNode
+}
+
+// parseDedupeKey reads the key out of an n8n expression like ={{ $json["link"] }}.
+func parseDedupeKey(value string) string {
+	start := strings.Index(value, "$json[")
+	if start < 0 {
+		return ""
+	}
+	rest := value[start+len("$json["):]
+	end := strings.Index(rest, "]")
+	if end < 0 {
+		return ""
+	}
+	var key string
+	if err := json.Unmarshal([]byte(strings.TrimSpace(rest[:end])), &key); err == nil {
+		return key
+	}
+	return strings.Trim(strings.TrimSpace(rest[:end]), `"'`)
 }
 
 // --- Transform, wait, store (rows 8, 9, 10, 11, 13) ---

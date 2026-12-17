@@ -1,0 +1,40 @@
+# Slice 19 implementation notes (n8n direct build, import check and proof)
+
+- Direct n8n build: `n8nBuildStrategy` is registered in the six strategies. It calls the n8n target once (no
+  TypeScript compile/export, no builder runs), places the four files directly in `exports/n8n/` (`workflow.json`,
+  `workflow.mock.json`, `forge_workflow.json`, `compile-report.json`), and removes the old one-level-deeper copies.
+  `ErrN8nImportFailed` is the typed check error (`n8n_import_failed`, exit 6).
+- Blocks/catalogue: the n8n writer fills real settings for every news block from the catalogue (scheduleTrigger cron,
+  rssFeedRead url, httpRequest method/url/timeout, filter/if conditions with if two outputs, removeDuplicates
+  operation/logic/dedupeValue, limit maxItems/keep, aggregate aggregateAllItemData, set assignments, chainLlm +
+  lmChatOpenRouter with openRouterApi, gmail send/sendAndWait with options.limitWaitTime, dataTable
+  forge_failures_log with message/level, code jsCode). A finished block product has no `needs_setup` step; notes
+  keep the safe-reading limit, Gmail/OpenRouter/data table setup and the two differences:
+  - approval email means two emails each run; Forge can send directly instead only if the user agrees;
+  - removeDuplicates marks items seen before sending; retry the send and write titles and links to the failure log.
+  Failure routes use the node error output (`onError: continueErrorOutput`) and retries set `retryOnFail`/`maxTries`.
+  The embedded `node_types.json` is Forge's own; `gmail` 2.2 is emitted and older 2.1 files still import.
+- Licence (D02): no n8n `nodes.json` or generated file is stored. `scripts/check_n8n_catalogue` is a developer tool
+  that checks names, versions and required settings against a developer-provided n8n file. **Owner action item
+  (not a code blocker, S02-063): a person with legal responsibility must confirm the Sustainable Use License handling
+  before release.** ADR 0012 records the pinned temporary container decision.
+- Check levels (`simulate.CheckN8nProduct`): level 1 rules incl. no empty setting, no placeholder, framework detector
+  and no `needs_setup`; level 2 pinned temporary container imports the file (`--network none`, temporary folder);
+  level 3 test copy from `workflow.mock.json` runs twice replacing only feed address, AI answer, approval and send,
+  with an early Remove Duplicates memory finding. Unavailable docker/image says `not checked: <reason>`, never
+  passed; a real failure returns `ErrN8nImportFailed`. ADR 0012.
+- Proof runner (`n8nProofRunner`): proves import and no empty setting, uses the S02 test copy/import, reports
+  `framework n8n` and `framework_steps`, checks the 24h schedule with `internal/cron` and runs the workflow twice
+  (not 24 times) with the proof sheet note; demo proof sheet passes every row except real email with a scripted
+  container stand-in; unavailable container rows say `not done: not checked: <reason>`.
+- Deploy/run: `productProgram` for n8n is tested `exports/n8n/`; deploying or starting an n8n workflow no longer
+  starts TypeScript, and refuses local-cron with `ErrN8nRunsInN8n` (runs inside n8n after the user activates it).
+  Detector reads top-level `forge_workflow.json` + `workflow.json` + spec hash. `ImportN8nWorkflow` roundtrip keeps
+  the same steps in order and maps feed.read/list.new_only/list.limit/list.combine back.
+- Tests added/updated: `tests/internal/services/build/n8n_direct_slice19_test.go`,
+  `tests/internal/blocks/n8n_slice19_test.go`, `tests/internal/services/simulate/n8n_proof_check_test.go`,
+  `tests/internal/services/adopt/n8n_roundtrip_test.go`; existing expectations updated for direct n8n status and
+  routes; n8n goldens regenerated through the test `-update` flag (retryOnFail/maxTries fields).
+- Skipped/not checked: `TestN8nPinnedContainerImportCheck` uses the real pinned image `n8nio/n8n:2.50.14`; on this
+  machine it skipped with `not checked: the pinned n8n image n8nio/n8n:2.50.14 is not available locally` (docker is
+  installed, the image is not). No real email or network was used.

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"harness_cli/compile-target/blocks"
+	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/buildmodels"
@@ -231,7 +232,7 @@ func (target *n8nTarget) mapN8nAction(spec *designmodels.WorkflowSpec, node desi
 		note := "set the URL and authentication for " + connectorName + "/" + operation + " in n8n"
 		return finishN8nNode(n8nMappedNode{mainNode: httpNode}, node, node.Kind, buildmodels.N8nNodeStatusNeedsSetup, []string{note})
 	}
-	connectorEntry := buildmodels.N8nNodeType(connector)
+	connectorEntry := buildmodels.N8nNodeType{Type: connector.Type, TypeVersion: connector.TypeVersion, CredentialType: connector.CredentialType, Docs: connector.Docs}
 	connectorNode := newN8nNode(spec.ID, node.ID, connectorEntry, map[string]any{})
 	connectorNode.Credentials = newN8nCredential(connector.CredentialType, connectorName)
 	note := "choose the " + operation + " operation of " + connectorName + " in n8n"
@@ -342,6 +343,7 @@ func (target *n8nTarget) mapN8nBlockNode(spec *designmodels.WorkflowSpec, node d
 	if produced.Report.N8nName == node.ID {
 		produced.Report.N8nName = produced.Main.Name
 	}
+	applyN8nFailureSettings(&produced.Main, node)
 	mapped := n8nMappedNode{mainNode: produced.Main, report: produced.Report}
 	if produced.Model != nil {
 		model := *produced.Model
@@ -380,6 +382,7 @@ func newN8nCredential(credentialType string, connectorName string) map[string]bu
 func finishN8nNode(mapped n8nMappedNode, specNode designmodels.SpecNode, kind string, status string, notes []string) n8nMappedNode {
 	allNotes := append([]string{}, notes...)
 	allNotes = append(allNotes, findN8nGuaranteeNotes(specNode)...)
+	applyN8nFailureSettings(&mapped.mainNode, specNode)
 	mapped.mainNode.Notes = strings.Join(allNotes, "\n")
 	mapped.report = buildmodels.N8nNodeReport{
 		NodeID:  specNode.ID,
@@ -390,6 +393,21 @@ func finishN8nNode(mapped n8nMappedNode, specNode designmodels.SpecNode, kind st
 		Notes:   allNotes,
 	}
 	return mapped
+}
+
+// applyN8nFailureSettings writes the n8n node settings that carry a failure route and retry policy: a route uses
+// the node's error output (onError: continueErrorOutput), and a retry policy sets retryOnFail and maxTries.
+func applyN8nFailureSettings(node *buildmodels.N8nNode, specNode designmodels.SpecNode) {
+	if _, isRoute := definitions.OnFailRouteTarget(strings.TrimSpace(specNode.OnFail)); isRoute {
+		node.OnError = "continueErrorOutput"
+	}
+	if specNode.Retry != nil {
+		node.RetryOnFail = true
+		node.MaxTries = specNode.Retry.Max
+		if node.MaxTries < 1 {
+			node.MaxTries = 1
+		}
+	}
 }
 
 // findN8nGuaranteeNotes lists the Forge guarantees n8n does not keep for one node (spec section 4.7).
@@ -481,15 +499,42 @@ func findN8nRoots(spec *designmodels.WorkflowSpec) []string {
 	return roots
 }
 
-// buildN8nConnections keys connections by source node name: spec edges, the trigger to every root,
-// and each chat-model sub-node to its llm node.
+// buildN8nConnections keys connections by source node name: spec edges, failure routes on the error output,
+// the trigger to every root, and each chat-model sub-node to its llm node. A flow.condition block (n8n if node)
+// has two main outputs: true at index 0 and false at index 1. A node with a failure route has one more output for
+// its error output (index 1, or 2 for an if node).
 func buildN8nConnections(spec *designmodels.WorkflowSpec, triggerName string, rootNames []string) map[string]buildmodels.N8nNodeConnections {
 	connections := map[string]buildmodels.N8nNodeConnections{}
+	nodeByID := map[string]designmodels.SpecNode{}
+	for _, node := range spec.Nodes {
+		nodeByID[node.ID] = node
+	}
+	for _, node := range spec.Nodes {
+		if n8nIsConditionBlock(node) {
+			ensureN8nMainOutputs(connections, node.ID, 2)
+		}
+	}
 	for _, edge := range spec.Edges {
-		addN8nMainConnection(connections, edge[0], edge[1])
+		outputIndex := 0
+		if fromNode, found := nodeByID[edge[0]]; found && n8nIsConditionBlock(fromNode) {
+			outputIndex = n8nConditionOutputIndex(fromNode, edge[1])
+		}
+		addN8nMainConnection(connections, edge[0], edge[1], outputIndex)
 	}
 	for _, rootName := range rootNames {
-		addN8nMainConnection(connections, triggerName, rootName)
+		addN8nMainConnection(connections, triggerName, rootName, 0)
+	}
+	for _, node := range spec.Nodes {
+		routeTarget, isRoute := definitions.OnFailRouteTarget(strings.TrimSpace(node.OnFail))
+		if !isRoute {
+			continue
+		}
+		mainOutputs := 1
+		if n8nIsConditionBlock(node) {
+			mainOutputs = 2
+		}
+		ensureN8nMainOutputs(connections, node.ID, mainOutputs+1)
+		addN8nMainConnection(connections, node.ID, routeTarget, mainOutputs)
 	}
 	for _, node := range spec.Nodes {
 		if node.Kind != designmodels.NodeKindLLM {
@@ -503,18 +548,43 @@ func buildN8nConnections(spec *designmodels.WorkflowSpec, triggerName string, ro
 	return connections
 }
 
-// addN8nMainConnection adds "from to" to output 0 of from, unless it is already there.
-func addN8nMainConnection(connections map[string]buildmodels.N8nNodeConnections, from string, to string) {
-	if connections[from] == nil {
-		connections[from] = buildmodels.N8nNodeConnections{buildmodels.N8nConnectionMain: {{}}}
+// n8nIsConditionBlock reports whether the spec node is a block that becomes an n8n if node with two outputs.
+func n8nIsConditionBlock(node designmodels.SpecNode) bool {
+	return node.Block == "flow.condition"
+}
+
+// n8nConditionOutputIndex returns 0 for the true branch and 1 for the false branch of an if block.
+func n8nConditionOutputIndex(node designmodels.SpecNode, target string) int {
+	falseNode, _ := node.Settings["false_node"].(string)
+	if falseNode != "" && target == falseNode {
+		return 1
 	}
-	targets := connections[from][buildmodels.N8nConnectionMain][0]
-	for _, existing := range targets {
+	return 0
+}
+
+// ensureN8nMainOutputs makes sure the main connection list of from holds count output slots.
+func ensureN8nMainOutputs(connections map[string]buildmodels.N8nNodeConnections, from string, count int) {
+	if connections[from] == nil {
+		connections[from] = buildmodels.N8nNodeConnections{}
+	}
+	outputs := connections[from][buildmodels.N8nConnectionMain]
+	for len(outputs) < count {
+		outputs = append(outputs, []buildmodels.N8nConnection{})
+	}
+	connections[from][buildmodels.N8nConnectionMain] = outputs
+}
+
+// addN8nMainConnection adds "from to" to the chosen main output of from, unless it is already there.
+func addN8nMainConnection(connections map[string]buildmodels.N8nNodeConnections, from string, to string, outputIndex int) {
+	ensureN8nMainOutputs(connections, from, outputIndex+1)
+	outputs := connections[from][buildmodels.N8nConnectionMain]
+	for _, existing := range outputs[outputIndex] {
 		if existing.Node == to {
 			return
 		}
 	}
-	connections[from][buildmodels.N8nConnectionMain][0] = append(targets, buildmodels.N8nConnection{Node: to, Type: buildmodels.N8nConnectionMain, Index: 0})
+	outputs[outputIndex] = append(outputs[outputIndex], buildmodels.N8nConnection{Node: to, Type: buildmodels.N8nConnectionMain, Index: 0})
+	connections[from][buildmodels.N8nConnectionMain] = outputs
 }
 
 // assignN8nPositions places each node at [250 + 250*depth, 300 + 300*row]; depth is the longest path from the trigger.
@@ -615,10 +685,26 @@ func buildN8nSpecNotes(spec *designmodels.WorkflowSpec, intent *intakemodels.Int
 		alreadyNoted[secretName] = true
 		notes = append(notes, "secret "+secretName+": create an n8n credential for it; Forge writes no secret values")
 	}
+	if n8nSpecUsesBlock(spec, "approval.ask") {
+		notes = append(notes, blocks.N8nApprovalDifferenceNote)
+	}
+	if n8nSpecUsesBlock(spec, "list.new_only") {
+		notes = append(notes, blocks.N8nNewOnlyDifferenceNote)
+	}
 	if findN8nTimezone(spec, intent) == "" {
 		notes = append(notes, n8nNoteNoTimezone)
 	}
 	return notes
+}
+
+// n8nSpecUsesBlock reports whether any spec node names the block.
+func n8nSpecUsesBlock(spec *designmodels.WorkflowSpec, blockName string) bool {
+	for _, node := range spec.Nodes {
+		if node.Block == blockName {
+			return true
+		}
+	}
+	return false
 }
 
 // addN8nPinData copies the workflow and pins one sample item on every step except triggers and chat-model sub-nodes.

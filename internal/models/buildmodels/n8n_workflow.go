@@ -41,6 +41,9 @@ type N8nNode struct {
 	Credentials map[string]N8nCredentialReference `json:"credentials,omitempty"`
 	WebhookID   string                            `json:"webhookId,omitempty"`
 	Notes       string                            `json:"notes,omitempty"`
+	OnError     string                            `json:"onError,omitempty"`
+	RetryOnFail bool                              `json:"retryOnFail,omitempty"`
+	MaxTries    int                               `json:"maxTries,omitempty"`
 }
 
 // N8nNodeConnections maps a connection type ("main", "ai_languageModel") to outputs, each a list of targets.
@@ -106,16 +109,18 @@ type N8nNodeTypeCatalog struct {
 
 // N8nNodeType is one n8n node Forge emits.
 type N8nNodeType struct {
-	Type           string  `json:"type"`
-	TypeVersion    float64 `json:"type_version"`
-	CredentialType string  `json:"credential_type,omitempty"`
-	Docs           string  `json:"docs"`
+	Type             string   `json:"type"`
+	TypeVersion      float64  `json:"type_version"`
+	CredentialType   string   `json:"credential_type,omitempty"`
+	RequiredSettings []string `json:"required_settings,omitempty"`
+	Docs             string   `json:"docs"`
 }
 
 // N8nConnectorNodeType maps an MCP connector name to n8n's own node for that service.
 type N8nConnectorNodeType struct {
-	Type           string  `json:"type"`
-	TypeVersion    float64 `json:"type_version"`
-	CredentialType string  `json:"credential_type"`
-	Docs           string  `json:"docs"`
+	Type             string   `json:"type"`
+	TypeVersion      float64  `json:"type_version"`
+	CredentialType   string   `json:"credential_type"`
+	RequiredSettings []string `json:"required_settings,omitempty"`
+	Docs             string   `json:"docs"`
 }

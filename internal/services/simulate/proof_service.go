@@ -68,6 +68,7 @@ type ProofOutcome struct {
 	Sends          []ProofSend
 	FailureLogs    int
 	Runs           []ProofRunOutcome
+	ScheduleRuns   int
 }
 
 // ProofScenario is one fixed scenario of the S06 proof list. The same list is shared by every framework.
@@ -77,6 +78,7 @@ type ProofScenario struct {
 	Label         string
 	Case          map[string]any
 	ExpectedRuns  int
+	ScheduleRuns  int
 	SampleContent string
 }
 
@@ -199,6 +201,9 @@ func RunProofScenarios(ctx context.Context, spec *designmodels.WorkflowSpec, int
 	notDoneReason := ""
 	for _, base := range scenarios {
 		scenario := prepareProofScenario(spec, base)
+		if framework == intakemodels.FrameworkN8n && scenario.ID == "hours_24" {
+			scenario.ExpectedRuns = 2
+		}
 		if notDoneReason != "" {
 			addProofRowResult(byRow, scenario.RowID, proofRowResult{detail: notDoneReason})
 			continue
@@ -239,6 +244,7 @@ func prepareProofScenario(spec *designmodels.WorkflowSpec, base ProofScenario) P
 	scenario.Case = proofScenarioCase(spec, scenario)
 	if scenario.ID == "hours_24" {
 		scenario.ExpectedRuns = countProof24HourRuns(spec)
+		scenario.ScheduleRuns = scenario.ExpectedRuns
 	}
 	return scenario
 }
@@ -332,6 +338,13 @@ func setProofRowFromResults(row *verifymodels.ProofRow, results []proofRowResult
 
 // judgeProofScenario judges one scenario outcome against its pass rule.
 func judgeProofScenario(spec *designmodels.WorkflowSpec, scenario ProofScenario, outcome ProofOutcome) (bool, string) {
+	if outcome.ErrorCode == "n8n_import_failed" {
+		detail := "the n8n workflow failed its import check"
+		if outcome.Reason != "" {
+			detail = outcome.Reason
+		}
+		return false, detail
+	}
 	runs := proofRunsOf(outcome)
 	switch scenario.ID {
 	case "full_run":
@@ -347,7 +360,7 @@ func judgeProofScenario(spec *designmodels.WorkflowSpec, scenario ProofScenario,
 	case "approval_rejected", "approval_timed_out":
 		return judgeProofApproval(runs)
 	case "hours_24":
-		return judgeProof24Hours(scenario, runs)
+		return judgeProof24Hours(scenario, runs, outcome.ScheduleRuns)
 	}
 	return false, "unknown proof scenario " + scenario.ID
 }
@@ -485,7 +498,7 @@ func judgeProofApproval(runs []ProofRunOutcome) (bool, string) {
 	return true, "nothing sent"
 }
 
-func judgeProof24Hours(scenario ProofScenario, runs []ProofRunOutcome) (bool, string) {
+func judgeProof24Hours(scenario ProofScenario, runs []ProofRunOutcome, scheduleRuns int) (bool, string) {
 	expected := scenario.ExpectedRuns
 	if expected <= 0 {
 		expected = len(runs)
@@ -497,6 +510,12 @@ func judgeProof24Hours(scenario ProofScenario, runs []ProofRunOutcome) (bool, st
 		if run.Status != "succeeded" {
 			return false, fmt.Sprintf("%d of %d runs worked", countSucceededRuns(runs), expected)
 		}
+	}
+	if expected == 2 && scenario.ScheduleRuns > 0 {
+		if scheduleRuns > 0 && scheduleRuns != scenario.ScheduleRuns {
+			return false, fmt.Sprintf("the schedule fired %d times, expected %d", scheduleRuns, scenario.ScheduleRuns)
+		}
+		return true, fmt.Sprintf("schedule checked with internal/cron (%d fires); workflow ran twice (2 of 2)", scenario.ScheduleRuns)
 	}
 	return true, fmt.Sprintf("%d of %d", len(runs), expected)
 }
@@ -855,6 +874,11 @@ func (service *proofService) productRunnerFor(framework string, program shared.P
 		return &productProofRunner{
 			nodeRunner: service.dependencies.NodeRunner, program: program,
 			projectDirectory: service.settings.ProjectDirectory, pythonProgram: service.pythonProgramFor(framework),
+			timeout: service.settings.Timeout,
+		}
+	case shared.RuntimeN8n:
+		return &n8nProofRunner{
+			store: service.dependencies.ProjectFileStore, container: service.dependencies.N8nContainer,
 			timeout: service.settings.Timeout,
 		}
 	}

@@ -18,3 +18,4 @@ Copy [`_template.md`](_template.md) to `NNNN-short-title.md`.
 | 0009 | [`forge` is an agent session: Bubble Tea screen, OpenRouter chat with tools](0009-forge-agent-session.md) | accepted |
 | 0010 | [Forge installs packages, but only inside the project folder and after one yes](0010-install-packages-in-the-project.md) | accepted |
 | 0011 | [Build directly for each framework, with three runtimes and shared test cases](0011-build-directly-for-each-framework.md) | accepted |
+| 0012 | [A pinned temporary n8n container is an optional check tool](0012-n8n-temporary-container.md) | accepted |

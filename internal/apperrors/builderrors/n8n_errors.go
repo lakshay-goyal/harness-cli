@@ -51,3 +51,24 @@ func (e *ErrN8nNodeTypesInvalid) Error() string {
 
 func (e *ErrN8nNodeTypesInvalid) ExitCode() int     { return sharederrors.ExitCodeInternalError }
 func (e *ErrN8nNodeTypesInvalid) ErrorCode() string { return "n8n_node_types_invalid" }
+
+// ErrN8nImportFailed means the n8n import check failed: the workflow file does not import, has an empty setting or
+// a node that needs setup.
+type ErrN8nImportFailed struct {
+	Reason string
+}
+
+// NewErrN8nImportFailed creates an ErrN8nImportFailed.
+func NewErrN8nImportFailed(reason string) error {
+	return &ErrN8nImportFailed{Reason: reason}
+}
+
+func (e *ErrN8nImportFailed) Error() string {
+	if strings.TrimSpace(e.Reason) == "" {
+		return "the n8n workflow failed its import check"
+	}
+	return "the n8n workflow failed its import check: " + e.Reason
+}
+
+func (e *ErrN8nImportFailed) ExitCode() int     { return sharederrors.ExitCodeCheckFailed }
+func (e *ErrN8nImportFailed) ErrorCode() string { return "n8n_import_failed" }
