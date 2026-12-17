@@ -1398,22 +1398,23 @@ func (service *UpdateServiceImpl) recordSimulateGate(run *updateRun, decidedBy s
 
 // --- Install (R27–R29) ---
 
+// prepareInstallCandidate checks the last stage boundary, the signed framework and repairs the live environment.
+func (service *UpdateServiceImpl) prepareInstallCandidate(ctx context.Context, run *updateRun) error {
+	if ctx.Err() != nil {
+		return monitorerrors.NewErrUpdateCancelled(ctx.Err())
+	}
+	if err := service.guardFrameworkIsSigned(ctx); err != nil {
+		return err
+	}
+	return service.repairLiveEnvironment(ctx, run)
+}
+
 // installCandidate undeploys the live workflow, mirrors the candidate into the live folders, records it as a new
 // version when asked, and deploys it. Cancellation is ignored from here on, so Ctrl-C cannot leave the workflow
 // undeployed (D11). A failure after Undeploy puts the baseline back.
 func (service *UpdateServiceImpl) installCandidate(ctx context.Context, run *updateRun, recordNewVersion bool) (*deploymodels.Deployment, error) {
-	// A cancel during the last stage (for example while the accept question waits) still stops the update before
-	// live is touched: this is the last stage boundary (R31).
-	if ctx.Err() != nil {
-		return nil, service.failUpdate(run.record, monitorerrors.NewErrUpdateCancelled(ctx.Err()))
-	}
-	// config.json may have been edited while the stages ran. This is the last moment to refuse: after the undeploy
-	// the new version, or the one that ran before, must always be deployed.
-	if err := service.guardFrameworkIsSigned(ctx); err != nil {
-		return nil, service.failUpdate(run.record, err)
-	}
-	// The new version starts from the live folder's Python environment. Repair it now, while the old version still runs.
-	if err := service.repairLiveEnvironment(ctx, run); err != nil {
+	// A cancel, changed framework or Python repair refusal stops the update before live is touched.
+	if err := service.prepareInstallCandidate(ctx, run); err != nil {
 		return nil, service.failUpdate(run.record, err)
 	}
 	installContext := context.WithoutCancel(ctx)

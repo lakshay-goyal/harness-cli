@@ -65,9 +65,11 @@ func TestAbortUpdateRestoresABrokenLiveState(t *testing.T) {
 		damage func(t *testing.T, kit *updateTestKit)
 	}{
 		{name: "broken", damage: func(t *testing.T, kit *updateTestKit) {
+			t.Helper()
 			updateTestWrite(t, kit.forgeStore, "state.json", `{"schema_version":3,`)
 		}},
 		{name: "missing", damage: func(t *testing.T, kit *updateTestKit) {
+			t.Helper()
 			if err := kit.forgeStore.DeleteFile("state.json"); err != nil {
 				t.Fatal(err)
 			}

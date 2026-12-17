@@ -74,7 +74,7 @@ func RunAndClose(ctx context.Context, application *app.App, arguments []string, 
 // command leaves open, for example after Ctrl-C, gets its end in the event log here, for every command.
 func executeRootCommand(ctx context.Context, application *app.App, arguments []string, standardOutput io.Writer, errorOutput io.Writer) error {
 	heartbeatContext, stopHeartbeat := startInternalCommandHeartbeat(ctx, application, arguments, errorOutput)
-	rootCommand := NewRootCommand(application)
+	rootCommand := NewRootCommand(application) //nolint:contextcheck // Cobra passes ExecuteContext's context to RunE.
 	rootCommand.SetArgs(arguments)
 	rootCommand.SetOut(standardOutput)
 	rootCommand.SetErr(errorOutput)

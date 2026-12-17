@@ -41,7 +41,8 @@ func newNeedsFixture(t *testing.T, spec *designmodels.WorkflowSpec) (*environmen
 	t.Helper()
 
 	fixture, _ := newReadyFixture(t, readyProducts[0], readyInstalls[0], sharedmodels.ConfirmAnswerYes, readyForcedPythons[2])
-	return fixture, fixture.serviceFor(spec)
+	service := fixture.serviceFor(spec)
+	return fixture, service
 }
 
 // serviceFor builds the real service on the fixture for a project with this workflow.

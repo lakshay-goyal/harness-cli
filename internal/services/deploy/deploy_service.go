@@ -266,29 +266,36 @@ func (service *deployService) KeepDeployedPython(ctx context.Context) (string, e
 	if err != nil {
 		return "", err
 	}
-	if !intake.IsPythonFamilyFramework(deployment.Framework) {
+	if !intake.IsPythonFamilyFramework(deployment.Framework) || deployment.PythonPath != "" {
 		return deployment.PythonPath, nil
 	}
 	// The product's code must still be there: a removed link above exports/<framework> may have taken it with it.
 	if err := service.guardFrameworkExportExists(deployment.Framework); err != nil {
 		return "", err
 	}
-	if deployment.PythonPath != "" {
-		return deployment.PythonPath, nil
-	}
-
 	// 2. Only a Python that can run the product is worth keeping.
 	pythonPath := service.pythonOfDeployment(deployment.Framework, "")
-	environment, err := service.checkProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: deployment.Framework, DeployedPython: pythonPath})
-	if ctx.Err() != nil {
-		return "", ctx.Err()
-	}
-	if err != nil || environment.Status != types.ProductEnvironmentReady {
-		service.logger.Warn("the deployed product has no Python that works, so none was saved", "framework", deployment.Framework, "reason", environment.Reason, "error", err)
+	if !service.pythonWorksForDeployment(ctx, deployment.Framework, pythonPath) {
 		return "", nil
 	}
+	return service.saveDeployedPython(pythonPath)
+}
 
-	// 3. Save it. A run that holds the lock saves the deployment itself when it ends, so then the caller keeps the path.
+// pythonWorksForDeployment reports whether pythonPath can run the deployed product now.
+func (service *deployService) pythonWorksForDeployment(ctx context.Context, framework string, pythonPath string) bool {
+	environment, err := service.checkProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: framework, DeployedPython: pythonPath})
+	if ctx.Err() != nil {
+		return false
+	}
+	if err != nil || environment.Status != types.ProductEnvironmentReady {
+		service.logger.Warn("the deployed product has no Python that works, so none was saved", "framework", framework, "reason", environment.Reason, "error", err)
+		return false
+	}
+	return true
+}
+
+// saveDeployedPython stores pythonPath in the deployment unless a run holds the run lock.
+func (service *deployService) saveDeployedPython(pythonPath string) (string, error) {
 	heldLock, busyReason, err := service.takeRunLock(liveRun{runID: deployKeepPythonLockID}, true)
 	if err != nil {
 		return "", err
@@ -298,7 +305,7 @@ func (service *deployService) KeepDeployedPython(ctx context.Context) (string, e
 		return pythonPath, nil
 	}
 	defer service.releaseRunLock(heldLock)
-	deployment, err = service.loadActiveDeployment()
+	deployment, err := service.loadActiveDeployment()
 	if err != nil {
 		return "", err
 	}
@@ -666,6 +673,22 @@ func (service *deployService) refusePythonThatIsNotReady(ctx context.Context, de
 	return notReadyError
 }
 
+// checkDecisionPreconditions refuses a decision that no longer fits the deployment, secrets, Python or framework.
+func (service *deployService) checkDecisionPreconditions(ctx context.Context, deployment *deploymodels.Deployment, run *liveRun, decision deploymodels.ApprovalDecision) error {
+	if err := service.refuseChangedSpec(deployment, *run); err != nil {
+		return err
+	}
+	if err := service.refuseMissingSecrets(deployment, run); err != nil {
+		return err
+	}
+	if decision.Decision != deploymodels.ApprovalStatusRejected {
+		if err := service.refusePythonThatIsNotReady(ctx, deployment, run); err != nil {
+			return err
+		}
+	}
+	return service.checkFrameworkBeforeApproval(deployment, decision)
+}
+
 // DecideRun is `forge approve` / `forge reject`: it decides a waiting run's approval and resumes the run.
 func (service *deployService) DecideRun(ctx context.Context, decision deploymodels.ApprovalDecision) (deploymodels.RunOutcome, error) {
 	// 1. Check the decision's shape before any file is read.
@@ -696,34 +719,28 @@ func (service *deployService) DecideRun(ctx context.Context, decision deploymode
 	if err != nil {
 		return deploymodels.RunOutcome{}, err
 	}
-	if err := service.refuseChangedSpec(deployment, run); err != nil {
-		return deploymodels.RunOutcome{}, err
-	}
-	if err := service.refuseMissingSecrets(deployment, &run); err != nil {
-		return deploymodels.RunOutcome{}, err
-	}
-	if decision.Decision != deploymodels.ApprovalStatusRejected {
-		if err := service.refusePythonThatIsNotReady(ctx, deployment, &run); err != nil {
-			return deploymodels.RunOutcome{}, err
-		}
-	}
-	if err := service.checkFrameworkBeforeApproval(deployment, decision); err != nil {
+	if err := service.checkDecisionPreconditions(ctx, deployment, &run, decision); err != nil {
 		return deploymodels.RunOutcome{}, err
 	}
 
 	// 5. Decide the approval: only a pending entry changes.
-	if _, err := service.approvalService.DecideApproval(decision); err != nil {
-		return deploymodels.RunOutcome{}, err
-	}
-	// A reject is saved already. If the product cannot go on, the run ends failed and says why and how to repair it.
-	if decision.Decision == deploymodels.ApprovalStatusRejected {
-		if outcome, stopped, err := service.stopRejectedRunWhenPythonIsBroken(ctx, deployment, &run); stopped || err != nil {
-			return outcome, err
-		}
+	if outcome, stopped, err := service.applyDecisionUnderLock(ctx, deployment, &run, decision); stopped || err != nil {
+		return outcome, err
 	}
 
 	// 6. Run the same run id again and record the outcome.
 	return service.runAndRecord(ctx, deployment, run, heldLock)
+}
+
+// applyDecisionUnderLock saves the decision and stops a rejected run when its Python is broken.
+func (service *deployService) applyDecisionUnderLock(ctx context.Context, deployment *deploymodels.Deployment, run *liveRun, decision deploymodels.ApprovalDecision) (deploymodels.RunOutcome, bool, error) {
+	if _, err := service.approvalService.DecideApproval(decision); err != nil {
+		return deploymodels.RunOutcome{}, false, err
+	}
+	if decision.Decision != deploymodels.ApprovalStatusRejected {
+		return deploymodels.RunOutcome{}, false, nil
+	}
+	return service.stopRejectedRunWhenPythonIsBroken(ctx, deployment, run)
 }
 
 // stopRejectedRunWhenPythonIsBroken ends a rejected run failed when its Python cannot start, saying that the reject

@@ -21,7 +21,7 @@ func TestATooLongMarkerFromTheSidecarIsKeptWithoutFullText(t *testing.T) {
 	emit(t, service, types.Event{RunID: runID, Type: eventadapters.EventTypeAssistantText, Data: data})
 
 	stored := storedEvents(t, fileStore)[0]
-	if stored["text"] != "cut…[truncated]" || stored["text_too_long"] != true {
+	if tooLong, _ := stored["text_too_long"].(bool); stored["text"] != "cut…[truncated]" || !tooLong {
 		t.Errorf("expected the cut text and text_too_long: true, got %v", stored)
 	}
 	if _, found := stored["text_hash"]; found {

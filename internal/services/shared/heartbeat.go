@@ -60,34 +60,52 @@ func (heartbeat *heartbeat) NoteEvent(event types.Event) {
 	}
 	switch event.Type {
 	case eventadapters.EventTypeWaitingForUser:
-		var waiting types.WaitingForUserData
-		if json.Unmarshal(event.Data, &waiting) != nil {
-			return
-		}
-		if waiting.State == eventadapters.WaitingStateStarted {
-			heartbeat.waiting = true
-			return
-		}
-		if waiting.State == eventadapters.WaitingStateEnded {
-			heartbeat.waiting = false
-			now := heartbeat.now()
-			heartbeat.lastActivity = now
-			heartbeat.lastBeatAt = now
-			return
-		}
+		heartbeat.noteWaitingEvent(event.Data)
+		return
 	case eventadapters.EventTypeProgress:
-		var progress types.ProgressData
-		if json.Unmarshal(event.Data, &progress) == nil && strings.TrimSpace(progress.Label) != "" {
-			heartbeat.label = progress.Label
-		}
+		heartbeat.noteProgressLabel(event.Data)
 	case eventadapters.EventTypePhaseStarted:
-		var started types.PhaseStartedData
-		if json.Unmarshal(event.Data, &started) == nil && strings.TrimSpace(started.Phase) != "" {
-			heartbeat.label = started.Phase
-		}
+		heartbeat.notePhaseLabel(event.Data)
 	case eventadapters.EventTypePhaseFinished:
 		heartbeat.label = defaultHeartbeatLabel
 	}
+	heartbeat.touch()
+}
+
+// noteWaitingEvent pauses or resumes the heartbeat for a waiting question. The caller holds heartbeat.mutex.
+func (heartbeat *heartbeat) noteWaitingEvent(data json.RawMessage) {
+	var waiting types.WaitingForUserData
+	if json.Unmarshal(data, &waiting) != nil {
+		return
+	}
+	if waiting.State == eventadapters.WaitingStateStarted {
+		heartbeat.waiting = true
+		return
+	}
+	if waiting.State == eventadapters.WaitingStateEnded {
+		heartbeat.waiting = false
+		heartbeat.touch()
+	}
+}
+
+// noteProgressLabel takes the label of a progress event. The caller holds heartbeat.mutex.
+func (heartbeat *heartbeat) noteProgressLabel(data json.RawMessage) {
+	var progress types.ProgressData
+	if json.Unmarshal(data, &progress) == nil && strings.TrimSpace(progress.Label) != "" {
+		heartbeat.label = progress.Label
+	}
+}
+
+// notePhaseLabel takes the label of a phase start event. The caller holds heartbeat.mutex.
+func (heartbeat *heartbeat) notePhaseLabel(data json.RawMessage) {
+	var started types.PhaseStartedData
+	if json.Unmarshal(data, &started) == nil && strings.TrimSpace(started.Phase) != "" {
+		heartbeat.label = started.Phase
+	}
+}
+
+// touch resets the silent time and the next beat. The caller holds heartbeat.mutex.
+func (heartbeat *heartbeat) touch() {
 	now := heartbeat.now()
 	heartbeat.lastActivity = now
 	heartbeat.lastBeatAt = now
