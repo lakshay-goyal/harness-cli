@@ -19,7 +19,25 @@ import (
 
 // newTestLoginService builds a login service on the given store and key checker.
 func newTestLoginService(fileStore types.SecretFileStore, keyChecker *testutil.FakeKeyChecker) types.LoginService {
-	return shared.NewLoginService(sharedrepositories.NewCredentialsRepository(fileStore), keyChecker, testutil.DiscardLogger())
+	return newLoginServiceOnStore(fileStore, keyChecker)
+}
+
+// newLoginServiceOnStore builds the login service on one store: config.json and credentials.json live there. The
+// finder is the small test one (the real one, with contracts, is tested in the intake and app tests).
+func newLoginServiceOnStore(fileStore types.SecretFileStore, keyChecker types.KeyChecker) types.LoginService {
+	if failingStore, isFailing := fileStore.(testutil.FailingSecretFileStore); isFailing {
+		// Saving the key must fail, while config.json and the contract can still be read.
+		return newLoginServiceWithCredentialsStore(storage.NewMemoryFileStore(), failingStore, keyChecker)
+	}
+	return newLoginServiceWithCredentialsStore(fileStore, fileStore, keyChecker)
+}
+
+// newLoginServiceWithCredentialsStore keeps credentials.json on its own store, so a test can make saving the key fail.
+func newLoginServiceWithCredentialsStore(configStore types.FileStore, credentialsStore types.SecretFileStore, keyChecker types.KeyChecker) types.LoginService {
+	configService := shared.NewProjectConfigService(sharedrepositories.NewProjectConfigRepository(configStore), testutil.DiscardLogger(), testutil.FixedClock())
+	credentialsRepository := sharedrepositories.NewCredentialsRepository(credentialsStore)
+	frameworkFinder := testutil.ConfigAndCredentialsFinder{Config: configService, Credentials: credentialsRepository}
+	return shared.NewLoginService(credentialsRepository, keyChecker, configService, frameworkFinder, testutil.DiscardLogger())
 }
 
 func TestLoginWithAnAcceptedKeySavesItAndReturnsTheCredentials(t *testing.T) {

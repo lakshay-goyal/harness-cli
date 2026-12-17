@@ -297,7 +297,8 @@ func (service *deployService) guardDeployCanStart(ctx context.Context, target st
 	if err := service.guardVerifyAndSimulationPassed(); err != nil {
 		return err
 	}
-	// The deploy service of `forge update` has no check service: it must always bring the old version back.
+	// The deploy service of `forge update` gets the explicit unchecked service (intake.NewUncheckedFrameworkService):
+	// it must always bring the old version back.
 	return intake.CheckFrameworkAndSpec(ctx, service.frameworkChangeService)
 }
 

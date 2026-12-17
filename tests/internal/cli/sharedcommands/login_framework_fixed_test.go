@@ -9,7 +9,6 @@ import (
 
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/sharedrepositories"
-	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -23,8 +22,7 @@ const fixedFrameworkMessage = "Framework for this project: crewai. It cannot be 
 func runLoginWithConfig(t *testing.T, fileStore *storage.MemoryFileStore, standardInput string) commandTestResult {
 	t.Helper()
 
-	configService := shared.NewProjectConfigService(sharedrepositories.NewProjectConfigRepository(fileStore), testutil.DiscardLogger(), testutil.FixedClock())
-	loginService := shared.NewLoginServiceWithConfig(sharedrepositories.NewCredentialsRepository(fileStore), testutil.AcceptingKeyChecker(), configService, testutil.DiscardLogger())
+	loginService := newLoginServiceOnStore(fileStore, testutil.AcceptingKeyChecker())
 	return runCommandForTest(t, sharedcommands.NewLoginCommand(loginService), standardInput)
 }
 
@@ -107,8 +105,7 @@ func TestSecondLoginWithAnotherFrameworkKeepsItSavesModelAndExitsZero(t *testing
 // T8 (S01-136): the help no longer says the framework can be changed with start_project.
 func TestLoginHelpDoesNotOfferChangingTheFrameworkWithStartProject(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
-	configService := shared.NewProjectConfigService(sharedrepositories.NewProjectConfigRepository(fileStore), testutil.DiscardLogger(), testutil.FixedClock())
-	loginService := shared.NewLoginServiceWithConfig(sharedrepositories.NewCredentialsRepository(fileStore), testutil.AcceptingKeyChecker(), configService, testutil.DiscardLogger())
+	loginService := newLoginServiceOnStore(fileStore, testutil.AcceptingKeyChecker())
 
 	command := sharedcommands.NewLoginCommand(loginService)
 

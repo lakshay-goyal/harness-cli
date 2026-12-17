@@ -18,7 +18,6 @@ const modelPreference = "model"
 
 type projectConfigService struct {
 	repository  types.ProjectConfigRepository
-	signed      types.SignedFrameworkSource // nil: no contract is read
 	logger      *slog.Logger
 	currentTime func() time.Time
 }
@@ -28,14 +27,8 @@ func NewProjectConfigService(repository types.ProjectConfigRepository, logger *s
 	return &projectConfigService{repository: repository, logger: logger, currentTime: currentTime}
 }
 
-// NewProjectConfigServiceWithSignedContract is NewProjectConfigService for a project that may have a signed contract:
-// a blank framework takes the signed one, in memory only, before any old copy in preferences or answers.
-func NewProjectConfigServiceWithSignedContract(repository types.ProjectConfigRepository, signed types.SignedFrameworkSource,
-	logger *slog.Logger, currentTime func() time.Time) types.ProjectConfigService {
-	return &projectConfigService{repository: repository, signed: signed, logger: logger, currentTime: currentTime}
-}
-
 // LoadConfig returns the saved config. A missing file is an empty config, so callers can read it before it exists.
+// Loading never writes a file, and never fills a blank framework: the FrameworkFinder decides that (D75).
 func (service *projectConfigService) LoadConfig() (*sharedmodels.ProjectConfig, error) {
 	config, err := service.repository.FindProjectConfig()
 	if errors.Is(err, fs.ErrNotExist) {
@@ -46,31 +39,8 @@ func (service *projectConfigService) LoadConfig() (*sharedmodels.ProjectConfig, 
 		return nil, sharederrors.NewErrLoadingConfig(service.repository.StorageLocation(), err)
 	}
 	normalizeProjectConfig(config)
-	if err := service.fillBlankFrameworkOnce(config); err != nil {
-		return nil, err
-	}
-	return config, nil
-}
-
-// fillBlankFrameworkOnce repairs a config from before the framework had one place. A signed contract decides first
-// (in memory only). Without one it takes the first copy that exists (preferences, then answers) and saves it as the
-// top-level framework. After that the copies are never read.
-func (service *projectConfigService) fillBlankFrameworkOnce(config *sharedmodels.ProjectConfig) error {
 	config.Framework = strings.ToLower(strings.TrimSpace(config.Framework))
-	if config.Framework != "" {
-		return nil
-	}
-	if service.signed != nil {
-		if framework, isSigned := service.signed.SignedFramework(); isSigned {
-			config.Framework = framework // not saved: reading never writes; the next login or stage check saves it
-			return nil
-		}
-	}
-	config.Framework = findFrameworkCopy(config)
-	if config.Framework == "" {
-		return nil
-	}
-	return service.SaveConfig(config)
+	return config, nil
 }
 
 // SaveConfig writes the config with the current schema version. It never writes a second copy of the framework.
@@ -280,8 +250,9 @@ func guardFrameworkIsKnown(framework string) error {
 	return sharederrors.NewErrUnknownFramework(framework, intakemodels.FrameworkOptions())
 }
 
-// findFrameworkCopy returns the framework an old config kept in its preferences or answers, or "".
-func findFrameworkCopy(config *sharedmodels.ProjectConfig) string {
+// FindFrameworkCopy returns the framework an old config kept in its preferences or answers, or "". Only the
+// FrameworkFinder uses it, and only when no contract exists.
+func FindFrameworkCopy(config *sharedmodels.ProjectConfig) string {
 	if copied := strings.ToLower(strings.TrimSpace(config.Preferences[intakemodels.FrameworkSlot])); copied != "" {
 		return copied
 	}
