@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "id": "route-only-successor-runs-on-success-and-failure",
+  "about": "When on_fail route(x) is also the only normal successor, x runs on a good run and also on an error run.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "under_test",
+        "kind": "action",
+        "effects": "read",
+        "connector": "src",
+        "operation": "get",
+        "on_fail": "route(handle)"
+      },
+      {
+        "id": "handle",
+        "kind": "transform"
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "under_test"
+      ],
+      [
+        "under_test",
+        "handle"
+      ]
+    ]
+  },
+  "answers": {
+    "connectors": {
+      "src.get": [
+        {
+          "returns": {
+            "n": 1
+          }
+        },
+        {
+          "fails": {
+            "status": 400
+          }
+        }
+      ]
+    },
+    "steps": {
+      "handle": [
+        {
+          "returns": {
+            "handled": "good"
+          }
+        },
+        {
+          "returns": {
+            "handled": "failed"
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "good run",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "ran": [
+          "trigger",
+          "under_test",
+          "handle"
+        ],
+        "calls": [
+          {
+            "target": "src.get"
+          },
+          {
+            "target": "step:handle"
+          }
+        ]
+      }
+    },
+    {
+      "name": "error run",
+      "run_id": "run-20261128T100000-0b1c2d",
+      "now": "2026-11-28T10:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "under_test",
+        "error_code": "connector_error",
+        "ran": [
+          "trigger",
+          "under_test",
+          "handle"
+        ],
+        "calls": [
+          {
+            "target": "src.get"
+          },
+          {
+            "target": "step:handle"
+          }
+        ]
+      }
+    }
+  ]
+}
