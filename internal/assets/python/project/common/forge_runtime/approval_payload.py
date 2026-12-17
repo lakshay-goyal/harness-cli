@@ -17,9 +17,13 @@ _MISSING = object()
 
 
 def approval_ask_output(entry=None):
-    """The output an approval.ask step returns: approved, and who decided (person by default)."""
-    decided_by = (entry or {}).get("decided_by") or "person"
-    return {"approved": True, "decided_by": decided_by}
+    """The output an approval.ask step returns: approved, with a decision-independent decider marker.
+
+    This output is part of the asked payload before the approval is decided, when the decider is not known yet.
+    Keeping it decision-independent means the previewed payload and the resumed step output always match, whichever
+    tool (cli, proof, autonomy) decides the entry.
+    """
+    return {"approved": True, "decided_by": "person"}
 
 
 def human_output_of(definition, human_inputs, approval_entry=None):

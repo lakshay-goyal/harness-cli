@@ -48,3 +48,8 @@
   LangGraph detector strips Python strings, docstrings and inline comments and requires executable
   `workflow.edges` plus `add_conditional_edges`. Skipped steps after a terminal stop match the sequential runtime.
   Dead langgraph route constants/helper and the unused `start_nodes` parameter are removed.
+- Re-review fixes: `approval.ask` output is decision-independent (`approved`, `decided_by: "person"`) so the previewed
+  approval payload matches the resumed output for `cli`, `proof` and whole-output bindings; resuming after an approval
+  starts every active step whose saved output is missing, including sibling branch descendants; Go and Python split
+  digit-containing tool names the same safe way (`list2items` reads, `SEND2list` and `list2send` write); `--proof`
+  emits and judges `conditional_routes` targets, including branch consistency and failed-check failure routes.

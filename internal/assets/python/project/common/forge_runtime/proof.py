@@ -293,6 +293,7 @@ def run_proof(project_directory, orchestrator, case_path):
     failure_logs = 0
     framework_metrics = {"framework_steps": 0, "agents": [], "tokens": 0}
     last_branches = {}
+    last_conditional_routes = {}
     any_resumed = False
     last_rerun_steps = []
     try:
@@ -366,9 +367,14 @@ def run_proof(project_directory, orchestrator, case_path):
                     node_id: list(targets)
                     for node_id, targets in (framework_metrics.get("branches") or {}).items()
                 }
+                last_conditional_routes = {
+                    node_id: list(targets)
+                    for node_id, targets in (framework_metrics.get("conditional_routes") or {}).items()
+                }
                 any_resumed = any_resumed or resumed_after_approval
                 last_rerun_steps = rerun_steps
                 run_line["branches"] = last_branches
+                run_line["conditional_routes"] = last_conditional_routes
                 run_line["resumed_after_approval"] = resumed_after_approval
                 run_line["rerun_steps"] = rerun_steps
             runs.append(run_line)
@@ -389,6 +395,7 @@ def run_proof(project_directory, orchestrator, case_path):
         line["graph_nodes"] = [str(node_id) for node_id in framework_metrics.get("graph_nodes", [])]
         line["graph_edges"] = [list(edge) for edge in framework_metrics.get("graph_edges", [])]
         line["branches"] = last_branches
+        line["conditional_routes"] = last_conditional_routes
         line["resumed_after_approval"] = any_resumed
         line["rerun_steps"] = last_rerun_steps
     if last.get("failed_node") is not None:
