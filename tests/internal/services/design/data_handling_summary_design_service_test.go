@@ -203,6 +203,25 @@ func TestRunDesignDisclosedAddsDataTextToPickOptionsWithoutChangingTheCallersQue
 	}
 }
 
+// T2 (S05-028): accepting a one-variant design records variant a before the inner service gets the answer.
+func TestRunDesignDisclosedRecordsTheOnlyVariantWhenTheUserAccepts(t *testing.T) {
+	harness := newDataHandlingHarness(t)
+	harness.saveVariant(t, "a", dataHandlingTestLocalSpec())
+	inner := harness.newInner()
+	inner.question = &sharedmodels.Question{
+		ID: "design.single_variant", Kind: sharedmodels.QuestionKindSingleChoice, Text: "What do you want to do with this design?",
+		Options: []sharedmodels.QuestionOption{{Value: "accept", Label: "accept"}, {Value: "change", Label: "change something"}, {Value: "alternatives", Label: "show alternatives"}},
+	}
+	prompter := &dataHandlingFakePrompter{answer: sharedmodels.Answer{QuestionID: "design.single_variant", Values: []string{"accept"}}}
+
+	_, err := harness.newDisclosingService(inner, harness.summaryService).RunDesignDisclosed(context.Background(), 1, prompter)
+
+	requireNoError(t, err, "RunDesignDisclosed")
+	if !strings.Contains(inner.textAfterAnswer, `"variant": "a"`) {
+		t.Errorf("expected the record of a before the accept answer came back, got %q", inner.textAfterAnswer)
+	}
+}
+
 // T42 (E10): the short text shows one node as "1 node sends" and cuts hosts after three with ", +k more".
 func TestRunDesignDisclosedShortTextShowsOneNodeAndMoreThanThreeHosts(t *testing.T) {
 	harness := newDataHandlingHarness(t)
@@ -320,7 +339,7 @@ func TestRunDesignDisclosedRecordsTheAnsweredVariantBeforeReturningTheAnswer(t *
 	_, err := harness.newDisclosingService(inner, harness.summaryService).RunDesignDisclosed(context.Background(), 2, prompter)
 
 	requireNoError(t, err, "RunDesignDisclosed")
-	if !strings.Contains(inner.textAfterAnswer, `"variant": "b"`) || !strings.Contains(inner.textAfterAnswer, `"style": "balanced"`) {
+	if !strings.Contains(inner.textAfterAnswer, `"variant": "b"`) || !strings.Contains(inner.textAfterAnswer, `"style": "cheapest"`) {
 		t.Errorf("expected the record of b to exist when the answer came back, got %q", inner.textAfterAnswer)
 	}
 }
@@ -389,7 +408,7 @@ func TestRunDesignDisclosedReturnsSummariesInLetterOrderEvenWhenTheInnerCallFail
 		if !reflect.DeepEqual(letters, []string{"a", "b", "c"}) {
 			t.Fatalf("expected letter order, got %v", letters)
 		}
-		if !disclosed.DataHandling[0].Summary.StaysLocal || len(disclosed.DataHandling[2].Summary.UndeclaredNodeIDs) != 1 || disclosed.DataHandling[1].Style != "balanced" {
+		if !disclosed.DataHandling[0].Summary.StaysLocal || len(disclosed.DataHandling[2].Summary.UndeclaredNodeIDs) != 1 || disclosed.DataHandling[1].Style != "cheapest" {
 			t.Errorf("unexpected summaries %+v", disclosed.DataHandling)
 		}
 		if disclosed.DesignOutcome.DesignRunID != "run-1" {

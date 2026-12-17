@@ -10,7 +10,7 @@ The phases run in this order. A phase can only start when the one before it has 
    Then `show_intent` to read it, and `sign_intent` (the person confirms) to fix the contract.
 2. **research** – `run_research` researches the services, APIs, limits and risks the workflow needs and compares
    it with a reference workflow. Then `decide_gaps` lets the person decide each gap. Research passes after that.
-3. **design** – `run_design` proposes 2–3 design variants and the person picks one; it becomes `.forge/spec.yaml`.
+3. **design** – `run_design` proposes 1–3 design variants (default 1); the person accepts, changes something or asks for alternatives, and the pick becomes `.forge/spec.yaml`.
    Then `lint_spec` (L0 rules: secrets, autonomy gate, idempotency, …) and `show_diagram` to show the flowchart.
    `show_spec` prints the spec when you need its details.
 4. **build** – `run_build` writes the nodes, prompts and L1 tests in the framework fixed at login.

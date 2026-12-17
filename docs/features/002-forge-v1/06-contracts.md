@@ -23,7 +23,7 @@ Notation: `Sxx` = owning spec. "refines" = the owner may add to it; others may n
 | `forge intake "<goal>" [--answers file] [--use-defaults]` | S29 | ends at intent draft |
 | `forge intent sign` | S29 | gate `intent_signed` |
 | `forge gaps [--json]` · `forge gaps decide [--answers file]` | S37 | gate `gaps_acknowledged` |
-| `forge design [--variants 2|3]` · `forge design pick <a|b|c>` · `forge diff <a> <b>` | S38 | gate `variant_picked` |
+| `forge design [--variants 1|2|3]` (default 1; one variant offers accept, change something or show alternatives) · `forge design pick <a|b|c>` · `forge diff <a> <b>` | S38, S05 | gate `variant_picked` |
 | `forge compile [--target typescript|n8n|agent-sdk] [--out dir]` | S34 (command + typescript target); S57, S58 add targets | — |
 | `forge build` | S46 | gate `build_compiled` |
 | `forge simulate [--window 7d] [--faults] [--seed n]` | S44 | — |
@@ -295,7 +295,7 @@ type SpecLintService interface { LintSpec(specPath string) (models.LintReport, e
 Rule ids: L0-01 dag-acyclic-and-reachable (S12) · L0-02 inputs-bound-and-types-match (S12) · L0-03 external-write-reliability (S23) ·
 L0-04 autonomy-human-gate (S23) · L0-05 no-literal-secrets (S23) · L0-06 rate-limit-bound-to-verified-claim (S23) ·
 L0-07 success-criteria-traceable (S23) · L0-08 projected-cost-within-budget (S22) · L0-09 data-egress-declared (S23) ·
-L0-17 can-be-built (feature 012: everything the build for the chosen framework would refuse; the rule lists the broken spec rules and then calls the target's own `CheckSpec`). `forge update` lints its proposal
+L0-17 can-be-built (feature 012: everything the build for the chosen framework would refuse; the rule lists the broken spec rules and then calls the target's own `CheckSpec`) · L0-18 field-formats (feature 012: warns when a `*_at`, `*_date`, `url` or `email` field has no `format`, with the suggested format). `forge update` lints its proposal
 with the same rules before the build and sends the errors to its one repair.
 
 ### S13 · secrets

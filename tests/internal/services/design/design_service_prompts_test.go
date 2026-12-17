@@ -26,12 +26,15 @@ const (
 	designPromptReturnLineFormat = "Return exactly one proposal through the output schema: \"variant\" is \"%s\", \"style\" is \"%s\", and \"spec\" is a complete workflow spec that passes every lint rule listed in the design context."
 )
 
-// designStyleLines are the fixed style lines of the variant prompt.
+// designStyleLines are the variation lines of a multi-variant design prompt.
 var designStyleLines = map[string]string{
-	designmodels.VariantStyleConservative: "Draft only. A human approves every external write before it happens. Use the fewest moving parts.",
-	designmodels.VariantStyleBalanced:     "A human approves the first runs (a canary). After enough approved runs, external writes are automatic and watched by monitors.",
-	designmodels.VariantStyleAutonomous:   "External writes are fully automatic, guarded by checks and monitors, with no routine human approval.",
+	designmodels.VariantStyleSimplest: "Make this variant the simplest that works. Keep the fewest moving parts.",
+	designmodels.VariantStyleCheapest: "Make this variant the cheapest to run.",
+	designmodels.VariantStyleCareful:  "Make this variant the most careful with errors.",
 }
+
+// designApprovalLineL1 is the approval line of the default test intent's signed level.
+const designApprovalLineL1 = "A person approves every external write, every run. Never auto-approve."
 
 // designDataBlock is how a value must appear in a prompt: json.Marshal inside a named data block.
 func designDataBlock(t *testing.T, name string, value any) string {
@@ -119,7 +122,7 @@ func TestDesignPromptsQuoteEveryInputAsDataAndListTheLintRules(t *testing.T) {
 		if len(proposalRequests) != 1 {
 			t.Fatalf("expected one proposal request for %s, got %d", letter, len(proposalRequests))
 		}
-		expectedPrompt := "variant: " + letter + " · style: " + style + "\n" + designStyleLines[style] + "\n" +
+		expectedPrompt := "variant: " + letter + " · style: " + style + "\n" + designStyleLines[style] + "\n" + designApprovalLineL1 + "\n" +
 			strings.Replace(strings.Replace(designPromptReturnLineFormat, "%s", letter, 1), "%s", style, 1)
 		if strings.TrimRight(proposalRequests[0].Prompt, "\n") != expectedPrompt {
 			t.Errorf("expected the variant prompt\n%s\ngot\n%s", expectedPrompt, proposalRequests[0].Prompt)

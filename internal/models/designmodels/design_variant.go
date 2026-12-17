@@ -15,14 +15,14 @@ const CurrentVariantLintSchemaVersion = 1
 // CurrentVariantProposalSchemaVersion is the schema_version a proposal must carry.
 const CurrentVariantProposalSchemaVersion = 1
 
-// Variant letters and styles (06-contracts.md §8: variants a|b|c). Each letter has one fixed style.
+// Variant letters and styles (06-contracts.md §8: variants a|b|c). Several variants vary the design goal.
 const (
-	VariantLetterA           = "a"
-	VariantLetterB           = "b"
-	VariantLetterC           = "c"
-	VariantStyleConservative = "conservative"
-	VariantStyleBalanced     = "balanced"
-	VariantStyleAutonomous   = "autonomous"
+	VariantLetterA       = "a"
+	VariantLetterB       = "b"
+	VariantLetterC       = "c"
+	VariantStyleSimplest = "simplest"
+	VariantStyleCheapest = "cheapest"
+	VariantStyleCareful  = "careful"
 )
 
 // VariantProposal is what the architect returns for one variant (strict JSON, see variant_proposal.schema.json).
@@ -79,10 +79,12 @@ type DesignVariant struct {
 
 // DesignOutcome is the result of forge design.
 type DesignOutcome struct {
-	DesignRunID string          `json:"design_run_id"`
-	Variants    []DesignVariant `json:"variants"`
-	Recommended string          `json:"recommended"` // "" when no variant can be picked
-	Picked      string          `json:"picked"`      // "" when nothing was picked
+	DesignRunID  string          `json:"design_run_id"`
+	Variants     []DesignVariant `json:"variants"`
+	Recommended  string          `json:"recommended"` // "" when no variant can be picked
+	Picked       string          `json:"picked"`      // "" when nothing was picked
+	Framework    string          `json:"framework,omitempty"`
+	ApprovalRule string          `json:"approval_rule,omitempty"`
 }
 
 // VariantDiff compares two saved variants.

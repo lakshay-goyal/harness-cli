@@ -29,7 +29,7 @@ import (
 
 // Fixed settings of the pipeline (spec S69 §4.2, D12).
 const (
-	pipelineDesignVariantCount   = 3
+	pipelineDesignVariantCount   = 1
 	pipelineDefaultProjectName   = "workflow"
 	maxPipelineProjectNameLength = 60
 	pipelineFinishedHint         = "forge deploy --target local-cron"
@@ -494,7 +494,7 @@ func (service *pipelineService) decideGapsUnlessResearchPassed(run *pipelineRun)
 	return service.dependencies.GapService.DecideGaps(run.prompter)
 }
 
-// runDesignStep proposes three variants and lets the user pick one through the prompter.
+// runDesignStep proposes one variant and lets the user accept, change or ask for alternatives through the prompter.
 func (service *pipelineService) runDesignStep(ctx context.Context, run *pipelineRun) error {
 	_, err := service.dependencies.DesignService.RunDesign(ctx, pipelineDesignVariantCount, run.prompter)
 	return err
