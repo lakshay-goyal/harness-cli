@@ -1001,6 +1001,14 @@ func (service *gapService) askAdoptAll(prompter types.Prompter, gapList *researc
 			gap.Decision = researchmodels.GapDecisionRejected
 			gap.Reason = "refused on the assumption screen"
 			gap.Override = false
+			if gap.Severity == researchmodels.GapSeverityMust {
+				reason, override, err := service.askGapRejection(prompter, gap)
+				if err != nil {
+					return false, err
+				}
+				gap.Reason = reason
+				gap.Override = override
+			}
 			gapList.Gaps[gapIndex] = gap
 			continue
 		}
