@@ -81,3 +81,17 @@ func TestRefreshModelPricesDoesNothingWithoutAFetcher(t *testing.T) {
 		t.Error("expected the saved price still found")
 	}
 }
+
+// D81 (M3): the rule against a much smaller list holds only while the saved list is at most 30 days old.
+func TestRefreshModelPricesTakesASmallerListWhenTheSavedListIsOlderThanThirtyDays(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	seedModelPrices(t, fileStore, 31*24*time.Hour, modelPriceListOf(10)...)
+	service := newTestModelPriceService(t, fileStore, &fakeModelPriceFetcher{prices: modelPriceListOf(1)})
+
+	err := service.RefreshModelPrices(context.Background())
+
+	saved, _ := sharedrepositories.NewModelPriceRepository(fileStore).FindModelPrices()
+	if err != nil || len(saved.Models) != 1 {
+		t.Errorf("expected the new list of 1 saved, got %d models (%v)", len(saved.Models), err)
+	}
+}

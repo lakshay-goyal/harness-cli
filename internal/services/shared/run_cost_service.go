@@ -27,18 +27,23 @@ func (service *runCostService) PriceRun(usage types.Usage, savedRecord *types.Se
 	runModels := runModelsOf(usage, savedRecord)
 	earlierCostUSD, earlierCostSource := service.earlierSessionCost(usage, runModels, savedRecord)
 
-	// 2. Price the run. One model without a price, or a run without any token, makes the whole cost unknown.
+	// 2. A record of an older Forge after several runs cannot be subtracted, so the run is unknown too.
+	if len(usage.SessionModels) > 0 && recordMissesEarlierRuns(savedRecord) {
+		return usageWithUnknownCost(usage, runModels)
+	}
+
+	// 3. Price the run. One model without a price, or a run without any token, makes the whole cost unknown.
 	runCostUSD, costSource := service.priceRunModels(runModels, service.usableReportedCost(usage.ReportedCost))
 	if costSource == types.CostSourceUnknown {
 		return usageWithUnknownCost(usage, runModels)
 	}
 
-	// 3. A run that ended early reported no totals. A call that was still running is missing, so it is an estimate.
+	// 4. A run that ended early reported no totals. A call that was still running is missing, so it is an estimate.
 	if len(usage.SessionModels) == 0 && costSource == types.CostSourceOpenRouterCost {
 		costSource = types.CostSourceOpenRouterListPrice
 	}
 
-	// 4. Fill in the cost of the run. The session total is only as good as its weakest run.
+	// 5. Fill in the cost of the run. The session total is only as good as its weakest run.
 	usage.CostUSD = runCostUSD
 	usage.CostSource = costSource
 	usage.SessionCostSource = weakestCostSource(earlierCostSource, costSource)

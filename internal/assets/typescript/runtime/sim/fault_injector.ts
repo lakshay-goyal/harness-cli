@@ -11,6 +11,7 @@ import type { FaultPlan, FaultRule, TranscriptEventInput } from "./simulation_ty
 export interface CallSite {
   connector: string;
   operation: string;
+  unsafeWriteKey?: string; // the idempotency key, when the call is a write with replay "unsafe"
 }
 
 /** The hooks the faulting wrappers call around every call of one fire attempt. */
@@ -21,6 +22,13 @@ export interface FaultInjector {
   isKilled(): boolean;
 }
 
+/** An error the injector threw in place of a call, with the fault behind it. */
+export interface InjectedError {
+  error: Error;
+  kind: FaultRule["kind"];
+  site: CallSite;
+}
+
 /** What one fire attempt's injector needs. */
 export interface InjectorSettings {
   plan: FaultPlan;
@@ -29,6 +37,8 @@ export interface InjectorSettings {
   attempt: number;
   clock: VirtualClock;
   record: (event: TranscriptEventInput) => void;
+  onErrorInjected?: (injectedError: InjectedError) => void; // told about every injected 429 and timeout
+  onKilled?: (killError: SimulatedKillError, site: CallSite) => void; // told when a kill lands, and on which call
 }
 
 const millisecondsInSecond = 1000;
@@ -58,18 +68,27 @@ function findExactRule(plan: FaultPlan, fire: number, attempt: number, call: num
     return undefined;
   }
   for (const rule of plan.faults) {
-    if (rule.probability === undefined && ruleMatchesSite(rule, site) && rule.fire === fire && rule.call === call) {
+    if (rule.fire === fire && ruleMatchesCall(rule, fire, site) && exactRuleHitsCall(rule, call, site)) {
       return rule;
     }
   }
   return undefined;
 }
 
+// exactRuleHitsCall reports whether this is the rule's call. A kill that skips unsafe writes takes the first call from
+// its number on that is not one; the kill ends the attempt, so it lands only once.
+function exactRuleHitsCall(rule: FaultRule, call: number, site: CallSite): boolean {
+  if (rule.skipUnsafeWrites === true && rule.call !== undefined) {
+    return call >= rule.call && site.unsafeWriteKey === undefined;
+  }
+  return rule.call === call;
+}
+
 // drawProbabilityRule draws every matching probability rule in plan order and returns the first whose draw is below it.
 function drawProbabilityRule(plan: FaultPlan, seed: number, fire: number, attempt: number, call: number, site: CallSite): FaultRule | undefined {
   for (let ruleIndex = 0; ruleIndex < plan.faults.length; ruleIndex += 1) {
     const rule = plan.faults[ruleIndex];
-    if (rule.probability === undefined || !ruleMatchesSite(rule, site)) {
+    if (rule.probability === undefined || !ruleMatchesCall(rule, fire, site)) {
       continue;
     }
     const draw = createSeededRandom(seedFromText(`${seed}:${fire}:${attempt}:${call}:${ruleIndex}`))();
@@ -80,8 +99,11 @@ function drawProbabilityRule(plan: FaultPlan, seed: number, fire: number, attemp
   return undefined;
 }
 
-// ruleMatchesSite reports whether every filter the rule names equals the call's value.
-function ruleMatchesSite(rule: FaultRule, site: CallSite): boolean {
+// ruleMatchesCall reports whether the rule may hit this fire and every filter it names equals the call's value.
+function ruleMatchesCall(rule: FaultRule, fire: number, site: CallSite): boolean {
+  if (rule.fromFire !== undefined && fire < rule.fromFire) {
+    return false;
+  }
   if (rule.connector !== undefined && rule.connector !== site.connector) {
     return false;
   }
@@ -124,7 +146,7 @@ class SeededFaultInjector implements FaultInjector {
     }
     if (rule.kind === "429") {
       this.recordFault(rule, site, this.callCount);
-      throw new ConnectorError({ connector: site.connector, operation: site.operation, status: tooManyRequestsStatus, retryAfterSeconds: rule.retryAfterSeconds });
+      this.throwInjectedError(rule, site, new ConnectorError({ connector: site.connector, operation: site.operation, status: tooManyRequestsStatus, retryAfterSeconds: rule.retryAfterSeconds }));
     }
     this.injectTimeout(rule, site);
   }
@@ -139,6 +161,7 @@ class SeededFaultInjector implements FaultInjector {
     }
     this.recordFault({ kind: "kill" }, site, finishedCall.call);
     this.killError = new SimulatedKillError(this.settings.fire, this.settings.attempt, finishedCall.call);
+    this.settings.onKilled?.(this.killError, site);
     throw this.killError;
   }
 
@@ -170,7 +193,13 @@ class SeededFaultInjector implements FaultInjector {
     const timeoutMilliseconds = (rule.timeoutSeconds ?? defaultTimeoutSeconds) * millisecondsInSecond;
     this.recordFault(rule, site, this.callCount);
     this.settings.clock.advanceBy(timeoutMilliseconds);
-    throw new TimeoutError({ connector: site.connector, operation: site.operation, timeoutMilliseconds });
+    this.throwInjectedError(rule, site, new TimeoutError({ connector: site.connector, operation: site.operation, timeoutMilliseconds }));
+  }
+
+  // throwInjectedError tells the driver which error is the fault's, then throws it in place of the call's result.
+  private throwInjectedError(rule: FaultRule, site: CallSite, error: Error): never {
+    this.settings.onErrorInjected?.({ error, kind: rule.kind, site });
+    throw error;
   }
 
   // recordFault appends a fault_injected event; retry_after_seconds is only there when the rule has it.

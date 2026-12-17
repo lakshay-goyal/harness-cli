@@ -127,3 +127,15 @@ func TestValidateSimulationRunIDAcceptsOnlyTheRunIDFormat(t *testing.T) {
 		})
 	}
 }
+
+// D58: a request is for the default window unless the user chose a window; the default is a week.
+func TestSimulateRequestIsForTheDefaultWindowUnlessTheUserChoseOne(t *testing.T) {
+	request := requests.SimulateRequest{Window: requests.DefaultSimulationWindow, Seed: 1}
+
+	if err := request.Validate(); err != nil {
+		t.Fatalf("expected the default window to be valid, got %v", err)
+	}
+	if request.ExplicitWindow || request.WindowDuration() != 7*24*time.Hour {
+		t.Errorf("expected a default window of a week, got explicit %v and %v", request.ExplicitWindow, request.WindowDuration())
+	}
+}

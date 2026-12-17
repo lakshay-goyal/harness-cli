@@ -114,6 +114,7 @@ func formatScorecardTaskLine(taskDTO benchdtos.ScorecardTaskDTO, citationCheck s
 }
 
 // benchScoreOracleText writes "oracle 2/2 pass", "oracle 1/2 fail (O2)" or "oracle n/a" for a task without checks.
+// When the simulation did not pass, the reason follows the failed check ids.
 func benchScoreOracleText(taskDTO benchdtos.ScorecardTaskDTO) string {
 	if taskDTO.OracleChecks.Denominator == 0 {
 		return "oracle " + benchScoreNotAvailableText
@@ -122,7 +123,11 @@ func benchScoreOracleText(taskDTO benchdtos.ScorecardTaskDTO) string {
 	if !taskDTO.OracleSuccess {
 		oracleText = "oracle " + benchScoreRatioText(taskDTO.OracleChecks) + " fail"
 		if len(taskDTO.OracleFailedCheckIDs) > 0 {
-			oracleText += " (" + strings.Join(taskDTO.OracleFailedCheckIDs, ", ") + ")"
+			failedText := strings.Join(taskDTO.OracleFailedCheckIDs, ", ")
+			if taskDTO.OracleReason != "" {
+				failedText += ": " + taskDTO.OracleReason
+			}
+			oracleText += " (" + failedText + ")"
 		}
 	}
 	return oracleText
