@@ -177,17 +177,17 @@ func TestAnalyzeGapsSendsOnlyVerifiedClaimsAsDataWithNoTools(t *testing.T) {
 	}
 
 	lines := strings.Split(strings.TrimSuffix(request.Prompt, "\n"), "\n")
-	if len(lines) != 11 {
-		t.Fatalf("expected 11 prompt lines, got %d:\n%s", len(lines), request.Prompt)
+	if len(lines) != 12 {
+		t.Fatalf("expected 12 prompt lines, got %d:\n%s", len(lines), request.Prompt)
 	}
-	if !reflect.DeepEqual(lines[:4], gapTestPromptHeader()) {
-		t.Errorf("unexpected prompt header:\n%s", strings.Join(lines[:4], "\n"))
+	if !reflect.DeepEqual(lines[:5], gapTestPromptHeader()) {
+		t.Errorf("unexpected prompt header:\n%s", strings.Join(lines[:5], "\n"))
 	}
-	if lines[4] != "<user_request>" || lines[6] != "</user_request>" || lines[7] != "<verified_claims>" || lines[9] != "</verified_claims>" || lines[10] != gapTestPromptLastLine {
+	if lines[5] != "<user_request>" || lines[7] != "</user_request>" || lines[8] != "<verified_claims>" || lines[10] != "</verified_claims>" || lines[11] != gapTestPromptLastLine {
 		t.Errorf("unexpected block lines:\n%s", request.Prompt)
 	}
 	var userRequest map[string]json.RawMessage
-	requireNoError(t, json.Unmarshal([]byte(lines[5]), &userRequest), "decoding the user request block")
+	requireNoError(t, json.Unmarshal([]byte(lines[6]), &userRequest), "decoding the user request block")
 	userRequestKeys := []string{}
 	for _, key := range []string{"goal", "trigger", "inputs", "outputs", "constraints", "success_criteria"} {
 		if _, found := userRequest[key]; found {
@@ -195,15 +195,15 @@ func TestAnalyzeGapsSendsOnlyVerifiedClaimsAsDataWithNoTools(t *testing.T) {
 		}
 	}
 	if len(userRequest) != 6 || len(userRequestKeys) != 6 || string(userRequest["goal"]) != `"`+gapTestGoal+`"` {
-		t.Errorf("expected exactly goal, trigger, inputs, outputs, constraints, success_criteria, got %s", lines[5])
+		t.Errorf("expected exactly goal, trigger, inputs, outputs, constraints, success_criteria, got %s", lines[6])
 	}
 	expectedClaims, err := json.Marshal([]gapTestPromptClaim{
 		{ID: "C2", Facet: researchmodels.ClaimFacetLegal, Claim: "Claim text for C2", Level: researchmodels.ClaimLevelShould, AppliesTo: []string{"draft"}},
 		{ID: "C10", Facet: researchmodels.ClaimFacetPlatform, Claim: "Claim text for C10", Level: researchmodels.ClaimLevelMust, AppliesTo: []string{"draft"}},
 	})
 	requireNoError(t, err, "encoding the expected claims")
-	if lines[8] != string(expectedClaims) {
-		t.Errorf("expected the verified claims block\n%s\ngot\n%s", expectedClaims, lines[8])
+	if lines[9] != string(expectedClaims) {
+		t.Errorf("expected the verified claims block\n%s\ngot\n%s", expectedClaims, lines[9])
 	}
 	if strings.Contains(request.Prompt, "UNVERIFIEDMARKER") || strings.Contains(request.Prompt, "STALEMARKER") {
 		t.Errorf("expected no unverified or stale claim text in the prompt")

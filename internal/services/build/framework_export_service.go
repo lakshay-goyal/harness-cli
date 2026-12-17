@@ -322,6 +322,8 @@ func (service *frameworkExportService) portRequest(run *portRun, runID string, p
 // verified TypeScript body, each in a <forge-data> block, plus the problem of an earlier answer when there was one.
 func BuildPythonPortPrompt(framework string, node designmodels.SpecNode, spec *designmodels.WorkflowSpec, typeScriptBody string, answerProblem string) string {
 	var prompt strings.Builder
+	prompt.WriteString(shared.ProductLine(framework) + "\n")
+	prompt.WriteString(assets.FrameworkPage(framework))
 	fmt.Fprintf(&prompt, pythonPortPromptStart, node.ID, node.Kind, framework)
 	prompt.WriteString(pythonPortRulesLine)
 	writeForgeDataBlock(&prompt, "node", nodeDefinitionText(node))

@@ -166,6 +166,9 @@ type typeScriptTrigger struct {
 
 // buildNodeDefinition checks one node and returns its canonical definition JSON.
 func buildNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, runPositions map[string]int) (string, error) {
+	if node.Block != "" {
+		return BuildBlockNodeDefinition(spec, node)
+	}
 	if err := checkNodeIDShape(node); err != nil {
 		return "", err
 	}

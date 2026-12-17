@@ -102,7 +102,7 @@ func (service *specReviewService) buildJudgeRequest(specPath string, specHash st
 	}
 	return types.JudgeRequest{
 		RunID:            runIdentifier,
-		RubricText:       assets.SpecReviewRubric,
+		RubricText:       reviewRubricFor(spec),
 		MaterialsJSON:    materials,
 		OutputSchemaJSON: assets.SpecReviewSchemaJSON,
 		Model:            model,
@@ -190,6 +190,15 @@ func (service *specReviewService) logReview(review designmodels.SpecReview) {
 		"model_family", review.ModelFamily,
 		"fell_back", review.FellBack,
 	)
+}
+
+// reviewRubricFor puts the product line above the fixed spec review rubric, for the spec's framework.
+func reviewRubricFor(spec *designmodels.WorkflowSpec) string {
+	framework := "typescript"
+	if spec != nil && spec.Target != nil && strings.TrimSpace(spec.Target.Framework) != "" {
+		framework = strings.TrimSpace(spec.Target.Framework)
+	}
+	return shared.ProductLine(framework) + "\n" + assets.SpecReviewRubric
 }
 
 // newRunIdentifier makes "run-<UTC yyyymmddThhmmss>-<6 hex>".

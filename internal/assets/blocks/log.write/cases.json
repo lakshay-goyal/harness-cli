@@ -1,0 +1,20 @@
+{
+  "block": "log.write",
+  "cases": [
+    {
+      "name": "writes one line to the failure log",
+      "settings": {
+        "message": "line one\nline two",
+        "level": "error"
+      },
+      "inputs": {},
+      "context": {
+        "now": "2026-12-17T07:00:00.000Z"
+      },
+      "expect": {
+        "logged": true,
+        "path": "logs/failures.log"
+      }
+    }
+  ]
+}

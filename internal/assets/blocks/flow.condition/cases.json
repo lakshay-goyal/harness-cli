@@ -1,0 +1,45 @@
+{
+  "block": "flow.condition",
+  "cases": [
+    {
+      "name": "takes the true branch",
+      "settings": {
+        "field": "status",
+        "equals": "ready",
+        "true_node": "send",
+        "false_node": "skip"
+      },
+      "inputs": {
+        "item": {
+          "status": "ready"
+        }
+      },
+      "expect": {
+        "passed": true,
+        "take": [
+          "send"
+        ]
+      }
+    },
+    {
+      "name": "takes the false branch",
+      "settings": {
+        "field": "status",
+        "equals": "ready",
+        "true_node": "send",
+        "false_node": "skip"
+      },
+      "inputs": {
+        "item": {
+          "status": "waiting"
+        }
+      },
+      "expect": {
+        "passed": false,
+        "take": [
+          "skip"
+        ]
+      }
+    }
+  ]
+}

@@ -73,12 +73,13 @@ func researchFacetTestIndex(facet string) int {
 
 // researchFacetFromPrompt reads the facet name from the prompt's first line "Research facet: <facet>. Objective: …".
 func researchFacetFromPrompt(prompt string) string {
-	firstLine, _, _ := strings.Cut(prompt, "\n")
-	if !strings.HasPrefix(firstLine, researchFacetPromptPrefix) {
-		return ""
+	for _, line := range strings.Split(prompt, "\n") {
+		if strings.HasPrefix(line, researchFacetPromptPrefix) {
+			facet, _, _ := strings.Cut(strings.TrimPrefix(line, researchFacetPromptPrefix), ".")
+			return facet
+		}
 	}
-	facet, _, _ := strings.Cut(strings.TrimPrefix(firstLine, researchFacetPromptPrefix), ".")
-	return facet
+	return ""
 }
 
 // facetFakeAnswer scripts how the fake core answers for one facet.

@@ -1,0 +1,237 @@
+// Package blocks turns one checked spec step with a block into files or nodes of one runtime.
+package blocks
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+
+	"harness_cli/compile-target/definitions"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+)
+
+// BlockStep is one spec node handed to a writer.
+type BlockStep struct {
+	Spec         *designmodels.WorkflowSpec
+	Node         designmodels.SpecNode
+	Intent       *intakemodels.IntentContract
+	Framework    string
+	Position     int
+	RunPositions map[string]int
+	Catalogue    definitions.BlockCatalogue
+}
+
+// N8nNodeOutput is one n8n node a writer maps, with its optional chat-model sub-node and report entry.
+type N8nNodeOutput struct {
+	Main   buildmodels.N8nNode
+	Model  *buildmodels.N8nNode
+	Report buildmodels.N8nNodeReport
+}
+
+// ProductOutput collects the files or n8n nodes one block writer produces.
+type ProductOutput struct {
+	Runtime  string
+	Files    map[string][]byte
+	N8nNodes []N8nNodeOutput
+}
+
+// NewProductOutput builds an empty output for one runtime.
+func NewProductOutput(runtime string) *ProductOutput {
+	return &ProductOutput{Runtime: runtime, Files: map[string][]byte{}}
+}
+
+// AddFile stores one file; a second write to the same path is refused.
+func (output *ProductOutput) AddFile(filePath string, content []byte) error {
+	if _, exists := output.Files[filePath]; exists {
+		return builderrors.NewErrBlockSettingsInvalid("", "", "two block writes produced "+filePath)
+	}
+	output.Files[filePath] = append([]byte{}, content...)
+	return nil
+}
+
+// FilePaths returns the output file paths in byte order.
+func (output *ProductOutput) FilePaths() []string {
+	paths := make([]string, 0, len(output.Files))
+	for filePath := range output.Files {
+		paths = append(paths, filePath)
+	}
+	sort.Strings(paths)
+	return paths
+}
+
+// BlockWriter turns one checked spec step into files or nodes of one runtime.
+type BlockWriter interface {
+	Runtime() string // node | python | n8n
+	Write(step BlockStep, output *ProductOutput) error
+}
+
+// NewWriter returns the writer for a runtime; an unknown runtime is a typed error.
+func NewWriter(runtime string) (BlockWriter, error) {
+	switch runtime {
+	case definitions.BlockRuntimeNode:
+		return nodeWriter{}, nil
+	case definitions.BlockRuntimePython:
+		return pythonWriter{}, nil
+	case definitions.BlockRuntimeN8n:
+		return n8nWriter{}, nil
+	}
+	return nil, builderrors.NewErrBlockWriterMissing(runtime)
+}
+
+// guardStep checks the block exists, is supported for the framework and the runtime, and settings are valid.
+func guardStep(step BlockStep, runtime string) (definitions.BlockDefinition, definitions.BlockCatalogue, error) {
+	catalogue := step.Catalogue
+	if len(catalogue.Names()) == 0 {
+		loaded, err := definitions.DefaultBlockCatalogue()
+		if err != nil {
+			return definitions.BlockDefinition{}, definitions.BlockCatalogue{}, err
+		}
+		catalogue = loaded
+		step.Catalogue = catalogue
+	}
+	definition, found := catalogue.Definition(step.Node.Block)
+	if !found {
+		return definitions.BlockDefinition{}, definitions.BlockCatalogue{}, builderrors.NewErrBlockUnknown(step.Node.Block, catalogue.Names())
+	}
+	if err := catalogue.SupportProblem(step.Framework, step.Node.Block); err != nil {
+		return definitions.BlockDefinition{}, definitions.BlockCatalogue{}, err
+	}
+	if !containsText(definition.Writers, runtime) {
+		return definitions.BlockDefinition{}, definitions.BlockCatalogue{}, builderrors.NewErrBlockNotForFramework(step.Node.Block, step.Framework, catalogue.SupportingFrameworks(step.Node.Block))
+	}
+	if len(step.Node.Settings) == 0 {
+		return definitions.BlockDefinition{}, definitions.BlockCatalogue{}, builderrors.NewErrBlockSettingsInvalid(step.Node.Block, "", "settings must not be empty")
+	}
+	for _, problem := range catalogue.ValidateSettings(step.Node.Block, step.Node.Settings) {
+		return definitions.BlockDefinition{}, definitions.BlockCatalogue{}, builderrors.NewErrBlockSettingsInvalid(step.Node.Block, problem.Setting, problem.Reason)
+	}
+	if setting, reason := findUnsafeWriterSetting(step.Node.Settings, ""); reason != "" {
+		return definitions.BlockDefinition{}, definitions.BlockCatalogue{}, builderrors.NewErrBlockSettingsInvalid(step.Node.Block, setting, reason)
+	}
+	return definition, catalogue, nil
+}
+
+// findUnsafeWriterSetting refuses empty values, placeholders and secret-like values in settings.
+func findUnsafeWriterSetting(value any, settingPath string) (string, string) {
+	switch typed := value.(type) {
+	case string:
+		trimmed := strings.TrimSpace(typed)
+		if trimmed == "" {
+			return settingPath, "must not be empty"
+		}
+		if isPlaceholderText(trimmed) {
+			return settingPath, "must not be a placeholder"
+		}
+		if isSecretValue(trimmed) {
+			return settingPath, "must not hold a secret value; name it in secrets instead"
+		}
+		return "", ""
+	case map[string]any:
+		keys := make([]string, 0, len(typed))
+		for key := range typed {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			childPath := key
+			if settingPath != "" {
+				childPath = settingPath + "." + key
+			}
+			if setting, reason := findUnsafeWriterSetting(typed[key], childPath); reason != "" {
+				return setting, reason
+			}
+		}
+	case []any:
+		for index, item := range typed {
+			if setting, reason := findUnsafeWriterSetting(item, fmt.Sprintf("%s[%d]", settingPath, index)); reason != "" {
+				return setting, reason
+			}
+		}
+	}
+	return "", ""
+}
+
+// isPlaceholderText reports common placeholder text that a model leaves in a setting.
+func isPlaceholderText(text string) bool {
+	lowered := strings.ToLower(text)
+	for _, marker := range []string{"todo", "placeholder", "changeme", "change_me", "your_", "<your", "replace_me", "fixme"} {
+		if strings.Contains(lowered, marker) {
+			return true
+		}
+	}
+	return strings.HasPrefix(text, "...") || strings.Contains(text, "lorem ipsum")
+}
+
+// isSecretValue reports values that look like a credential, key or token.
+func isSecretValue(text string) bool {
+	lowered := strings.ToLower(strings.TrimSpace(text))
+	for _, prefix := range []string{"sk-", "sk_", "ghp_", "gho_", "github_pat_", "aiza", "akia", "xoxb-", "xoxp-", "-----begin"} {
+		if strings.HasPrefix(lowered, prefix) {
+			return true
+		}
+	}
+	for _, marker := range []string{"api_key=", "apikey=", "password=", "passwd=", "secret=", "token=", "bearer "} {
+		if strings.Contains(lowered, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// containsText reports whether list holds wanted.
+func containsText(list []string, wanted string) bool {
+	for _, item := range list {
+		if item == wanted {
+			return true
+		}
+	}
+	return false
+}
+
+// canonicalJSON writes deterministic JSON: sorted keys, no HTML escaping, no trailing newline.
+func canonicalJSON(value any) ([]byte, error) {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return nil, err
+	}
+	decoder := json.NewDecoder(bytes.NewReader(encoded))
+	decoder.UseNumber()
+	var generic any
+	if err := decoder.Decode(&generic); err != nil {
+		return nil, err
+	}
+	var buffer bytes.Buffer
+	encoder := json.NewEncoder(&buffer)
+	encoder.SetEscapeHTML(false)
+	if err := encoder.Encode(generic); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(buffer.Bytes(), []byte("\n")), nil
+}
+
+// deterministicNodeID returns a stable node UUID-shaped id from an n8n node name.
+func deterministicN8nID(specID string, nodeName string) string {
+	sum := sha256.Sum256([]byte("forge-n8n:" + specID + ":" + nodeName))
+	digits := hex.EncodeToString(sum[:])
+	return digits[0:8] + "-" + digits[8:12] + "-" + digits[12:16] + "-" + digits[16:20] + "-" + digits[20:32]
+}
+
+// RuntimeForFramework returns node, python or n8n for a framework.
+func RuntimeForFramework(framework string) string {
+	switch framework {
+	case "typescript", "agent-sdk":
+		return definitions.BlockRuntimeNode
+	case "python", "crewai", "langgraph":
+		return definitions.BlockRuntimePython
+	case "n8n":
+		return definitions.BlockRuntimeN8n
+	}
+	return ""
+}
