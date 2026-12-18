@@ -13,3 +13,8 @@ var NodeBodySchemaJSON []byte
 //
 //go:embed schemas/python_body.schema.json
 var PythonBodySchemaJSON []byte
+
+// TypeScriptNodeContextAPI is the TypeScript node helper list the builder prompt shows (S07 step 1).
+//
+//go:embed typescript/node_context_api.txt
+var TypeScriptNodeContextAPI string

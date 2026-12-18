@@ -190,3 +190,7 @@ Each spec ends with its own question and a suggested answer.
 ## Data migrations
 
 Slice 13 changed `research/claims.jsonl` claims from schema version 1 (`claim`) to version 2 (`fact` and `meaning`). Older claims and staged `research/facet_outputs/*.json` files (version 1) are upgraded when loaded by `internal/migrations` (`UpgradeClaims`, `UpgradeFacetOutput`); staged facet outputs are now schema version 2. Fixtures live in `tests/fixtures/claims_v1.json` and `tests/fixtures/facet_output_v1.json`.
+
+## Slice 30 notes
+
+Slice 30 (help small models succeed) added the per-job models block, failure diagnosis/repair loop, builder problem hints and hiding-error checks, prompt size limits and the `Reviews: Codex` start line; see `slices/30-help-small-models.md`. Live 80% bench repair proof is `NOT_RUN` (owner runs the ten bench requests and checks `failed_steps_repaired_without_person`).

@@ -121,7 +121,7 @@ func (service *buildService) buildEveryPythonNode(ctx context.Context, run *buil
 		}
 		if node.Block != "" || !definitions.NodeKindHasBody(node.Kind) {
 			result.Nodes[index].Action = buildmodels.NodeBuildTemplated
-		} else if err := service.buildOnePythonNode(ctx, run, writer, framework, node, &result.Nodes[index]); err != nil {
+		} else if err := service.buildOnePythonNode(ctx, run, writer, framework, node, &result.Nodes[index], result); err != nil {
 			result.FailedNodeID = node.ID
 			return err
 		}
@@ -138,7 +138,7 @@ func (service *buildService) buildEveryPythonNode(ctx context.Context, run *buil
 
 // buildOnePythonNode builds or reuses one Python body, then runs its shared cases. A marked body whose shared
 // cases fail is rebuilt with those failures quoted in the builder prompt.
-func (service *buildService) buildOnePythonNode(ctx context.Context, run *buildRun, writer *pythonBodyWriter, framework string, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord) error {
+func (service *buildService) buildOnePythonNode(ctx context.Context, run *buildRun, writer *pythonBodyWriter, framework string, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, result *buildmodels.BuildResult) error {
 	nodeHash := NodeSpecHash(run.spec, node)
 	currentBody, marked, err := writer.CurrentBody(node.ID, nodeHash)
 	if err != nil {
@@ -157,13 +157,13 @@ func (service *buildService) buildOnePythonNode(ctx context.Context, run *buildR
 			return err
 		}
 		record.Action = buildmodels.NodeBuildRebuilt
-		return service.testPythonNode(ctx, framework, run.productPythonProgram, node, record)
+		return service.testPythonNode(ctx, run, writer, framework, node, record, result)
 	}
 	if err := service.writePythonBodyFromBuilder(ctx, run, writer, framework, node, nodeHash, currentBody, nil, record); err != nil {
 		return err
 	}
 	record.Action = buildmodels.NodeBuildBuilt
-	return service.testPythonNode(ctx, framework, run.productPythonProgram, node, record)
+	return service.testPythonNode(ctx, run, writer, framework, node, record, result)
 }
 
 // writePythonBodyFromBuilder asks the builder for one Python body and retries once with the answer problem.
@@ -176,26 +176,44 @@ func (service *buildService) writePythonBodyFromBuilder(ctx context.Context, run
 	if err != nil {
 		return err
 	}
-	promptInput := types.NodePromptInput{Node: node, Spec: run.spec, Intent: run.intent, CurrentBody: currentBody, CurrentPrompt: currentPrompt, EarlierFailures: earlierFailures}
-	output, problem, err := service.runPythonBuilderOnce(ctx, run, framework, promptInput, allowedPaths, record)
-	if err == nil && problem != "" {
+	promptInput := types.NodePromptInput{Node: node, Spec: run.spec, Intent: run.intent, CurrentBody: currentBody, CurrentPrompt: currentPrompt, EarlierFailures: earlierFailures, Repair: len(earlierFailures) > 0}
+	problem := ""
+	for attempt := 1; attempt <= 2; attempt++ {
+		output, answerProblem, callErr := service.runPythonBuilderOnce(ctx, run, framework, promptInput, allowedPaths, record)
+		if callErr != nil {
+			return callErr
+		}
+		if answerProblem == "" {
+			output, answerProblem = slice30CheckPythonHiding(output, node, attempt, record)
+		}
+		if answerProblem == "" {
+			record.Problems = output.Problems
+			writtenPaths, writeErr := writer.WriteNodeBody(node, output, nodeHash)
+			if writeErr != nil {
+				service.logger.Error("writing a Python node body failed", "node_id", node.ID, "error", writeErr)
+				return writeErr
+			}
+			record.Files = writtenPaths
+			return nil
+		}
+		problem = answerProblem
 		promptInput.AnswerProblem = problem
-		output, problem, err = service.runPythonBuilderOnce(ctx, run, framework, promptInput, allowedPaths, record)
 	}
-	if err != nil {
-		return err
+	service.logger.Error("the Python builder's answer is invalid twice", "node_id", node.ID, "reason", problem)
+	return builderrors.NewErrBuilderOutputInvalid(node.ID, problem)
+}
+
+// slice30CheckPythonHiding sends a Python hiding error back once with its line, then reports it in the record.
+func slice30CheckPythonHiding(output buildmodels.PythonBodyOutput, node designmodels.SpecNode, attempt int, record *buildmodels.NodeBuildRecord) (buildmodels.PythonBodyOutput, string) {
+	problems := FindHidingProblems("python", output.BodyPy, node.Rules)
+	if len(problems) == 0 {
+		return output, ""
 	}
-	if problem != "" {
-		service.logger.Error("the Python builder's answer is invalid twice", "node_id", node.ID, "reason", problem)
-		return builderrors.NewErrBuilderOutputInvalid(node.ID, problem)
+	if attempt == 1 {
+		return output, HidingProblemText(problems[0])
 	}
-	writtenPaths, err := writer.WriteNodeBody(node, output, nodeHash)
-	if err != nil {
-		service.logger.Error("writing a Python node body failed", "node_id", node.ID, "error", err)
-		return err
-	}
-	record.Files = writtenPaths
-	return nil
+	record.Warnings = append(record.Warnings, "hiding error: "+HidingProblemText(problems[0]))
+	return output, ""
 }
 
 // runPythonBuilderOnce runs one builder call for a Python body. The answer's problem comes back for the retry.
@@ -204,7 +222,7 @@ func (service *buildService) runPythonBuilderOnce(ctx context.Context, run *buil
 	if err != nil {
 		return buildmodels.PythonBodyOutput{}, "", err
 	}
-	request := service.builderRequest(run, runID, BuildPythonNodePrompt(framework, input), allowedPaths)
+	request := service.builderRequest(run, runID, BuildPythonNodePrompt(framework, input), allowedPaths, input.Repair)
 	request.SystemPrompt = pythonBuilderSystemPrompt(run.systemPrompt)
 	request.OutputSchemaJSON = assets.PythonBodySchemaJSON
 	runResult, runError := service.coreAdapter.Run(ctx, request, service.eventSink)
@@ -233,13 +251,73 @@ func pythonBuilderSystemPrompt(systemPrompt string) string {
 	return adjusted
 }
 
-// testPythonNode runs the node's shared cases through the Python product's main.py --test-node.
-func (service *buildService) testPythonNode(ctx context.Context, framework string, pythonProgram string, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord) error {
-	failures, err := service.runPythonNodeCases(ctx, framework, pythonProgram, node, record)
-	if err != nil || len(failures) == 0 {
+// testPythonNode runs the node's shared cases and repairs a failure by its diagnosed cause (S07 step 3).
+func (service *buildService) testPythonNode(ctx context.Context, run *buildRun, writer *pythonBodyWriter, framework string, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, result *buildmodels.BuildResult) error {
+	lastSignature := ""
+	for {
+		failures, err := service.runPythonNodeCases(ctx, framework, run.productPythonProgram, node, record)
+		if err != nil {
+			return err
+		}
+		if len(failures) == 0 {
+			return nil
+		}
+		failure := failures[0]
+		signature := failure.Assertion + "\x00" + failure.Message
+		if signature == lastSignature && run.repairsByNode[node.ID] > 0 {
+			return service.stopPythonNodeFailure(node, failure)
+		}
+		if !RepairAllowed(run.repairsByNode[node.ID], run.repairsTotal) {
+			return service.stopPythonNodeFailure(node, failure)
+		}
+		diagnosis := DiagnoseFailure(ctx, failureInputFromNodeFailures(node.ID, failures), service.causeChooser)
+		result.Failure = &diagnosis
+		service.logger.Info("diagnosed Python node failure", "node_id", node.ID, "cause", diagnosis.Cause, "evidence", diagnosis.Evidence)
+		switch diagnosis.Cause {
+		case CauseTest:
+			service.countRepair(run, node.ID)
+			if err := service.writePythonSharedCases(run, framework); err != nil {
+				return err
+			}
+		case CauseSpec:
+			if err := service.repairSpecForFailure(ctx, node, diagnosis); err != nil {
+				return err
+			}
+			service.countRepair(run, node.ID)
+		case CauseTemplate:
+			return builderrors.NewErrBuildForgeBug(node.ID, diagnosis.Evidence)
+		case CauseEnvironment:
+			if DiagnosisAllowsEnvironmentRetry(diagnosis) && !run.environmentRetried[node.ID] {
+				run.environmentRetried[node.ID] = true
+			} else {
+				return service.stopPythonNodeFailure(node, failure)
+			}
+		case CauseCode:
+			service.countRepair(run, node.ID)
+			service.emitRepair(run, node.ID, diagnosis)
+			nodeHash := NodeSpecHash(run.spec, node)
+			currentBody, _, bodyErr := writer.CurrentBody(node.ID, nodeHash)
+			if bodyErr != nil {
+				return bodyErr
+			}
+			if err := service.writePythonBodyFromBuilder(ctx, run, writer, framework, node, nodeHash, currentBody, failures, record); err != nil {
+				return err
+			}
+		default:
+			return service.stopPythonNodeFailure(node, failure)
+		}
+		lastSignature = signature
+	}
+}
+
+// stopPythonNodeFailure blocks the phase and returns the typed node failure of a Python step.
+func (service *buildService) stopPythonNodeFailure(node designmodels.SpecNode, failure sharedmodels.CheckFailure) error {
+	reason := "node " + node.ID + " failed L1: " + failure.Assertion
+	if err := service.phaseService.BlockPhase(sharedmodels.PhaseBuild, reason); err != nil {
+		service.logger.Error("blocking the build phase failed", "node_id", node.ID, "error", err)
 		return err
 	}
-	return builderrors.NewErrBuildNodeFailed(node.ID, failures[0].Assertion, failures[0].Message)
+	return builderrors.NewErrBuildNodeFailed(node.ID, failure.Assertion, failure.Message)
 }
 
 // runPythonNodeCases runs one node's shared cases and returns its failures; error is only infra or cancel.

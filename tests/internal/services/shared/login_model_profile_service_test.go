@@ -25,7 +25,8 @@ func newLoginModelTestService(t *testing.T, savedCredentials *sharedmodels.Crede
 		}
 	}
 	profileRepository := sharedrepositories.NewProfileRepository(storage.NewMemoryFileStore(), assets.ProfileFiles)
-	return shared.NewLoginModelProfileService(shared.NewProfileService(profileRepository, testutil.DiscardLogger()), credentialsRepository)
+	configService := shared.NewProjectConfigService(sharedrepositories.NewProjectConfigRepository(storage.NewMemoryFileStore()), testutil.DiscardLogger(), testutil.FixedClock())
+	return shared.NewLoginModelProfileService(shared.NewProfileService(profileRepository, testutil.DiscardLogger()), credentialsRepository, configService)
 }
 
 func TestLoginModelProfileServiceGivesEveryProfileTheSavedModel(t *testing.T) {

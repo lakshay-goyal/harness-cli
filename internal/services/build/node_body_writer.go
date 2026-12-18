@@ -123,12 +123,13 @@ func ParseNodeBodyOutputWithIntent(raw json.RawMessage, node designmodels.SpecNo
 
 // nodeBodyAnswerFields is the answer as decoded. Pointers tell a missing field (or null) from an empty string.
 type nodeBodyAnswerFields struct {
-	NodeID   *string         `json:"node_id"`
-	BodyTS   *string         `json:"body_ts"`
-	PromptMD *string         `json:"prompt_md"`
-	Notes    *string         `json:"notes"`
-	Unknown  *string         `json:"unknown,omitempty"`
-	Plan     json.RawMessage `json:"plan,omitempty"`
+	NodeID   *string                   `json:"node_id"`
+	BodyTS   *string                   `json:"body_ts"`
+	PromptMD *string                   `json:"prompt_md"`
+	Notes    *string                   `json:"notes"`
+	Unknown  *string                   `json:"unknown,omitempty"`
+	Problems []buildmodels.NodeProblem `json:"problems,omitempty"`
+	Plan     json.RawMessage           `json:"plan,omitempty"`
 }
 
 // decodeNodeBodyAnswer reads exactly one JSON object with exactly the four string fields.
@@ -155,7 +156,28 @@ func decodeNodeBodyAnswer(raw json.RawMessage) (buildmodels.NodeBodyOutput, erro
 	if missingField := missingNodeBodyField(fields); missingField != "" {
 		return buildmodels.NodeBodyOutput{}, errors.New("missing field " + missingField)
 	}
-	return buildmodels.NodeBodyOutput{NodeID: *fields.NodeID, BodyTS: *fields.BodyTS, PromptMD: *fields.PromptMD, Notes: *fields.Notes, PlanJSON: fields.Plan}, nil
+	if problem := nodeProblemsProblem(fields.Problems); problem != "" {
+		return buildmodels.NodeBodyOutput{}, errors.New(problem)
+	}
+	return buildmodels.NodeBodyOutput{NodeID: *fields.NodeID, BodyTS: *fields.BodyTS, PromptMD: *fields.PromptMD, Notes: *fields.Notes, Problems: fields.Problems, PlanJSON: fields.Plan}, nil
+}
+
+// nodeProblemsProblem checks the optional builder problem hints: known kind and non-blank detail.
+func nodeProblemsProblem(problems []buildmodels.NodeProblem) string {
+	if len(problems) > 20 {
+		return "problems must have at most 20 entries"
+	}
+	for index, problem := range problems {
+		switch problem.Kind {
+		case "missing_file", "unclear_rule", "impossible_input", "other":
+		default:
+			return "problems[" + fmt.Sprint(index) + "].kind must be missing_file, unclear_rule, impossible_input or other"
+		}
+		if strings.TrimSpace(problem.Detail) == "" {
+			return "problems[" + fmt.Sprint(index) + "].detail must not be blank"
+		}
+	}
+	return ""
 }
 
 // missingNodeBodyField returns the first field that is missing or null, or "".
