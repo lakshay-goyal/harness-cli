@@ -2,6 +2,8 @@ package cli_test
 
 import (
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"strings"
 	"testing"
 	"time"
@@ -16,19 +18,62 @@ import (
 	"harness_cli/internal/types"
 )
 
-// outdatedLogFileStore is the store of a second Forge process that read events.jsonl a moment too early: it sees the old
-// log, but its own lines land at the end of the real one.
+// outdatedLogFileStore is the store of a second Forge process that read the event logs a moment too early: it sees
+// the old logs and run list, but its own lines land at the end of the real store.
 type outdatedLogFileStore struct {
 	types.FileStore
-	oldLog []byte
+	oldLog            []byte
+	oldRunDirectories []string
+	oldRunIndex       []byte
+	oldRunIndexExists bool
 }
 
-// ReadFile returns the old log for events.jsonl and the real content for every other file.
+// snapshotRunLogs records the run log view before another process starts writing.
+func (fileStore *outdatedLogFileStore) snapshotRunLogs(t *testing.T) {
+	t.Helper()
+	directories, err := fileStore.FileStore.(types.DirectoryListingFileStore).ListDirectories("runs")
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("snapshot runs directories: %v", err)
+	}
+	fileStore.oldRunDirectories = directories
+	index, err := fileStore.FileStore.ReadFile("runs/index.jsonl")
+	if err == nil {
+		fileStore.oldRunIndex = index
+		fileStore.oldRunIndexExists = true
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("snapshot run index: %v", err)
+	}
+	fileStore.oldLog, _ = fileStore.FileStore.ReadFile("events.jsonl")
+}
+
+// ReadFile returns the old log view for the event logs and the real content for every other file.
 func (fileStore *outdatedLogFileStore) ReadFile(relativePath string) ([]byte, error) {
 	if relativePath == "events.jsonl" {
 		return fileStore.oldLog, nil
 	}
+	if relativePath == "runs/index.jsonl" {
+		if !fileStore.oldRunIndexExists {
+			return nil, fs.ErrNotExist
+		}
+		return append([]byte{}, fileStore.oldRunIndex...), nil
+	}
 	return fileStore.FileStore.ReadFile(relativePath)
+}
+
+// FileExists mirrors the snapshot view of runs/index.jsonl.
+func (fileStore *outdatedLogFileStore) FileExists(relativePath string) (bool, error) {
+	if relativePath == "runs/index.jsonl" {
+		return fileStore.oldRunIndexExists, nil
+	}
+	return fileStore.FileStore.FileExists(relativePath)
+}
+
+// ListDirectories returns the snapshot of the runs folder, hiding runs created after the snapshot.
+func (fileStore *outdatedLogFileStore) ListDirectories(relativeDirectory string) ([]string, error) {
+	if relativeDirectory == "runs" {
+		return append([]string{}, fileStore.oldRunDirectories...), nil
+	}
+	return fileStore.FileStore.(types.DirectoryListingFileStore).ListDirectories(relativeDirectory)
 }
 
 // newAppOnStore builds the whole App, like one Forge process, on the given forge store.
@@ -74,7 +119,9 @@ func TestRepeatedSequenceNumbersLoseNoEvent(t *testing.T) {
 	logsBefore := runForge(firstProcess, "logs", liveRunID)
 
 	// 2. Both processes read the same last number and then write.
-	secondProcess := newAppOnStore(t, &outdatedLogFileStore{FileStore: store})
+	outdatedStore := &outdatedLogFileStore{FileStore: store}
+	outdatedStore.snapshotRunLogs(t)
+	secondProcess := newAppOnStore(t, outdatedStore)
 	observed := 0
 	secondProcess.EventObserver.SetListener(func(types.Event) { observed++ })
 	emitPaidRunAndCodexCall(t, firstProcess, "run-a")
