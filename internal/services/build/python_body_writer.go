@@ -3,6 +3,7 @@ package build
 import (
 	"errors"
 	"io/fs"
+	"log/slog"
 	"strings"
 
 	compiletarget "harness_cli/compile-target"
@@ -124,4 +125,9 @@ func (writer *pythonBodyWriter) readFile(relativePath string) (string, error) {
 // examples, allowed imports, tests, current files and any earlier problem, with the task first and last.
 func BuildPythonNodePrompt(framework string, input types.NodePromptInput) string {
 	return buildPythonNodePromptWithLogger(framework, input, nil)
+}
+
+// BuildPythonNodePromptWithLogger is the direct Python builder prompt with prompt-limit drop logging.
+func BuildPythonNodePromptWithLogger(framework string, input types.NodePromptInput, logger *slog.Logger) string {
+	return buildPythonNodePromptWithLogger(framework, input, logger)
 }

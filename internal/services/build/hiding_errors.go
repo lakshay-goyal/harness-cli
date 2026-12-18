@@ -39,7 +39,6 @@ func FindHidingProblems(language string, body string, rules []string) []BodyHidi
 // findTypeScriptHidingProblems scans TypeScript with brace-aware block scanning, ignoring comments and strings.
 func findTypeScriptHidingProblems(body string, rules []string) []BodyHidingProblem {
 	cleaned := stripTypeScriptComments(body)
-	lines := strings.Split(body, "\n")
 	problems := []BodyHidingProblem{}
 	for offset := 0; offset < len(cleaned); {
 		location := tsCatchPattern.FindStringIndex(cleaned[offset:])
@@ -61,12 +60,12 @@ func findTypeScriptHidingProblems(body string, rules []string) []BodyHidingProbl
 			problems = append(problems, BodyHidingProblem{Line: lineNumber, Kind: HidingReturnFromError, Detail: "catch returns a normal value without a spec rule"})
 		}
 		offset = endBrace + 1
-		_ = lines
 	}
 	return problems
 }
 
-// stripTypeScriptComments removes // and /* */ comments while keeping strings and newlines so line numbers stay.
+// stripTypeScriptComments removes // and /* */ comments and blanks the contents of string literals, keeping
+// newlines so line numbers stay. Strings are blanked so text like "catch {}" is never scanned as code.
 func stripTypeScriptComments(text string) string {
 	out := []byte{}
 	inBlock := false
@@ -89,7 +88,11 @@ func stripTypeScriptComments(text string) string {
 			continue
 		}
 		if inString != 0 {
-			out = append(out, current)
+			if current == '\n' {
+				out = append(out, '\n')
+			} else {
+				out = append(out, ' ')
+			}
 			if escaped {
 				escaped = false
 				continue
@@ -212,10 +215,8 @@ func findPythonHidingProblems(body string, rules []string) []BodyHidingProblem {
 		exceptIndent := len(match[1])
 		header := strings.TrimSpace(line[strings.Index(line, ":")+1:])
 		blockLines := []string{}
-		blockIndices := []int{}
 		if header != "" {
 			blockLines = append(blockLines, header)
-			blockIndices = append(blockIndices, index)
 		}
 		for next := index + 1; next < len(lines); next++ {
 			nextLine := lines[next]
@@ -226,7 +227,6 @@ func findPythonHidingProblems(body string, rules []string) []BodyHidingProblem {
 				break
 			}
 			blockLines = append(blockLines, nextLine)
-			blockIndices = append(blockIndices, next)
 		}
 		lineNumber := index + 1
 		if isExceptPass(blockLines) {
@@ -241,7 +241,6 @@ func findPythonHidingProblems(body string, rules []string) []BodyHidingProblem {
 		if !SpecAllowsErrorFallback(rules) && pythonBlockReturns(blockLines) {
 			problems = append(problems, BodyHidingProblem{Line: lineNumber, Kind: HidingReturnFromError, Detail: "except returns a normal value without a spec rule"})
 		}
-		_ = blockIndices
 	}
 	return problems
 }

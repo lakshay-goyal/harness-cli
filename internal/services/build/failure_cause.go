@@ -45,6 +45,8 @@ type FailureInput struct {
 	SourceSchemaRequiresField *bool
 	StubFailed                bool
 	TestInputInvalid          bool
+	// RecordUsage hands the cause chooser's usage to the caller so its cost joins the build result.
+	RecordUsage func(types.Usage)
 }
 
 // CauseChoiceRequest is the closed-list question asked of one small model when no rule matched.
@@ -88,14 +90,16 @@ func DiagnoseFailure(ctx context.Context, input FailureInput, chooser CauseChoos
 		diagnosis.Fix = "fix the test input generator; the test input breaks the input schema"
 		return diagnosis
 	}
-	if isCodeText(text) {
-		diagnosis.Cause = CauseCode
-		diagnosis.Fix = "repair the node body code with the builder"
-		return diagnosis
-	}
+	// Explicit missing package or wrong version text is environment even when Python prints a traceback;
+	// mixed code+package text still returns false from the environment rule and falls through to code below.
 	if isEnvironmentPackageOrVersionText(text) {
 		diagnosis.Cause = CauseEnvironment
 		diagnosis.Fix = "stop and install what is missing (see the setup check); never change the code"
+		return diagnosis
+	}
+	if isCodeText(text) {
+		diagnosis.Cause = CauseCode
+		diagnosis.Fix = "repair the node body code with the builder"
 		return diagnosis
 	}
 	if isEnvironmentTransientText(text) {
@@ -113,7 +117,8 @@ func chooseUnknownCause(ctx context.Context, input FailureInput, evidence string
 	if chooser == nil {
 		return diagnosis
 	}
-	cause, err := chooser.ChooseCause(ctx, CauseChoiceRequest{NodeID: input.NodeID, Evidence: evidence, Causes: append([]string{}, FailureCauses...)})
+	cause, err := chooser.ChooseCause(ctx, CauseChoiceRequest{NodeID: input.NodeID, Evidence: evidence,
+		Causes: append([]string{}, FailureCauses...), RecordUsage: input.RecordUsage})
 	if err != nil || !isKnownFailureCause(cause) {
 		return diagnosis
 	}
