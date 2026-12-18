@@ -88,3 +88,40 @@ func TestFindLastSequenceWithStorageRunIDReadsEveryRunLog(t *testing.T) {
 		t.Fatalf("FindLastSequence = %d (%v), want 7 from the earlier run log", sequence, err)
 	}
 }
+
+// A running process sees another process's new events: a log that grew is read again, and a new run log is taken in.
+func TestFindLastSequenceReadsAChangedLogAndANewRunLogAgain(t *testing.T) {
+	store := storage.NewLocalFileStore(t.TempDir())
+	const firstRunID = "run-20261128T090000-aaaaaa"
+	const secondRunID = "run-20261128T090000-bbbbbb"
+	if err := sharedrepositories.RegisterRunID(store, firstRunID); err != nil {
+		t.Fatal(err)
+	}
+	firstLogPath := "runs/" + firstRunID + "/events.jsonl"
+	firstLine := `{"at":"2026-11-28T09:00:00Z","run_id":"run-1","type":"assistant_text","data":{},"schema_version":2,"seq":1}` + "\n"
+	if err := store.WriteFile(firstLogPath, []byte(firstLine)); err != nil {
+		t.Fatal(err)
+	}
+	repository := sharedrepositories.NewEventRepository(store, firstRunID)
+	if sequence, err := repository.FindLastSequence(); err != nil || sequence != 1 {
+		t.Fatalf("FindLastSequence = %d (%v), want 1", sequence, err)
+	}
+
+	secondLine := `{"at":"2026-11-28T09:00:01Z","run_id":"run-1","type":"assistant_text","data":{},"schema_version":2,"seq":5}` + "\n"
+	if err := store.AppendFile(firstLogPath, []byte(secondLine)); err != nil {
+		t.Fatal(err)
+	}
+	if sequence, err := repository.FindLastSequence(); err != nil || sequence != 5 {
+		t.Fatalf("after growth FindLastSequence = %d (%v), want 5", sequence, err)
+	}
+	if err := sharedrepositories.RegisterRunID(store, secondRunID); err != nil {
+		t.Fatal(err)
+	}
+	newLine := `{"at":"2026-11-28T09:00:02Z","run_id":"run-2","type":"assistant_text","data":{},"schema_version":2,"seq":9}` + "\n"
+	if err := store.WriteFile("runs/"+secondRunID+"/events.jsonl", []byte(newLine)); err != nil {
+		t.Fatal(err)
+	}
+	if sequence, err := repository.FindLastSequence(); err != nil || sequence != 9 {
+		t.Fatalf("after a new run log FindLastSequence = %d (%v), want 9", sequence, err)
+	}
+}

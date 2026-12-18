@@ -30,8 +30,8 @@ const (
 var (
 	updateRequiredForgeFiles = []string{"state.json", "intent.yaml", "spec.yaml"}
 	updateOptionalForgeFiles = []string{"config.json", "research.md", "acceptance/labels.jsonl",
-		"runs/current/work/research/claims.jsonl", "runs/current/work/research/reference.json", "runs/current/work/research/gaps.json",
-		"runs/current/work/traceability.json", "runs/current/work/data_handling.json",
+		"runs/index.jsonl", "runs/current/work/research/claims.jsonl", "runs/current/work/research/reference.json",
+		"runs/current/work/research/gaps.json", "runs/current/work/traceability.json", "runs/current/work/data_handling.json",
 		"traceability.json", "research/claims.jsonl", "research/reference.json", "research/gaps.json"}
 	updateForgeDirectories = []string{"profiles", "judge", "regressions",
 		"runs/current/work/research/facet_outputs", "runs/current/work/variants/a", "runs/current/work/variants/b", "runs/current/work/variants/c"}
