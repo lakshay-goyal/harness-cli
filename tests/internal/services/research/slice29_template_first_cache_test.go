@@ -274,7 +274,7 @@ func TestSlice29OpenQuestionsShapeGoBuildFilterDedupeAndModelLimit(t *testing.T)
 			StructuredOutputJSON: json.RawMessage(structuredAnswer(questionID, researchmodels.ResearchAnswerUnknown, "not found", 0, "", "block:http.read.settings.url"))}, nil
 	}
 	// No template matcher and no recipe repository here: the fallback success-criteria Go question plus at most 2 model questions.
-	noTemplateFixture.base.profiles.profile.AllowedTools = append(noTemplateFixture.base.profiles.profile.AllowedTools)
+	noTemplateFixture.base.profiles.profile.AllowedTools = append([]string{}, noTemplateFixture.base.profiles.profile.AllowedTools...)
 	deps := types.FocusedResearcherDependencies{
 		PhaseService: noTemplateFixture.base.phase, IntentService: noTemplateFixture.base.intentService,
 		ProfileService: noTemplateFixture.base.profiles, CoreAdapter: noTemplateFixture.core, EventSink: noTemplateFixture.base.sink,
