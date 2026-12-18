@@ -1424,22 +1424,19 @@ func (service *intakeService) listCriteriaQuotes(ctx context.Context, intent *in
 	return service.keepSourcedQuotes(intent, proposal.Quotes), nil
 }
 
+// intakeQuoteSource is one known text a quote may come from, with its requirement id.
+type intakeQuoteSource struct {
+	id   string
+	text string
+}
+
 // keepSourcedQuotes keeps only quotes whose words come from the goal or an answer, checked with the shared
 // sourced-answer validator against the requirement ids R1, R2, ...; invented quotes are dropped.
 func (service *intakeService) keepSourcedQuotes(intent *intakemodels.IntentContract, quotes []intakeQuote) []intakeQuote {
 	if intent == nil {
 		return []intakeQuote{}
 	}
-	sources := []struct {
-		id   string
-		text string
-	}{{id: "R1", text: intent.Goal}}
-	for _, assumption := range intent.Assumptions {
-		sources = append(sources, struct {
-			id   string
-			text string
-		}{id: fmt.Sprintf("R%d", len(sources)+1), text: assumption.Value})
-	}
+	sources := intakeQuoteSources(intent)
 	knownIDs := map[string]bool{}
 	sourceTextByID := map[string]string{}
 	for _, source := range sources {
@@ -1447,16 +1444,29 @@ func (service *intakeService) keepSourcedQuotes(intent *intakemodels.IntentContr
 		sourceTextByID[source.id] = source.text
 	}
 	catalog := shared.AnswerSourceCatalog{RequirementIDs: knownIDs}
+	kept, dropped := keepValidQuotes(sources, sourceTextByID, catalog, quotes)
+	if dropped > 0 {
+		service.logger.Warn("unsourced quotes dropped", "count", dropped)
+	}
+	return kept
+}
+
+// intakeQuoteSources names the goal as R1 and each assumption as the next R id.
+func intakeQuoteSources(intent *intakemodels.IntentContract) []intakeQuoteSource {
+	sources := []intakeQuoteSource{{id: "R1", text: intent.Goal}}
+	for _, assumption := range intent.Assumptions {
+		sources = append(sources, intakeQuoteSource{id: fmt.Sprintf("R%d", len(sources)+1), text: assumption.Value})
+	}
+	return sources
+}
+
+// keepValidQuotes keeps each quote whose words and ask come from a known source and passes the sourced validator.
+func keepValidQuotes(sources []intakeQuoteSource, sourceTextByID map[string]string,
+	catalog shared.AnswerSourceCatalog, quotes []intakeQuote) ([]intakeQuote, int) {
 	kept := []intakeQuote{}
 	dropped := 0
 	for _, quote := range quotes {
-		sourceID := ""
-		for _, source := range sources {
-			if quoteWordsComeFrom(quote.Quote, source.text) {
-				sourceID = source.id
-				break
-			}
-		}
+		sourceID := quoteSourceID(sources, quote.Quote)
 		if sourceID == "" || !quoteAskComesFrom(quote.Ask, quote.Quote, sourceTextByID[sourceID]) {
 			dropped++
 			continue
@@ -1470,10 +1480,17 @@ func (service *intakeService) keepSourcedQuotes(intent *intakemodels.IntentContr
 		}
 		kept = append(kept, quote)
 	}
-	if dropped > 0 {
-		service.logger.Warn("unsourced quotes dropped", "count", dropped)
+	return kept, dropped
+}
+
+// quoteSourceID returns the id of the first source whose text contains every word of the quote.
+func quoteSourceID(sources []intakeQuoteSource, quote string) string {
+	for _, source := range sources {
+		if quoteWordsComeFrom(quote, source.text) {
+			return source.id
+		}
 	}
-	return kept
+	return ""
 }
 
 // quoteAskComesFrom reports whether most significant words of ask come from the quote or the source.

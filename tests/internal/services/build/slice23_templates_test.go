@@ -299,7 +299,11 @@ func TestSetupGuideIsWrittenFromBlockDataForEveryFramework(t *testing.T) {
 					}
 				}
 			}
-			manual := guide[strings.Index(guide, "What only you can do"):]
+			manualIndex := strings.Index(guide, "What only you can do")
+			if manualIndex < 0 {
+				t.Fatalf("setup guide has no manual list:\n%s", guide)
+			}
+			manual := guide[manualIndex:]
 			if len(strings.Split(strings.TrimSpace(manual), "\n")) > 7 {
 				t.Errorf("the manual list must be short:\n%s", manual)
 			}

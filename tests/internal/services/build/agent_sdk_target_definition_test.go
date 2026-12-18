@@ -25,15 +25,6 @@ func agentSDKForbiddenReasonOf(toolName string) string {
 // agentSDKMCPGrammarReason is the §4.4 reason for an mcp tool that breaks the grammar.
 const agentSDKMCPGrammarReason = `mcp tool must look like mcp:<connector>/<operation> with connector [a-z0-9][a-z0-9-]* and operation [A-Za-z0-9][A-Za-z0-9_-]*, without "__"`
 
-// agentSDKCompileForRefusal compiles a spec on the small templates and returns the store and the error.
-func agentSDKCompileForRefusal(t *testing.T, spec *designmodels.WorkflowSpec) (*typeScriptTargetRecordingStore, error) {
-	t.Helper()
-
-	outputStore := newTypeScriptTargetRecordingStore()
-	_, err := newAgentSDKTargetForTest(t, agentSDKSmallTemplates()).Compile(spec, agentSDKJobSearchIntent(), outputStore)
-	return outputStore, err
-}
-
 // T03/T04/T05 (slice 22): every design shape is compiled on the shared Node engine; the old single-agent-only
 // refusals are gone and CheckSpec agrees with Compile.
 func TestAgentSDKTargetCompilesWorkflowShapesOnTheNodeEngine(t *testing.T) {

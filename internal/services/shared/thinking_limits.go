@@ -198,7 +198,7 @@ func (progress *thinkingProgressTimer) stop() {
 	}
 }
 
-// AskToRaiseThinkingOptionally asks a person once whether to raise the difficulty number one step.
+// AskToRaiseThinking asks a person once whether to raise the difficulty number one step.
 // It only raises on an explicit yes, never raises alone, and returns false without a person or at 5.
 func AskToRaiseThinking(phaseService types.PhaseService, prompter types.Prompter, reason string) (bool, error) {
 	if phaseService == nil || prompter == nil || !prompteradapters.AsksPerson(prompter) {
@@ -212,6 +212,18 @@ func AskToRaiseThinking(phaseService types.PhaseService, prompter types.Prompter
 	if number >= 5 {
 		return false, nil
 	}
+	raised, err := askRaiseThinking(prompter, number, reason)
+	if !raised || err != nil {
+		return false, err
+	}
+	if _, err := phaseService.SetUserDifficulty(number + 1); err != nil {
+		return false, err
+	}
+	return true, nil
+}
+
+// askRaiseThinking asks the one confirm question and reports whether the person said yes.
+func askRaiseThinking(prompter types.Prompter, number int, reason string) (bool, error) {
 	question := sharedmodels.Question{
 		ID: "thinking.raise", Kind: sharedmodels.QuestionKindConfirm,
 		Text: "Raise the thinking from " + itoa(number) + " to " + itoa(number+1) + "?", Why: reason,
@@ -225,13 +237,7 @@ func AskToRaiseThinking(phaseService types.PhaseService, prompter types.Prompter
 		}
 		return false, err
 	}
-	if len(answer.Values) != 1 || answer.Values[0] != sharedmodels.ConfirmAnswerYes {
-		return false, nil
-	}
-	if _, err := phaseService.SetUserDifficulty(number + 1); err != nil {
-		return false, err
-	}
-	return true, nil
+	return len(answer.Values) == 1 && answer.Values[0] == sharedmodels.ConfirmAnswerYes, nil
 }
 
 // thinkingWatchdog cancels one call when no answer text arrives within its time limit.
@@ -304,8 +310,8 @@ func NotifyAssistantText(ctx context.Context) {
 
 // assistantTextObserverSink notifies the context observer on assistant text and forwards every event.
 type assistantTextObserverSink struct {
-	ctx   context.Context
-	inner types.EventSink
+	notify func()
+	inner  types.EventSink
 }
 
 // Emit forwards one event and notifies answer text.
@@ -313,7 +319,7 @@ func (sink assistantTextObserverSink) Emit(event types.Event) error {
 	if event.Type == eventadapters.EventTypeAssistantText {
 		var text types.AssistantTextData
 		if json.Unmarshal(event.Data, &text) == nil && strings.TrimSpace(text.Text) != "" {
-			NotifyAssistantText(sink.ctx)
+			sink.notify()
 		}
 	}
 	if sink.inner == nil {
@@ -327,10 +333,11 @@ func WrapSinkForAssistantText(ctx context.Context, sink types.EventSink) types.E
 	if ctx == nil {
 		return sink
 	}
-	if _, ok := ctx.Value(assistantTextObserverKey{}).(func()); !ok {
+	observer, ok := ctx.Value(assistantTextObserverKey{}).(func())
+	if !ok {
 		return sink
 	}
-	return assistantTextObserverSink{ctx: ctx, inner: sink}
+	return assistantTextObserverSink{notify: func() { observer() }, inner: sink}
 }
 
 // thinkingWatchdogSink resets the watchdog when assistant text arrives and forwards every event.
@@ -365,7 +372,7 @@ func runCoreAttemptWithLimit(ctx context.Context, coreAdapter types.CoreAdapter,
 	watchdog := startThinkingWatchdog(cancelCall, limit)
 	progress := startThinkingProgress(callContext)
 	defer progress.stop()
-	attemptSink := types.EventSink(sink)
+	attemptSink := sink
 	if watchdog != nil {
 		attemptSink = thinkingWatchdogSink{inner: sink, watchdog: watchdog}
 	}
@@ -413,20 +420,30 @@ func runCoreCallWithLimitAndFallback(ctx context.Context, coreAdapter types.Core
 	}
 	result, runError := runCoreAttemptWithLimit(ctx, coreAdapter, callRequest, sink, task,
 		timeLimitForLevel(ctx, task, number, levelOf(callRequest.ThinkingLevel)))
-	if runError != nil && callRequest.ThinkingLevel == string(ThinkingLevelOff) && isThinkingLevelRefusal(runError) {
-		retryLevel := string(ThinkingLevelLow)
-		callRequest.ThinkingLevel = retryLevel
-		callRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, ThinkingLevelLow)
-		result, runError = runCoreAttemptWithLimit(ctx, coreAdapter, callRequest, sink, task,
-			timeLimitForLevel(ctx, task, number, ThinkingLevelLow))
-		if runError == nil && phaseService != nil {
-			saveThinkingFallback(phaseService, logger, request.Model, retryLevel)
-		}
-	}
+	callRequest, result, runError = retryCoreCallAtLow(ctx, coreAdapter, callRequest, request.Model, sink, task,
+		number, phaseService, logger, result, runError)
 	if runError != nil && isThinkingLevelRefusal(runError) {
 		return result, callRequest, sharederrors.NewErrThinkingLevelUnsupported(task, callRequest.ThinkingLevel, runError)
 	}
 	return result, callRequest, runError
+}
+
+// retryCoreCallAtLow retries a refused off-level core call once at low and saves the fallback.
+func retryCoreCallAtLow(ctx context.Context, coreAdapter types.CoreAdapter, callRequest types.AgentRunRequest,
+	model string, sink types.EventSink, task string, number int, phaseService types.PhaseService, logger *slog.Logger,
+	result types.AgentRunResult, runError error) (types.AgentRunRequest, types.AgentRunResult, error) {
+	if runError == nil || callRequest.ThinkingLevel != string(ThinkingLevelOff) || !isThinkingLevelRefusal(runError) {
+		return callRequest, result, runError
+	}
+	retryLevel := string(ThinkingLevelLow)
+	callRequest.ThinkingLevel = retryLevel
+	callRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, ThinkingLevelLow)
+	result, runError = runCoreAttemptWithLimit(ctx, coreAdapter, callRequest, sink, task,
+		timeLimitForLevel(ctx, task, number, ThinkingLevelLow))
+	if runError == nil && phaseService != nil {
+		saveThinkingFallback(phaseService, logger, model, retryLevel)
+	}
+	return callRequest, result, runError
 }
 
 // smallerTaskRequest makes the one smaller retry after a time limit: same level, shortest answer, one turn.

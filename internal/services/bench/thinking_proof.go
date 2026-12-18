@@ -64,23 +64,11 @@ func EvaluateThinkingProof(input ThinkingProofInput) ThinkingProof {
 		PassRateNotLower: input.CandidatePassRate+1e-9 >= input.BaselinePassRate,
 		PhasesWithinTime: true,
 	}
-	reasons := []string{}
-	for _, phase := range input.BaselinePhases {
-		if !ThinkingPhaseWithinLimit(phase) {
-			proof.PhasesWithinTime = false
-			reasons = append(reasons, fmt.Sprintf("baseline phase %s took %s, over the %d s limit of number %d", phase.Task, phase.Duration,
-				int(shared.ThinkingTimeLimitForDuration(phase.Number, phase.Level)/time.Second), phase.Number))
-			break
-		}
-	}
-	for _, phase := range input.CandidatePhases {
-		if !ThinkingPhaseWithinLimit(phase) {
-			proof.PhasesWithinTime = false
-			reasons = append(reasons, fmt.Sprintf("candidate phase %s took %s, over the %d s limit of number %d", phase.Task, phase.Duration,
-				int(shared.ThinkingTimeLimitForDuration(phase.Number, phase.Level)/time.Second), phase.Number))
-			break
-		}
-	}
+	baselineReasons, baselineWithinTime := thinkingPhaseReasons("baseline", input.BaselinePhases)
+	candidateReasons, candidateWithinTime := thinkingPhaseReasons("candidate", input.CandidatePhases)
+	proof.PhasesWithinTime = baselineWithinTime && candidateWithinTime
+	baselineReasons = append(baselineReasons, candidateReasons...)
+	reasons := baselineReasons
 	if !proof.TokensHalved {
 		reasons = append(reasons, fmt.Sprintf("thinking tokens fell from %d to %d; at least half (%d) is required",
 			input.BaselineThinkingTokens, input.CandidateThinkingTokens, (input.BaselineThinkingTokens+1)/2))
@@ -95,6 +83,17 @@ func EvaluateThinkingProof(input ThinkingProofInput) ThinkingProof {
 	proof.Reason = strings.Join(reasons, "; ")
 	proof.Status = ThinkingProofFailed
 	return proof
+}
+
+// thinkingPhaseReasons returns the first over-limit phase reason of one side, and whether every phase is within limit.
+func thinkingPhaseReasons(label string, phases []ThinkingPhaseMeasurement) ([]string, bool) {
+	for _, phase := range phases {
+		if !ThinkingPhaseWithinLimit(phase) {
+			return []string{fmt.Sprintf("%s phase %s took %s, over the %d s limit of number %d", label, phase.Task, phase.Duration,
+				int(shared.ThinkingTimeLimitForDuration(phase.Number, phase.Level)/time.Second), phase.Number)}, false
+		}
+	}
+	return nil, true
 }
 
 // ThinkingPhaseWithinLimit reports whether one thinking phase is within the time limit of its number.

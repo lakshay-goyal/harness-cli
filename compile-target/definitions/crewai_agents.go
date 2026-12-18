@@ -58,7 +58,7 @@ func crewAIDefaults(node designmodels.SpecNode) (string, string, string) {
 	switch node.Block {
 	case "text.write":
 		return CrewAIRoleTextWrite, CrewAIGoalTextWrite, CrewAIBackstoryTextWrite
-	case "agent.task":
+	case blockAgentTask:
 		return CrewAIRoleAgentTask, CrewAIGoalAgentTask, CrewAIBackstoryAgentTask
 	case "":
 		if node.Kind == designmodels.NodeKindLLM {

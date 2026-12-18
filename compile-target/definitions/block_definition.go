@@ -83,6 +83,11 @@ func addBlockNodeBindings(definition map[string]any, node designmodels.SpecNode,
 
 // addBlockNodeOptionalFields adds the fields that are only present when the node sets them.
 func addBlockNodeOptionalFields(definition map[string]any, node designmodels.SpecNode) {
+	addBlockNodeTextFields(definition, node)
+	addBlockNodeListFields(definition, node)
+}
+
+func addBlockNodeTextFields(definition map[string]any, node designmodels.SpecNode) {
 	if node.Model != "" {
 		definition["model"] = node.Model
 	}
@@ -101,6 +106,9 @@ func addBlockNodeOptionalFields(definition map[string]any, node designmodels.Spe
 	if node.OnFail != "" {
 		definition["on_fail"] = node.OnFail
 	}
+}
+
+func addBlockNodeListFields(definition map[string]any, node designmodels.SpecNode) {
 	if len(node.Rules) > 0 {
 		definition["rules"] = node.Rules
 	}

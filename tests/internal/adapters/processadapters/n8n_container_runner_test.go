@@ -50,7 +50,8 @@ func TestN8nContainerRunnerUsesPinnedImageNoNetworkAndTemporaryFolder(t *testing
 		t.Fatalf("expected parsed run output, got %+v", runResult.Runs)
 	}
 	code, ok := runResult.Runs[0]["Code"].(map[string]any)
-	if !ok || code["ok"] != true {
+	codeOK, codeOKIsBool := code["ok"].(bool)
+	if !ok || !codeOKIsBool || !codeOK {
 		t.Errorf("expected parsed Code node output, got %+v", runResult.Runs[0])
 	}
 	lines := process.CommandLines()
@@ -192,7 +193,8 @@ func TestN8nContainerRunnerParsesMultiLineJSONOutput(t *testing.T) {
 		t.Fatalf("expected multi-line JSON output parsed, got %+v %v", result, err)
 	}
 	code, ok := result.Runs[0]["Code"].(map[string]any)
-	if !ok || code["ok"] != true {
+	codeOK, codeOKIsBool := code["ok"].(bool)
+	if !ok || !codeOKIsBool || !codeOK {
 		t.Errorf("expected Code node output parsed, got %+v", result.Runs[0])
 	}
 }
@@ -223,7 +225,8 @@ func TestN8nContainerRunnerParsesJSONWithTrailingLogLinesAndMultipleObjects(t *t
 		t.Errorf("expected the last JSON object to win, got %+v", result.Runs[0])
 	}
 	nested, ok := code["nested"].(map[string]any)
-	if !ok || nested["ok"] != true {
+	nestedOK, nestedOKIsBool := nested["ok"].(bool)
+	if !ok || !nestedOKIsBool || !nestedOK {
 		t.Errorf("expected the nested object kept intact, got %+v", code)
 	}
 }

@@ -115,22 +115,34 @@ func (repository *researchRepository) AppendClaims(claims []researchmodels.Claim
 		return err
 	}
 	if !newExists {
-		priorData, _, priorErr := sharedrepositories.ReadRunWorkFile(repository.fileStore, repository.runID,
-			"research/claims.jsonl", legacyResearchClaimsFile)
-		if priorErr == nil {
-			if err := sharedrepositories.RegisterRunID(repository.fileStore, repository.runID); err != nil {
-				return err
-			}
-			return repository.fileStore.WriteFile(newPath, append(append([]byte{}, priorData...), data...))
+		handled, err := repository.writeClaimsWithPriorData(newPath, data)
+		if err != nil {
+			return err
 		}
-		if !errors.Is(priorErr, fs.ErrNotExist) {
-			return priorErr
+		if handled {
+			return nil
 		}
 	}
 	if err := sharedrepositories.RegisterRunID(repository.fileStore, repository.runID); err != nil {
 		return err
 	}
 	return repository.fileStore.AppendFile(newPath, data)
+}
+
+// writeClaimsWithPriorData copies older run-work claims and the new claims into a new claims log.
+func (repository *researchRepository) writeClaimsWithPriorData(newPath string, data []byte) (bool, error) {
+	priorData, _, priorErr := sharedrepositories.ReadRunWorkFile(repository.fileStore, repository.runID,
+		"research/claims.jsonl", legacyResearchClaimsFile)
+	if errors.Is(priorErr, fs.ErrNotExist) {
+		return false, nil
+	}
+	if priorErr != nil {
+		return false, priorErr
+	}
+	if err := sharedrepositories.RegisterRunID(repository.fileStore, repository.runID); err != nil {
+		return false, err
+	}
+	return true, repository.fileStore.WriteFile(newPath, append(append([]byte{}, priorData...), data...))
 }
 
 // FindClaims reads every claim in file order. New path first, then the newest run work, then the old path.

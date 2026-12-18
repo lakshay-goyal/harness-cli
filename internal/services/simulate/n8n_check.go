@@ -27,6 +27,11 @@ const (
 	N8nCheckFailed          = "failed"
 	N8nCheckNotChecked      = "not_checked"
 	N8nCheckNotCheckedStart = "not checked: "
+
+	frameworkN8nName            = "n8n"
+	n8nContainerUnavailableText = "the pinned n8n container is not available"
+	n8nImportFailedCode         = "n8n_import_failed"
+	pythonProgramName           = "python3"
 )
 
 // N8nCheckLevel is the result of one check level. A level that could not run is NotChecked with a reason and is
@@ -81,29 +86,19 @@ type n8nProduct struct {
 
 // readN8nProduct reads workflow.json, workflow.mock.json, compile-report.json and forge_workflow.json from folder.
 func readN8nProduct(store types.FileStore, folder string) (n8nProduct, error) {
-	read := func(name string) ([]byte, error) {
+	contents := make([][]byte, 0, 4)
+	for _, name := range []string{"workflow.json", "workflow.mock.json", "compile-report.json", "forge_workflow.json"} {
 		content, err := store.ReadFile(path.Join(folder, name))
 		if err != nil {
-			return nil, builderrors.NewErrN8nImportFailed("cannot read " + name + ": " + err.Error())
+			return n8nProduct{}, builderrors.NewErrN8nImportFailed("cannot read " + name + ": " + err.Error())
 		}
-		return content, nil
+		contents = append(contents, content)
 	}
-	workflowJSON, err := read("workflow.json")
-	if err != nil {
-		return n8nProduct{}, err
-	}
-	mockJSON, err := read("workflow.mock.json")
-	if err != nil {
-		return n8nProduct{}, err
-	}
-	reportJSON, err := read("compile-report.json")
-	if err != nil {
-		return n8nProduct{}, err
-	}
-	labelJSON, err := read("forge_workflow.json")
-	if err != nil {
-		return n8nProduct{}, err
-	}
+	return decodeN8nProduct(contents[0], contents[1], contents[2], contents[3])
+}
+
+// decodeN8nProduct decodes the four n8n product files and validates the workflow label.
+func decodeN8nProduct(workflowJSON, mockJSON, reportJSON, labelJSON []byte) (n8nProduct, error) {
 	product := n8nProduct{workflowJSON: workflowJSON, mockJSON: mockJSON, reportJSON: reportJSON, labelJSON: labelJSON}
 	if err := json.Unmarshal(workflowJSON, &product.workflow); err != nil {
 		return n8nProduct{}, builderrors.NewErrN8nImportFailed("workflow.json is not valid JSON: " + err.Error())
@@ -121,7 +116,7 @@ func readN8nProduct(store types.FileStore, folder string) (n8nProduct, error) {
 	if err := json.Unmarshal(labelJSON, &label); err != nil {
 		return n8nProduct{}, builderrors.NewErrN8nImportFailed("forge_workflow.json is not valid JSON: " + err.Error())
 	}
-	if label.Framework != "n8n" {
+	if label.Framework != frameworkN8nName {
 		return n8nProduct{}, builderrors.NewErrN8nImportFailed("forge_workflow.json names the framework " + label.Framework)
 	}
 	if strings.TrimSpace(label.SpecHash) == "" {
@@ -161,7 +156,7 @@ func checkN8nRulesLevel(store types.FileStore, folder string, product n8nProduct
 		problems = append(problems, "node "+nodeID+" is needs_setup; a finished n8n product has no needs_setup step")
 	}
 	detection := compiletarget.DetectFramework(store, folder, expectedSpecHash)
-	if detection.Framework != "n8n" {
+	if detection.Framework != frameworkN8nName {
 		problems = append(problems, "framework detector: "+strings.Join(detection.Reasons, "; "))
 	}
 	if len(problems) > 0 {
@@ -312,7 +307,7 @@ func checkN8nImportLevel(ctx context.Context, product n8nProduct, container type
 		level.Status = N8nCheckNotChecked
 		reason := strings.TrimSpace(run.UnavailableReason)
 		if reason == "" {
-			reason = "the pinned n8n container is not available"
+			reason = n8nContainerUnavailableText
 		}
 		level.Detail = N8nCheckNotCheckedStart + reason
 		return level
@@ -331,53 +326,31 @@ func checkN8nImportLevel(ctx context.Context, product n8nProduct, container type
 func checkN8nRunLevel(ctx context.Context, product n8nProduct, container types.N8nContainerRunner) (N8nCheckLevel, string) {
 	level := N8nCheckLevel{Level: 3, Name: N8nCheckLevelRunName}
 	if container == nil {
-		level.Status = N8nCheckNotChecked
-		level.Detail = N8nCheckNotCheckedStart + "no n8n container runner is available"
-		return level, level.Detail
+		return n8nNotCheckedLevel(level, "no n8n container runner is available")
 	}
 	testCopy, err := buildN8nTestCopy(product.mock, n8ntarget.N8nTestCopyOptions{})
 	if err != nil {
-		level.Status = N8nCheckFailed
-		level.Detail = err.Error()
-		return level, N8nCheckNotCheckedStart + "test copy could not be made"
+		return n8nFailedRunLevel(level, err.Error(), "test copy could not be made")
 	}
 	encoded, err := json.Marshal(testCopy)
 	if err != nil {
-		level.Status = N8nCheckFailed
-		level.Detail = err.Error()
-		return level, N8nCheckNotCheckedStart + "test copy could not be encoded"
+		return n8nFailedRunLevel(level, err.Error(), "test copy could not be encoded")
 	}
 	run, err := container.ExecuteWorkflow(ctx, encoded, 2)
 	if err != nil {
-		level.Status = N8nCheckNotChecked
-		level.Detail = N8nCheckNotCheckedStart + "the n8n container did not start: " + err.Error()
-		return level, level.Detail
+		return n8nNotCheckedLevel(level, "the n8n container did not start: "+err.Error())
 	}
 	if !run.Available {
-		reason := strings.TrimSpace(run.UnavailableReason)
-		if reason == "" {
-			reason = "the pinned n8n container is not available"
-		}
-		level.Status = N8nCheckNotChecked
-		level.Detail = N8nCheckNotCheckedStart + reason
-		return level, level.Detail
+		return n8nNotCheckedLevel(level, n8nUnavailableReason(run))
 	}
-	for _, exitCode := range run.RunExitCodes {
-		if exitCode != 0 {
-			level.Status = N8nCheckFailed
-			level.Detail = "the test copy run failed: " + strings.TrimSpace(string(run.Stderr)+string(run.Stdout))
-			return level, N8nCheckNotCheckedStart + "the run check failed"
-		}
+	if exitCode := firstNonZeroExitCode(run.RunExitCodes); exitCode != 0 {
+		return n8nFailedRunLevel(level, "the test copy run failed: "+strings.TrimSpace(string(run.Stderr)+string(run.Stdout)), "the run check failed")
 	}
 	if len(run.RunExitCodes) < 2 {
-		level.Status = N8nCheckFailed
-		level.Detail = fmt.Sprintf("the test copy ran %d time(s); the check needs two successful runs", len(run.RunExitCodes))
-		return level, N8nCheckNotCheckedStart + "the run check failed"
+		return n8nFailedRunLevel(level, fmt.Sprintf("the test copy ran %d time(s); the check needs two successful runs", len(run.RunExitCodes)), "the run check failed")
 	}
 	if n8nRunOutputMissing(run, 2) {
-		level.Status = N8nCheckFailed
-		level.Detail = "the test copy produced no readable execution output"
-		return level, N8nCheckNotCheckedStart + "the run check failed"
+		return n8nFailedRunLevel(level, "the test copy produced no readable execution output", "the run check failed")
 	}
 	level.Status = N8nCheckPassed
 	level.Detail = "the test copy ran twice with sample data"
@@ -387,12 +360,52 @@ func checkN8nRunLevel(ctx context.Context, product n8nProduct, container types.N
 	return level, removeDuplicatesMemoryFinding(run)
 }
 
+// n8nNotCheckedLevel marks a level not checked with its reason.
+func n8nNotCheckedLevel(level N8nCheckLevel, reason string) (N8nCheckLevel, string) {
+	level.Status = N8nCheckNotChecked
+	level.Detail = N8nCheckNotCheckedStart + reason
+	return level, level.Detail
+}
+
+// n8nFailedRunLevel marks a run level failed and reports why the run check gave no memory finding.
+func n8nFailedRunLevel(level N8nCheckLevel, detail string, memory string) (N8nCheckLevel, string) {
+	level.Status = N8nCheckFailed
+	level.Detail = detail
+	return level, N8nCheckNotCheckedStart + memory
+}
+
+// n8nUnavailableReason returns a container run's unavailable reason, or the pinned-image fallback text.
+func n8nUnavailableReason(run types.N8nContainerRun) string {
+	reason := strings.TrimSpace(run.UnavailableReason)
+	if reason == "" {
+		return n8nContainerUnavailableText
+	}
+	return reason
+}
+
+// firstNonZeroExitCode returns the first nonzero exit code, or 0 when every run exited cleanly.
+func firstNonZeroExitCode(exitCodes []int) int {
+	for _, exitCode := range exitCodes {
+		if exitCode != 0 {
+			return exitCode
+		}
+	}
+	return 0
+}
+
 // n8nSharedCase is one positive shared block case from blocks/<block>/cases.json.
 type n8nSharedCase struct {
 	Block    string
 	Kind     string
 	Name     string
 	Settings map[string]any
+}
+
+// n8nSharedCaseEntry is one case in a block's cases.json.
+type n8nSharedCaseEntry struct {
+	Name        string         `json:"name"`
+	Settings    map[string]any `json:"settings"`
+	ExpectError string         `json:"expect_error"`
 }
 
 // loadN8nSharedCases reads every shared block case the n8n writer supports. It skips error cases and invalid
@@ -404,38 +417,53 @@ func loadN8nSharedCases() ([]n8nSharedCase, definitions.BlockCatalogue, error) {
 	}
 	cases := []n8nSharedCase{}
 	for _, blockName := range catalogue.Names() {
-		if !catalogue.FrameworkSupports("n8n", blockName) {
+		if !catalogue.FrameworkSupports(frameworkN8nName, blockName) {
 			continue
 		}
-		raw, err := catalogue.File(blockName, "cases.json")
-		if err != nil {
-			return nil, catalogue, builderrors.NewErrBlockCatalogueInvalid(blockName, "cannot read cases.json: "+err.Error())
+		blockCases, loadErr := loadN8nBlockCases(catalogue, blockName)
+		if loadErr != nil {
+			return nil, catalogue, loadErr
 		}
-		var document struct {
-			Cases []struct {
-				Name        string         `json:"name"`
-				Settings    map[string]any `json:"settings"`
-				ExpectError string         `json:"expect_error"`
-			} `json:"cases"`
-		}
-		if err := json.Unmarshal(raw, &document); err != nil {
-			return nil, catalogue, builderrors.NewErrBlockCatalogueInvalid(blockName, "cases.json is not valid JSON: "+err.Error())
-		}
-		definition, _ := catalogue.Definition(blockName)
-		for _, testCase := range document.Cases {
-			if testCase.ExpectError != "" || len(testCase.Settings) == 0 {
-				continue
-			}
-			if problems := catalogue.ValidateSettings(blockName, testCase.Settings); len(problems) != 0 {
-				continue
-			}
-			if blockName == "code.custom" && definitions.CodeCustomLanguageProblem("n8n", testCase.Settings) != nil {
-				continue // the shared source example is Python; the n8n example uses JavaScript
-			}
-			cases = append(cases, n8nSharedCase{Block: blockName, Kind: definition.Kind, Name: testCase.Name, Settings: testCase.Settings})
-		}
+		cases = append(cases, blockCases...)
 	}
 	return cases, catalogue, nil
+}
+
+// loadN8nBlockCases reads the valid shared positive cases of one block.
+func loadN8nBlockCases(catalogue definitions.BlockCatalogue, blockName string) ([]n8nSharedCase, error) {
+	raw, err := catalogue.File(blockName, "cases.json")
+	if err != nil {
+		return nil, builderrors.NewErrBlockCatalogueInvalid(blockName, "cannot read cases.json: "+err.Error())
+	}
+	var document struct {
+		Cases []n8nSharedCaseEntry `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &document); err != nil {
+		return nil, builderrors.NewErrBlockCatalogueInvalid(blockName, "cases.json is not valid JSON: "+err.Error())
+	}
+	definition, _ := catalogue.Definition(blockName)
+	cases := []n8nSharedCase{}
+	for _, testCase := range document.Cases {
+		if !validN8nSharedCase(catalogue, blockName, testCase) {
+			continue
+		}
+		cases = append(cases, n8nSharedCase{Block: blockName, Kind: definition.Kind, Name: testCase.Name, Settings: testCase.Settings})
+	}
+	return cases, nil
+}
+
+// validN8nSharedCase reports whether a shared block case is a positive case with valid settings.
+func validN8nSharedCase(catalogue definitions.BlockCatalogue, blockName string, testCase n8nSharedCaseEntry) bool {
+	if testCase.ExpectError != "" || len(testCase.Settings) == 0 {
+		return false
+	}
+	if problems := catalogue.ValidateSettings(blockName, testCase.Settings); len(problems) != 0 {
+		return false
+	}
+	if blockName == "code.custom" && definitions.CodeCustomLanguageProblem(frameworkN8nName, testCase.Settings) != nil {
+		return false // the shared source example is Python; the n8n example uses JavaScript
+	}
+	return true
 }
 
 // buildN8nSharedCaseWorkflow maps one shared block case with the n8n writer and makes it a runnable test copy.
@@ -505,62 +533,67 @@ func checkN8nSharedBlockCases(ctx context.Context, container types.N8nContainerR
 	failures := []string{}
 	passed := 0
 	for _, testCase := range cases {
-		workflow, err := buildN8nSharedCaseWorkflow(testCase, catalogue, writer)
-		if err != nil {
-			failures = append(failures, testCase.Block+" "+fmt.Sprintf("%q", testCase.Name)+": "+err.Error())
-			continue
-		}
-		encoded, err := json.Marshal(workflow)
-		if err != nil {
-			failures = append(failures, testCase.Block+" "+fmt.Sprintf("%q", testCase.Name)+": "+err.Error())
-			continue
-		}
-		run, err := container.ExecuteWorkflow(ctx, encoded, 1)
-		if err != nil {
+		failure, unavailable := runN8nSharedCase(ctx, container, catalogue, writer, testCase)
+		if unavailable != "" {
 			if len(failures) > 0 {
-				return N8nCheckFailed + ": " + strings.Join(failures, "; ")
+				return n8nSharedCaseFailures(failures)
 			}
-			return N8nCheckNotCheckedStart + "the n8n container did not start: " + err.Error()
+			return N8nCheckNotCheckedStart + unavailable
 		}
-		if !run.Available {
-			if len(failures) > 0 {
-				return N8nCheckFailed + ": " + strings.Join(failures, "; ")
-			}
-			reason := strings.TrimSpace(run.UnavailableReason)
-			if reason == "" {
-				reason = "the pinned n8n container is not available"
-			}
-			return N8nCheckNotCheckedStart + reason
-		}
-		if len(run.RunExitCodes) == 0 {
-			failures = append(failures, testCase.Block+" "+fmt.Sprintf("%q", testCase.Name)+": the container reported no run exit code")
-			continue
-		}
-		failedExitCode := 0
-		for _, exitCode := range run.RunExitCodes {
-			if exitCode != 0 {
-				failedExitCode = exitCode
-				break
-			}
-		}
-		if failedExitCode != 0 {
-			detail := strings.TrimSpace(string(run.Stderr) + string(run.Stdout))
-			if detail == "" {
-				detail = fmt.Sprintf("exit code %d", failedExitCode)
-			}
-			failures = append(failures, testCase.Block+" "+fmt.Sprintf("%q", testCase.Name)+": "+detail)
-			continue
-		}
-		if n8nRunOutputMissing(run, 1) {
-			failures = append(failures, testCase.Block+" "+fmt.Sprintf("%q", testCase.Name)+": the container produced no readable execution output")
+		if failure != "" {
+			failures = append(failures, failure)
 			continue
 		}
 		passed++
 	}
 	if len(failures) > 0 {
-		return N8nCheckFailed + ": " + strings.Join(failures, "; ")
+		return n8nSharedCaseFailures(failures)
 	}
 	return fmt.Sprintf("%s%d shared block cases ran in the n8n container", N8nCheckPassed+": ", passed)
+}
+
+// runN8nSharedCase runs one shared block case and returns its failure detail or why the container is unavailable.
+func runN8nSharedCase(ctx context.Context, container types.N8nContainerRunner, catalogue definitions.BlockCatalogue,
+	writer blocks.BlockWriter, testCase n8nSharedCase) (failure string, unavailable string) {
+	workflow, err := buildN8nSharedCaseWorkflow(testCase, catalogue, writer)
+	if err != nil {
+		return n8nSharedCaseFailure(testCase, err.Error()), ""
+	}
+	encoded, err := json.Marshal(workflow)
+	if err != nil {
+		return n8nSharedCaseFailure(testCase, err.Error()), ""
+	}
+	run, err := container.ExecuteWorkflow(ctx, encoded, 1)
+	if err != nil {
+		return "", "the n8n container did not start: " + err.Error()
+	}
+	if !run.Available {
+		return "", n8nUnavailableReason(run)
+	}
+	if len(run.RunExitCodes) == 0 {
+		return n8nSharedCaseFailure(testCase, "the container reported no run exit code"), ""
+	}
+	if failedExitCode := firstNonZeroExitCode(run.RunExitCodes); failedExitCode != 0 {
+		detail := strings.TrimSpace(string(run.Stderr) + string(run.Stdout))
+		if detail == "" {
+			detail = fmt.Sprintf("exit code %d", failedExitCode)
+		}
+		return n8nSharedCaseFailure(testCase, detail), ""
+	}
+	if n8nRunOutputMissing(run, 1) {
+		return n8nSharedCaseFailure(testCase, "the container produced no readable execution output"), ""
+	}
+	return "", ""
+}
+
+// n8nSharedCaseFailure formats one shared block case failure with its block and case name.
+func n8nSharedCaseFailure(testCase n8nSharedCase, detail string) string {
+	return testCase.Block + " " + fmt.Sprintf("%q", testCase.Name) + ": " + detail
+}
+
+// n8nSharedCaseFailures joins the shared block case failures into the failed status text.
+func n8nSharedCaseFailures(failures []string) string {
+	return N8nCheckFailed + ": " + strings.Join(failures, "; ")
 }
 
 // removeDuplicatesMemoryFinding says what the two test-copy runs showed about the Remove Duplicates memory.

@@ -142,7 +142,7 @@ func checkInputSchemas(node designmodels.SpecNode, spec *designmodels.WorkflowSp
 	rawSchemas := BoundInputSchemas(node, spec)
 	schemas := map[string]designmodels.JSONSchemaSubset{}
 	for name, raw := range rawSchemas {
-		if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte(jsonNullText)) {
 			continue
 		}
 		var schema designmodels.JSONSchemaSubset
@@ -160,7 +160,7 @@ func fallbackSampledValue(schema designmodels.JSONSchemaSubset) any {
 	if len(checkValueAgainstSchema(sampled, schema)) == 0 {
 		return sampled
 	}
-	for _, candidate := range []any{"sample", "a@b.co", "https://example.com/a", "2026-01-15", "2026-01-15T09:30:00Z"} {
+	for _, candidate := range []any{sampleValueText, "a@b.co", "https://example.com/a", "2026-01-15", "2026-01-15T09:30:00Z"} {
 		if len(checkValueAgainstSchema(candidate, schema)) == 0 {
 			return candidate
 		}
@@ -620,7 +620,7 @@ func fallbackMutationValue(value any, schema designmodels.JSONSchemaSubset, know
 		switch schema.Type {
 		case jsonTypeObject:
 			candidate, set = []any{}, true
-		case "null":
+		case jsonNullText:
 			candidate, set = mutationWrongValue, true
 		case schemaTypeArray:
 			candidate, set = map[string]any{}, true
@@ -1351,7 +1351,7 @@ func sampleSchemaValue(schema designmodels.JSONSchemaSubset) any {
 		return 1
 	case schemaTypeBoolean:
 		return true
-	case "null":
+	case jsonNullText:
 		return nil
 	case schemaTypeArray:
 		if schema.Items == nil {
@@ -1397,7 +1397,7 @@ func sampleSchemaString(schema designmodels.JSONSchemaSubset) string {
 	case formatEmail:
 		return sampleEmailText(clampedLength(schema, 16))
 	}
-	text := "sample"
+	text := sampleValueText
 	for schema.MinLength != nil && utf8.RuneCountInString(text) < *schema.MinLength {
 		text += "x"
 	}
@@ -1601,7 +1601,7 @@ func checkTypeMatches(schemaType string, value any) bool {
 	switch schemaType {
 	case "":
 		return true
-	case "null":
+	case jsonNullText:
 		return value == nil
 	case schemaTypeBoolean:
 		_, ok := value.(bool)

@@ -64,72 +64,103 @@ func findTypeScriptHidingProblems(body string, rules []string) []BodyHidingProbl
 	return problems
 }
 
+// typeScriptScanState tracks whether the scanner is inside a block comment or string.
+type typeScriptScanState struct {
+	inBlock  bool
+	inString byte
+	escaped  bool
+}
+
 // stripTypeScriptComments removes // and /* */ comments and blanks the contents of string literals, keeping
 // newlines so line numbers stay. Strings are blanked so text like "catch {}" is never scanned as code.
 func stripTypeScriptComments(text string) string {
 	out := []byte{}
-	inBlock := false
-	inString := byte(0)
-	escaped := false
+	state := typeScriptScanState{}
 	for index := 0; index < len(text); index++ {
 		current := text[index]
-		if inBlock {
-			if current == '*' && index+1 < len(text) && text[index+1] == '/' {
-				out = append(out, ' ', ' ')
-				index++
-				inBlock = false
-				continue
-			}
-			if current == '\n' {
-				out = append(out, '\n')
-			} else {
-				out = append(out, ' ')
-			}
+		if state.inBlock {
+			index = stripBlockCommentByte(&out, text, index, &state)
 			continue
 		}
-		if inString != 0 {
-			if current == '\n' {
-				out = append(out, '\n')
-			} else {
-				out = append(out, ' ')
-			}
-			if escaped {
-				escaped = false
-				continue
-			}
-			if current == '\\' {
-				escaped = true
-				continue
-			}
-			if current == inString {
-				inString = 0
-			}
+		if state.inString != 0 {
+			out = append(out, blankKeepingNewline(current))
+			state.escaped, state.inString = advanceStringState(current, state.inString, state.escaped)
 			continue
 		}
 		if current == '"' || current == '\'' || current == '`' {
-			inString = current
+			state.inString = current
 			out = append(out, current)
 			continue
 		}
-		if current == '/' && index+1 < len(text) && text[index+1] == '/' {
-			for index < len(text) && text[index] != '\n' {
-				out = append(out, ' ')
-				index++
-			}
-			if index < len(text) {
-				out = append(out, '\n')
-			}
-			continue
-		}
-		if current == '/' && index+1 < len(text) && text[index+1] == '*' {
-			inBlock = true
-			out = append(out, ' ', ' ')
-			index++
+		if nextIndex, started := startTypeScriptComment(&out, text, index, &state); started {
+			index = nextIndex
 			continue
 		}
 		out = append(out, current)
 	}
 	return string(out)
+}
+
+// stripBlockCommentByte blanks one byte of a block comment and closes it on */.
+func stripBlockCommentByte(out *[]byte, text string, index int, state *typeScriptScanState) int {
+	current := text[index]
+	if current == '*' && index+1 < len(text) && text[index+1] == '/' {
+		*out = append(*out, ' ', ' ')
+		state.inBlock = false
+		return index + 1
+	}
+	*out = append(*out, blankKeepingNewline(current))
+	return index
+}
+
+// startTypeScriptComment starts a line or block comment when one begins at index.
+func startTypeScriptComment(out *[]byte, text string, index int, state *typeScriptScanState) (int, bool) {
+	if text[index] != '/' || index+1 >= len(text) {
+		return index, false
+	}
+	switch text[index+1] {
+	case '/':
+		return appendLineComment(out, text, index), true
+	case '*':
+		state.inBlock = true
+		*out = append(*out, ' ', ' ')
+		return index + 1, true
+	}
+	return index, false
+}
+
+// appendLineComment blanks the rest of a line comment up to its newline.
+func appendLineComment(out *[]byte, text string, index int) int {
+	for index < len(text) && text[index] != '\n' {
+		*out = append(*out, ' ')
+		index++
+	}
+	if index < len(text) {
+		*out = append(*out, '\n')
+	}
+	return index
+}
+
+// blankKeepingNewline blanks one byte but keeps a newline so line numbers stay exact.
+func blankKeepingNewline(current byte) byte {
+	if current == '\n' {
+		return '\n'
+	}
+	return ' '
+}
+
+// advanceStringState updates the escaped flag and closes a plain string when its quote is reached.
+func advanceStringState(current byte, inString byte, escaped bool) (bool, byte) {
+	if escaped {
+		return false, inString
+	}
+	if current == '\\' {
+		return true, inString
+	}
+	if current == inString {
+		return false, 0
+	}
+	return false, inString
 }
 
 // matchingBrace finds the closing brace matching the opening one, ignoring strings and braces inside them.
@@ -140,17 +171,7 @@ func matchingBrace(text string, openIndex int) int {
 	for index := openIndex; index < len(text); index++ {
 		current := text[index]
 		if inString != 0 {
-			if escaped {
-				escaped = false
-				continue
-			}
-			if current == '\\' {
-				escaped = true
-				continue
-			}
-			if current == inString {
-				inString = 0
-			}
+			escaped, inString = advanceStringState(current, inString, escaped)
 			continue
 		}
 		if current == '"' || current == '\'' || current == '`' {
@@ -204,36 +225,19 @@ func findPythonHidingProblems(body string, rules []string) []BodyHidingProblem {
 	lines := strings.Split(maskPythonLiterals(body), "\n")
 	for index := 0; index < len(lines); index++ {
 		line := lines[index]
-		trimmedLine := strings.TrimSpace(line)
-		if strings.HasPrefix(trimmedLine, "#") {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
 			continue
 		}
 		match := pyExceptPattern.FindStringSubmatch(line)
 		if match == nil {
 			continue
 		}
-		exceptIndent := len(match[1])
-		header := strings.TrimSpace(line[strings.Index(line, ":")+1:])
-		blockLines := []string{}
-		if header != "" {
-			blockLines = append(blockLines, header)
-		}
-		for next := index + 1; next < len(lines); next++ {
-			nextLine := lines[next]
-			if strings.TrimSpace(nextLine) == "" || strings.HasPrefix(strings.TrimSpace(nextLine), "#") {
-				continue
-			}
-			if leadingSpaces(nextLine) <= exceptIndent {
-				break
-			}
-			blockLines = append(blockLines, nextLine)
-		}
+		blockLines, headerKeyword := pythonExceptBlock(lines, index, line, len(match[1]))
 		lineNumber := index + 1
 		if isExceptPass(blockLines) {
 			problems = append(problems, BodyHidingProblem{Line: lineNumber, Kind: HidingExceptPass, Detail: "except pass hides the error"})
 			continue
 		}
-		headerKeyword := strings.TrimSpace(line[:strings.Index(line, ":")])
 		if headerKeyword == "except" {
 			problems = append(problems, BodyHidingProblem{Line: lineNumber, Kind: HidingBareExcept, Detail: "bare except hides the error"})
 			continue
@@ -245,75 +249,124 @@ func findPythonHidingProblems(body string, rules []string) []BodyHidingProblem {
 	return problems
 }
 
+// pythonExceptBlock collects the lines of one except block and the header keyword before its colon.
+func pythonExceptBlock(lines []string, index int, line string, exceptIndent int) ([]string, string) {
+	colon := strings.Index(line, ":")
+	if colon < 0 {
+		return nil, ""
+	}
+	blockLines := []string{}
+	if header := strings.TrimSpace(line[colon+1:]); header != "" {
+		blockLines = append(blockLines, header)
+	}
+	for next := index + 1; next < len(lines); next++ {
+		nextLine := lines[next]
+		if strings.TrimSpace(nextLine) == "" || strings.HasPrefix(strings.TrimSpace(nextLine), "#") {
+			continue
+		}
+		if leadingSpaces(nextLine) <= exceptIndent {
+			break
+		}
+		blockLines = append(blockLines, nextLine)
+	}
+	return blockLines, strings.TrimSpace(line[:colon])
+}
+
+// pythonMaskState tracks the literal or comment a Python byte is in.
+type pythonMaskState struct {
+	inString  byte
+	triple    bool
+	escaped   bool
+	inComment bool
+}
+
 // maskPythonLiterals blanks comments and string literal contents (single, double and triple quoted) with spaces,
 // preserving newlines and indentation so line numbers stay exact. Code inside a docstring or prompt string is not
 // scanned as Python.
 func maskPythonLiterals(body string) string {
 	out := []byte(body)
-	inString := byte(0)
-	triple := false
-	escaped := false
-	inComment := false
+	state := pythonMaskState{}
 	for index := 0; index < len(body); index++ {
 		current := body[index]
 		if current == '\n' {
-			out[index] = '\n'
-			inComment = false
-			if inString != 0 && !triple {
-				inString = 0
-				escaped = false
-			}
+			resetPythonMaskOnNewline(out, index, &state)
 			continue
 		}
-		if inComment {
+		if state.inComment {
 			out[index] = ' '
 			continue
 		}
-		if inString != 0 {
-			out[index] = ' '
-			if escaped {
-				escaped = false
-				continue
-			}
-			if current == '\\' {
-				escaped = true
-				continue
-			}
-			if triple {
-				if current == inString && index+2 < len(body) && body[index+1] == inString && body[index+2] == inString {
-					out[index+1] = ' '
-					out[index+2] = ' '
-					index += 2
-					inString = 0
-					triple = false
-				}
-				continue
-			}
-			if current == inString {
-				inString = 0
-			}
+		if state.inString != 0 {
+			index = maskPythonStringAt(out, body, index, &state)
 			continue
 		}
 		if current == '#' {
-			inComment = true
+			state.inComment = true
 			out[index] = ' '
 			continue
 		}
 		if current == '"' || current == '\'' {
-			if index+2 < len(body) && body[index+1] == current && body[index+2] == current {
-				out[index], out[index+1], out[index+2] = ' ', ' ', ' '
-				index += 2
-				inString = current
-				triple = true
-				continue
-			}
-			out[index] = ' '
-			inString = current
-			triple = false
-			continue
+			index = openPythonString(out, body, index, &state)
 		}
 	}
 	return string(out)
+}
+
+// resetPythonMaskOnNewline ends a line comment and a plain string at a newline.
+func resetPythonMaskOnNewline(out []byte, index int, state *pythonMaskState) {
+	out[index] = '\n'
+	state.inComment = false
+	if state.inString != 0 && !state.triple {
+		state.inString = 0
+		state.escaped = false
+	}
+}
+
+// maskPythonStringAt blanks one byte inside a Python string literal and returns the next index to scan.
+func maskPythonStringAt(out []byte, body string, index int, state *pythonMaskState) int {
+	current := body[index]
+	if state.escaped {
+		out[index] = ' '
+		state.escaped = false
+		return index
+	}
+	if current == '\\' {
+		out[index] = ' '
+		state.escaped = true
+		return index
+	}
+	if state.triple {
+		if current == state.inString && index+2 < len(body) && body[index+1] == state.inString && body[index+2] == state.inString {
+			out[index] = ' '
+			out[index+1] = ' '
+			out[index+2] = ' '
+			state.inString = 0
+			state.triple = false
+			return index + 2
+		}
+		out[index] = ' '
+		return index
+	}
+	out[index] = ' '
+	if current == state.inString {
+		state.inString = 0
+	}
+	return index
+}
+
+// openPythonString blanks an opening quote or triple quote and starts a string literal.
+func openPythonString(out []byte, body string, index int, state *pythonMaskState) int {
+	current := body[index]
+	if index+2 < len(body) && body[index+1] == current && body[index+2] == current {
+		out[index], out[index+1], out[index+2] = ' ', ' ', ' '
+		state.inString = current
+		state.triple = true
+		return index + 2
+	}
+	out[index] = ' '
+	state.inString = current
+	state.triple = false
+	return index
 }
 
 // leadingSpaces counts spaces before the first non-space character.

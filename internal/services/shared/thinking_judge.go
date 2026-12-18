@@ -38,6 +38,25 @@ func NewThinkingFallbackJudge(inner types.JudgeAdapter, defaultModel string, sin
 // limit, the off->low fallback and one model_call event.
 func (adapter *thinkingFallbackJudge) Judge(ctx context.Context, request types.JudgeRequest) (types.JudgeResult, error) {
 	startedAt := adapter.clock()
+	callRequest, model, number := adapter.prepareJudgeRequest(request)
+	task := judgeThinkingTask(request)
+	result, judgeError := runJudgeAttemptWithLimit(ctx, adapter.inner, callRequest, task,
+		effectiveThinkingTimeLimit(ctx, number, levelOf(callRequest.ThinkingLevel)))
+	callRequest, result, judgeError = adapter.retryRefusedOff(ctx, callRequest, model, task, number, result, judgeError)
+	result, judgeError = retrySmallerJudgeTask(ctx, adapter.inner, callRequest, task, number, result, judgeError)
+	if judgeError != nil && isThinkingLevelRefusal(judgeError) {
+		judgeError = sharederrors.NewErrThinkingLevelUnsupported(task, callRequest.ThinkingLevel, judgeError)
+	}
+	eventadapters.EmitModelCall(adapter.sink, request.RunID, eventadapters.ModelCall{
+		Role: request.Role, Provider: eventadapters.ModelProviderCore, RequestedModel: request.Model,
+		Usage: result.Usage, Duration: adapter.clock().Sub(startedAt), Err: judgeError,
+		ThinkingLevel: callRequest.ThinkingLevel,
+	})
+	return result, judgeError
+}
+
+// prepareJudgeRequest applies the default model, saved thinking fallback and token limit to the request.
+func (adapter *thinkingFallbackJudge) prepareJudgeRequest(request types.JudgeRequest) (types.JudgeRequest, string, int) {
 	callRequest := request
 	model := request.Model
 	if model == "" {
@@ -49,45 +68,45 @@ func (adapter *thinkingFallbackJudge) Judge(ctx context.Context, request types.J
 			callRequest.ThinkingLevel = savedLevel
 		}
 	}
-	level := NormalizeThinkingLevel(callRequest.ThinkingLevel)
-	if level == "" {
-		level = ThinkingLevelOff
-	}
+	level := levelOf(callRequest.ThinkingLevel)
 	if callRequest.ThinkingLevel != "" {
 		callRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, level)
 	}
-	task := judgeThinkingTask(request)
-	result, judgeError := runJudgeAttemptWithLimit(ctx, adapter.inner, callRequest, task,
-		effectiveThinkingTimeLimit(ctx, number, levelOf(callRequest.ThinkingLevel)))
+	return callRequest, model, number
+}
+
+// retryRefusedOff retries a refused off-level judge call once at low and saves the fallback.
+func (adapter *thinkingFallbackJudge) retryRefusedOff(ctx context.Context, callRequest types.JudgeRequest, model string,
+	task string, number int, result types.JudgeResult, judgeError error) (types.JudgeRequest, types.JudgeResult, error) {
 	var refused *verifyerrors.ErrThinkingLevelRefused
-	if judgeError != nil && callRequest.ThinkingLevel == string(ThinkingLevelOff) && errors.As(judgeError, &refused) {
-		retryLevel := string(ThinkingLevelLow)
-		callRequest.ThinkingLevel = retryLevel
-		callRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, ThinkingLevelLow)
-		result, judgeError = runJudgeAttemptWithLimit(ctx, adapter.inner, callRequest, task,
-			effectiveThinkingTimeLimit(ctx, number, ThinkingLevelLow))
-		if judgeError == nil && adapter.phaseService != nil {
-			saveThinkingFallback(adapter.phaseService, adapter.logger, model, retryLevel)
-		}
+	if judgeError == nil || callRequest.ThinkingLevel != string(ThinkingLevelOff) || !errors.As(judgeError, &refused) {
+		return callRequest, result, judgeError
 	}
+	retryLevel := string(ThinkingLevelLow)
+	callRequest.ThinkingLevel = retryLevel
+	callRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, ThinkingLevelLow)
+	result, judgeError = runJudgeAttemptWithLimit(ctx, adapter.inner, callRequest, task,
+		effectiveThinkingTimeLimit(ctx, number, ThinkingLevelLow))
+	if judgeError == nil && adapter.phaseService != nil {
+		saveThinkingFallback(adapter.phaseService, adapter.logger, model, retryLevel)
+	}
+	return callRequest, result, judgeError
+}
+
+// retrySmallerJudgeTask retries a judge call once with a smaller task after a thinking time limit.
+func retrySmallerJudgeTask(ctx context.Context, inner types.JudgeAdapter, callRequest types.JudgeRequest, task string,
+	number int, result types.JudgeResult, judgeError error) (types.JudgeResult, error) {
 	var limitError *sharederrors.ErrThinkingLimitReached
+	if !errors.As(judgeError, &limitError) || limitError.ThoughtTooLong {
+		return result, judgeError
+	}
+	smaller := callRequest
+	smaller.TaskCard = SmallerTaskPromptLine + "\n" + smaller.TaskCard
+	result, judgeError = runJudgeAttemptWithLimit(ctx, inner, smaller, task,
+		effectiveThinkingTimeLimit(ctx, number, levelOf(callRequest.ThinkingLevel)))
 	if errors.As(judgeError, &limitError) && !limitError.ThoughtTooLong {
-		smaller := callRequest
-		smaller.TaskCard = SmallerTaskPromptLine + "\n" + smaller.TaskCard
-		result, judgeError = runJudgeAttemptWithLimit(ctx, adapter.inner, smaller, task,
-			effectiveThinkingTimeLimit(ctx, number, levelOf(callRequest.ThinkingLevel)))
-		if errors.As(judgeError, &limitError) && !limitError.ThoughtTooLong {
-			judgeError = limitError
-		}
+		judgeError = limitError
 	}
-	if judgeError != nil && isThinkingLevelRefusal(judgeError) {
-		judgeError = sharederrors.NewErrThinkingLevelUnsupported(task, callRequest.ThinkingLevel, judgeError)
-	}
-	eventadapters.EmitModelCall(adapter.sink, request.RunID, eventadapters.ModelCall{
-		Role: request.Role, Provider: eventadapters.ModelProviderCore, RequestedModel: request.Model,
-		Usage: result.Usage, Duration: adapter.clock().Sub(startedAt), Err: judgeError,
-		ThinkingLevel: callRequest.ThinkingLevel,
-	})
 	return result, judgeError
 }
 

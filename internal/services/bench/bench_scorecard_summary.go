@@ -42,6 +42,21 @@ func buildBenchScoreGroups(tasks []benchmodels.ScorecardTask, keyOf func(benchmo
 // buildBenchScoreRow evaluates one group, keeping a request passed only when every combination passed.
 func buildBenchScoreRow(key string, tasks []benchmodels.ScorecardTask) benchmodels.BenchScoreRow {
 	row := benchmodels.BenchScoreRow{Key: key}
+	byRequest, requestOrder := groupScorecardTasksByRequest(tasks)
+	repetitionPassed := map[int]int{}
+	repetitionTotal := map[int]int{}
+	for _, taskID := range requestOrder {
+		requestRows := byRequest[taskID]
+		addRequestOutcomeToRow(&row, evaluateBenchRequest(requestRows))
+		addRepetitionCounts(requestRows, repetitionPassed, repetitionTotal)
+	}
+	row.PassRate = benchRate(row.RequestsPassed, row.RequestsTotal)
+	row.RunsPassRate = benchRate(row.RunsPassed, row.RunsTotal)
+	row.Lowest, row.Highest = benchRepetitionSpread(repetitionPassed, repetitionTotal)
+	return row
+}
+
+func groupScorecardTasksByRequest(tasks []benchmodels.ScorecardTask) (map[string][]benchmodels.ScorecardTask, []string) {
 	byRequest := map[string][]benchmodels.ScorecardTask{}
 	requestOrder := []string{}
 	for _, task := range tasks {
@@ -50,40 +65,40 @@ func buildBenchScoreRow(key string, tasks []benchmodels.ScorecardTask) benchmode
 		}
 		byRequest[task.TaskID] = append(byRequest[task.TaskID], task)
 	}
-	repetitionPassed := map[int]int{}
-	repetitionTotal := map[int]int{}
-	for _, taskID := range requestOrder {
-		requestRows := byRequest[taskID]
-		requestOutcome := evaluateBenchRequest(requestRows)
-		row.NotRun += requestOutcome.notRun
-		row.RunsPassed += requestOutcome.runsPassed
-		row.RunsTotal += requestOutcome.runsTotal
-		if requestOutcome.notRun > 0 {
-			row.RequestsNotRun++
-		} else if requestOutcome.scored {
-			row.RequestsTotal++
-			if requestOutcome.passed {
-				row.RequestsPassed++
-			}
+	return byRequest, requestOrder
+}
+
+func addRequestOutcomeToRow(row *benchmodels.BenchScoreRow, outcome benchRequestOutcome) {
+	row.NotRun += outcome.notRun
+	row.RunsPassed += outcome.runsPassed
+	row.RunsTotal += outcome.runsTotal
+	if outcome.notRun > 0 {
+		row.RequestsNotRun++
+		return
+	}
+	if !outcome.scored {
+		return
+	}
+	row.RequestsTotal++
+	if outcome.passed {
+		row.RequestsPassed++
+	}
+}
+
+func addRepetitionCounts(requestRows []benchmodels.ScorecardTask, passed map[int]int, total map[int]int) {
+	for _, task := range requestRows {
+		if task.Status != benchmodels.ScorecardTaskScored || task.NotRun {
+			continue
 		}
-		for _, task := range requestRows {
-			if task.Status != benchmodels.ScorecardTaskScored || task.NotRun {
-				continue
-			}
-			repetition := task.Repetition
-			if repetition < 1 {
-				repetition = 1
-			}
-			repetitionTotal[repetition]++
-			if task.Passed {
-				repetitionPassed[repetition]++
-			}
+		repetition := task.Repetition
+		if repetition < 1 {
+			repetition = 1
+		}
+		total[repetition]++
+		if task.Passed {
+			passed[repetition]++
 		}
 	}
-	row.PassRate = benchRate(row.RequestsPassed, row.RequestsTotal)
-	row.RunsPassRate = benchRate(row.RunsPassed, row.RunsTotal)
-	row.Lowest, row.Highest = benchRepetitionSpread(repetitionPassed, repetitionTotal)
-	return row
 }
 
 // benchRequestOutcome is one request's result over all its combinations.
@@ -238,12 +253,4 @@ func benchModelTableRowOfGroup(model string, group []benchmodels.ScorecardTask) 
 	row.Lowest, row.Highest = benchRepetitionSpread(repetitionPassed, repetitionTotal)
 	row.Repetitions = scored
 	return row
-}
-
-// boolFloat turns a pass into 1 or 0.
-func boolFloat(passed bool) float64 {
-	if passed {
-		return 1
-	}
-	return 0
 }

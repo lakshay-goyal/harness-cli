@@ -112,7 +112,7 @@ func TestN8nDirectBuildWritesFourFilesDirectlyWithNoTypeScriptBuild(t *testing.T
 	if realCompile.calls != 1 || !reflect.DeepEqual(realCompile.targets, []string{"n8n"}) {
 		t.Errorf("expected one n8n compile and no TypeScript compile, got %d %v", realCompile.calls, realCompile.targets)
 	}
-	if fixture.coreAdapter.requests != nil && len(fixture.coreAdapter.requests) != 0 {
+	if len(fixture.coreAdapter.requests) != 0 {
 		t.Errorf("n8n direct build must not call the builder, got %d calls", len(fixture.coreAdapter.requests))
 	}
 	if fixture.exportService.calls != 0 {
@@ -298,7 +298,8 @@ func TestN8nFailureRouteUsesErrorOutputAndRetryOnFail(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, node := range raw.Nodes {
-		if node["name"] == "approve" && (node["onError"] != "continueErrorOutput" || node["retryOnFail"] != true) {
+		retryOnFail, retryIsBool := node["retryOnFail"].(bool)
+		if node["name"] == "approve" && (node["onError"] != "continueErrorOutput" || !retryIsBool || !retryOnFail) {
 			t.Errorf("JSON node fields = %+v", node)
 		}
 	}
@@ -315,7 +316,10 @@ func TestN8nOlderGmailVersionIsAccepted(t *testing.T) {
 		t.Errorf("expected current gmail version 2.2, got %v", gmail.TypeVersion)
 	}
 	gmail.TypeVersion = 2.1
-	catalogJSON, _ := json.Marshal(map[string]any{"schema_version": 1, "nodes": catalog.Nodes, "connectors": map[string]any{"gmail": gmail}})
+	catalogJSON, err := json.Marshal(map[string]any{"schema_version": 1, "nodes": catalog.Nodes, "connectors": map[string]any{"gmail": gmail}})
+	if err != nil {
+		t.Fatalf("could not marshal the older gmail catalogue: %v", err)
+	}
 	if _, err := n8ntarget.DecodeN8nCatalog(catalogJSON); err != nil {
 		t.Errorf("catalogue must accept older gmail 2.1: %v", err)
 	}

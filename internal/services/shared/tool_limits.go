@@ -134,7 +134,11 @@ func isResearchTask(task string) bool {
 
 // ToolsForTask returns the S10 step 2 tool list of one task, filtered by what the profile allows.
 func ToolsForTask(task string, profileTools []string) []string {
-	needed := neededToolsForTask(task)
+	return filterProfileTools(neededToolsForTask(task), profileTools)
+}
+
+// filterProfileTools keeps the needed tools the profile allows, in the same order.
+func filterProfileTools(needed []string, profileTools []string) []string {
 	tools := []string{}
 	for _, toolName := range needed {
 		if listContainsText(profileTools, toolName) {
@@ -153,25 +157,25 @@ func ToolsForTaskForFramework(framework string, task string, profileTools []stri
 // custom tools, the research tasks keep WebSearch and WebFetch; without a search provider they keep WebSearch
 // and read_page.
 func ToolsForTaskForMode(framework string, task string, profileTools []string, customToolsAvailable bool, searchProviderAvailable bool) []string {
-	needed := neededToolsForTask(task)
-	if isResearchTask(task) {
-		if !customToolsAvailable {
-			if task == TaskResearchWithOfficialLink {
-				needed = []string{ToolBudgetWebFetchTool}
-			} else {
-				needed = []string{ToolBudgetWebSearchTool, ToolBudgetWebFetchTool}
-			}
-		} else if task == TaskResearchWithoutOfficialLink && !searchProviderAvailable {
-			needed = []string{ToolBudgetWebSearchTool, ToolBudgetProductReadTool}
-		}
+	needed := neededToolsForMode(task, customToolsAvailable, searchProviderAvailable)
+	return filterProfileTools(needed, profileTools)
+}
+
+// neededToolsForMode returns the task's tools with the SDK web fallback rules applied.
+func neededToolsForMode(task string, customToolsAvailable bool, searchProviderAvailable bool) []string {
+	if !isResearchTask(task) {
+		return neededToolsForTask(task)
 	}
-	tools := []string{}
-	for _, toolName := range needed {
-		if listContainsText(profileTools, toolName) {
-			tools = append(tools, toolName)
+	if !customToolsAvailable {
+		if task == TaskResearchWithOfficialLink {
+			return []string{ToolBudgetWebFetchTool}
 		}
+		return []string{ToolBudgetWebSearchTool, ToolBudgetWebFetchTool}
 	}
-	return tools
+	if task == TaskResearchWithoutOfficialLink && !searchProviderAvailable {
+		return []string{ToolBudgetWebSearchTool, ToolBudgetProductReadTool}
+	}
+	return neededToolsForTask(task)
 }
 
 // ResearchToolInstruction returns the tool line that matches the selected research tools, so prompts never

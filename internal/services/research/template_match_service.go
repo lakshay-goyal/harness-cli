@@ -68,17 +68,17 @@ func (service *templateMatchService) MatchTemplates(ctx context.Context, intent 
 	}
 	profile := buildIntentTagProfile(intent, framework)
 	matches := []researchmodels.TemplateMatch{}
-	templateMatches, err := service.matchTemplates(intent, target, framework, profile)
+	templateMatches, err := service.matchTemplates(framework, profile)
 	if err != nil {
 		return nil, service.logMatchError(err)
 	}
 	matches = append(matches, templateMatches...)
-	recipeMatches, err := service.matchRecipes(intent, framework, profile)
+	recipeMatches, err := service.matchRecipes(framework, profile)
 	if err != nil {
 		return nil, service.logMatchError(err)
 	}
 	matches = append(matches, recipeMatches...)
-	workflowMatches, err := service.matchEarlierWorkflows(intent, target, framework, profile)
+	workflowMatches, err := service.matchEarlierWorkflows(framework, profile)
 	if err != nil {
 		return nil, service.logMatchError(err)
 	}
@@ -149,16 +149,16 @@ func buildIntentTagProfile(intent *intakemodels.IntentContract, framework string
 	words := splitTagWords(text)
 	profile := intentTagProfile{framework: framework, trigger: strings.ToLower(strings.TrimSpace(intent.Trigger.Type)),
 		text: text, words: words, tags: map[string]map[string]bool{
-			"trigger": {}, "source": {}, "output": {}, "processing": {},
+			tagGroupTrigger: {}, tagGroupSource: {}, tagGroupOutput: {}, tagProcessing: {},
 		}}
 	if profile.trigger != "" {
-		profile.tags["trigger"][profile.trigger] = true
+		profile.tags[tagGroupTrigger][profile.trigger] = true
 	}
 	inputText := namedSourcesText(intent.Inputs)
 	outputText := namedSourcesText(intent.Outputs)
-	addDictionaryTags(profile.tags["source"], inputText+" "+goalText(intent), sourceTagPhrases())
-	addDictionaryTags(profile.tags["output"], outputText+" "+goalText(intent), outputTagPhrases())
-	addDictionaryTags(profile.tags["processing"], goalText(intent)+" "+strings.Join(intent.Constraints, " "), processingTagPhrases())
+	addDictionaryTags(profile.tags[tagGroupSource], inputText+" "+goalText(intent), sourceTagPhrases())
+	addDictionaryTags(profile.tags[tagGroupOutput], outputText+" "+goalText(intent), outputTagPhrases())
+	addDictionaryTags(profile.tags[tagProcessing], goalText(intent)+" "+strings.Join(intent.Constraints, " "), processingTagPhrases())
 	return profile
 }
 
@@ -214,27 +214,27 @@ func addDictionaryTags(tags map[string]bool, text string, dictionary map[string]
 // sourceTagPhrases names the words that tell a source tag.
 func sourceTagPhrases() map[string][]string {
 	return map[string][]string{
-		"feed":       {"rss", "atom", "feed", "newsletter"},
-		"rss":        {"rss", "atom", "feed"},
-		"sheet":      {"google sheet", "google sheets", "spreadsheet", "sheet"},
-		"http":       {"http://", "https://", "api", "endpoint", "website"},
-		"webhook":    {"webhook", "incoming call"},
-		"email":      {"inbox", "gmail", "email alert", "job alert", "mailbox"},
-		"helpdesk":   {"helpdesk", "support ticket", "ticket"},
-		"accounting": {"invoice", "accounting"},
-		"list":       {"prospect list", "contact list", "list of"},
+		genericValueFeed:  {tagRSS, "atom", genericValueFeed, "newsletter"},
+		tagRSS:            {tagRSS, "atom", "feed"},
+		genericValueSheet: {"google sheet", "google sheets", "spreadsheet", genericValueSheet},
+		tokenHTTP:         {"http://", "https://", "api", "endpoint", "website"},
+		tagWebhook:        {tagWebhook, "incoming call"},
+		genericValueEmail: {"inbox", "gmail", "email alert", "job alert", "mailbox"},
+		"helpdesk":        {"helpdesk", "support ticket", "ticket"},
+		"accounting":      {"invoice", "accounting"},
+		"list":            {"prospect list", "contact list", "list of"},
 	}
 }
 
 // outputTagPhrases names the words that tell an output tag.
 func outputTagPhrases() map[string][]string {
 	return map[string][]string{
-		"email":   {"email", "e-mail", "gmail", "mail me", "mail it", "send a message"},
-		"sheet":   {"spreadsheet", "google sheet", "google sheets", "sheet"},
-		"social":  {"twitter", "x/twitter", "tweet", "post to x", "social media"},
-		"x":       {"twitter", "tweet", "post to x"},
-		"queue":   {"queue", "route to", "assign to"},
-		"message": {"message", "chat"},
+		genericValueEmail: {"email", "e-mail", "gmail", "mail me", "mail it", "send a message"},
+		genericValueSheet: {"spreadsheet", "google sheet", "google sheets", genericValueSheet},
+		"social":          {"twitter", "x/twitter", "tweet", "post to x", "social media"},
+		"x":               {"twitter", "tweet", "post to x"},
+		"queue":           {"queue", "route to", "assign to"},
+		"message":         {"message", "chat"},
 	}
 }
 
@@ -243,7 +243,7 @@ func processingTagPhrases() map[string][]string {
 	return map[string][]string{
 		"dedupe":      {"dedupe", "deduplicate", "new items", "new only", "no repeats", "without repeats", "seen before"},
 		"summarise":   {"summary", "summarise", "summarize", "digest", "short report", "roundup"},
-		"approval":    {"approve", "approval", "let me approve", "review first"},
+		tagApproval:   {"approve", tagApproval, "let me approve", "review first"},
 		"fields":      {"field", "fields", "column", "columns"},
 		"classify":    {"classify", "triage", "label", "categorise", "categorize"},
 		"filter":      {"filter", "only keep", "matching"},
@@ -258,12 +258,12 @@ func processingTagPhrases() map[string][]string {
 // splitTagWords splits lower-case text into letter/digit runs.
 func splitTagWords(text string) []string {
 	return strings.FieldsFunc(strings.ToLower(text), func(character rune) bool {
-		return !(character >= 'a' && character <= 'z') && !(character >= '0' && character <= '9')
+		return (character < 'a' || character > 'z') && (character < '0' || character > '9')
 	})
 }
 
 // matchTemplates scores every embedded template that supports the framework.
-func (service *templateMatchService) matchTemplates(intent *intakemodels.IntentContract, target *sharedmodels.ProductTarget,
+func (service *templateMatchService) matchTemplates(
 	framework string, profile intentTagProfile) ([]researchmodels.TemplateMatch, error) {
 	catalogue, err := definitions.DefaultTemplateCatalogue()
 	if err != nil {
@@ -279,7 +279,7 @@ func (service *templateMatchService) matchTemplates(intent *intakemodels.IntentC
 			template.Tags.Keywords, template.Tags.Framework, template.Tags.Version)
 		match := scoreTemplateCandidate(templateCandidate{ID: name, Kind: researchmodels.TemplateMatchKindTemplate,
 			Title: template.Tags.Title, Framework: framework, Version: template.Tags.Version,
-			Description: template.Tags.Description, BaseDesign: template.Spec}, baseTags, intent, profile)
+			Description: template.Tags.Description, BaseDesign: template.Spec}, baseTags, profile)
 		if match.Strong && match.BaseDesign != nil {
 			match.Facts = templateFactsForSpec(template.Spec, match.TemplateID, template.Tags.Description)
 			match.Facts = append(match.Facts, topicFacts(match.TemplateID, "best practice", template.Tags.BestPractice)...)
@@ -330,7 +330,7 @@ func newTemplateTagSet(trigger []string, source []string, output []string, proce
 }
 
 // scoreTemplateCandidate scores one source against the intent profile and lists what differs.
-func scoreTemplateCandidate(candidate templateCandidate, tags templateTagSet, intent *intakemodels.IntentContract,
+func scoreTemplateCandidate(candidate templateCandidate, tags templateTagSet,
 	profile intentTagProfile) researchmodels.TemplateMatch {
 	match := researchmodels.TemplateMatch{SchemaVersion: researchmodels.CurrentTemplateMatchSchemaVersion,
 		TemplateID: candidate.ID, Kind: candidate.Kind, Title: candidate.Title, Framework: candidate.Framework,
@@ -342,9 +342,9 @@ func scoreTemplateCandidate(candidate templateCandidate, tags templateTagSet, in
 	} else {
 		match.Diff = append(match.Diff, fmt.Sprintf("trigger: request has %q, source has %s", profile.trigger, strings.Join(tags.Trigger, ",")))
 	}
-	score += addGroupMatches(&match, "source", tags.Source, profile.tags["source"], templateScoreSource)
-	score += addGroupMatches(&match, "output", tags.Output, profile.tags["output"], templateScoreOutput)
-	score += addGroupMatches(&match, "processing", tags.Processing, profile.tags["processing"], templateScoreProcessing)
+	score += addGroupMatches(&match, tagGroupSource, tags.Source, profile.tags[tagGroupSource], templateScoreSource)
+	score += addGroupMatches(&match, tagGroupOutput, tags.Output, profile.tags[tagGroupOutput], templateScoreOutput)
+	score += addGroupMatches(&match, tagProcessing, tags.Processing, profile.tags[tagProcessing], templateScoreProcessing)
 	score += addKeywordMatches(&match, tags.Keywords, profile.words)
 	score += addFrameworkAndVersionMatches(&match, tags, profile.framework)
 	match.Score = score
@@ -417,7 +417,7 @@ func addFrameworkAndVersionMatches(match *researchmodels.TemplateMatch, tags tem
 }
 
 // matchRecipes scores every built-in recipe using its front-matter tags.
-func (service *templateMatchService) matchRecipes(intent *intakemodels.IntentContract, framework string,
+func (service *templateMatchService) matchRecipes(framework string,
 	profile intentTagProfile) ([]researchmodels.TemplateMatch, error) {
 	if service.recipeRepository == nil {
 		return []researchmodels.TemplateMatch{}, nil
@@ -435,7 +435,7 @@ func (service *templateMatchService) matchRecipes(intent *intakemodels.IntentCon
 			summary.Keywords, summary.Framework, summary.Version)
 		candidate := templateCandidate{ID: summary.ID, Kind: researchmodels.TemplateMatchKindRecipe,
 			Title: summary.Title, Framework: framework, Version: summary.Version, Description: summary.Description}
-		match := scoreTemplateCandidate(candidate, tags, intent, profile)
+		match := scoreTemplateCandidate(candidate, tags, profile)
 		if match.Strong {
 			match.Facts = recipeFacts(service.recipeRepository, summary.ID)
 		}
@@ -460,8 +460,8 @@ func recipeFacts(repository types.RecipeRepository, recipeID string) []researchm
 }
 
 // matchEarlierWorkflows scores the project's own earlier workflows.
-func (service *templateMatchService) matchEarlierWorkflows(intent *intakemodels.IntentContract,
-	target *sharedmodels.ProductTarget, framework string, profile intentTagProfile) ([]researchmodels.TemplateMatch, error) {
+func (service *templateMatchService) matchEarlierWorkflows(
+	framework string, profile intentTagProfile) ([]researchmodels.TemplateMatch, error) {
 	if service.earlierRepository == nil {
 		return []researchmodels.TemplateMatch{}, nil
 	}
@@ -480,7 +480,7 @@ func (service *templateMatchService) matchEarlierWorkflows(intent *intakemodels.
 		tags := tagsFromWorkflowSpec(workflow.Spec)
 		candidate := templateCandidate{ID: workflow.ID, Kind: researchmodels.TemplateMatchKindWorkflow,
 			Title: workflow.ID, Framework: framework, Version: "", BaseDesign: workflow.Spec}
-		match := scoreTemplateCandidate(candidate, tags, intent, profile)
+		match := scoreTemplateCandidate(candidate, tags, profile)
 		if match.Strong && match.BaseDesign != nil {
 			match.Facts = templateFactsForSpec(workflow.Spec, workflow.ID, "")
 		}
@@ -489,32 +489,33 @@ func (service *templateMatchService) matchEarlierWorkflows(intent *intakemodels.
 	return matches, nil
 }
 
+// workflowBlockTag is one tag a block adds to an earlier workflow's match tags.
+type workflowBlockTag struct {
+	group string
+	tag   string
+}
+
+// workflowBlockTags maps a block name to the tags an earlier workflow using it gets.
+var workflowBlockTags = map[string][]workflowBlockTag{
+	"feed.read":       {{group: tagGroupSource, tag: genericValueFeed}, {group: tagGroupSource, tag: tagRSS}},
+	"http.read":       {{group: tagGroupSource, tag: tokenHTTP}},
+	"trigger.webhook": {{group: tagGroupSource, tag: tagWebhook}},
+	"email.send":      {{group: tagGroupOutput, tag: genericValueEmail}},
+	"list.new_only":   {{group: tagProcessing, tag: "dedupe"}},
+	"text.write":      {{group: tagProcessing, tag: "summarise"}},
+	"approval.ask":    {{group: tagProcessing, tag: tagApproval}},
+	"fields.set":      {{group: tagProcessing, tag: "fields"}},
+	"list.filter":     {{group: tagProcessing, tag: "filter"}},
+}
+
 // tagsFromWorkflowSpec derives match tags from the blocks of an earlier workflow spec.
 func tagsFromWorkflowSpec(spec *designmodels.WorkflowSpec) templateTagSet {
 	tags := templateTagSet{Trigger: []string{strings.ToLower(spec.Trigger.Type)}}
 	seen := map[string]bool{}
 	keywords := []string{spec.ID}
 	for _, node := range spec.Nodes {
-		switch node.Block {
-		case "feed.read":
-			addUniqueTag(&tags.Source, seen, "source", "feed")
-			addUniqueTag(&tags.Source, seen, "source", "rss")
-		case "http.read":
-			addUniqueTag(&tags.Source, seen, "source", "http")
-		case "trigger.webhook":
-			addUniqueTag(&tags.Source, seen, "source", "webhook")
-		case "email.send":
-			addUniqueTag(&tags.Output, seen, "output", "email")
-		case "list.new_only":
-			addUniqueTag(&tags.Processing, seen, "processing", "dedupe")
-		case "text.write":
-			addUniqueTag(&tags.Processing, seen, "processing", "summarise")
-		case "approval.ask":
-			addUniqueTag(&tags.Processing, seen, "processing", "approval")
-		case "fields.set":
-			addUniqueTag(&tags.Processing, seen, "processing", "fields")
-		case "list.filter":
-			addUniqueTag(&tags.Processing, seen, "processing", "filter")
+		for _, blockTag := range workflowBlockTags[node.Block] {
+			addWorkflowBlockTag(&tags, seen, blockTag)
 		}
 		if node.Block != "" {
 			keywords = append(keywords, strings.Split(node.Block, ".")...)
@@ -526,6 +527,18 @@ func tagsFromWorkflowSpec(spec *designmodels.WorkflowSpec) templateTagSet {
 		tags.Framework = spec.Target.Framework
 	}
 	return tags
+}
+
+// addWorkflowBlockTag adds one block tag to the tag list of its group.
+func addWorkflowBlockTag(tags *templateTagSet, seen map[string]bool, blockTag workflowBlockTag) {
+	switch blockTag.group {
+	case tagGroupSource:
+		addUniqueTag(&tags.Source, seen, tagGroupSource, blockTag.tag)
+	case tagGroupOutput:
+		addUniqueTag(&tags.Output, seen, tagGroupOutput, blockTag.tag)
+	case tagProcessing:
+		addUniqueTag(&tags.Processing, seen, tagProcessing, blockTag.tag)
+	}
 }
 
 // addUniqueTag adds one tag to a list once.
@@ -542,7 +555,10 @@ func addUniqueTag(list *[]string, seen map[string]bool, group string, tag string
 func templateFactsForSpec(spec *designmodels.WorkflowSpec, templateID string, description string) []researchmodels.TemplateFact {
 	facts := []researchmodels.TemplateFact{}
 	for _, node := range spec.Nodes {
-		settings, _ := json.Marshal(node.Settings)
+		settings := []byte{}
+		if data, err := json.Marshal(node.Settings); err == nil {
+			settings = data
+		}
 		facts = append(facts, researchmodels.TemplateFact{NodeID: node.ID, Block: node.Block,
 			Text: fmt.Sprintf("Template %s node %s (%s) uses settings %s", templateID, node.ID, node.Block, string(settings))})
 	}

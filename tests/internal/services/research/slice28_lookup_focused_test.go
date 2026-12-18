@@ -209,7 +209,7 @@ func structuredAnswer(questionID string, status string, answer string, paragraph
 	if url != "" {
 		payload["url"] = url
 	}
-	data, _ := json.Marshal(payload)
+	data, _ := json.Marshal(payload) //nolint:errchkjson // marshalling a plain test fixture cannot fail, and this helper has no *testing.T
 	return string(data)
 }
 
@@ -226,7 +226,10 @@ func TestSlice28FocusedResearcherReadsPageCopiesQuoteAndSharesOnePageList(t *tes
 	}
 	fixture.core.answer = func(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
 		questionID := questionIDFromFocusedPrompt(request.Prompt)
-		input, _ := json.Marshal(map[string]any{"url": pageURL, "question": "How does the CrewAI runtime return used tokens in its result object for each task?"})
+		input, err := json.Marshal(map[string]any{"url": pageURL, "question": "How does the CrewAI runtime return used tokens in its result object for each task?"})
+		if err != nil {
+			return types.AgentRunResult{}, err
+		}
 		toolResult, err := request.ToolExecutor(ctx, "read_page", input)
 		if err != nil {
 			return types.AgentRunResult{}, err
@@ -314,7 +317,10 @@ func TestSlice28PromptInjectionChangesNothingAndUnreadableTriesNextOfficialLink(
 		{ID: "Q1", Framework: "crewai", Text: "How does the CrewAI runtime return used tokens in its result object for each task?", Decides: "block:agent.task.cost"},
 	}
 	fixture.core.answer = func(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
-		input, _ := json.Marshal(map[string]any{"url": hostileURL, "question": "How does the CrewAI runtime return used tokens in its result object for each task?"})
+		input, err := json.Marshal(map[string]any{"url": hostileURL, "question": "How does the CrewAI runtime return used tokens in its result object for each task?"})
+		if err != nil {
+			return types.AgentRunResult{}, err
+		}
 		pageResult, err := request.ToolExecutor(ctx, "read_page", input)
 		if err != nil {
 			return types.AgentRunResult{}, err
@@ -390,7 +396,10 @@ func TestSlice28StopLimitKeepsEarlierAnswersAndSucceedsWithUnknown(t *testing.T)
 		if questionID == "Q2" {
 			return types.AgentRunResult{SessionID: "session-Q2", StopReason: coreadapters.StopReasonMaxTurns}, nil
 		}
-		input, _ := json.Marshal(map[string]any{"url": pageURL, "question": "tokens"})
+		input, err := json.Marshal(map[string]any{"url": pageURL, "question": "tokens"})
+		if err != nil {
+			return types.AgentRunResult{}, err
+		}
 		if _, err := request.ToolExecutor(ctx, "read_page", input); err != nil {
 			return types.AgentRunResult{}, err
 		}

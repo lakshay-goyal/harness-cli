@@ -212,7 +212,7 @@ func TestOldForgeLoadsAndNextWritesUseNewLayout(t *testing.T) {
 	if err := projectRepository.SaveProjectState(state); err != nil {
 		t.Fatal(err)
 	}
-	if len(store.RootDirectory()) == 0 {
+	if store.RootDirectory() == "" {
 		t.Fatal("missing root")
 	}
 	savedStateData, err := store.ReadFile("state.json")

@@ -35,49 +35,69 @@ func RepairedWithoutPersonMeasure(failedSteps int, repairedWithoutPerson int) be
 // later finishes passed. A failed phase with no repair event is one more failed, unrepaired step. With no such
 // events both counts are zero (not measured).
 func RepairCountsFromEvents(events []types.Event) (int, int) {
-	failedSteps := 0
-	repairedWithoutPerson := 0
-	repairStepsByPhase := map[string]int{}
-	phasesWithRepair := map[string]bool{}
-	phaseResults := map[string]string{}
+	tally := &repairEventTally{
+		repairStepsByPhase: map[string]int{},
+		phasesWithRepair:   map[string]bool{},
+		phaseResults:       map[string]string{},
+	}
 	for _, event := range events {
 		switch event.Type {
 		case eventadapters.EventTypeRepair:
-			var repair types.RepairData
-			if json.Unmarshal(event.Data, &repair) != nil {
-				continue
-			}
-			phasesWithRepair[event.Phase] = true
-			if repair.Attempt == 1 {
-				failedSteps++
-				repairStepsByPhase[event.Phase]++
-			}
+			tally.recordRepair(event)
 		case eventadapters.EventTypePhaseFinished:
-			var finished struct {
-				Phase  string `json:"phase"`
-				Result string `json:"result"`
-			}
-			if json.Unmarshal(event.Data, &finished) != nil {
-				continue
-			}
-			phase := event.Phase
-			if phase == "" {
-				phase = finished.Phase
-			}
-			if finished.Result != "" {
-				phaseResults[phase] = finished.Result
-			}
+			tally.recordPhaseFinished(event)
 		}
 	}
-	for phase, steps := range repairStepsByPhase {
-		if phaseResults[phase] == eventadapters.PhaseResultPassed {
+	return tally.totals()
+}
+
+type repairEventTally struct {
+	failedSteps        int
+	repairStepsByPhase map[string]int
+	phasesWithRepair   map[string]bool
+	phaseResults       map[string]string
+}
+
+func (tally *repairEventTally) recordRepair(event types.Event) {
+	var repair types.RepairData
+	if json.Unmarshal(event.Data, &repair) != nil {
+		return
+	}
+	tally.phasesWithRepair[event.Phase] = true
+	if repair.Attempt == 1 {
+		tally.failedSteps++
+		tally.repairStepsByPhase[event.Phase]++
+	}
+}
+
+func (tally *repairEventTally) recordPhaseFinished(event types.Event) {
+	var finished struct {
+		Phase  string `json:"phase"`
+		Result string `json:"result"`
+	}
+	if json.Unmarshal(event.Data, &finished) != nil {
+		return
+	}
+	phase := event.Phase
+	if phase == "" {
+		phase = finished.Phase
+	}
+	if finished.Result != "" {
+		tally.phaseResults[phase] = finished.Result
+	}
+}
+
+func (tally *repairEventTally) totals() (int, int) {
+	repairedWithoutPerson := 0
+	for phase, steps := range tally.repairStepsByPhase {
+		if tally.phaseResults[phase] == eventadapters.PhaseResultPassed {
 			repairedWithoutPerson += steps
 		}
 	}
-	for phase, result := range phaseResults {
-		if result == eventadapters.PhaseResultFailed && !phasesWithRepair[phase] {
-			failedSteps++
+	for phase, result := range tally.phaseResults {
+		if result == eventadapters.PhaseResultFailed && !tally.phasesWithRepair[phase] {
+			tally.failedSteps++
 		}
 	}
-	return failedSteps, repairedWithoutPerson
+	return tally.failedSteps, repairedWithoutPerson
 }

@@ -125,26 +125,14 @@ func (service *edgeTestService) RunEdgeTests(ctx context.Context) (verifymodels.
 	if err != nil {
 		return verifymodels.LayerResult{}, err
 	}
-	if specTargetsN8n(spec) {
-		layer := verifymodels.LayerResult{Status: sharedmodels.CheckStatusUnknown, Notes: []string{edgeN8nNotCheckedNote}}
-		service.logFinished(layer)
+	if layer, finished := service.skippedEdgeLayer(spec); finished {
 		return layer, nil
 	}
-	// 3. A spec without edges has nothing to test.
-	if len(spec.Edges) == 0 {
-		return verifymodels.LayerResult{Status: sharedmodels.CheckStatusUnknown, Notes: []string{edgeNoEdgesNote}}, nil
-	}
-	// 4. Run the static check on every distinct edge, in spec order.
+	// 3. Run the static check on every distinct edge, in spec order.
 	plans, notes := service.planEdges(spec)
-	// 4b. A directly built Python product runs its own edge tests, never the TypeScript harness.
-	program, programError := shared.ProductProgramFor(spec.Target)
-	if programError == nil && isDirectPythonProduct(program) && service.pythonRunner != nil && service.environmentChecker != nil {
-		layer, err := service.runPythonEdgeTests(ctx, program, spec, plans, notes)
-		if err != nil {
-			return verifymodels.LayerResult{}, err
-		}
-		service.logFinished(layer)
-		return layer, nil
+	// 4. A directly built Python product runs its own edge tests, never the TypeScript harness.
+	if layer, ran, pythonErr := service.runPythonEdgesIfDirect(ctx, spec, plans, notes); ran || pythonErr != nil {
+		return layer, pythonErr
 	}
 	// 5. Make sure node and the shared harness are ready. Failures become error_infra edges.
 	nodeVersion, err := service.prepareNodeAndHarness(ctx, plans)
@@ -159,6 +147,33 @@ func (service *edgeTestService) RunEdgeTests(ctx context.Context) (verifymodels.
 	layer := service.buildLayer(plans, notes, nodeVersion)
 	service.logFinished(layer)
 	return layer, nil
+}
+
+// skippedEdgeLayer returns a finished layer for a spec that has nothing to run here: n8n products or no edges.
+func (service *edgeTestService) skippedEdgeLayer(spec *designmodels.WorkflowSpec) (verifymodels.LayerResult, bool) {
+	if specTargetsN8n(spec) {
+		layer := verifymodels.LayerResult{Status: sharedmodels.CheckStatusUnknown, Notes: []string{edgeN8nNotCheckedNote}}
+		service.logFinished(layer)
+		return layer, true
+	}
+	if len(spec.Edges) == 0 {
+		return verifymodels.LayerResult{Status: sharedmodels.CheckStatusUnknown, Notes: []string{edgeNoEdgesNote}}, true
+	}
+	return verifymodels.LayerResult{}, false
+}
+
+// runPythonEdgesIfDirect runs the Python edge tests when the spec targets a directly built Python product.
+func (service *edgeTestService) runPythonEdgesIfDirect(ctx context.Context, spec *designmodels.WorkflowSpec, plans []*edgePlan, notes []string) (verifymodels.LayerResult, bool, error) {
+	program, programError := shared.ProductProgramFor(spec.Target)
+	if programError == nil && isDirectPythonProduct(program) && service.pythonRunner != nil && service.environmentChecker != nil {
+		layer, err := service.runPythonEdgeTests(ctx, program, spec, plans, notes)
+		if err != nil {
+			return verifymodels.LayerResult{}, true, err
+		}
+		service.logFinished(layer)
+		return layer, true, nil
+	}
+	return verifymodels.LayerResult{}, false, nil
 }
 
 // specPath returns the configured spec path, or the default one.

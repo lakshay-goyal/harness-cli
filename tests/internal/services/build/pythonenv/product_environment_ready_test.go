@@ -216,8 +216,8 @@ func TestCheckProductEnvironmentChecksTheDeployedPython(t *testing.T) {
 
 // D101: the CrewAI readiness check reads the installed package files and never starts Python on a run or deploy.
 func TestCheckProductEnvironmentDoesNotStartTheCrewAIPython(t *testing.T) {
-	fixture, service := newReadyFixture(t, readyProducts[0], readyInstalls[0], "yes", readyForcedPythons[2])
-	service = build.NewProductEnvironmentService(types.ProductEnvironmentDependencies{
+	fixture, _ := newReadyFixture(t, readyProducts[0], readyInstalls[0], "yes", readyForcedPythons[2])
+	service := build.NewProductEnvironmentService(types.ProductEnvironmentDependencies{
 		PythonFinder: fixture.finder, ProcessRunner: fixture.runner, ProjectStore: fixture.projectStore,
 		Config:      shared.NewProjectConfigService(sharedrepositories.NewProjectConfigRepository(fixture.forgeStore), testutil.DiscardLogger(), testutil.FixedClock()),
 		Environment: []string{"HOME=/home/me", "PYTHONPATH=/elsewhere"},

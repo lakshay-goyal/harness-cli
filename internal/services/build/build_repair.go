@@ -11,6 +11,7 @@ import (
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -28,44 +29,53 @@ func (service *buildService) repairUntilL1Passed(ctx context.Context, run *build
 		if refreshed, found := findSpecNode(run.spec, node.ID); found {
 			node = refreshed
 		}
-		nodeResult := layer.Nodes[0]
-		if nodeResult.Status == sharedmodels.CheckStatusPass || nodeResult.Status == sharedmodels.CheckStatusWarn {
-			return nil
+		nextLayer, diagnosis, signature, done, stopErr := service.repairRound(ctx, run, node, record, layer, result, lastSignature, lastDiagnosis)
+		if done {
+			return stopErr
 		}
-		if nodeResult.Status != sharedmodels.CheckStatusFail {
-			return service.stopUnlessL1Passed(node.ID, layer)
-		}
-		failure := firstL1Failure(nodeResult)
-		signature := failure.Assertion + "\x00" + failure.Message
-		if signature == lastSignature && run.repairsByNode[node.ID] > 0 {
-			service.logger.Info("repair loop stops: the same failure returned unchanged", "node_id", node.ID)
-			return attachOptionalDiagnosis(service.stopUnlessL1Passed(node.ID, layer), lastDiagnosis)
-		}
-		if !service.repairAllowedForRun(run, node.ID) && !service.canEscalateToStronger(ctx, run, node) {
-			service.logger.Info("repair loop stops at its hard limit", "node_id", node.ID,
-				"node_repairs", run.repairsByNode[node.ID], "build_repairs", run.repairsTotal)
-			return attachOptionalDiagnosis(service.stopUnlessL1Passed(node.ID, layer), lastDiagnosis)
-		}
-		input := service.failureInputForNode(run, node, nodeResult.Failures)
-		input.RecordUsage = recordUsageFunc(record)
-		diagnosis := DiagnoseFailure(ctx, input, service.causeChooser)
-		result.Failure = &diagnosis
-		copiedDiagnosis := diagnosis
-		lastDiagnosis = &copiedDiagnosis
-		service.logger.Info("diagnosed node failure", "node_id", node.ID, "cause", diagnosis.Cause,
-			"evidence", diagnosis.Evidence, "fix", diagnosis.Fix)
-		nextLayer, stopErr := service.applyDiagnosis(ctx, run, node, record, layer, diagnosis, result)
-		if stopErr != nil {
-			result.Failure = &diagnosis
-			return attachDiagnosis(stopErr, diagnosis)
-		}
-		if nextLayer == nil {
-			return nil
-		}
+		lastDiagnosis = diagnosis
 		recordL1Result(record, *nextLayer)
 		lastSignature = signature
 		layer = *nextLayer
 	}
+}
+
+// repairRound runs one diagnosis and repair round, reporting done when the loop must stop.
+func (service *buildService) repairRound(ctx context.Context, run *buildRun, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, layer verifymodels.LayerResult, result *buildmodels.BuildResult, lastSignature string, lastDiagnosis *FailureDiagnosis) (*verifymodels.LayerResult, *FailureDiagnosis, string, bool, error) {
+	nodeResult := layer.Nodes[0]
+	if nodeResult.Status == sharedmodels.CheckStatusPass || nodeResult.Status == sharedmodels.CheckStatusWarn {
+		return nil, nil, "", true, nil
+	}
+	if nodeResult.Status != sharedmodels.CheckStatusFail {
+		return nil, nil, "", true, service.stopUnlessL1Passed(node.ID, layer)
+	}
+	failure := firstL1Failure(nodeResult)
+	signature := failure.Assertion + "\x00" + failure.Message
+	if signature == lastSignature && run.repairsByNode[node.ID] > 0 {
+		service.logger.Info("repair loop stops: the same failure returned unchanged", "node_id", node.ID)
+		return nil, nil, "", true, attachOptionalDiagnosis(service.stopUnlessL1Passed(node.ID, layer), lastDiagnosis)
+	}
+	if !service.repairAllowedForRun(run, node.ID) && !service.canEscalateToStronger(ctx, run, node) {
+		service.logger.Info("repair loop stops at its hard limit", "node_id", node.ID,
+			"node_repairs", run.repairsByNode[node.ID], "build_repairs", run.repairsTotal)
+		return nil, nil, "", true, attachOptionalDiagnosis(service.stopUnlessL1Passed(node.ID, layer), lastDiagnosis)
+	}
+	input := service.failureInputForNode(run, node, nodeResult.Failures)
+	input.RecordUsage = recordUsageFunc(record)
+	diagnosis := DiagnoseFailure(ctx, input, service.causeChooser)
+	result.Failure = &diagnosis
+	copiedDiagnosis := diagnosis
+	service.logger.Info("diagnosed node failure", "node_id", node.ID, "cause", diagnosis.Cause,
+		"evidence", diagnosis.Evidence, "fix", diagnosis.Fix)
+	nextLayer, stopErr := service.applyDiagnosis(ctx, run, node, record, layer, diagnosis)
+	if stopErr != nil {
+		result.Failure = &diagnosis
+		return nil, nil, "", true, attachDiagnosis(stopErr, diagnosis)
+	}
+	if nextLayer == nil {
+		return nil, &copiedDiagnosis, signature, true, nil
+	}
+	return nextLayer, &copiedDiagnosis, signature, false, nil
 }
 
 // attachOptionalDiagnosis attaches the latest diagnosis when one exists.
@@ -112,10 +122,19 @@ func recordUsageFunc(record *buildmodels.NodeBuildRecord) func(types.Usage) {
 // failure text and the real missing_input field.
 func (service *buildService) failureInputForNode(run *buildRun, node designmodels.SpecNode, failures []sharedmodels.CheckFailure) FailureInput {
 	input := FailureInput{NodeID: node.ID, Failures: failures}
-	boundSchemas := BoundInputSchemas(node, run.spec)
+	input.ExampleSchema = exampleSchemaForNode(node, run.spec)
+	text := loweredFailureText(input)
+	input = service.populateExampleInput(run, node, input)
+	applyFailureTextFlags(&input, text, run.spec, node)
+	return input
+}
+
+// exampleSchemaForNode builds the object schema of the node's known bound input schemas.
+func exampleSchemaForNode(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) *designmodels.JSONSchemaSubset {
+	boundSchemas := BoundInputSchemas(node, spec)
 	properties := map[string]designmodels.JSONSchemaSubset{}
 	for inputName, raw := range boundSchemas {
-		if len(raw) == 0 || string(raw) == "null" {
+		if len(raw) == 0 || string(raw) == jsonNullText {
 			continue
 		}
 		var schema designmodels.JSONSchemaSubset
@@ -123,27 +142,37 @@ func (service *buildService) failureInputForNode(run *buildRun, node designmodel
 			properties[inputName] = schema
 		}
 	}
-	if len(properties) > 0 {
-		input.ExampleSchema = &designmodels.JSONSchemaSubset{Type: "object", Properties: properties}
+	if len(properties) == 0 {
+		return nil
 	}
-	text := loweredFailureText(input)
-	if raw, missing, found := service.actualFixtureInput(run, node, input.ExampleSchema, originalFailureText(input)); found {
-		if missing {
-			input.ExampleMissing = true
-		} else {
-			input.ExampleRaw = raw
-		}
-	} else {
-		sampleInput, _ := sampleInputAndOutput(node, run.spec)
-		if encoded, err := json.Marshal(sampleInput); err == nil {
-			input.ExampleRaw = encoded
-		}
+	return &designmodels.JSONSchemaSubset{Type: "object", Properties: properties}
+}
+
+// populateExampleInput fills the example from the real fixture, else from a generated sample.
+func (service *buildService) populateExampleInput(run *buildRun, node designmodels.SpecNode, input FailureInput) FailureInput {
+	raw, missing, found := service.actualFixtureInput(run, node, input.ExampleSchema, originalFailureText(input))
+	if found && missing {
+		input.ExampleMissing = true
+		return input
 	}
+	if found {
+		input.ExampleRaw = raw
+		return input
+	}
+	sampleInput, _ := sampleInputAndOutput(node, run.spec)
+	if encoded, err := json.Marshal(sampleInput); err == nil {
+		input.ExampleRaw = encoded
+	}
+	return input
+}
+
+// applyFailureTextFlags sets the missing-input, stub and test-input flags from the lowered failure text.
+func applyFailureTextFlags(input *FailureInput, text string, spec *designmodels.WorkflowSpec, node designmodels.SpecNode) {
 	if isMissingInputFailureText(text) {
-		field := missingInputField(input)
+		field := missingInputField(*input)
 		input.MissingInput = field
 		if field != "" {
-			requires := sourceSchemaRequiresField(run.spec, node, field)
+			requires := sourceSchemaRequiresField(spec, node, field)
 			input.SourceSchemaRequiresField = &requires
 		}
 	}
@@ -153,33 +182,56 @@ func (service *buildService) failureInputForNode(run *buildRun, node designmodel
 	if isTestInputText(text) {
 		input.TestInputInvalid = true
 	}
-	return input
 }
 
 // actualFixtureInput reads the real fixture inputs of a node from the test store, so an invalid fixture is
 // diagnosed from its actual bytes rather than from a generated valid sample.
 func (service *buildService) actualFixtureInput(run *buildRun, node designmodels.SpecNode, schema *designmodels.JSONSchemaSubset, failureText string) (json.RawMessage, bool, bool) {
-	store := run.testFileStore
-	if store == nil {
-		store = service.projectFileStore
-	}
+	store := service.fixtureStoreFor(run)
 	if store == nil {
 		return nil, false, false
 	}
 	paths := fixturePathsFromFailureText(failureText)
 	namedPaths := len(paths) > 0
-	if len(paths) == 0 {
-		for _, folder := range []string{"tests/fixtures/" + node.ID + "/cases", "tests/fixtures/" + node.ID + "/mutants"} {
-			listed, err := store.ListFiles(folder)
-			if err != nil {
-				continue
-			}
-			paths = append(paths, listed...)
+	if !namedPaths {
+		paths = listFixturePaths(store, node.ID)
+	}
+	return scanFixtureInputs(store, paths, namedPaths, schema)
+}
+
+// fixtureStoreFor returns the store fixtures live in: the test store when set, else the project store.
+func (service *buildService) fixtureStoreFor(run *buildRun) types.FileStore {
+	if run.testFileStore != nil {
+		return run.testFileStore
+	}
+	return service.projectFileStore
+}
+
+// listFixturePaths lists the node's generated fixture files when the failure names none.
+func listFixturePaths(store types.FileStore, nodeID string) []string {
+	paths := []string{}
+	for _, folder := range []string{"tests/fixtures/" + nodeID + "/cases", "tests/fixtures/" + nodeID + "/mutants"} {
+		listed, err := store.ListFiles(folder)
+		if err != nil {
+			continue
 		}
+		paths = append(paths, listed...)
 	}
-	type fixtureFile struct {
-		Inputs json.RawMessage `json:"inputs"`
-	}
+	return paths
+}
+
+// fixtureInputState is what one fixture file means for identifying the node's inputs.
+type fixtureInputState int
+
+const (
+	fixtureInputSkip fixtureInputState = iota
+	fixtureInputValid
+	fixtureInputMissing
+	fixtureInputInvalid
+)
+
+// scanFixtureInputs walks fixture paths and returns the first valid or invalid input found.
+func scanFixtureInputs(store types.FileStore, paths []string, namedPaths bool, schema *designmodels.JSONSchemaSubset) (json.RawMessage, bool, bool) {
 	var firstValid json.RawMessage
 	for _, fixturePath := range paths {
 		content, err := store.ReadFile(fixturePath)
@@ -189,29 +241,43 @@ func (service *buildService) actualFixtureInput(run *buildRun, node designmodels
 			}
 			continue
 		}
-		var file fixtureFile
-		if json.Unmarshal(content, &file) != nil {
-			continue
-		}
-		trimmed := strings.TrimSpace(string(file.Inputs))
-		if trimmed == "" || trimmed == "null" || strings.HasPrefix(trimmed, "null") {
+		raw, state := readFixtureInput(content, schema)
+		switch state {
+		case fixtureInputMissing:
 			return nil, true, true
-		}
-		if trimmed[0] != '{' {
-			return nil, true, true
-		}
-		raw := append(json.RawMessage(nil), file.Inputs...)
-		if schema != nil && !exampleMatchesSchema(raw, *schema) {
+		case fixtureInputInvalid:
 			return raw, false, true
-		}
-		if len(firstValid) == 0 {
-			firstValid = raw
+		case fixtureInputSkip:
+			continue
+		case fixtureInputValid:
+			if len(firstValid) == 0 {
+				firstValid = raw
+			}
 		}
 	}
 	if len(firstValid) > 0 {
 		return firstValid, false, true
 	}
 	return nil, false, false
+}
+
+// readFixtureInput decode one fixture file's inputs and reports a missing, invalid or valid input object.
+func readFixtureInput(content []byte, schema *designmodels.JSONSchemaSubset) (json.RawMessage, fixtureInputState) {
+	var file struct {
+		Inputs json.RawMessage `json:"inputs"`
+	}
+	if json.Unmarshal(content, &file) != nil {
+		return nil, fixtureInputSkip
+	}
+	trimmed := strings.TrimSpace(string(file.Inputs))
+	if trimmed == "" || strings.HasPrefix(trimmed, jsonNullText) || trimmed[0] != '{' {
+		return nil, fixtureInputMissing
+	}
+	raw := append(json.RawMessage(nil), file.Inputs...)
+	if schema != nil && !exampleMatchesSchema(raw, *schema) {
+		return raw, fixtureInputInvalid
+	}
+	return raw, fixtureInputValid
 }
 
 // fixturePathsFromFailureText returns the fixture files named in failure text, even when a named file is missing
@@ -272,29 +338,50 @@ func isStubFailureText(text string) bool {
 // missingInputField reads the bound field name from real failure text such as
 // "node guard needs field subject of draft, which has none" or legacy "missing_input: subject".
 func missingInputField(input FailureInput) string {
+	for _, part := range failureParts(input) {
+		if field := fieldFromMissingInputPatterns(part); field != "" {
+			return field
+		}
+		if field := fieldFromLegacyMissingInput(part); field != "" {
+			return field
+		}
+	}
+	return ""
+}
+
+// failureParts joins the failure text with every assertion and message as a flat list.
+func failureParts(input FailureInput) []string {
 	parts := []string{input.Text}
 	for _, failure := range input.Failures {
 		parts = append(parts, failure.Assertion, failure.Message)
 	}
-	for _, part := range parts {
-		for _, pattern := range missingInputFieldPatterns {
-			if match := pattern.FindStringSubmatch(part); len(match) == 2 {
-				return match[1]
-			}
+	return parts
+}
+
+// fieldFromMissingInputPatterns reads a field name from the known runtime message patterns.
+func fieldFromMissingInputPatterns(part string) string {
+	for _, pattern := range missingInputFieldPatterns {
+		if match := pattern.FindStringSubmatch(part); len(match) == 2 {
+			return match[1]
 		}
-		index := strings.Index(strings.ToLower(part), "missing_input")
-		if index < 0 {
+	}
+	return ""
+}
+
+// fieldFromLegacyMissingInput reads the field name after a legacy "missing_input:" token.
+func fieldFromLegacyMissingInput(part string) string {
+	index := strings.Index(strings.ToLower(part), "missing_input")
+	if index < 0 {
+		return ""
+	}
+	rest := strings.TrimLeft(strings.TrimSpace(part[index+len("missing_input"):]), "\": ")
+	for _, token := range strings.Fields(rest) {
+		cleaned := strings.Trim(token, "\"'`,.;:()[]{}")
+		if cleaned == "" || missingInputIgnoredWords[strings.ToLower(cleaned)] {
 			continue
 		}
-		rest := strings.TrimLeft(strings.TrimSpace(part[index+len("missing_input"):]), "\": ")
-		for _, token := range strings.Fields(rest) {
-			cleaned := strings.Trim(token, "\"'`,.;:()[]{}")
-			if cleaned == "" || missingInputIgnoredWords[strings.ToLower(cleaned)] {
-				continue
-			}
-			if missingInputIdentifierPattern.MatchString(cleaned) {
-				return cleaned
-			}
+		if missingInputIdentifierPattern.MatchString(cleaned) {
+			return cleaned
 		}
 	}
 	return ""
@@ -317,76 +404,101 @@ func sourceSchemaRequiresField(spec *designmodels.WorkflowSpec, node designmodel
 		if !strings.EqualFold(field, inputName) && !strings.EqualFold(field, item) {
 			continue
 		}
-		producerNode, found := findSpecNode(spec, producer)
-		if !found || producerNode.Out.Schema == "" {
-			return false
-		}
-		schema, found := spec.Schemas[producerNode.Out.Schema]
-		if !found {
-			return false
-		}
-		for _, required := range schema.Required {
-			if strings.EqualFold(required, item) {
-				return true
-			}
-		}
+		return producerSchemaRequires(spec, producer, item)
+	}
+	return false
+}
+
+// producerSchemaRequires reports whether the producer node's output schema requires the field.
+func producerSchemaRequires(spec *designmodels.WorkflowSpec, producerID string, field string) bool {
+	producerNode, found := findSpecNode(spec, producerID)
+	if !found || producerNode.Out.Schema == "" {
 		return false
+	}
+	schema, found := spec.Schemas[producerNode.Out.Schema]
+	if !found {
+		return false
+	}
+	for _, required := range schema.Required {
+		if strings.EqualFold(required, field) {
+			return true
+		}
 	}
 	return false
 }
 
 // applyDiagnosis performs the repair for one diagnosis and reruns the tests. A nil layer with nil error means
 // the failure was repaired without rerunning tests; a non-nil error stops the build.
-func (service *buildService) applyDiagnosis(ctx context.Context, run *buildRun, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, layer verifymodels.LayerResult, diagnosis FailureDiagnosis, result *buildmodels.BuildResult) (*verifymodels.LayerResult, error) {
+func (service *buildService) applyDiagnosis(ctx context.Context, run *buildRun, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, layer verifymodels.LayerResult, diagnosis FailureDiagnosis) (*verifymodels.LayerResult, error) {
 	switch diagnosis.Cause {
 	case CauseTest:
-		if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
-			return nil, err
-		}
-		costBefore := record.CostUSD
-		if err := service.regenerateNodeTests(run); err != nil {
-			return nil, err
-		}
-		service.emitRepair(run, node.ID, diagnosis, record.CostUSD-costBefore)
-		return service.retestNode(ctx, run, node)
+		return service.applyTestCause(ctx, run, node, record, diagnosis)
 	case CauseSpec:
-		if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
-			return nil, err
-		}
-		costBefore := record.CostUSD
-		if err := service.repairSpecForFailure(ctx, node, diagnosis); err != nil {
-			return nil, err
-		}
-		if err := service.reloadSpecAndRegenerateTests(run, node.ID); err != nil {
-			return nil, err
-		}
-		service.emitRepair(run, node.ID, diagnosis, record.CostUSD-costBefore)
-		return service.retestNode(ctx, run, node)
+		return service.applySpecCause(ctx, run, node, record, diagnosis)
 	case CauseTemplate:
 		return nil, builderrors.NewErrBuildForgeBug(node.ID, diagnosis.Evidence)
 	case CauseEnvironment:
-		if DiagnosisAllowsEnvironmentRetry(diagnosis) && !run.environmentRetried[node.ID] {
-			if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
-				return nil, err
-			}
-			run.environmentRetried[node.ID] = true
-			service.emitRepair(run, node.ID, diagnosis, 0)
-			return service.retestNode(ctx, run, node)
-		}
-		return nil, service.stopUnlessL1Passed(node.ID, layer)
+		return service.applyEnvironmentCause(ctx, run, node, layer, diagnosis)
 	case CauseCode:
-		if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
-			return nil, err
-		}
-		costBefore := record.CostUSD
-		if err := service.repairBodyFromBuilder(ctx, run, node, layer.Nodes[0].Failures, diagnosis, record); err != nil {
-			return nil, err
-		}
-		service.emitRepair(run, node.ID, diagnosis, record.CostUSD-costBefore)
-		return service.retestNode(ctx, run, node)
+		return service.applyCodeCause(ctx, run, node, record, layer, diagnosis)
 	default:
 		return nil, service.stopUnlessL1Passed(node.ID, layer)
 	}
+}
+
+// applyTestCause regenerates the node's tests and retests it.
+func (service *buildService) applyTestCause(ctx context.Context, run *buildRun, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, diagnosis FailureDiagnosis) (*verifymodels.LayerResult, error) {
+	if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
+		return nil, err
+	}
+	costBefore := record.CostUSD
+	if err := service.regenerateNodeTests(run); err != nil {
+		return nil, err
+	}
+	service.emitRepair(run, node.ID, diagnosis, record.CostUSD-costBefore)
+	return service.retestNode(ctx, run, node)
+}
+
+// applySpecCause repairs the spec for the failure, reloads it and retests the node.
+func (service *buildService) applySpecCause(ctx context.Context, run *buildRun, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, diagnosis FailureDiagnosis) (*verifymodels.LayerResult, error) {
+	if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
+		return nil, err
+	}
+	costBefore := record.CostUSD
+	if err := service.repairSpecForFailure(ctx, node, diagnosis); err != nil {
+		return nil, err
+	}
+	if err := service.reloadSpecAndRegenerateTests(run, node.ID); err != nil {
+		return nil, err
+	}
+	service.emitRepair(run, node.ID, diagnosis, record.CostUSD-costBefore)
+	return service.retestNode(ctx, run, node)
+}
+
+// applyEnvironmentCause retries a transient environment failure once, else stops unless L1 passed.
+func (service *buildService) applyEnvironmentCause(ctx context.Context, run *buildRun, node designmodels.SpecNode, layer verifymodels.LayerResult, diagnosis FailureDiagnosis) (*verifymodels.LayerResult, error) {
+	if !DiagnosisAllowsEnvironmentRetry(diagnosis) || run.environmentRetried[node.ID] {
+		return nil, service.stopUnlessL1Passed(node.ID, layer)
+	}
+	if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
+		return nil, err
+	}
+	run.environmentRetried[node.ID] = true
+	service.emitRepair(run, node.ID, diagnosis, 0)
+	return service.retestNode(ctx, run, node)
+}
+
+// applyCodeCause asks the builder to repair the node body and retests it.
+func (service *buildService) applyCodeCause(ctx context.Context, run *buildRun, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, layer verifymodels.LayerResult, diagnosis FailureDiagnosis) (*verifymodels.LayerResult, error) {
+	if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
+		return nil, err
+	}
+	costBefore := record.CostUSD
+	if err := service.repairBodyFromBuilder(ctx, run, node, layer.Nodes[0].Failures, diagnosis, record); err != nil {
+		return nil, err
+	}
+	service.emitRepair(run, node.ID, diagnosis, record.CostUSD-costBefore)
+	return service.retestNode(ctx, run, node)
 }
 
 // beginRepair checks the hard caps and counts one repair attempt.
@@ -412,67 +524,82 @@ func (service *buildService) canEscalateToStronger(ctx context.Context, run *bui
 	if run.repairsByNode[node.ID] < MaxRepairsPerStep || run.strongerForNode[node.ID] || run.repairsTotal >= MaxRepairsPerBuild {
 		return false
 	}
-	if service.configService == nil {
+	config, table, ok := service.escalationSettings()
+	if !ok {
 		return false
 	}
-	config, err := service.configService.LoadConfig()
-	if err != nil || config == nil {
-		return false
-	}
-	table, err := shared.LoadBenchPassTable(service.projectFileStore)
-	if err != nil || shared.StrongerModelSuggestion(config, table) == "" {
-		return false
-	}
-	headless := true
 	prompter := shared.PrompterFromContext(ctx)
 	if prompter == nil {
 		prompter = service.repairPrompter
 	}
+	var allowed bool
 	if prompteradapters.AsksPerson(prompter) {
-		headless = false
-		if shared.StrongerModelAllowed(config, false, os.Getenv) {
-			run.strongerForNode[node.ID] = true
-			return true
-		}
-		suggestion := shared.StrongerModelSuggestion(config, table)
-		question := sharedmodels.Question{
-			ID: "build.stronger_model", Kind: sharedmodels.QuestionKindConfirm,
-			Text:    "Two repairs failed for node " + node.ID + ". Use the stronger model " + suggestion + " for one more try?",
-			Why:     "The stronger model is only used after two failed repairs and only when a model passed the bench.",
-			Default: sharedmodels.ConfirmAnswerNo, Recommended: sharedmodels.ConfirmAnswerNo,
-		}
-		answer, askErr := prompter.Ask(question)
-		if askErr != nil || len(answer.Values) == 0 || !strings.EqualFold(strings.TrimSpace(answer.Values[0]), sharedmodels.ConfirmAnswerYes) {
-			return false
-		}
-		if recordErr := service.configService.RecordDecision(sharedmodels.ConfigDecision{
-			ID: shared.StrongerModelDecisionID, Slot: "confirm", Values: []string{sharedmodels.ConfirmAnswerYes}, Question: question.Text,
-		}); recordErr != nil {
-			service.logger.Warn("recording the stronger model yes failed", "error", recordErr)
-			return false
-		}
+		allowed = service.askStrongerModel(config, table, prompter, node.ID)
+	} else {
+		allowed = shared.StrongerModelAllowed(config, true, os.Getenv)
+	}
+	if allowed {
 		run.strongerForNode[node.ID] = true
+	}
+	return allowed
+}
+
+// escalationSettings loads the config and bench table when a stronger model is available to suggest.
+func (service *buildService) escalationSettings() (*sharedmodels.ProjectConfig, benchmodels.BenchModelTable, bool) {
+	if service.configService == nil {
+		return nil, benchmodels.BenchModelTable{}, false
+	}
+	config, err := service.configService.LoadConfig()
+	if err != nil || config == nil {
+		return nil, benchmodels.BenchModelTable{}, false
+	}
+	table, err := shared.LoadBenchPassTable(service.projectFileStore)
+	if err != nil || shared.StrongerModelSuggestion(config, table) == "" {
+		return nil, benchmodels.BenchModelTable{}, false
+	}
+	return config, table, true
+}
+
+// askStrongerModel asks the person once for the stronger model and records the yes.
+func (service *buildService) askStrongerModel(config *sharedmodels.ProjectConfig, table benchmodels.BenchModelTable, prompter types.Prompter, nodeID string) bool {
+	if shared.StrongerModelAllowed(config, false, os.Getenv) {
 		return true
 	}
-	if !shared.StrongerModelAllowed(config, headless, os.Getenv) {
+	suggestion := shared.StrongerModelSuggestion(config, table)
+	question := sharedmodels.Question{
+		ID: "build.stronger_model", Kind: sharedmodels.QuestionKindConfirm,
+		Text:    "Two repairs failed for node " + nodeID + ". Use the stronger model " + suggestion + " for one more try?",
+		Why:     "The stronger model is only used after two failed repairs and only when a model passed the bench.",
+		Default: sharedmodels.ConfirmAnswerNo, Recommended: sharedmodels.ConfirmAnswerNo,
+	}
+	answer, askErr := prompter.Ask(question)
+	if askErr != nil || len(answer.Values) == 0 || !strings.EqualFold(strings.TrimSpace(answer.Values[0]), sharedmodels.ConfirmAnswerYes) {
 		return false
 	}
-	run.strongerForNode[node.ID] = true
+	if recordErr := service.configService.RecordDecision(sharedmodels.ConfigDecision{
+		ID: shared.StrongerModelDecisionID, Slot: "confirm", Values: []string{sharedmodels.ConfirmAnswerYes}, Question: question.Text,
+	}); recordErr != nil {
+		service.logger.Warn("recording the stronger model yes failed", "error", recordErr)
+		return false
+	}
 	return true
 }
 
 // repairModelFor picks the model for a repair: base unless the stronger model is escalated for this node.
 func (service *buildService) repairModelFor(run *buildRun, nodeID string) string {
 	base := run.profile.Model
-	if nodeID != "" && run.strongerForNode[nodeID] && service.configService != nil {
-		if config, err := service.configService.LoadConfig(); err == nil && config != nil {
-			if stronger := shared.RepairModel(base, config, shared.StrongerModelAfterFailedRepairs, true, os.Getenv); stronger != base {
-				return stronger
-			}
-			if stronger := shared.RepairModel(base, config, shared.StrongerModelAfterFailedRepairs, false, os.Getenv); stronger != base {
-				return stronger
-			}
-		}
+	if nodeID == "" || !run.strongerForNode[nodeID] || service.configService == nil {
+		return base
+	}
+	config, err := service.configService.LoadConfig()
+	if err != nil || config == nil {
+		return base
+	}
+	if stronger := shared.RepairModel(base, config, shared.StrongerModelAfterFailedRepairs, true, os.Getenv); stronger != base {
+		return stronger
+	}
+	if stronger := shared.RepairModel(base, config, shared.StrongerModelAfterFailedRepairs, false, os.Getenv); stronger != base {
+		return stronger
 	}
 	return base
 }
@@ -611,7 +738,7 @@ func sampleInputJSON(node designmodels.SpecNode, spec *designmodels.WorkflowSpec
 	input, _ := sampleInputAndOutput(node, spec)
 	encoded, err := json.Marshal(input)
 	if err != nil {
-		return json.RawMessage("null")
+		return json.RawMessage(jsonNullText)
 	}
 	return encoded
 }
@@ -636,47 +763,62 @@ func (service *buildService) applyVerifiedProblem(ctx context.Context, run *buil
 	failure := []sharedmodels.CheckFailure{{Assertion: verified.Kind, Message: verified.Detail, NodeID: node.ID}}
 	switch diagnosis.Cause {
 	case CauseTest:
-		if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
-			return err
-		}
-		costBefore := record.CostUSD
-		if err := service.regenerateNodeTests(run); err != nil {
-			return err
-		}
-		service.emitRepair(run, node.ID, diagnosis, record.CostUSD-costBefore)
-		return nil
+		return service.applyVerifiedTestCause(run, node, record, diagnosis)
 	case CauseSpec:
-		if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
-			return err
-		}
-		costBefore := record.CostUSD
-		if err := service.repairSpecForFailure(ctx, node, diagnosis); err != nil {
-			return err
-		}
-		if err := service.reloadSpecAndRegenerateTests(run, node.ID); err != nil {
-			return err
-		}
-		service.emitRepair(run, node.ID, diagnosis, record.CostUSD-costBefore)
-		return nil
+		return service.applyVerifiedSpecCause(ctx, run, node, record, diagnosis)
 	case CauseCode:
-		if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
-			return err
-		}
-		costBefore := record.CostUSD
-		var repairErr error
-		if pythonRepair != nil {
-			repairErr = pythonRepair(ctx, run, node, diagnosis.Fix, failure, record)
-		} else {
-			repairErr = service.repairBodyFromBuilder(ctx, run, node, failure, diagnosis, record)
-		}
-		if repairErr != nil {
-			return repairErr
-		}
-		service.emitRepair(run, node.ID, diagnosis, record.CostUSD-costBefore)
-		return nil
+		return service.applyVerifiedCodeCause(ctx, run, node, record, diagnosis, failure, pythonRepair)
 	case CauseTemplate:
 		return builderrors.NewErrBuildForgeBug(node.ID, diagnosis.Evidence)
 	default:
 		return builderrors.NewErrBuildNodeFailed(node.ID, verified.Kind, verified.Detail)
 	}
+}
+
+// applyVerifiedTestCause regenerates the node's tests for a verified test problem.
+func (service *buildService) applyVerifiedTestCause(run *buildRun, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, diagnosis FailureDiagnosis) error {
+	if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
+		return err
+	}
+	costBefore := record.CostUSD
+	if err := service.regenerateNodeTests(run); err != nil {
+		return err
+	}
+	service.emitRepair(run, node.ID, diagnosis, record.CostUSD-costBefore)
+	return nil
+}
+
+// applyVerifiedSpecCause repairs the spec for a verified spec problem and regenerates the tests.
+func (service *buildService) applyVerifiedSpecCause(ctx context.Context, run *buildRun, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, diagnosis FailureDiagnosis) error {
+	if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
+		return err
+	}
+	costBefore := record.CostUSD
+	if err := service.repairSpecForFailure(ctx, node, diagnosis); err != nil {
+		return err
+	}
+	if err := service.reloadSpecAndRegenerateTests(run, node.ID); err != nil {
+		return err
+	}
+	service.emitRepair(run, node.ID, diagnosis, record.CostUSD-costBefore)
+	return nil
+}
+
+// applyVerifiedCodeCause repairs the node body for a verified code problem.
+func (service *buildService) applyVerifiedCodeCause(ctx context.Context, run *buildRun, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, diagnosis FailureDiagnosis, failure []sharedmodels.CheckFailure, pythonRepair func(context.Context, *buildRun, designmodels.SpecNode, string, []sharedmodels.CheckFailure, *buildmodels.NodeBuildRecord) error) error {
+	if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
+		return err
+	}
+	costBefore := record.CostUSD
+	var repairErr error
+	if pythonRepair != nil {
+		repairErr = pythonRepair(ctx, run, node, diagnosis.Fix, failure, record)
+	} else {
+		repairErr = service.repairBodyFromBuilder(ctx, run, node, failure, diagnosis, record)
+	}
+	if repairErr != nil {
+		return repairErr
+	}
+	service.emitRepair(run, node.ID, diagnosis, record.CostUSD-costBefore)
+	return nil
 }

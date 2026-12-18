@@ -193,7 +193,8 @@ export async function* query({ options }) {
 	if !strings.Contains(stringOf(second["hookSpecificOutput"], "permissionDecisionReason"), "step cap 1") {
 		t.Errorf("expected second WebSearch denied by step cap, got %v", second)
 	}
-	if decisions["aborted"] != true {
+	aborted, isBool := decisions["aborted"].(bool)
+	if !isBool || !aborted {
 		t.Errorf("expected the guard to abort the SDK, got %v", decisions)
 	}
 }

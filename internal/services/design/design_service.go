@@ -16,7 +16,6 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/designerrors"
@@ -25,6 +24,7 @@ import (
 	"harness_cli/internal/mappers/designmappers"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/intake"
@@ -146,7 +146,6 @@ type designRun struct {
 	plan          designmodels.DesignPlan
 	planCoverage  string
 	prompter      types.Prompter
-	planQuestions []string
 }
 
 // acceptedProposal is a proposal that passed every check, with what it cost to get it.
@@ -575,25 +574,52 @@ func (service *DesignServiceImpl) LoadDesignInputs() (types.DesignInputs, error)
 	if err != nil {
 		return types.DesignInputs{}, designInputLoadError(researchrepositories.ClaimsLocation(service.researchRepository), err)
 	}
-	reference, err := service.researchRepository.FindReference()
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return types.DesignInputs{}, designInputLoadError(researchrepositories.ReferenceLocation(service.researchRepository), err)
-	}
-	gaps, err := service.researchRepository.FindGaps()
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return types.DesignInputs{}, designInputLoadError(researchrepositories.GapsLocation(service.researchRepository), err)
-	}
-	if err := guardResearchIsForTarget(gaps, intent); err != nil {
+	reference, err := service.loadOptionalReference()
+	if err != nil {
 		return types.DesignInputs{}, err
 	}
-	templateMatch, err := service.researchRepository.FindTemplateMatch()
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return types.DesignInputs{}, designInputLoadError("research/template_match.json", err)
+	gaps, err := service.loadOptionalGaps(intent)
+	if err != nil {
+		return types.DesignInputs{}, err
 	}
-	if errors.Is(err, fs.ErrNotExist) {
-		templateMatch = nil
+	templateMatch, err := service.loadOptionalTemplateMatch()
+	if err != nil {
+		return types.DesignInputs{}, err
 	}
 	return types.DesignInputs{Intent: intent, Claims: claims, Reference: reference, Gaps: gaps, Template: templateMatch}, nil
+}
+
+// loadOptionalReference loads the reference workflow, treating a missing file as none.
+func (service *DesignServiceImpl) loadOptionalReference() (*researchmodels.ReferenceWorkflow, error) {
+	reference, err := service.researchRepository.FindReference()
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, designInputLoadError(researchrepositories.ReferenceLocation(service.researchRepository), err)
+	}
+	return reference, nil
+}
+
+// loadOptionalGaps loads the gap list, treats a missing file as none, and refuses a mismatched target.
+func (service *DesignServiceImpl) loadOptionalGaps(intent *intakemodels.IntentContract) (*researchmodels.GapList, error) {
+	gaps, err := service.researchRepository.FindGaps()
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, designInputLoadError(researchrepositories.GapsLocation(service.researchRepository), err)
+	}
+	if err := guardResearchIsForTarget(gaps, intent); err != nil {
+		return nil, err
+	}
+	return gaps, nil
+}
+
+// loadOptionalTemplateMatch loads the template match, treating a missing file as none.
+func (service *DesignServiceImpl) loadOptionalTemplateMatch() (*researchmodels.TemplateMatch, error) {
+	templateMatch, err := service.researchRepository.FindTemplateMatch()
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, designInputLoadError("research/template_match.json", err)
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	return templateMatch, nil
 }
 
 // designInputLoadError keeps an error that already has an exit code, and wraps any other one naming the file.
@@ -641,35 +667,11 @@ func (service *DesignServiceImpl) deleteOldVariants() error {
 // against the request, expands the skeleton and returns it. Each call starts fresh; only the saved result passes on.
 func (service *DesignServiceImpl) runDesignContext(ctx context.Context, run *designRun) error {
 	if template := run.inputs.Template; template != nil && template.Strong && template.BaseDesign != nil {
-		skeleton, plan, err := buildTemplateBaseDesign(*run, template)
-		if err != nil {
-			return err
-		}
-		run.plan = plan
-		run.planCoverage = formatCoverageLine(len(plan.Plan), len(plan.Plan))
-		run.skeleton = skeleton
-		return nil
+		return service.runTemplateDesign(run, template)
 	}
-	plan, check, err := service.runDesignPlanCall(ctx, *run, nil, "")
-	if err != nil && !isPlanCheckError(err) {
+	plan, check, err := service.runDesignPlanWithRepairs(ctx, run)
+	if err != nil {
 		return err
-	}
-	if isPlanCheckError(err) {
-		failedPoints := check.FailedPoints
-		plan, check, err = service.runDesignPlanCall(ctx, *run, failedPoints, "-plan-repair")
-		if isPlanCheckError(err) && run.prompter != nil {
-			raised, raiseErr := shared.AskToRaiseThinking(service.phaseService, run.prompter,
-				"the plan check failed; raising the difficulty lets the architect plan longer")
-			if raiseErr != nil {
-				return raiseErr
-			}
-			if raised {
-				plan, check, err = service.runDesignPlanCall(ctx, *run, failedPoints, "-plan-repair-raised")
-			}
-		}
-		if err != nil {
-			return err
-		}
 	}
 	if err := service.showPlanResult(*run, check); err != nil {
 		return err
@@ -682,6 +684,49 @@ func (service *DesignServiceImpl) runDesignContext(ctx context.Context, run *des
 	}
 	run.skeleton = skeleton
 	return nil
+}
+
+// runTemplateDesign builds the skeleton and plan directly from a strong template match.
+func (service *DesignServiceImpl) runTemplateDesign(run *designRun, template *researchmodels.TemplateMatch) error {
+	skeleton, plan, err := buildTemplateBaseDesign(*run, template)
+	if err != nil {
+		return err
+	}
+	run.plan = plan
+	run.planCoverage = formatCoverageLine(len(plan.Plan), len(plan.Plan))
+	run.skeleton = skeleton
+	return nil
+}
+
+// runDesignPlanWithRepairs makes the first plan call, retrying once and then raising thinking when allowed.
+func (service *DesignServiceImpl) runDesignPlanWithRepairs(ctx context.Context, run *designRun) (designmodels.DesignBlockPlan, PlanCheckResult, error) {
+	plan, check, err := service.runDesignPlanCall(ctx, *run, nil, "")
+	if err == nil {
+		return plan, check, nil
+	}
+	if !isPlanCheckError(err) {
+		return plan, check, err
+	}
+	failedPoints := check.FailedPoints
+	plan, check, err = service.runDesignPlanCall(ctx, *run, failedPoints, "-plan-repair")
+	if err == nil {
+		return plan, check, nil
+	}
+	if !isPlanCheckError(err) {
+		return plan, check, err
+	}
+	if run.prompter == nil {
+		return plan, check, err
+	}
+	raised, raiseErr := shared.AskToRaiseThinking(service.phaseService, run.prompter,
+		"the plan check failed; raising the difficulty lets the architect plan longer")
+	if raiseErr != nil {
+		return plan, check, raiseErr
+	}
+	if !raised {
+		return plan, check, err
+	}
+	return service.runDesignPlanCall(ctx, *run, failedPoints, "-plan-repair-raised")
 }
 
 // isPlanCheckError reports whether an error is a failed plan check that may be sent back once.
@@ -701,7 +746,7 @@ func (service *DesignServiceImpl) runDesignPlanCall(ctx context.Context, run des
 	progressContext := shared.WithThinkingProgress(ctx, service.clock, func(elapsed time.Duration) {
 		shared.EmitProgress(service.eventSink, run.runIdentifier, shared.PlanningDesignText(int(elapsed/time.Second)), 0, 1)
 	})
-	request := service.buildAgentRequest(run, run.runIdentifier+suffix, prompt, "", assets.DesignBlocksSchemaJSON)
+	request := service.buildAgentRequest(run, run.runIdentifier+suffix, prompt, assets.DesignBlocksSchemaJSON)
 	result, err := shared.RunModelCall(progressContext, service.coreAdapter, request, types.ModelRoleDesign,
 		shared.ThinkingTaskPlanDesign, service.eventSink, service.clock, service.phaseService, service.logger)
 	if err != nil {
@@ -764,7 +809,7 @@ func prompterAsksPerson(prompter types.Prompter) bool {
 }
 
 // buildAgentRequest fills one architect request (spec §4.6). A nil schema means no structured output.
-func (service *DesignServiceImpl) buildAgentRequest(run designRun, runIdentifier string, prompt string, resumeSessionIdentifier string, outputSchema []byte) types.AgentRunRequest {
+func (service *DesignServiceImpl) buildAgentRequest(run designRun, runIdentifier string, prompt string, outputSchema []byte) types.AgentRunRequest {
 	fittedPrompt := shared.DropNamedPromptBlocks(shared.PromptTokenLimitDesign, prompt,
 		[]string{"lint_rules", "claims", "gaps", "failed_points", "blocks", "reference_workflow", "example_settings", "findings", "problems", "current_spec", "saved_spec", "spec_skeleton", "plan", "intent", "task_card_requirements"}, service.logger).Text
 	request := types.AgentRunRequest{
@@ -776,7 +821,6 @@ func (service *DesignServiceImpl) buildAgentRequest(run designRun, runIdentifier
 		WriteAllowlist:   run.profile.WriteAllowlist,
 		TokenBudget:      run.profile.TokenBudget,
 		OutputSchemaJSON: outputSchema,
-		ResumeSessionID:  resumeSessionIdentifier,
 		WorkingDirectory: service.workingDirectory,
 	}
 	shared.ApplyTaskPolicy(&request, shared.TaskPolicyOptions{
@@ -978,26 +1022,6 @@ func (service *DesignServiceImpl) restoreVariant(variant designmodels.DesignVari
 	)
 }
 
-// designBlocksForFramework returns only the block.json descriptions ready for the chosen framework.
-func designBlocksForFramework(framework string) ([]definitions.BlockDefinition, error) {
-	catalogue, err := definitions.DefaultBlockCatalogue()
-	if err != nil {
-		return nil, err
-	}
-	return catalogue.BlocksForFramework(framework), nil
-}
-
-// formatLintRuleList writes one "- <rule id> <rule title>" line per rule, sorted by id.
-func formatLintRuleList(rules []types.Rule) string {
-	sortedRules := append([]types.Rule{}, rules...)
-	sort.Slice(sortedRules, func(left int, right int) bool { return sortedRules[left].ID() < sortedRules[right].ID() })
-	var ruleList strings.Builder
-	for _, rule := range sortedRules {
-		ruleList.WriteString("- " + rule.ID() + " " + rule.Title() + "\n")
-	}
-	return ruleList.String()
-}
-
 // writeDataBlock writes value as json.Marshal output inside a named data block. json.Marshal escapes < and >,
 // so text from a file can never close the block early (D12).
 func writeDataBlock(prompt *strings.Builder, blockName string, value any) error {
@@ -1108,7 +1132,7 @@ func (service *DesignServiceImpl) repairLintErrors(ctx context.Context, run desi
 
 // runLintRepairRound runs one round and updates progress; done means the repair is finished.
 func (service *DesignServiceImpl) runLintRepairRound(ctx context.Context, run designRun, letter string, round int, progress *lintRepairProgress) (bool, error) {
-	result, request, err := service.runLintRepairCall(ctx, run, letter, round, progress.roundProblems, progress.sessionIdentifier, progress.current.accepted.attempts+round-1, progress.current.accepted.proposal.Spec)
+	result, request, err := service.runLintRepairCall(ctx, run, letter, round, progress.roundProblems, progress.current.accepted.attempts+round-1, progress.current.accepted.proposal.Spec)
 	if err != nil {
 		return false, err
 	}
@@ -1151,14 +1175,14 @@ func (service *DesignServiceImpl) applyPatchLintRepairProgress(run designRun, le
 }
 
 // runLintRepairCall makes one lint repair model call and returns its answer and request.
-func (service *DesignServiceImpl) runLintRepairCall(ctx context.Context, run designRun, letter string, round int, roundProblems []string, repairSessionIdentifier string, attempt int, currentSpec *designmodels.WorkflowSpec) (types.AgentRunResult, types.AgentRunRequest, error) {
+func (service *DesignServiceImpl) runLintRepairCall(ctx context.Context, run designRun, letter string, round int, roundProblems []string, attempt int, currentSpec *designmodels.WorkflowSpec) (types.AgentRunResult, types.AgentRunRequest, error) {
 	repairPrompt, err := buildLintRepairPrompt(letter, roundProblems, run.framework, currentSpec)
 	if err != nil {
 		return types.AgentRunResult{}, types.AgentRunRequest{}, err
 	}
 	lintRepairCard := service.designTaskCard(run, "plan_design: repair the lint errors of variant "+letter, designTaskReturnSpecPatch)
 	repairRunIdentifier := fmt.Sprintf("%s-%s-lint-repair-%d", run.runIdentifier, letter, round)
-	request := service.buildAgentRequest(run, repairRunIdentifier, shared.PrependTaskCard(lintRepairCard, repairPrompt), "", assets.SpecPatchSchemaJSON)
+	request := service.buildAgentRequest(run, repairRunIdentifier, shared.PrependTaskCard(lintRepairCard, repairPrompt), assets.SpecPatchSchemaJSON)
 	eventadapters.EmitRepair(service.eventSink, request.RunID, repairCause(letter, roundProblems), attempt)
 	result, err := shared.RunModelCall(ctx, service.coreAdapter, request, types.ModelRoleDesignRepair,
 		shared.ThinkingTaskPlanDesign, service.eventSink, service.clock, service.phaseService, service.logger)
@@ -1372,7 +1396,7 @@ func (service *DesignServiceImpl) proposeVariant(ctx context.Context, run design
 	if promptErr != nil {
 		return acceptedProposal{}, promptErr
 	}
-	request := service.buildAgentRequest(run, run.runIdentifier+"-"+letter, shared.PrependTaskCard(card, variantPrompt), "", assets.VariantProposalSchemaJSON)
+	request := service.buildAgentRequest(run, run.runIdentifier+"-"+letter, shared.PrependTaskCard(card, variantPrompt), assets.VariantProposalSchemaJSON)
 	totalCostUSD := 0.0
 	unknownCostTokens := 0
 	costQuality := sharedmodels.CostQuality{}
@@ -1407,7 +1431,7 @@ func (service *DesignServiceImpl) proposeVariant(ctx context.Context, run design
 			return acceptedProposal{}, err
 		}
 		repairCard := service.designTaskCard(run, "plan_design: repair variant "+letter+" and fix only the listed problems", designTaskReturnProposal)
-		request = service.buildAgentRequest(run, run.runIdentifier+"-"+letter+"-repair", shared.PrependTaskCard(repairCard, repairPrompt), "", assets.VariantProposalSchemaJSON)
+		request = service.buildAgentRequest(run, run.runIdentifier+"-"+letter+"-repair", shared.PrependTaskCard(repairCard, repairPrompt), assets.VariantProposalSchemaJSON)
 	}
 	return acceptedProposal{}, designerrors.NewErrVariantProposalInvalid(letter, style, problems)
 }
@@ -1481,7 +1505,7 @@ func (service *DesignServiceImpl) buildVariantPrompt(run designRun, letter strin
 	prompt.WriteString(shared.ProductLine(run.framework) + "\n")
 	prompt.WriteString(assets.FrameworkPage(run.framework))
 	if template := run.inputs.Template; template != nil && template.Strong && template.BaseDesign != nil {
-		prompt.WriteString(fmt.Sprintf("Start from the matched template %q.\n", template.Title))
+		fmt.Fprintf(&prompt, "Start from the matched template %q.\n", template.Title)
 	}
 	prompt.WriteString("variant: " + letter + " · style: " + style + "\n")
 	prompt.WriteString(variantStyleLine(style) + "\n")
@@ -1926,15 +1950,22 @@ func recommendedLetter(variants []designmodels.DesignVariant) string {
 			continue
 		}
 		majors := countSpecReviewFindings(variant.Review.Findings, designmodels.SpecReviewSeverityMajor)
-		if recommended == "" {
-			recommended, bestTotal, bestMajors = variant.Record.Letter, variant.Score.Total, majors
-			continue
-		}
-		if majors < bestMajors || (majors == bestMajors && variant.Score.Total > bestTotal) {
+		if isBetterVariantChoice(recommended, majors, variant.Score.Total, bestMajors, bestTotal) {
 			recommended, bestTotal, bestMajors = variant.Record.Letter, variant.Score.Total, majors
 		}
 	}
 	return recommended
+}
+
+// isBetterVariantChoice reports whether a variant beats the current pick.
+func isBetterVariantChoice(recommended string, majors int, total float64, bestMajors int, bestTotal float64) bool {
+	if recommended == "" {
+		return true
+	}
+	if majors < bestMajors {
+		return true
+	}
+	return majors == bestMajors && total > bestTotal
 }
 
 // buildSingleVariantQuestion builds the one-variant question: accept, change something or show alternatives.

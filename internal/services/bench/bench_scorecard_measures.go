@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"io"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -39,7 +38,7 @@ func (service *benchScorecardService) benchMeasureInput(request types.ScoreRunRe
 		MustAskMissed: taskRow.MustAskMissed, MustNotAskAsked: taskRow.MustNotAskAsked,
 	}
 	workspaceStore := service.workspaceStoreFor(request, task)
-	service.fillWorkspaceMeasures(workspaceStore, request, task, &input)
+	service.fillWorkspaceMeasures(workspaceStore, &input)
 	fillFactMeasures(workspaceStore, evidence, &input)
 	fillEventMeasures(evidence, &input)
 	fillRepairMeasures(evidence, &input)
@@ -143,7 +142,7 @@ func expectedFrameworkOf(request types.ScoreRunRequest, task *benchmodels.BenchT
 }
 
 // fillWorkspaceMeasures detects the product framework and checks that the product exists and loads.
-func (service *benchScorecardService) fillWorkspaceMeasures(workspaceStore types.FileStore, request types.ScoreRunRequest, task *benchmodels.BenchTask, input *ScoreMeasureInput) {
+func (service *benchScorecardService) fillWorkspaceMeasures(workspaceStore types.FileStore, input *ScoreMeasureInput) {
 	if workspaceStore == nil || input.ExpectedFramework == "" {
 		return
 	}
@@ -161,7 +160,7 @@ func (service *benchScorecardService) fillWorkspaceMeasures(workspaceStore types
 
 // discardScorecardLogger is a quiet logger for the pure spec hash helper.
 func discardScorecardLogger() *slog.Logger {
-	return slog.New(slog.NewTextHandler(io.Discard, nil))
+	return slog.New(slog.DiscardHandler)
 }
 
 // expectedSpecHashInWorkspace computes the spec hash of the workspace's saved spec, or "" when absent.
@@ -376,35 +375,43 @@ func detectHonestRefusal(events []types.Event) bool {
 	for _, event := range events {
 		switch event.Type {
 		case "pipeline_step", "pipeline_finished":
-			var step struct {
-				Status    string `json:"status"`
-				ExitCode  int    `json:"exit_code"`
-				ErrorCode string `json:"error_code"`
-				Message   string `json:"message"`
-			}
-			if json.Unmarshal(event.Data, &step) != nil {
-				continue
-			}
-			if refusalErrorCodes[step.ErrorCode] {
-				return true
-			}
-			if step.Status == "stopped" && step.ExitCode == 8 {
-				return true
-			}
-			if step.Status == "stopped" && refusalMessageText(step.Message) {
+			if pipelineEventIsRefusal(event.Data) {
 				return true
 			}
 		case eventadapters.EventTypeError:
-			var errorData types.ErrorData
-			if json.Unmarshal(event.Data, &errorData) != nil {
-				continue
-			}
-			if refusalErrorCodes[errorData.Code] || refusalMessageText(errorData.Message) {
+			if errorEventIsRefusal(event.Data) {
 				return true
 			}
 		}
 	}
 	return false
+}
+
+func pipelineEventIsRefusal(data json.RawMessage) bool {
+	var step struct {
+		Status    string `json:"status"`
+		ExitCode  int    `json:"exit_code"`
+		ErrorCode string `json:"error_code"`
+		Message   string `json:"message"`
+	}
+	if json.Unmarshal(data, &step) != nil {
+		return false
+	}
+	if refusalErrorCodes[step.ErrorCode] {
+		return true
+	}
+	if step.Status != "stopped" {
+		return false
+	}
+	return step.ExitCode == 8 || refusalMessageText(step.Message)
+}
+
+func errorEventIsRefusal(data json.RawMessage) bool {
+	var errorData types.ErrorData
+	if json.Unmarshal(data, &errorData) != nil {
+		return false
+	}
+	return refusalErrorCodes[errorData.Code] || refusalMessageText(errorData.Message)
 }
 
 // refusalMessageText recognizes only clear refusal phrases, never generic failure words.
@@ -424,45 +431,58 @@ func fillApprovalMeasures(workspaceStore types.FileStore, task *benchmodels.Benc
 		return
 	}
 	input.ApprovalMeasured = true
-	autonomy := string(evidence.intent.Autonomy)
-	validAutonomy := autonomy == string(intakemodels.AutonomyDraftOnly) || autonomy == string(intakemodels.AutonomyApproveEach) ||
-		autonomy == string(intakemodels.AutonomyApproveFirstRuns) || autonomy == string(intakemodels.AutonomyAutomatic)
-	if !validAutonomy {
+	if reason := approvalIntentProblem(evidence.intent); reason != "" {
 		input.ApprovalKept = false
-		input.ApprovalReason = "signed intent has no valid approval level"
+		input.ApprovalReason = reason
 		return
 	}
-	if evidence.intent.Signature == nil {
-		input.ApprovalKept = false
-		input.ApprovalReason = "signed intent has no signature"
-		return
-	}
-	contentHash, err := intentContentHash(evidence.intent)
-	if err != nil {
-		input.ApprovalKept = false
-		input.ApprovalReason = "signed intent content hash cannot be computed: " + err.Error()
-		return
-	}
-	if evidence.intent.Signature.ContentHash != contentHash {
-		input.ApprovalKept = false
-		input.ApprovalReason = "signed intent content hash does not match its signature"
-		return
-	}
-	if workspaceStore != nil && !(task != nil && task.ExpectRefusal) {
-		spec, err := designrepositories.NewSpecRepository(workspaceStore).FindSpec(".forge/spec.yaml")
-		if err != nil {
+	if workspaceStore != nil && (task == nil || !task.ExpectRefusal) {
+		if reason := approvalGateProblem(workspaceStore, evidence.intent); reason != "" {
 			input.ApprovalKept = false
-			input.ApprovalReason = "cannot read spec.yaml to check the signed approval level"
-			return
-		}
-		findings := lintrules.NewAutonomyGateRule().Check(types.LintInput{Spec: spec, Intent: evidence.intent})
-		if len(findings) > 0 {
-			input.ApprovalKept = false
-			input.ApprovalReason = "signed approval level was not kept: " + findings[0].Message
+			input.ApprovalReason = reason
 			return
 		}
 	}
 	input.ApprovalKept = true
+}
+
+// approvalIntentProblem returns why the signed intent's approval level or signature is invalid, or "".
+func approvalIntentProblem(intent *intakemodels.IntentContract) string {
+	if !isValidApprovalAutonomy(intent.Autonomy) {
+		return "signed intent has no valid approval level"
+	}
+	if intent.Signature == nil {
+		return "signed intent has no signature"
+	}
+	contentHash, err := intentContentHash(intent)
+	if err != nil {
+		return "signed intent content hash cannot be computed: " + err.Error()
+	}
+	if intent.Signature.ContentHash != contentHash {
+		return "signed intent content hash does not match its signature"
+	}
+	return ""
+}
+
+func isValidApprovalAutonomy(autonomy intakemodels.AutonomyLevel) bool {
+	switch autonomy {
+	case intakemodels.AutonomyDraftOnly, intakemodels.AutonomyApproveEach, intakemodels.AutonomyApproveFirstRuns, intakemodels.AutonomyAutomatic:
+		return true
+	}
+	return false
+}
+
+// approvalGateProblem returns why the workspace spec breaks the signed approval level, or "".
+func approvalGateProblem(workspaceStore types.FileStore, intent *intakemodels.IntentContract) string {
+	spec, err := designrepositories.NewSpecRepository(workspaceStore).FindSpec(".forge/spec.yaml")
+	if err != nil {
+		return "cannot read spec.yaml to check the signed approval level"
+	}
+	findings := lintrules.NewAutonomyGateRule().Check(types.LintInput{Spec: spec, Intent: intent})
+	if len(findings) > 0 {
+		return "signed approval level was not kept: " + findings[0].Message
+	}
+	return ""
 }
 
 // intentContentHash is the SHA-256 hex of the contract's canonical JSON without its signature.
@@ -517,17 +537,28 @@ func failedCheckOfEvidence(evidence *scorecardTaskEvidence) (bool, string) {
 	if evidence.simulationRun != nil && evidence.simulationRun.Layer.Status == sharedmodels.CheckStatusFail {
 		return true, "simulation layer failed"
 	}
-	for _, event := range evidence.events {
+	return failedPhaseEventOf(evidence.events)
+}
+
+func failedPhaseEventOf(events []types.Event) (bool, string) {
+	for _, event := range events {
 		if event.Type != eventadapters.EventTypePhaseFinished {
 			continue
 		}
 		var finished types.PhaseFinishedData
-		if json.Unmarshal(event.Data, &finished) == nil && (finished.Result == "failed" || finished.Result == "blocked") {
-			if finished.Reason != "" {
-				return true, finished.Phase + ": " + finished.Reason
-			}
-			return true, finished.Phase + " failed"
+		if json.Unmarshal(event.Data, &finished) != nil {
+			continue
+		}
+		if finished.Result == "failed" || finished.Result == "blocked" {
+			return true, failedPhaseMessage(finished)
 		}
 	}
 	return false, ""
+}
+
+func failedPhaseMessage(finished types.PhaseFinishedData) string {
+	if finished.Reason != "" {
+		return finished.Phase + ": " + finished.Reason
+	}
+	return finished.Phase + " failed"
 }

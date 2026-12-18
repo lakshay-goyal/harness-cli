@@ -248,55 +248,64 @@ func stripPythonCommentsAndStrings(text string) string {
 	runes := []rune(text)
 	stripped := make([]rune, 0, len(runes))
 	for index := 0; index < len(runes); {
-		character := runes[index]
-		if character == '#' {
-			for index < len(runes) && runes[index] != '\n' {
-				stripped = append(stripped, ' ')
-				index++
-			}
-			continue
+		switch runes[index] {
+		case '#':
+			stripped, index = stripPythonComment(runes, index, stripped)
+		case '"', '\'':
+			stripped, index = stripPythonString(runes, index, stripped)
+		default:
+			stripped = append(stripped, runes[index])
+			index++
 		}
-		if character == '"' || character == '\'' {
-			quote := character
-			triple := index+2 < len(runes) && runes[index+1] == quote && runes[index+2] == quote
-			width := 1
-			if triple {
-				width = 3
-			}
-			for range width {
-				stripped = append(stripped, ' ')
-			}
-			index += width
-			for index < len(runes) {
-				if runes[index] == '\\' && index+1 < len(runes) {
-					stripped = append(stripped, ' ', ' ')
-					index += 2
-					continue
-				}
-				if triple {
-					if index+2 < len(runes) && runes[index] == quote && runes[index+1] == quote && runes[index+2] == quote {
-						stripped = append(stripped, ' ', ' ', ' ')
-						index += 3
-						break
-					}
-				} else if runes[index] == quote {
-					stripped = append(stripped, ' ')
-					index++
-					break
-				} else if runes[index] == '\n' {
-					stripped = append(stripped, '\n')
-					index++
-					break
-				}
-				stripped = append(stripped, ' ')
-				index++
-			}
-			continue
-		}
-		stripped = append(stripped, character)
-		index++
 	}
 	return string(stripped)
+}
+
+func stripPythonComment(runes []rune, index int, stripped []rune) ([]rune, int) {
+	for index < len(runes) && runes[index] != '\n' {
+		stripped = append(stripped, ' ')
+		index++
+	}
+	return stripped, index
+}
+
+func stripPythonString(runes []rune, index int, stripped []rune) ([]rune, int) {
+	quote := runes[index]
+	triple := pythonTripleQuoteAt(runes, index, quote)
+	width := 1
+	if triple {
+		width = 3
+	}
+	for range width {
+		stripped = append(stripped, ' ')
+	}
+	index += width
+	for index < len(runes) {
+		if runes[index] == '\\' && index+1 < len(runes) {
+			stripped = append(stripped, ' ', ' ')
+			index += 2
+			continue
+		}
+		if triple {
+			if pythonTripleQuoteAt(runes, index, quote) {
+				return append(stripped, ' ', ' ', ' '), index + 3
+			}
+		} else {
+			switch runes[index] {
+			case quote:
+				return append(stripped, ' '), index + 1
+			case '\n':
+				return append(stripped, '\n'), index + 1
+			}
+		}
+		stripped = append(stripped, ' ')
+		index++
+	}
+	return stripped, index
+}
+
+func pythonTripleQuoteAt(runes []rune, index int, quote rune) bool {
+	return index+2 < len(runes) && runes[index] == quote && runes[index+1] == quote && runes[index+2] == quote
 }
 
 // failedRequirementConditions: plain Python installs neither framework and may need no packages; CrewAI and

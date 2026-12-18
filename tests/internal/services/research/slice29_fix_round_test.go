@@ -100,7 +100,10 @@ func TestSlice29FixSharedCacheRejectsProjectValuesEmailsURLsAndNonPlatformQuesti
 	pageURL := "https://docs.crewai.com/tokens"
 	fixture.fetcher.addPage(pageURL, "CrewAI returns used tokens in token_usage.")
 	fixture.core.answer = func(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
-		input, _ := json.Marshal(map[string]any{"url": pageURL, "question": "used tokens"})
+		input, err := json.Marshal(map[string]any{"url": pageURL, "question": "used tokens"})
+		if err != nil {
+			return types.AgentRunResult{}, err
+		}
 		if _, err := request.ToolExecutor(ctx, "read_page", input); err != nil {
 			return types.AgentRunResult{}, err
 		}
@@ -529,7 +532,10 @@ func TestSlice29FixRound2SharedCacheWriteFailureDoesNotAbortResearch(t *testing.
 	pageURL := "https://docs.crewai.com/tokens"
 	fixture.fetcher.addPage(pageURL, "CrewAI returns used tokens in token_usage.")
 	fixture.core.answer = func(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
-		input, _ := json.Marshal(map[string]any{"url": pageURL, "question": "used tokens"})
+		input, err := json.Marshal(map[string]any{"url": pageURL, "question": "used tokens"})
+		if err != nil {
+			return types.AgentRunResult{}, err
+		}
 		if _, err := request.ToolExecutor(ctx, "read_page", input); err != nil {
 			return types.AgentRunResult{}, err
 		}
@@ -559,7 +565,10 @@ func TestSlice29FixRound2EndGuardErrorBlocksCacheWrite(t *testing.T) {
 	pageURL := "https://docs.crewai.com/tokens"
 	fixture.fetcher.addPage(pageURL, "CrewAI returns used tokens in token_usage.")
 	fixture.core.answer = func(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
-		input, _ := json.Marshal(map[string]any{"url": pageURL, "question": "used tokens"})
+		input, err := json.Marshal(map[string]any{"url": pageURL, "question": "used tokens"})
+		if err != nil {
+			return types.AgentRunResult{}, err
+		}
 		if _, err := request.ToolExecutor(ctx, "read_page", input); err != nil {
 			return types.AgentRunResult{}, err
 		}

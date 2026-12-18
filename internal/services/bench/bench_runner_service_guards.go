@@ -68,12 +68,29 @@ var errBenchBinaryPathBlank = errors.New("no forge binary path is known")
 
 // guardBenchRunOptions checks every option of R01 and names the first field that breaks a rule.
 func (service *benchRunnerService) guardBenchRunOptions(options benchmodels.BenchRunOptions) error {
+	if err := guardBenchRunLimits(options); err != nil {
+		return err
+	}
+	if err := guardBenchRunText(options); err != nil {
+		return err
+	}
+	if err := service.guardOutputDirectory(options.OutputDirectory); err != nil {
+		return err
+	}
+	return guardBenchMaxCost(options.MaxCostUSD, options.Models, service.hasSavedOpenRouterKey())
+}
+
+func guardBenchRunLimits(options benchmodels.BenchRunOptions) error {
 	if options.Parallelism < 1 || options.Parallelism > MaxBenchParallelism {
 		return sharederrors.NewErrInvalidInput(benchFieldParallel, fmt.Sprintf("must be between 1 and %d", MaxBenchParallelism))
 	}
 	if options.TaskTimeout < MinBenchTaskTimeout || options.TaskTimeout > MaxBenchTaskTimeout {
 		return sharederrors.NewErrInvalidInput(benchFieldTaskTimeout, fmt.Sprintf("must be between %s and %s", MinBenchTaskTimeout, MaxBenchTaskTimeout))
 	}
+	return nil
+}
+
+func guardBenchRunText(options benchmodels.BenchRunOptions) error {
 	if err := guardBenchFilter(options.Filter); err != nil {
 		return err
 	}
@@ -83,13 +100,7 @@ func (service *benchRunnerService) guardBenchRunOptions(options benchmodels.Benc
 	if err := guardBenchRepetitions(options.Repetitions); err != nil {
 		return err
 	}
-	if err := guardBenchModels(options.Models); err != nil {
-		return err
-	}
-	if err := service.guardOutputDirectory(options.OutputDirectory); err != nil {
-		return err
-	}
-	return guardBenchMaxCost(options.MaxCostUSD, options.Models, service.hasSavedOpenRouterKey())
+	return guardBenchModels(options.Models)
 }
 
 // guardBenchRepetitions accepts the zero default and 1 to 5 repetitions.

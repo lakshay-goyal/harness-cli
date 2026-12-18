@@ -200,14 +200,31 @@ func (evidence LintTestEvidence) hasNodeTestFile(node designmodels.SpecNode) (bo
 // hasPythonSharedCases checks the shared node cases of a directly built Python-family product. A bare fixture or
 // mutant name resolves to exports/<framework>/tests/fixtures/<node>/{cases,mutants}/<name>.json.
 func (evidence LintTestEvidence) hasPythonSharedCases(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) (bool, error) {
-	if spec.Target == nil {
+	productPrefix, ok := pythonProductPrefix(spec)
+	if !ok {
 		return false, nil
+	}
+	found, err := evidence.hasFixtureCases(productPrefix, node)
+	if found || err != nil {
+		return found, err
+	}
+	return evidence.hasMutantCases(productPrefix, node)
+}
+
+// pythonProductPrefix returns the export folder prefix of a Python-family target.
+func pythonProductPrefix(spec *designmodels.WorkflowSpec) (string, bool) {
+	if spec.Target == nil {
+		return "", false
 	}
 	framework := strings.ToLower(strings.TrimSpace(spec.Target.Framework))
 	if framework != intakemodels.FrameworkPython && framework != intakemodels.FrameworkCrewAI && framework != intakemodels.FrameworkLangGraph {
-		return false, nil
+		return "", false
 	}
-	productPrefix := compiletarget.ExportDirectoryOf(framework) + "/"
+	return compiletarget.ExportDirectoryOf(framework) + "/", true
+}
+
+// hasFixtureCases checks that one of the node's fixture files exists under productPrefix.
+func (evidence LintTestEvidence) hasFixtureCases(productPrefix string, node designmodels.SpecNode) (bool, error) {
 	for _, entry := range node.Verify.Fixtures {
 		path := ""
 		if node.Kind == designmodels.NodeKindAction {
@@ -226,6 +243,11 @@ func (evidence LintTestEvidence) hasPythonSharedCases(spec *designmodels.Workflo
 			return found, err
 		}
 	}
+	return false, nil
+}
+
+// hasMutantCases checks that one of the node's mutant files exists under productPrefix.
+func (evidence LintTestEvidence) hasMutantCases(productPrefix string, node designmodels.SpecNode) (bool, error) {
 	for _, entry := range node.Verify.Mutants {
 		fixture := build.ResolveFixtureEntry(node.ID, "mutants", entry)
 		if fixture.Problem != "" || fixture.Path == "" {

@@ -1,6 +1,7 @@
 package blocks_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -209,7 +210,7 @@ func TestN8nCatalogueScriptAndLicenceHandling(t *testing.T) {
 	}
 	fixturePath := filepath.Join(t.TempDir(), "nodes.json")
 	writeJSONFile(t, fixturePath, nodes)
-	output, err := exec.Command("sh", script, fixturePath).CombinedOutput()
+	output, err := exec.CommandContext(context.Background(), "sh", script, fixturePath).CombinedOutput()
 	if err != nil {
 		t.Fatalf("check_n8n_catalogue failed on a matching file: %v\n%s", err, output)
 	}
@@ -226,7 +227,7 @@ func TestN8nCatalogueScriptAndLicenceHandling(t *testing.T) {
 	nodes[versionIndex]["version"] = 99.9
 	brokenPath := filepath.Join(t.TempDir(), "broken.json")
 	writeJSONFile(t, brokenPath, nodes)
-	brokenOutput, err := exec.Command("sh", script, brokenPath).CombinedOutput()
+	brokenOutput, err := exec.CommandContext(context.Background(), "sh", script, brokenPath).CombinedOutput()
 	if err == nil {
 		t.Fatalf("check_n8n_catalogue must fail on a mismatching file:\n%s", brokenOutput)
 	}

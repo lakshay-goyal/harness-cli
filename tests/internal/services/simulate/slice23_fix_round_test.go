@@ -35,6 +35,7 @@ func (runner *slice23DispatchRunner) CheckVersion(context.Context) (string, erro
 }
 
 func slice23RequestFor(t *testing.T, framework, project, folder string) simulate.ProductCheckRequest {
+	t.Helper()
 	return simulate.ProductCheckRequest{
 		Framework: framework, Store: storage.NewLocalFileStore(project), Folder: folder,
 		Spec: slice23TemplateSpecForFix(t), SpecHash: slice23SpecHash,

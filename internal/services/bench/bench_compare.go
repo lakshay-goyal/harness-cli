@@ -48,29 +48,34 @@ func collectBenchMeasureStats(tasks []benchmodels.ScorecardTask, measureName str
 			continue
 		}
 		for _, measure := range task.Measures {
-			if measure.Name != measureName {
-				continue
-			}
-			switch measure.Outcome {
-			case benchmodels.MeasureOutcomePassed:
-				stats.passed++
-				stats.measured++
-				stats.sum += measure.Value
-				stats.rows = append(stats.rows, measure.Value)
-			case benchmodels.MeasureOutcomeFailed:
-				stats.failed++
-				stats.measured++
-				stats.sum += measure.Value
-				stats.rows = append(stats.rows, measure.Value)
-			default:
-				stats.notMeasured++
-				if measure.Reason != "" && !containsBenchText(stats.reasons, measure.Reason) {
-					stats.reasons = append(stats.reasons, measure.Reason)
-				}
+			if measure.Name == measureName {
+				addMeasureToStats(&stats, measure)
 			}
 		}
 	}
 	return stats
+}
+
+func addMeasureToStats(stats *benchMeasureStats, measure benchmodels.BenchMeasure) {
+	switch measure.Outcome {
+	case benchmodels.MeasureOutcomePassed:
+		stats.passed++
+		recordBenchMeasureValue(stats, measure.Value)
+	case benchmodels.MeasureOutcomeFailed:
+		stats.failed++
+		recordBenchMeasureValue(stats, measure.Value)
+	default:
+		stats.notMeasured++
+		if measure.Reason != "" && !containsBenchText(stats.reasons, measure.Reason) {
+			stats.reasons = append(stats.reasons, measure.Reason)
+		}
+	}
+}
+
+func recordBenchMeasureValue(stats *benchMeasureStats, value float64) {
+	stats.measured++
+	stats.sum += value
+	stats.rows = append(stats.rows, value)
 }
 
 // containsBenchText reports whether texts already holds the text.
@@ -171,27 +176,40 @@ func compareAlwaysRowStats(row benchmodels.BenchCompareRow, before benchMeasureS
 	return row
 }
 
-// compareOutcomeRowStats compares pass/fail outcome rows by their failed counts first, so a regression is
-// reported even when the other side has not_measured rows.
-func compareOutcomeRowStats(row benchmodels.BenchCompareRow, before benchMeasureStats, after benchMeasureStats) benchmodels.BenchCompareRow {
+// compareRowFailureCounts applies the failure-count and empty/not-measured checks shared by outcome and numeric rows.
+// It returns the updated row and whether the comparison is complete.
+func compareRowFailureCounts(row benchmodels.BenchCompareRow, name string, before benchMeasureStats, after benchMeasureStats) (benchmodels.BenchCompareRow, bool) {
 	if after.failed > before.failed {
 		row.Status = benchmodels.ABComparisonRegressed
-		row.Reason = fmt.Sprintf("%s failed on %d run(s) after vs %d before", row.Name, after.failed, before.failed)
-		return row
+		row.Reason = fmt.Sprintf("%s failed on %d run(s) after vs %d before", name, after.failed, before.failed)
+		return row, true
 	}
 	if before.failed > after.failed {
 		row.Status = benchmodels.ABComparisonImproved
-		return row
+		return row, true
 	}
-	if before.failed == 0 && after.failed == 0 && (before.notMeasured > 0 || after.notMeasured > 0) {
+	if benchOutcomeNeedsMeasurement(before, after) {
 		row.Status = benchmodels.ABComparisonNotCompared
-		row.Reason = benchNotMeasuredSideReason(row.Name, before, after)
-		return row
+		row.Reason = benchNotMeasuredSideReason(name, before, after)
+		return row, true
 	}
 	if before.measured == 0 && after.measured == 0 {
 		row.Status = benchmodels.ABComparisonNotCompared
-		row.Reason = row.Name + " has no measured rows on either side"
-		return row
+		row.Reason = name + " has no measured rows on either side"
+		return row, true
+	}
+	return row, false
+}
+
+func benchOutcomeNeedsMeasurement(before benchMeasureStats, after benchMeasureStats) bool {
+	return before.failed == 0 && after.failed == 0 && (before.notMeasured > 0 || after.notMeasured > 0)
+}
+
+// compareOutcomeRowStats compares pass/fail outcome rows by their failed counts first, so a regression is
+// reported even when the other side has not_measured rows.
+func compareOutcomeRowStats(row benchmodels.BenchCompareRow, before benchMeasureStats, after benchMeasureStats) benchmodels.BenchCompareRow {
+	if compared, done := compareRowFailureCounts(row, row.Name, before, after); done {
+		return compared
 	}
 	if after.passed > before.passed {
 		row.Status = benchmodels.ABComparisonImproved
@@ -209,24 +227,8 @@ func compareOutcomeRowStats(row benchmodels.BenchCompareRow, before benchMeasure
 // compareNumericRowStats compares numeric measure rows: more failed rows regress first; otherwise it names a
 // not_measured side (only when no side failed) and then compares the measured averages.
 func compareNumericRowStats(row benchmodels.BenchCompareRow, name string, before benchMeasureStats, after benchMeasureStats) benchmodels.BenchCompareRow {
-	if after.failed > before.failed {
-		row.Status = benchmodels.ABComparisonRegressed
-		row.Reason = fmt.Sprintf("%s failed on %d run(s) after vs %d before", name, after.failed, before.failed)
-		return row
-	}
-	if before.failed > after.failed {
-		row.Status = benchmodels.ABComparisonImproved
-		return row
-	}
-	if before.failed == 0 && after.failed == 0 && (before.notMeasured > 0 || after.notMeasured > 0) {
-		row.Status = benchmodels.ABComparisonNotCompared
-		row.Reason = benchNotMeasuredSideReason(name, before, after)
-		return row
-	}
-	if before.measured == 0 && after.measured == 0 {
-		row.Status = benchmodels.ABComparisonNotCompared
-		row.Reason = name + " has no measured rows on either side"
-		return row
+	if compared, done := compareRowFailureCounts(row, name, before, after); done {
+		return compared
 	}
 	beforeAverage := benchMeasureAverage(before)
 	afterAverage := benchMeasureAverage(after)
@@ -294,63 +296,80 @@ func comparePassRateRule(before benchmodels.BenchScoreSummary, after benchmodels
 	if totalRequests < after.Total.RequestsTotal {
 		totalRequests = after.Total.RequestsTotal
 	}
-	if totalRequests > 0 {
-		allowed := 1
-		if totalRequests > 10 {
-			allowed = int(math.Floor(float64(totalRequests) / 10.0))
-			if allowed < 1 {
-				allowed = 1
-			}
-		}
-		if totalDrop > allowed {
-			reasons = append(reasons, fmt.Sprintf("total pass rate dropped by %d request(s); at most %d of %d is allowed", totalDrop, allowed, totalRequests))
-		}
+	if reason := totalPassRateDropReason(totalDrop, totalRequests); reason != "" {
+		reasons = append(reasons, reason)
 	}
 	reasons = append(reasons, compareFrameworkPassRates(before.Frameworks, after.Frameworks)...)
 	return reasons
 }
 
+func totalPassRateDropReason(totalDrop int, totalRequests int) string {
+	if totalRequests <= 0 {
+		return ""
+	}
+	allowed := allowedPassRateDrop(totalRequests)
+	if totalDrop > allowed {
+		return fmt.Sprintf("total pass rate dropped by %d request(s); at most %d of %d is allowed", totalDrop, allowed, totalRequests)
+	}
+	return ""
+}
+
+func allowedPassRateDrop(totalRequests int) int {
+	if totalRequests <= 10 {
+		return 1
+	}
+	allowed := int(math.Floor(float64(totalRequests) / 10.0))
+	if allowed < 1 {
+		return 1
+	}
+	return allowed
+}
+
 // compareFrameworkPassRates checks every framework's request pass count.
 func compareFrameworkPassRates(before []benchmodels.BenchScoreRow, after []benchmodels.BenchScoreRow) []string {
+	beforeByKey := benchScoreRowsByKey(before)
+	afterByKey := benchScoreRowsByKey(after)
 	reasons := []string{}
-	beforeByKey := map[string]benchmodels.BenchScoreRow{}
-	afterByKey := map[string]benchmodels.BenchScoreRow{}
-	for _, row := range before {
-		beforeByKey[row.Key] = row
+	for _, key := range sortedBenchScoreKeys(beforeByKey, afterByKey) {
+		reasons = append(reasons, compareFrameworkPassRate(key, beforeByKey, afterByKey)...)
 	}
-	for _, row := range after {
-		afterByKey[row.Key] = row
+	return reasons
+}
+
+func benchScoreRowsByKey(rows []benchmodels.BenchScoreRow) map[string]benchmodels.BenchScoreRow {
+	byKey := map[string]benchmodels.BenchScoreRow{}
+	for _, row := range rows {
+		byKey[row.Key] = row
 	}
-	keys := make([]string, 0, len(beforeByKey)+len(afterByKey))
-	seen := map[string]bool{}
-	for key := range beforeByKey {
-		if !seen[key] {
+	return byKey
+}
+
+func sortedBenchScoreKeys(before map[string]benchmodels.BenchScoreRow, after map[string]benchmodels.BenchScoreRow) []string {
+	keys := make([]string, 0, len(before)+len(after))
+	for key := range before {
+		keys = append(keys, key)
+	}
+	for key := range after {
+		if _, found := before[key]; !found {
 			keys = append(keys, key)
-			seen[key] = true
-		}
-	}
-	for key := range afterByKey {
-		if !seen[key] {
-			keys = append(keys, key)
-			seen[key] = true
 		}
 	}
 	sort.Strings(keys)
-	for _, key := range keys {
-		beforeRow, hasBefore := beforeByKey[key]
-		afterRow, hasAfter := afterByKey[key]
-		if !hasBefore || !hasAfter {
-			reasons = append(reasons, fmt.Sprintf("framework %s is missing on one side", key))
-			continue
-		}
-		drop := beforeRow.RequestsPassed - afterRow.RequestsPassed
-		if beforeRow.RequestsPassed > 0 && afterRow.RequestsPassed == 0 {
-			reasons = append(reasons, fmt.Sprintf("framework %s is down: %d of %d before, 0 of %d after", key, beforeRow.RequestsPassed, beforeRow.RequestsTotal, afterRow.RequestsTotal))
-			continue
-		}
-		if drop > 1 {
-			reasons = append(reasons, fmt.Sprintf("framework %s pass rate dropped by %d request(s); at most 1 is allowed", key, drop))
-		}
+	return keys
+}
+
+func compareFrameworkPassRate(key string, before map[string]benchmodels.BenchScoreRow, after map[string]benchmodels.BenchScoreRow) []string {
+	beforeRow, hasBefore := before[key]
+	afterRow, hasAfter := after[key]
+	if !hasBefore || !hasAfter {
+		return []string{fmt.Sprintf("framework %s is missing on one side", key)}
 	}
-	return reasons
+	drop := beforeRow.RequestsPassed - afterRow.RequestsPassed
+	if beforeRow.RequestsPassed > 0 && afterRow.RequestsPassed == 0 {
+		return []string{fmt.Sprintf("framework %s is down: %d of %d before, 0 of %d after", key, beforeRow.RequestsPassed, beforeRow.RequestsTotal, afterRow.RequestsTotal)}
+	}
+	if drop > 1 {
+		return []string{fmt.Sprintf("framework %s pass rate dropped by %d request(s); at most 1 is allowed", key, drop)}
+	}
+	return nil
 }
