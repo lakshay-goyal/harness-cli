@@ -228,6 +228,9 @@ func isExampleText(text string) bool {
 	if strings.Contains(text, "inputs: null") {
 		return true
 	}
+	if strings.Contains(text, "fixture ") && (strings.Contains(text, " is missing") || strings.Contains(text, " is not valid json")) {
+		return true
+	}
 	return strings.Contains(text, "inputs") && strings.Contains(text, "null") && strings.Contains(text, "fill it in")
 }
 

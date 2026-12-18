@@ -210,3 +210,11 @@ evidence, Python traceback environment classification, answer-size enforcement (
 JSON), Python builder prompt logging and stronger escalation/caps, build-cap escalation guard, string-safe hiding scan,
 agent-sdk fix-loop scope, intake task rules outside forge-data, and event-populated bench repair counts. The live 80% bench
 repair proof stays `NOT_RUN` with the owner command in `slices/30-help-small-models.md`.
+
+## Slice 30 final fix note
+
+The final fix round made the Agent SDK fix loop use its export-scoped node-body writer, summed both calls of a structured
+answer retry into usage/cost while propagating retry errors, diagnosed missing fixtures and camelCase missing inputs from
+real runtime text, masked Python string/triple-quoted literals in the hiding scan, counted only repairs in passing phases
+for the bench repair measure, removed the unused failed-repair field, and documented the `AnswerParts` plain-text contract.
+The live 80% bench repair proof stays `NOT_RUN` with the owner command in `slices/30-help-small-models.md`.

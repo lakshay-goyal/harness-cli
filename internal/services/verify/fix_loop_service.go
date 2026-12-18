@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	compiletarget "harness_cli/compile-target"
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/builderrors"
@@ -385,8 +386,17 @@ func (service *fixLoopService) fixLoadInputs(loop *fixLoopRun) error {
 	}
 	loop.spec, loop.specHash, loop.intent = spec, specHash, intent
 	loop.profile, loop.systemPrompt = profile, systemPrompt
-	loop.writer = build.NewNodeBodyWriter(service.projectFileStore, profile.WriteAllowlist)
+	loop.writer = fixLoopWriterFor(service.projectFileStore, profile.WriteAllowlist, intent)
 	return nil
+}
+
+// fixLoopWriterFor picks the node-body writer of the framework: Agent SDK lives under exports/agent-sdk,
+// while TypeScript lives at the project root.
+func fixLoopWriterFor(projectFileStore types.FileStore, writeAllowlist []string, intent *intakemodels.IntentContract) *build.NodeBodyWriter {
+	if framework, err := intake.FrameworkOf(intent); err == nil && framework == intakemodels.FrameworkAgentSDK {
+		return build.NewPrefixedNodeBodyWriter(projectFileStore, writeAllowlist, compiletarget.ExportDirectoryOf(framework))
+	}
+	return build.NewNodeBodyWriter(projectFileStore, writeAllowlist)
 }
 
 // fixRunTry is one try on the target: ask the builder, judge its answer, write it and verify again.

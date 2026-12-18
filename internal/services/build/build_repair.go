@@ -65,9 +65,6 @@ func (service *buildService) repairUntilL1Passed(ctx context.Context, run *build
 		recordL1Result(record, *nextLayer)
 		lastSignature = signature
 		layer = *nextLayer
-		if layer.Nodes[0].Status == sharedmodels.CheckStatusFail {
-			run.failedRepairsByNode[node.ID]++
-		}
 	}
 }
 
@@ -130,7 +127,7 @@ func (service *buildService) failureInputForNode(run *buildRun, node designmodel
 		input.ExampleSchema = &designmodels.JSONSchemaSubset{Type: "object", Properties: properties}
 	}
 	text := loweredFailureText(input)
-	if raw, missing, found := service.actualFixtureInput(run, node, input.ExampleSchema, text); found {
+	if raw, missing, found := service.actualFixtureInput(run, node, input.ExampleSchema, originalFailureText(input)); found {
 		if missing {
 			input.ExampleMissing = true
 		} else {
@@ -169,7 +166,8 @@ func (service *buildService) actualFixtureInput(run *buildRun, node designmodels
 	if store == nil {
 		return nil, false, false
 	}
-	paths := fixturePathsFromFailureText(store, failureText)
+	paths := fixturePathsFromFailureText(failureText)
+	namedPaths := len(paths) > 0
 	if len(paths) == 0 {
 		for _, folder := range []string{"tests/fixtures/" + node.ID + "/cases", "tests/fixtures/" + node.ID + "/mutants"} {
 			listed, err := store.ListFiles(folder)
@@ -186,6 +184,9 @@ func (service *buildService) actualFixtureInput(run *buildRun, node designmodels
 	for _, fixturePath := range paths {
 		content, err := store.ReadFile(fixturePath)
 		if err != nil {
+			if namedPaths {
+				return nil, true, true
+			}
 			continue
 		}
 		var file fixtureFile
@@ -213,27 +214,38 @@ func (service *buildService) actualFixtureInput(run *buildRun, node designmodels
 	return nil, false, false
 }
 
-// fixturePathsFromFailureText returns the fixture file named in failure text, when it names one.
-func fixturePathsFromFailureText(store types.FileStore, failureText string) []string {
+// fixturePathsFromFailureText returns the fixture files named in failure text, even when a named file is missing
+// (the test-kit failure "fixture ... is missing" must still be diagnosed from its real path).
+func fixturePathsFromFailureText(failureText string) []string {
 	paths := []string{}
 	for _, field := range strings.Fields(failureText) {
 		candidate := strings.Trim(field, "\"'`,.;:()[]{}")
 		if !strings.Contains(candidate, "fixtures/") || !strings.HasSuffix(candidate, ".json") {
 			continue
 		}
-		if exists, _ := store.FileExists(candidate); exists {
-			paths = append(paths, candidate)
-		}
+		paths = append(paths, candidate)
 	}
 	return paths
 }
 
+// originalFailureText joins the failure messages with their original case.
+func originalFailureText(input FailureInput) string {
+	parts := []string{input.Text}
+	for _, failure := range input.Failures {
+		parts = append(parts, failure.Assertion, failure.Message)
+	}
+	return strings.Join(parts, "\n")
+}
+
 // missingInputFieldPatterns read the bound field from the real TypeScript and Python runtime messages.
 var missingInputFieldPatterns = []*regexp.Regexp{
-	regexp.MustCompile(`needs\s+field\s+([A-Za-z_][A-Za-z0-9_]*)`),
-	regexp.MustCompile(`has\s+no\s+field\s+([A-Za-z_][A-Za-z0-9_]*)`),
-	regexp.MustCompile(`missing_input[^A-Za-z0-9_]{0,12}field[ =:]+([A-Za-z_][A-Za-z0-9_]*)`),
+	regexp.MustCompile(`(?i)needs\s+field\s+([A-Za-z_][A-Za-z0-9_]*)`),
+	regexp.MustCompile(`(?i)has\s+no\s+field\s+([A-Za-z_][A-Za-z0-9_]*)`),
+	regexp.MustCompile(`(?i)missing_input[^A-Za-z0-9_]{0,12}field[ =:]+([A-Za-z_][A-Za-z0-9_]*)`),
 }
+
+// missingInputIdentifierPattern is the identifier shape of a legacy "missing_input: fieldName" token.
+var missingInputIdentifierPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // missing_input_ignored_words are English words that follow missing_input in real runtime text but are not fields.
 var missingInputIgnoredWords = map[string]bool{
@@ -265,23 +277,22 @@ func missingInputField(input FailureInput) string {
 		parts = append(parts, failure.Assertion, failure.Message)
 	}
 	for _, part := range parts {
-		lowered := strings.ToLower(part)
 		for _, pattern := range missingInputFieldPatterns {
-			if match := pattern.FindStringSubmatch(lowered); len(match) == 2 {
+			if match := pattern.FindStringSubmatch(part); len(match) == 2 {
 				return match[1]
 			}
 		}
-		index := strings.Index(lowered, "missing_input")
+		index := strings.Index(strings.ToLower(part), "missing_input")
 		if index < 0 {
 			continue
 		}
-		rest := strings.TrimLeft(strings.TrimSpace(lowered[index+len("missing_input"):]), "\": ")
+		rest := strings.TrimLeft(strings.TrimSpace(part[index+len("missing_input"):]), "\": ")
 		for _, token := range strings.Fields(rest) {
 			cleaned := strings.Trim(token, "\"'`,.;:()[]{}")
-			if cleaned == "" || missingInputIgnoredWords[cleaned] {
+			if cleaned == "" || missingInputIgnoredWords[strings.ToLower(cleaned)] {
 				continue
 			}
-			if regexp.MustCompile(`^[a-z_][a-z0-9_]*$`).MatchString(cleaned) {
+			if missingInputIdentifierPattern.MatchString(cleaned) {
 				return cleaned
 			}
 		}
@@ -303,7 +314,7 @@ func sourceSchemaRequiresField(spec *designmodels.WorkflowSpec, node designmodel
 		if len(path) > 0 {
 			item = path[0]
 		}
-		if field != inputName && field != item {
+		if !strings.EqualFold(field, inputName) && !strings.EqualFold(field, item) {
 			continue
 		}
 		producerNode, found := findSpecNode(spec, producer)
@@ -315,7 +326,7 @@ func sourceSchemaRequiresField(spec *designmodels.WorkflowSpec, node designmodel
 			return false
 		}
 		for _, required := range schema.Required {
-			if required == item {
+			if strings.EqualFold(required, item) {
 				return true
 			}
 		}

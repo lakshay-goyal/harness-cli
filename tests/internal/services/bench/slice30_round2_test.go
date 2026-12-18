@@ -19,6 +19,7 @@ func TestSlice30Round2RepairMeasurePopulatedFromEvents(t *testing.T) {
 	}
 	events = append(events,
 		types.Event{Phase: "build", Type: eventadapters.EventTypeRepair, Data: json.RawMessage(`{"cause":"code guard: TypeError","attempt":2}`)},
+		types.Event{Phase: "build", Type: eventadapters.EventTypePhaseFinished, Data: json.RawMessage(`{"phase":"build","result":"passed"}`)},
 		types.Event{Phase: "verify", Type: eventadapters.EventTypePhaseFinished, Data: json.RawMessage(`{"phase":"verify","result":"failed"}`)},
 	)
 	failed, repaired := bench.RepairCountsFromEvents(events)
@@ -38,5 +39,23 @@ func TestSlice30Round2RepairMeasurePopulatedFromEvents(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("repair measure missing from %+v", measures)
+	}
+}
+
+// Final minor + review major: a repair in a phase that later fails is a failed step, not a successful repair.
+func TestSlice30Round2FailedRepairCountsAsUnrepaired(t *testing.T) {
+	events := []types.Event{
+		{Phase: "build", Type: eventadapters.EventTypeRepair, Data: json.RawMessage(`{"cause":"code guard: TypeError","attempt":1}`)},
+		{Phase: "build", Type: eventadapters.EventTypePhaseFinished, Data: json.RawMessage(`{"phase":"build","result":"failed"}`)},
+	}
+	failed, repaired := bench.RepairCountsFromEvents(events)
+	if failed != 1 || repaired != 0 {
+		t.Fatalf("failed repair counts = %d/%d, want 1 failed and 0 repaired", failed, repaired)
+	}
+	measures := bench.EvaluateMeasures(bench.ScoreMeasureInput{FailedSteps: failed, RepairedWithoutPerson: repaired})
+	for _, measure := range measures {
+		if measure.Name == bench.RepairMeasureName && measure.Outcome != benchmodels.MeasureOutcomeFailed {
+			t.Errorf("failed repair measure = %+v, want failed", measure)
+		}
 	}
 }
