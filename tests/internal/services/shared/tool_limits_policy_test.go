@@ -120,8 +120,8 @@ func TestDeepResearchLimitsUseOnlyTheExplicitRequest(t *testing.T) {
 	profile := sharedmodels.AgentProfile{Name: sharedmodels.ProfileResearcher, MaxTurns: 5, MaxToolCalls: 3, MaxWebCalls: 3}
 	normal := shared.NewResearchWebLimiter(6, false)
 	deep := shared.NewResearchWebLimiter(6, true)
-	if normal.Total() != 12 || normal.PerQuestion() != 2 {
-		t.Errorf("expected 12 shared and 2 per question normally, got total %d per %d", normal.Total(), normal.PerQuestion())
+	if normal.Total() != 12 || normal.PerQuestion() != 3 {
+		t.Errorf("expected 12 shared and 3 per question normally, got total %d per %d", normal.Total(), normal.PerQuestion())
 	}
 	if deep.Total() != 40 || deep.PerQuestion() != 8 {
 		t.Errorf("expected 40 shared and 8 per question for deep research, got total %d per %d", deep.Total(), deep.PerQuestion())
@@ -133,8 +133,8 @@ func TestDeepResearchLimitsUseOnlyTheExplicitRequest(t *testing.T) {
 		Task: shared.TaskResearchWithoutOfficialLink, Role: sharedmodels.ProfileResearcher, Profile: profile,
 		DeepResearch: true, SharedWeb: deep,
 	})
-	if normalBudget.MaxWebCalls != 2 || deepBudget.MaxWebCalls != 8 {
-		t.Errorf("expected normal max web 2 and deep max web 8, got %d and %d", normalBudget.MaxWebCalls, deepBudget.MaxWebCalls)
+	if normalBudget.MaxWebCalls != 3 || deepBudget.MaxWebCalls != 8 {
+		t.Errorf("expected normal max web 3 and deep max web 8, got %d and %d", normalBudget.MaxWebCalls, deepBudget.MaxWebCalls)
 	}
 	if deepBudget.MaxWebCalls > 8 || deepBudget.MaxRounds != 5 {
 		t.Errorf("expected deep limits 8 web per question and 5 rounds, got %+v", deepBudget)

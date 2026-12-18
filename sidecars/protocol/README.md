@@ -48,7 +48,7 @@ Required fields are **bold**. Raw JSON fields (`output_schema_json`, `structured
 
 | method | direction | params | result |
 |---|---|---|---|
-| `sidecar.hello` | Forge → sidecar | **forge_version**, **protocol_version** | **protocol_version**, **language** (`typescript`\|`python`), **sdk_version**, **capabilities** (string array), unavailable? {code: `sdk_not_installed`\|`sdk_incomplete`} |
+| `sidecar.hello` | Forge → sidecar | **forge_version**, **protocol_version** | **protocol_version**, **language** (`typescript`\|`python`), **sdk_version**, **capabilities** (string array), custom_tools? (bool), unavailable? {code: `sdk_not_installed`\|`sdk_incomplete`} |
 | `agent.run` | Forge → sidecar | **run_id**, **phase**, **profile_name**, system_prompt, **prompt**, **model**, allowed_tools, write_allowlist, max_turns, token_budget, output_schema_json, resume_session_id, working_directory, thinking_level (`off`\|`low`\|`medium`\|`high`), thinking_token_limit | **session_id**, final_text, structured_output_json, **usage** {model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd, session_models?, reported_cost?, helper_calls?, has_unreadable_helper_calls?, over_budget_tokens?}, **stop_reason** (`completed`\|`max_turns`\|`budget`\|`aborted`\|`error`\|`length`) |
 | `agent.fork` | Forge → sidecar | **session_id**, working_directory | **session_id** |
 | `agent.abort` | Forge → sidecar | **run_id** | **aborted** (bool), usage (as in `agent.run`) |
@@ -56,6 +56,7 @@ Required fields are **bold**. Raw JSON fields (`output_schema_json`, `structured
 | `sidecar.shutdown` | Forge → sidecar | (empty object) | (empty object) |
 | `agent.event` | sidecar → Forge, notification | **run_id**, **event** {**at** (RFC 3339 UTC), **run_id**, **type**, data (object)} | — |
 | `gate.decide_tool_call` | sidecar → Forge, request | **run_id**, **phase**, **profile_name**, **tool_name**, **input_json** (object), target_path, effect_class (`read`\|`write`\|`external_write`\|`unknown`) | **allow**, **capture**, **rule**, **reason** |
+| `tool.call` | sidecar → Forge, request | **run_id**, **tool_name**, **input_json** (object) | **text**, is_error? (bool) |
 
 `working_directory`, `max_turns` and `token_budget` may be left out; a host then uses its own default.
 A host drops the top-level `$schema` key of `output_schema_json` before handing it to the SDK: Claude Code checks

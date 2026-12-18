@@ -9,6 +9,7 @@
     "language": {"enum": ["typescript", "python"]},
     "sdk_version": {"type": "string"},
     "capabilities": {"type": "array", "items": {"type": "string"}, "uniqueItems": true},
+    "custom_tools": {"type": "boolean", "description": "The SDK can register Forge's in-process read_page and search_web tools."},
     "unavailable": {
       "type": "object",
       "required": ["code"],

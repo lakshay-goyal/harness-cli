@@ -131,20 +131,14 @@ type WebCallLimiter struct {
 	deepResearch bool
 }
 
-// NewResearchWebLimiter makes the shared cap: 12 actions normally, 40 for explicit deep research.
+// NewResearchWebLimiter makes the shared cap: 12 actions normally and 3 per question, or 40 actions and
+// 8 per question for explicit deep research (S10 step 6; S10 step 1 LookupPlan.MaxWebCalls default 3).
 func NewResearchWebLimiter(totalQuestions int, deepResearch bool) *WebCallLimiter {
-	limiter := &WebCallLimiter{total: toolBudgetDefaultWebCalls, perQuestion: toolBudgetNormalPerQuestion, deepResearch: deepResearch}
+	_ = totalQuestions
 	if deepResearch {
-		limiter.total = toolBudgetDeepWebCalls
-		limiter.perQuestion = toolBudgetDeepPerQuestion
-		return limiter
+		return &WebCallLimiter{total: toolBudgetDeepWebCalls, perQuestion: toolBudgetDeepPerQuestion, deepResearch: true}
 	}
-	if totalQuestions > 0 && totalQuestions <= toolBudgetFewTopicsLimit {
-		limiter.perQuestion = toolBudgetFewTopicsPerQuestion
-	} else {
-		limiter.perQuestion = toolBudgetManyTopicsPerQuestion
-	}
-	return limiter
+	return &WebCallLimiter{total: toolBudgetDefaultWebCalls, perQuestion: toolBudgetNormalPerQuestion}
 }
 
 // Total returns the whole run's web action limit.

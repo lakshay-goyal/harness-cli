@@ -1,7 +1,7 @@
 // fake_core_sdk.ts turns the language-neutral `fake_core` of an S09 conformance transcript
 // (sidecars/protocol/README.md §4) into a FakeAgentSdk script.
 
-import { FakeAgentSdk, modelCallMessages } from "./fake_sdk.ts";
+import { FakeAgentSdk, installFakeCustomTools, modelCallMessages } from "./fake_sdk.ts";
 import type { FakeModelCall, FakeSdkStep } from "./fake_sdk.ts";
 import { telemetryBody } from "./fake_telemetry.ts";
 
@@ -16,7 +16,11 @@ const stopReasonSubtypes: Record<string, string> = {
 
 // fakeSdkFromCore builds a FakeAgentSdk whose every query plays the transcript's fake_core.
 export function fakeSdkFromCore(fakeCore: Record<string, unknown>): FakeAgentSdk {
-  return new FakeAgentSdk([scriptFromCore(fakeCore)]);
+  const sdk = new FakeAgentSdk([scriptFromCore(fakeCore)]);
+  if (fakeCore.custom_tools_supported === true) {
+    installFakeCustomTools(sdk);
+  }
+  return sdk;
 }
 
 // scriptFromCore lists the steps in fake_core order: init, model calls, telemetry, events, tool calls, then the end of the run.
@@ -41,6 +45,10 @@ export function scriptFromCore(fakeCore: Record<string, unknown>): FakeSdkStep[]
   const toolCalls = (fakeCore.tool_calls ?? []) as Record<string, unknown>[];
   for (const toolCall of toolCalls) {
     steps.push({ kind: "tool", toolName: String(toolCall.tool_name), input: toolCall.input, toolUseId: String(toolCall.tool_use_id), via: "hook" });
+  }
+  const customToolCalls = (fakeCore.custom_tool_calls ?? []) as Record<string, unknown>[];
+  for (const toolCall of customToolCalls) {
+    steps.push({ kind: "mcp_tool", toolName: String(toolCall.tool_name), input: (toolCall.input ?? {}) as Record<string, unknown> });
   }
   steps.push(endOfRun(fakeCore));
   return steps;

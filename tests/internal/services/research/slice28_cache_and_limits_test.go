@@ -102,8 +102,8 @@ func TestSlice28CustomToolFallbackIsRecorded(t *testing.T) {
 	question := researchmodels.ResearchQuestion{ID: "Q1", Framework: "crewai",
 		Text: "How does the CrewAI runtime return used tokens in its result object for each task?", Decides: "block:agent.task.cost"}
 	fixture.core.answer = func(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
-		if strings.Join(request.AllowedTools, ",") != "WebSearch,WebFetch" {
-			t.Errorf("expected SDK WebSearch/WebFetch fallback tools, got %v", request.AllowedTools)
+		if strings.Join(request.AllowedTools, ",") != "WebFetch" {
+			t.Errorf("expected SDK WebFetch fallback for an official-link question, got %v", request.AllowedTools)
 		}
 		return types.AgentRunResult{SessionID: "fallback", StopReason: coreadapters.StopReasonCompleted,
 			StructuredOutputJSON: json.RawMessage(structuredAnswer("Q1", researchmodels.ResearchAnswerUnknown, "not found", 0, "", "block:agent.task.cost"))}, nil

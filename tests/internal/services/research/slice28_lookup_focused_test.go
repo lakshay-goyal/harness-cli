@@ -374,6 +374,10 @@ func TestSlice28StopLimitKeepsEarlierAnswersAndSucceedsWithUnknown(t *testing.T)
 		if questionID == "Q2" {
 			return types.AgentRunResult{SessionID: "session-Q2", StopReason: coreadapters.StopReasonMaxTurns}, nil
 		}
+		input, _ := json.Marshal(map[string]any{"url": pageURL, "question": "tokens"})
+		if _, err := request.ToolExecutor(ctx, "read_page", input); err != nil {
+			return types.AgentRunResult{}, err
+		}
 		return types.AgentRunResult{SessionID: "session-Q1", StopReason: coreadapters.StopReasonCompleted,
 			StructuredOutputJSON: json.RawMessage(structuredAnswer("Q1", researchmodels.ResearchAnswerAnswered, "Used tokens are in token_usage.", 1, pageURL, "block:agent.task.cost"))}, nil
 	}

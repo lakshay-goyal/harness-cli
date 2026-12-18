@@ -326,8 +326,8 @@ func TestResearchHeadlessIgnoresDeepResearchInIntent(t *testing.T) {
 		if !ok || budget == nil {
 			t.Fatalf("expected a budget on the research request")
 		}
-		if budget.MaxWebCalls != 2 || budget.SharedWeb.Total() != 12 || budget.SharedWeb.PerQuestion() != 2 {
-			t.Errorf("expected the normal 12/2 caps for headless research, got web=%d total=%d per=%d",
+		if budget.MaxWebCalls != 3 || budget.SharedWeb.Total() != 12 || budget.SharedWeb.PerQuestion() != 3 {
+			t.Errorf("expected the normal 12/3 caps for headless research, got web=%d total=%d per=%d",
 				budget.MaxWebCalls, budget.SharedWeb.Total(), budget.SharedWeb.PerQuestion())
 		}
 		break

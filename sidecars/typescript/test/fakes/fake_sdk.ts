@@ -8,6 +8,7 @@ import { postTelemetry } from "./fake_telemetry.ts";
 export type FakeSdkStep =
   | { kind: "message"; message: Record<string, unknown> }
   | { kind: "tool"; toolName: string; input: unknown; toolUseId: string | undefined; via: "hook" | "canUseTool" }
+  | { kind: "mcp_tool"; toolName: string; input: Record<string, unknown> }
   | { kind: "throw"; message: string }
   | { kind: "wait_for_abort" }
   | { kind: "never_settle" }
@@ -28,6 +29,8 @@ export const fakeSdkVersion = "0.3.332";
 // FakeAgentSdk plays scripts in the order query() is called; the last script is reused when they run out.
 export class FakeAgentSdk {
   version = fakeSdkVersion;
+  tool?: (name: string, description: string, inputSchema: unknown, handler: (args: Record<string, unknown>) => Promise<unknown>) => unknown;
+  createSdkMcpServer?: (options: { name: string; version?: string; tools: unknown[] }) => unknown;
   scripts: FakeSdkStep[][];
   queryCalls: FakeQueryCall[] = [];
   toolOutcomes: FakeToolOutcome[] = [];
@@ -78,6 +81,9 @@ export class FakeAgentSdk {
       if (step.kind === "tool") {
         await this.callTool(step, options);
       }
+      if (step.kind === "mcp_tool") {
+        await this.callMcpTool(step, options);
+      }
       if (step.kind === "throw") {
         throw new Error(step.message);
       }
@@ -107,6 +113,26 @@ export class FakeAgentSdk {
     const canUseTool = options.canUseTool as (name: string, input: unknown, toolOptions: object) => Promise<{ behavior: string; message?: string }>;
     const permission = await canUseTool(step.toolName, step.input, { signal, toolUseID: step.toolUseId });
     this.toolOutcomes.push({ toolUseId: step.toolUseId, toolName: step.toolName, allowed: permission.behavior === "allow", reason: permission.message ?? "" });
+  }
+
+  // callMcpTool asks the PreToolUse hook and then invokes the in-process Forge MCP tool handler.
+  async callMcpTool(step: { toolName: string; input: Record<string, unknown> }, options: Record<string, unknown>): Promise<void> {
+    const signal = abortControllerOf(options).signal;
+    const hook = preToolUseHookOf(options);
+    const mcpName = `mcp__forge__${step.toolName}`;
+    const hookInput = { hook_event_name: "PreToolUse", session_id: "", transcript_path: "", cwd: "", tool_name: mcpName, tool_input: step.input, tool_use_id: "mcp_" + step.toolName };
+    const output = (await hook(hookInput, "mcp_" + step.toolName, { signal })) as { hookSpecificOutput: { permissionDecision: string; permissionDecisionReason: string } };
+    const allowed = output.hookSpecificOutput.permissionDecision === "allow";
+    this.toolOutcomes.push({ toolUseId: "mcp_" + step.toolName, toolName: mcpName, allowed, reason: output.hookSpecificOutput.permissionDecisionReason });
+    if (!allowed) {
+      return;
+    }
+    const servers = options.mcpServers as Record<string, { toolHandlers?: Record<string, (args: Record<string, unknown>) => Promise<unknown>> }> | undefined;
+    const handler = servers?.forge?.toolHandlers?.[step.toolName];
+    if (handler === undefined) {
+      throw new Error(`no Forge MCP tool handler for ${step.toolName}`);
+    }
+    await handler(step.input);
   }
 
   // waitForAbort blocks until the run's abort signal fires, then throws like the real SDK (an AbortError).
@@ -185,4 +211,19 @@ export function modelCallMessages(call: FakeModelCall): Record<string, unknown>[
     { type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: { id: call.id, usage: { input_tokens: 0, output_tokens: 0 } } } },
     { type: "stream_event", parent_tool_use_id: null, event: { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: finalUsage } },
   ];
+}
+
+
+// installFakeCustomTools gives a fake SDK the custom tool APIs of the real SDK.
+export function installFakeCustomTools(sdk: FakeAgentSdk): void {
+  sdk.tool = (name: string, _description: string, _inputSchema: unknown, handler: (args: Record<string, unknown>) => Promise<unknown>) => {
+    return { name, handler };
+  };
+  sdk.createSdkMcpServer = (options: { name: string; version?: string; tools: unknown[] }) => {
+    const toolHandlers: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = {};
+    for (const toolDefinition of options.tools as { name: string; handler: (args: Record<string, unknown>) => Promise<unknown> }[]) {
+      toolHandlers[toolDefinition.name] = toolDefinition.handler;
+    }
+    return { name: options.name, toolHandlers };
+  };
 }

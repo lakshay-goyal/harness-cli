@@ -1,6 +1,7 @@
 """Turns a conformance transcript's language-neutral fake_core script into a FakeAgentSdk (spec T24, S09 section 4.5)."""
 
 from fakes.fake_sdk import (
+    CustomToolCallStep,
     FakeAgentSdk,
     FakeAgentSession,
     RaiseStep,
@@ -27,6 +28,34 @@ SUBTYPE_FOR_STOP_REASON = {
 }
 
 
+class FakeSdkTool:
+    """A custom tool returned by the fake SDK module's tool() decorator."""
+
+    def __init__(self, name: str, handler) -> None:
+        self.name = name
+        self.handler = handler
+
+
+class FakeSdkServer:
+    """The in-process MCP server returned by the fake SDK module."""
+
+    def __init__(self, name: str, tools: list[FakeSdkTool]) -> None:
+        self.name = name
+        self.tool_handlers = {tool.name: tool.handler for tool in tools}
+
+
+class FakeSdkModule:
+    """The small part of the real SDK module that Forge's custom tools use."""
+
+    def tool(self, name: str, description: str, schema: object):
+        def decorator(handler):
+            return FakeSdkTool(name, handler)
+        return decorator
+
+    def create_sdk_mcp_server(self, name: str, version: str = "1.0.0", tools: list | None = None) -> FakeSdkServer:
+        return FakeSdkServer(name, list(tools or []))
+
+
 def fake_agent_sdk_from_fake_core(fake_core: dict) -> FakeAgentSdk:
     """Builds a FakeAgentSdk whose one session plays fake_core: model calls, telemetry, events, then tool calls, then the end."""
     script: list = []
@@ -43,13 +72,16 @@ def fake_agent_sdk_from_fake_core(fake_core: dict) -> FakeAgentSdk:
         script.append(message_for_event(event, index))
     for tool_call in fake_core.get("tool_calls", []):
         script.append(ToolCallStep(tool_call["tool_use_id"], tool_call["tool_name"], tool_call["input"]))
+    for tool_call in fake_core.get("custom_tool_calls", []):
+        script.append(CustomToolCallStep(tool_call["tool_name"], tool_call.get("input", {})))
     if fake_core.get("wait_for_abort"):
         script.append(WaitForCancelStep())
     if "result" in fake_core:
         script.append(result_message_for_result(fake_core["result"]))
     if "error" in fake_core:
         script.append(RaiseStep(RuntimeError(fake_core["error"]["message"])))
-    return FakeAgentSdk([FakeAgentSession(script)])
+    sdk_module = FakeSdkModule() if fake_core.get("custom_tools_supported") is True else None
+    return FakeAgentSdk([FakeAgentSession(script)], sdk_module=sdk_module)
 
 
 def message_for_event(event: dict, index: int) -> dict:

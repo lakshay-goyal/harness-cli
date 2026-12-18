@@ -1,0 +1,178 @@
+{
+  "schema_version": 1,
+  "name": "tool_call",
+  "description": "agent.run allowed a Forge read_page MCP tool; the host asks the gate then calls tool.call on Forge",
+  "requires_capabilities": [
+    "agent.run"
+  ],
+  "fake_core": {
+    "custom_tools_supported": true,
+    "custom_tool_calls": [
+      {
+        "tool_name": "read_page",
+        "input": {
+          "url": "https://docs.crewai.com/tokens",
+          "question": "used tokens"
+        }
+      }
+    ],
+    "result": {
+      "session_id": "sess-1",
+      "final_text": "Done",
+      "usage": {
+        "model": "claude-opus-5-5",
+        "input_tokens": 1,
+        "output_tokens": 1,
+        "cache_read_tokens": 0,
+        "cache_write_tokens": 0,
+        "cost_usd": 0.0001
+      },
+      "stop_reason": "completed"
+    }
+  },
+  "steps": [
+    {
+      "from": "forge",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "sidecar.hello",
+        "params": {
+          "forge_version": "dev",
+          "protocol_version": 1
+        }
+      }
+    },
+    {
+      "from": "sidecar",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {
+          "protocol_version": 1,
+          "language": "$any_string",
+          "sdk_version": "$any_string",
+          "capabilities": "$any_array",
+          "custom_tools": true
+        }
+      }
+    },
+    {
+      "from": "forge",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "agent.run",
+        "params": {
+          "run_id": "run-20261128T090000-a1b2c3",
+          "phase": "research",
+          "profile_name": "researcher",
+          "prompt": "Answer Q1",
+          "model": "claude-opus-5-5",
+          "allowed_tools": [
+            "read_page"
+          ]
+        }
+      }
+    },
+    {
+      "from": "sidecar",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "gate.decide_tool_call",
+        "params": {
+          "run_id": "run-20261128T090000-a1b2c3",
+          "phase": "research",
+          "profile_name": "researcher",
+          "tool_name": "mcp__forge__read_page",
+          "input_json": {
+            "url": "https://docs.crewai.com/tokens",
+            "question": "used tokens"
+          }
+        }
+      }
+    },
+    {
+      "from": "forge",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "result": {
+          "allow": true,
+          "capture": false,
+          "rule": "allowed",
+          "reason": "ok"
+        }
+      }
+    },
+    {
+      "from": "sidecar",
+      "message": {
+        "jsonrpc": "2.0",
+        "method": "agent.event",
+        "params": {
+          "run_id": "run-20261128T090000-a1b2c3",
+          "event": {
+            "at": "$any_timestamp",
+            "run_id": "run-20261128T090000-a1b2c3",
+            "type": "gate_decision",
+            "data": {
+              "tool_name": "mcp__forge__read_page",
+              "decision": "allow",
+              "reason": "ok"
+            },
+            "schema_version": 2
+          }
+        }
+      }
+    },
+    {
+      "from": "sidecar",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "method": "tool.call",
+        "params": {
+          "run_id": "run-20261128T090000-a1b2c3",
+          "tool_name": "read_page",
+          "input_json": {
+            "url": "https://docs.crewai.com/tokens",
+            "question": "used tokens"
+          }
+        }
+      }
+    },
+    {
+      "from": "forge",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "result": {
+          "text": "1. CrewAI returns used tokens in token_usage."
+        }
+      }
+    },
+    {
+      "from": "sidecar",
+      "message": {
+        "jsonrpc": "2.0",
+        "id": 2,
+        "result": {
+          "session_id": "sess-1",
+          "final_text": "Done",
+          "usage": {
+            "model": "claude-opus-5-5",
+            "input_tokens": 1,
+            "output_tokens": 1,
+            "cache_read_tokens": 0,
+            "cache_write_tokens": 0,
+            "cost_usd": 0.0001
+          },
+          "stop_reason": "completed",
+          "num_turns": 1
+        }
+      }
+    }
+  ]
+}
