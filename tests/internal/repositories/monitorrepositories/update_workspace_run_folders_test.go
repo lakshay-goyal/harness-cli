@@ -72,7 +72,7 @@ func TestUpdateWorkspaceCopiesAndInstallsRealRunWork(t *testing.T) {
 }
 
 // The candidate keeps the live runs/index.jsonl order, so a work file's newest run is the run that wrote it last
-// even when two run ids share one second and the random suffix sorts the newer run first.
+// even when two run ids share one second and the later run's random suffix sorts first by name.
 func TestUpdateWorkspaceCopyLiveKeepsRunIndexOrderForNewestWorkFile(t *testing.T) {
 	root := t.TempDir()
 	forgeStore := storage.NewLocalFileStore(filepath.Join(root, ".forge"))
