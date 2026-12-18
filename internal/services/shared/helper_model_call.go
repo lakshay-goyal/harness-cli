@@ -90,7 +90,7 @@ func RunModelCall(ctx context.Context, coreAdapter types.CoreAdapter, request ty
 // answer-size retry would replace their validation/repair path and must not run for them.
 func fullSpecAnswerRole(role string) bool {
 	switch role {
-	case types.ModelRoleUpdate, types.ModelRoleDesign, types.ModelRoleDesignRepair:
+	case types.ModelRoleUpdate, types.ModelRoleDesign, types.ModelRoleDesignRepair, types.ModelRoleAdoptInference:
 		return true
 	}
 	return false
