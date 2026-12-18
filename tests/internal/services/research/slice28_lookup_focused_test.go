@@ -160,6 +160,7 @@ type focusedResearcherTestFixture struct {
 	blocks            []researchmodels.LookupBlock
 	searcher          types.WebSearcher
 	ticks             int
+	ticksMutex        sync.Mutex
 	baseTime          time.Time
 }
 
@@ -180,6 +181,8 @@ func (fixture *focusedResearcherTestFixture) pageReader() types.PageReader {
 
 func (fixture *focusedResearcherTestFixture) advancingClock() func() time.Time {
 	return func() time.Time {
+		fixture.ticksMutex.Lock()
+		defer fixture.ticksMutex.Unlock()
 		fixture.ticks++
 		return fixture.baseTime.Add(time.Duration(fixture.ticks) * time.Second)
 	}
