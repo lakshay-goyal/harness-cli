@@ -9,3 +9,10 @@ output: [email]
 processing: [fields]
 framework: n8n
 version: v1
+
+best_practice:
+  - Require a shared secret on incoming webhook calls.
+  - Keep the message short and validate every field before sending.
+failure_modes:
+  - An unauthenticated webhook call triggers a message.
+  - A retry sends the same message twice without an idempotency key.

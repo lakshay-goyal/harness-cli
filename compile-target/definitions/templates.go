@@ -40,6 +40,8 @@ type TemplateTags struct {
 	Processing    []string `yaml:"processing" json:"processing"`
 	Framework     string   `yaml:"framework" json:"framework"`
 	Version       string   `yaml:"version" json:"version"`
+	BestPractice  []string `yaml:"best_practice,omitempty" json:"best_practice,omitempty"`
+	FailureModes  []string `yaml:"failure_modes,omitempty" json:"failure_modes,omitempty"`
 }
 
 // TemplateExpectedStep is one step of an expected product.
