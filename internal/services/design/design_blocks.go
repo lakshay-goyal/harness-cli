@@ -3,9 +3,10 @@ package design
 import (
 	"bytes"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"io"
 	"sort"
+	"strconv"
 	"strings"
 
 	"harness_cli/compile-target/definitions"
@@ -87,11 +88,11 @@ func buildSpecSkeleton(run designRun, plan designmodels.DesignBlockPlan) (*desig
 		choice.ID = strings.TrimSpace(choice.ID)
 		choice.Block = strings.TrimSpace(choice.Block)
 		if !NodeIDPattern.MatchString(choice.ID) || seenIDs[choice.ID] {
-			return nil, designerrors.NewErrDesignInternal("block plan", fmt.Errorf("node id %q is not a new valid id", choice.ID))
+			return nil, designerrors.NewErrDesignInternal("block plan", errors.New("node id "+strconv.Quote(choice.ID)+" is not a new valid id"))
 		}
 		definition, found := catalogue.Definition(choice.Block)
 		if !found {
-			return nil, designerrors.NewErrDesignInternal("block plan", fmt.Errorf("unknown block %q", choice.Block))
+			return nil, designerrors.NewErrDesignInternal("block plan", errors.New("unknown block "+strconv.Quote(choice.Block)))
 		}
 		if err := catalogue.SupportProblem(run.framework, choice.Block); err != nil {
 			return nil, designerrors.NewErrDesignInternal("block plan", err)
@@ -290,7 +291,7 @@ func buildTemplateBaseDesign(run designRun, template *researchmodels.TemplateMat
 		node := &spec.Nodes[index]
 		definition, found := catalogue.Definition(node.Block)
 		if !found {
-			return nil, designmodels.DesignPlan{}, designerrors.NewErrDesignInternal("template base design", fmt.Errorf("unknown block %q", node.Block))
+			return nil, designmodels.DesignPlan{}, designerrors.NewErrDesignInternal("template base design", errors.New("unknown block "+strconv.Quote(node.Block)))
 		}
 		if node.Kind == "" {
 			node.Kind = definition.Kind

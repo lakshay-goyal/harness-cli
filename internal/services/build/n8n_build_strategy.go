@@ -2,7 +2,7 @@ package build
 
 import (
 	"context"
-	"fmt"
+	"errors"
 
 	compiletarget "harness_cli/compile-target"
 	n8ntarget "harness_cli/compile-target/n8n"
@@ -92,7 +92,7 @@ func (service *buildService) moveN8nProductFiles(exportDirectory string) error {
 	}
 	for _, sourcePath := range n8nProductFiles {
 		if err := service.projectFileStore.DeleteFile(sourcePath); err != nil {
-			return builderrors.NewErrWritingCompiledProject(sourcePath, fmt.Errorf("removing the temporary n8n file: %w", err))
+			return builderrors.NewErrWritingCompiledProject(sourcePath, errors.Join(errors.New("removing the temporary n8n file"), err))
 		}
 	}
 	// Remove the old one-level-deeper copies from a build before slice 19, so the detector cannot prefer them.
