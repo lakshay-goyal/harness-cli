@@ -8,19 +8,16 @@ package app
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
 	compiletarget "harness_cli/compile-target"
 	agentsdk "harness_cli/compile-target/agent-sdk"
-	"harness_cli/compile-target/definitions"
 	"harness_cli/compile-target/n8n"
 	"harness_cli/compile-target/python"
 	"harness_cli/compile-target/typescript"
@@ -1180,28 +1177,7 @@ func addResearchHelpers(application *App, builtRepositories RepositorySet, proje
 
 // lookupBlocksFromCatalogue turns the embedded tested blocks into Go facts for lookup place 1.
 func lookupBlocksFromCatalogue() []researchmodels.LookupBlock {
-	catalogue, err := definitions.DefaultBlockCatalogue()
-	if err != nil {
-		return nil
-	}
-	blocks := []researchmodels.LookupBlock{}
-	for _, name := range catalogue.Names() {
-		definition, found := catalogue.Definition(name)
-		if !found {
-			continue
-		}
-		settings := []string{}
-		if properties, ok := definition.Settings["properties"].(map[string]any); ok {
-			for key := range properties {
-				settings = append(settings, key)
-			}
-			sort.Strings(settings)
-		}
-		defaults, _ := json.Marshal(definition.ExampleSettings)
-		blocks = append(blocks, researchmodels.LookupBlock{Name: name, Says: definition.Says,
-			Settings: settings, Defaults: string(defaults)})
-	}
-	return blocks
+	return research.LookupBlocksFromCatalogue()
 }
 
 // addDesignHelpers builds the spec reviewer (S32) and the design scorer (S33).

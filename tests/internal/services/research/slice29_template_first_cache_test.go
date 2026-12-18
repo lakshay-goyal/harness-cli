@@ -449,8 +449,9 @@ func TestSlice29SharedCachePathKeyFreshnessIsolationAndRedaction(t *testing.T) {
 	if version != "1.15.52" {
 		t.Errorf("expected cache version from the target, got %q", version)
 	}
-	if err := research.SaveSharedCachedAnswer(repository, intakemodels.FrameworkCrewAI, version, question, intent, answer, now); err != nil {
-		t.Fatalf("SaveSharedCachedAnswer: %v", err)
+	cacheQuestion := researchmodels.ResearchQuestion{ID: "Q1", Text: question, Decides: "block:agent.task.cost"}
+	if err := research.SaveSharedCachedAnswerForQuestion(repository, intakemodels.FrameworkCrewAI, version, cacheQuestion, intent, answer, now); err != nil {
+		t.Fatalf("SaveSharedCachedAnswerForQuestion: %v", err)
 	}
 	hash, _ := research.SharedCacheQuestionHash(question, intent)
 	files, err := slice29ListAllFiles(store)
@@ -472,33 +473,33 @@ func TestSlice29SharedCachePathKeyFreshnessIsolationAndRedaction(t *testing.T) {
 			t.Errorf("shared cache entry must hold source, quote and date %q: %s", marker, data)
 		}
 	}
-	if _, found := research.LookupSharedCachedAnswer(repository, intakemodels.FrameworkCrewAI, version, question, intent, now.AddDate(0, 0, 30)); !found {
+	if _, found := research.LookupSharedCachedAnswerForQuestion(repository, intakemodels.FrameworkCrewAI, version, cacheQuestion, intent, now.AddDate(0, 0, 30)); !found {
 		t.Errorf("expected cache reused on day 30")
 	}
-	if _, found := research.LookupSharedCachedAnswer(repository, intakemodels.FrameworkCrewAI, version, question, intent, now.AddDate(0, 0, 31)); found {
+	if _, found := research.LookupSharedCachedAnswerForQuestion(repository, intakemodels.FrameworkCrewAI, version, cacheQuestion, intent, now.AddDate(0, 0, 31)); found {
 		t.Errorf("expected cache expired after 30 days")
 	}
 	otherFramework := slice29NewsIntent(intakemodels.FrameworkLangGraph).Target
 	otherVersion := research.CacheVersionForTarget(intakemodels.FrameworkLangGraph, otherFramework)
-	if _, found := research.LookupSharedCachedAnswer(repository, intakemodels.FrameworkLangGraph, otherVersion, question, intent, now); found {
+	if _, found := research.LookupSharedCachedAnswerForQuestion(repository, intakemodels.FrameworkLangGraph, otherVersion, cacheQuestion, intent, now); found {
 		t.Errorf("expected a CrewAI answer never reused for LangGraph")
 	}
-	if _, found := research.LookupSharedCachedAnswer(repository, intakemodels.FrameworkCrewAI, "2.0.0", question, intent, now); found {
+	if _, found := research.LookupSharedCachedAnswerForQuestion(repository, intakemodels.FrameworkCrewAI, "2.0.0", cacheQuestion, intent, now); found {
 		t.Errorf("expected a CrewAI answer never reused for another version")
 	}
 
 	leaky := answer
 	leaky.Quote = "Email owner@example.com for the private digest."
-	if err := research.SaveSharedCachedAnswer(repository, intakemodels.FrameworkCrewAI, version,
-		"Another public question about tokens?", intent, leaky, now); err != nil {
+	if err := research.SaveSharedCachedAnswerForQuestion(repository, intakemodels.FrameworkCrewAI, version,
+		researchmodels.ResearchQuestion{ID: "Q2", Text: "Another public question about tokens?", Decides: "block:agent.task.cost"}, intent, leaky, now); err != nil {
 		t.Fatalf("leaky save: %v", err)
 	}
 	filesAfter, _ := slice29ListAllFiles(store)
 	if len(filesAfter) != len(files) {
 		t.Errorf("expected an answer/quote with an intent email not cached, got files %v", filesAfter)
 	}
-	if err := research.SaveSharedCachedAnswer(repository, intakemodels.FrameworkCrewAI, version,
-		"What does https://secret.example/feed return?", intent, answer, now); err != nil {
+	if err := research.SaveSharedCachedAnswerForQuestion(repository, intakemodels.FrameworkCrewAI, version,
+		researchmodels.ResearchQuestion{ID: "Q3", Text: "What does https://secret.example/feed return?", Decides: "block:agent.task.cost"}, intent, answer, now); err != nil {
 		t.Fatalf("url question save: %v", err)
 	}
 	filesAfterURL, _ := slice29ListAllFiles(store)
@@ -518,7 +519,8 @@ func TestSlice29SharedCacheUsedBeforeWebAndSavedAfterResearch(t *testing.T) {
 	answer := researchmodels.ResearchAnswer{QuestionID: "Q1", Status: researchmodels.ResearchAnswerAnswered,
 		Answer: "CrewAI returns used tokens in token_usage.", URL: "https://docs.crewai.com/tokens",
 		Quote: "Used tokens come from the token_usage field.", Decides: "block:agent.task.cost"}
-	if err := research.SaveSharedCachedAnswer(cacheRepository, intakemodels.FrameworkCrewAI, version, questionText, intent, answer, fixture.baseTime); err != nil {
+	if err := research.SaveSharedCachedAnswerForQuestion(cacheRepository, intakemodels.FrameworkCrewAI, version,
+		researchmodels.ResearchQuestion{ID: "Q1", Text: questionText, Decides: "block:agent.task.cost"}, intent, answer, fixture.baseTime); err != nil {
 		t.Fatalf("seed cache: %v", err)
 	}
 	fixture.core.answer = func(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {

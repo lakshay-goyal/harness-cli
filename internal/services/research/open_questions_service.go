@@ -118,11 +118,11 @@ func FrameworkOpenQuestion(framework string) (researchmodels.ResearchQuestion, b
 	case intakemodels.FrameworkCrewAI:
 		return researchmodels.ResearchQuestion{Framework: framework,
 			Text:    "How does the CrewAI result return used tokens?",
-			Decides: "block:agent.task.cost"}, true
+			Decides: "framework:crewai.result_shape"}, true
 	case intakemodels.FrameworkLangGraph:
 		return researchmodels.ResearchQuestion{Framework: framework,
 			Text:    "How does an approval save the graph state and continue after it ends?",
-			Decides: "block:approval.ask.resume"}, true
+			Decides: "framework:langgraph.resume"}, true
 	case intakemodels.FrameworkAgentSDK:
 		return researchmodels.ResearchQuestion{Framework: framework,
 			Text:    "How do agent tool limits apply to an agent step in the Agent SDK?",
@@ -297,11 +297,18 @@ func validateQuestionAnsweredByWithSources(question researchmodels.ResearchQuest
 	}
 	plan := BuildLookupPlan(question, framework)
 	answer, found := sources.AnswerFromGo(plan, question)
-	if !found {
-		question.AnsweredBy = researchmodels.AnsweredByWeb
+	if found {
+		question.AnsweredBy = answeredByForPlace(answer.Place)
 		return question
 	}
-	question.AnsweredBy = answeredByForPlace(answer.Place)
+	if sources.SharedCacheAnswer(question, framework) {
+		question.AnsweredBy = researchmodels.AnsweredByCache
+		return question
+	}
+	if question.AnsweredBy == researchmodels.AnsweredByCache {
+		return question // RunQuestions checks the shared cache before reclassifying a miss
+	}
+	question.AnsweredBy = researchmodels.AnsweredByWeb
 	return question
 }
 
@@ -322,10 +329,13 @@ func answeredByForPlace(place string) string {
 func ClassifyQuestionAnsweredBy(question researchmodels.ResearchQuestion, framework string, sources LookupSources) string {
 	plan := BuildLookupPlan(question, framework)
 	answer, found := sources.AnswerFromGo(plan, question)
-	if !found {
-		return researchmodels.AnsweredByWeb
+	if found {
+		return answeredByForPlace(answer.Place)
 	}
-	return answeredByForPlace(answer.Place)
+	if sources.SharedCacheAnswer(question, framework) {
+		return researchmodels.AnsweredByCache
+	}
+	return researchmodels.AnsweredByWeb
 }
 
 // recipeSlotQuestions turns the required unfinished slots of a matched recipe into open questions.
@@ -356,21 +366,14 @@ type openQuestionModelOutput struct {
 	Questions []researchmodels.ResearchQuestion `json:"questions"`
 }
 
-// classifyGoQuestions updates answered_by after lookup sources are known.
-func classifyGoQuestions(questions []researchmodels.ResearchQuestion, framework string, intent *intakemodels.IntentContract,
-	sources LookupSources) []researchmodels.ResearchQuestion {
-	return FilterResearchQuestionsWithClassify(questions, framework, intent, sources)
-}
-
 // buildResearchQuestions runs the Go question builder and one optional small model call (max 2 model questions).
 func (service *focusedResearcherService) buildResearchQuestions(ctx context.Context, intent *intakemodels.IntentContract,
 	framework string, match *researchmodels.TemplateMatch) ([]researchmodels.ResearchQuestion, error) {
-	sources := service.lookupSourcesForQuestions(framework)
+	sources := service.lookupSourcesForQuestions(framework, intent)
 	goQuestions := BuildGoQuestions(intent, framework, match, sources)
 	if match != nil && match.Strong && match.Kind == researchmodels.TemplateMatchKindRecipe {
 		goQuestions = append(goQuestions, service.recipeSlotQuestions(match, intent, framework, sources)...)
 	}
-	goQuestions = classifyTemplateQuestions(goQuestions, intent, framework, match, sources)
 	questions := goQuestions
 	strongTemplateNoGaps := match != nil && match.Strong && match.Kind == researchmodels.TemplateMatchKindTemplate &&
 		len(MissingRequiredSettings(match.BaseDesign)) == 0
@@ -403,14 +406,8 @@ func (service *focusedResearcherService) buildResearchQuestions(ctx context.Cont
 	return FilterResearchQuestionsWithClassify(questions, framework, intent, sources), nil
 }
 
-// classifyTemplateQuestions validates template question answer places against actual local sources.
-func classifyTemplateQuestions(questions []researchmodels.ResearchQuestion, intent *intakemodels.IntentContract,
-	framework string, match *researchmodels.TemplateMatch, sources LookupSources) []researchmodels.ResearchQuestion {
-	return FilterResearchQuestionsWithClassify(questions, framework, intent, sources)
-}
-
 // lookupSourcesForQuestions loads the Go lookup places for classifying open questions.
-func (service *focusedResearcherService) lookupSourcesForQuestions(framework string) LookupSources {
+func (service *focusedResearcherService) lookupSourcesForQuestions(framework string, intent *intakemodels.IntentContract) LookupSources {
 	page := assets.FrameworkPage(framework)
 	if assets.FrameworkPageIsStale(framework, service.currentTime().UTC()) {
 		page = ""
@@ -427,7 +424,10 @@ func (service *focusedResearcherService) lookupSourcesForQuestions(framework str
 		}
 	}
 	return LookupSources{Blocks: service.dependencies.LookupBlocks,
-		FrameworkPages: map[string]string{framework: page}, Cache: cached}
+		FrameworkPages: map[string]string{framework: page}, Cache: cached,
+		SharedCache: service.dependencies.SharedCache, SharedCacheFramework: framework,
+		SharedCacheVersion: CacheVersionForTarget(framework, intent.Target), SharedCacheIntent: intent,
+		SharedCacheNow: service.currentTime().UTC()}
 }
 
 // askQuestionModel makes the one small model call that may add up to two open questions.
@@ -451,7 +451,7 @@ func (service *focusedResearcherService) askQuestionModel(ctx context.Context, i
 	}
 	request := types.AgentRunRequest{
 		RunID: runID, ProfileName: "researcher", SystemPrompt: researcher.SystemPrompt, Prompt: prompt,
-		Model: service.questionModel(researcher), WriteAllowlist: []string{},
+		Model: service.questionModel(), WriteAllowlist: []string{},
 		OutputSchemaJSON: assets.ResearchQuestionsSchemaJSON, WorkingDirectory: service.settings.WorkingDirectory,
 		ToolExecutor: func(context.Context, string, json.RawMessage) (string, error) {
 			return "", errors.New("no tools are allowed for the question list call")
@@ -478,7 +478,7 @@ func (service *focusedResearcherService) askQuestionModel(ctx context.Context, i
 }
 
 // questionModel returns the configured helper/small model for the open-question call.
-func (service *focusedResearcherService) questionModel(researcher types.ResearcherRunSettings) string {
+func (service *focusedResearcherService) questionModel() string {
 	if model := strings.TrimSpace(service.settings.HelperModel); model != "" {
 		return model
 	}
