@@ -19,7 +19,6 @@ import (
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
-	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -269,7 +268,7 @@ func (service *compileService) CheckTargetCanCompile(targetName string, spec *de
 // findSpecRuleProblems lists every broken spec rule, each with a fix text. Compile and CheckSpecForFramework both call
 // it, so lint and build say the same.
 func (service *compileService) findSpecRuleProblems(spec *designmodels.WorkflowSpec) []designmodels.SpecValidationProblem {
-	return design.WithFixTexts(service.specService.CheckSpec(spec))
+	return definitions.WithFixTexts(service.specService.CheckSpec(spec))
 }
 
 // CheckSpecForFramework lists every part of the spec a build for this framework would refuse: broken spec rules
