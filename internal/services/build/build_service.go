@@ -136,7 +136,6 @@ type buildRun struct {
 	repairsTotal         int             // repairs done in this build (max 6)
 	environmentRetried   map[string]bool // environment transient failures already retried once
 	strongerForNode      map[string]bool // node may use the stronger model after two failed repairs
-	failedRepairsByNode  map[string]int  // failed repair attempts per node for stronger escalation
 }
 
 // Build is `forge build`: compile, generate tests, then for each node in spec order let the builder write the body
@@ -238,7 +237,7 @@ func (service *buildService) buildTypeScript(ctx context.Context, run *buildRun)
 func (service *buildService) buildRunOf(run *types.BuildRun) *buildRun {
 	writer := NewNodeBodyWriter(service.projectFileStore, run.Profile.WriteAllowlist)
 	return &buildRun{spec: run.Spec, intent: run.Intent, profile: run.Profile, systemPrompt: run.SystemPrompt, writer: writer,
-		testFileStore: service.projectFileStore, repairsByNode: map[string]int{}, environmentRetried: map[string]bool{}, strongerForNode: map[string]bool{}, failedRepairsByNode: map[string]int{}}
+		testFileStore: service.projectFileStore, repairsByNode: map[string]int{}, environmentRetried: map[string]bool{}, strongerForNode: map[string]bool{}}
 }
 
 // guardBuildRunCanPay runs the checks that must pass before the first paid builder run: every body path is on the
@@ -336,7 +335,7 @@ func (service *buildService) loadBuildRun() (*buildRun, error) {
 	}
 	writer := NewNodeBodyWriter(service.projectFileStore, profile.WriteAllowlist)
 	return &buildRun{spec: spec, intent: intent, profile: profile, systemPrompt: systemPrompt, writer: writer,
-		testFileStore: service.projectFileStore, repairsByNode: map[string]int{}, environmentRetried: map[string]bool{}, strongerForNode: map[string]bool{}, failedRepairsByNode: map[string]int{}}, nil
+		testFileStore: service.projectFileStore, repairsByNode: map[string]int{}, environmentRetried: map[string]bool{}, strongerForNode: map[string]bool{}}, nil
 }
 
 // newBuildResult is the result after the compile step: every node listed in spec order, not started yet.

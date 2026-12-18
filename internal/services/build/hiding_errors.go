@@ -198,10 +198,10 @@ func lineOfByte(text string, offset int) int {
 	return strings.Count(text[:offset], "\n") + 1
 }
 
-// findPythonHidingProblems scans Python with indentation-aware blocks, ignoring comment lines.
+// findPythonHidingProblems scans Python with indentation-aware blocks, ignoring comments and string literals.
 func findPythonHidingProblems(body string, rules []string) []BodyHidingProblem {
 	problems := []BodyHidingProblem{}
-	lines := strings.Split(body, "\n")
+	lines := strings.Split(maskPythonLiterals(body), "\n")
 	for index := 0; index < len(lines); index++ {
 		line := lines[index]
 		trimmedLine := strings.TrimSpace(line)
@@ -243,6 +243,77 @@ func findPythonHidingProblems(body string, rules []string) []BodyHidingProblem {
 		}
 	}
 	return problems
+}
+
+// maskPythonLiterals blanks comments and string literal contents (single, double and triple quoted) with spaces,
+// preserving newlines and indentation so line numbers stay exact. Code inside a docstring or prompt string is not
+// scanned as Python.
+func maskPythonLiterals(body string) string {
+	out := []byte(body)
+	inString := byte(0)
+	triple := false
+	escaped := false
+	inComment := false
+	for index := 0; index < len(body); index++ {
+		current := body[index]
+		if current == '\n' {
+			out[index] = '\n'
+			inComment = false
+			if inString != 0 && !triple {
+				inString = 0
+				escaped = false
+			}
+			continue
+		}
+		if inComment {
+			out[index] = ' '
+			continue
+		}
+		if inString != 0 {
+			out[index] = ' '
+			if escaped {
+				escaped = false
+				continue
+			}
+			if current == '\\' {
+				escaped = true
+				continue
+			}
+			if triple {
+				if current == inString && index+2 < len(body) && body[index+1] == inString && body[index+2] == inString {
+					out[index+1] = ' '
+					out[index+2] = ' '
+					index += 2
+					inString = 0
+					triple = false
+				}
+				continue
+			}
+			if current == inString {
+				inString = 0
+			}
+			continue
+		}
+		if current == '#' {
+			inComment = true
+			out[index] = ' '
+			continue
+		}
+		if current == '"' || current == '\'' {
+			if index+2 < len(body) && body[index+1] == current && body[index+2] == current {
+				out[index], out[index+1], out[index+2] = ' ', ' ', ' '
+				index += 2
+				inString = current
+				triple = true
+				continue
+			}
+			out[index] = ' '
+			inString = current
+			triple = false
+			continue
+		}
+	}
+	return string(out)
 }
 
 // leadingSpaces counts spaces before the first non-space character.

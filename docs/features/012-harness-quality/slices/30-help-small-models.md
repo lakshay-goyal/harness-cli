@@ -149,3 +149,26 @@ Slice 12 format values (done), slices 16/17/19-22 engines, slice 24 intake, slic
 - `go test ./internal/... -run '^$'` — PASS (compile check).
 - Not run: `make verify`, `golangci-lint` (coordinator gate), live bench proof (`NOT_RUN` above), sidecar/runtime suites
   (no sidecar/runtime files changed).
+
+
+## Final fix round (slice 30)
+
+- Agent SDK fix loop uses the prefixed `exports/agent-sdk` node-body writer, so it reads/writes the export-scoped
+  bodies and prompts and never root `src/nodes/...`; prefixed-path test covers request allowlists and writes.
+- Structured-answer retry in `RunModelCall` sums both paying calls' tokens/cost into the result and its one `model_call`
+  event and propagates retry errors (cancellation and thought-too-long); `AnswerParts` has a documented plain-text
+  caller contract (`FinalText` keeps the whole answer; use `AnswerParts` when non-empty).
+- Missing fixture text (`fixture ... is missing` / not valid JSON) is a test cause and named missing fixture paths are
+  kept; `missing_input` field parsing preserves camelCase and matches schema/bindings case-insensitively with precompiled
+  patterns; the unused `failedRepairsByNode` field is removed.
+- Python hiding scan masks comments and single/double/triple-quoted string contents preserving line numbers; bench
+  `RepairCountsFromEvents` counts a repair as repaired only when its phase finishes passed (failed build after repair is
+  1 failed/0 repaired, failing the 80% measure); docs aligned.
+
+## Final fix round tests
+
+- `go test ./tests/internal/services/build -count=1` — PASS (82 s, full build package).
+- `go test ./tests/internal/services/shared ./tests/internal/services/design ./tests/internal/services/intake ./tests/internal/services/research ./tests/internal/services/verify ./tests/internal/commands ./tests/internal/cli/agentcommands ./tests/internal/services/bench -count=1` — PASS.
+- `go test ./internal/... -run '^$'` — PASS (compile check).
+- Not run: `make verify`, `golangci-lint` (coordinator gate), live bench proof (`NOT_RUN` above), sidecar/runtime suites
+  (no sidecar/runtime files changed).

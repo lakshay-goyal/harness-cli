@@ -24,9 +24,12 @@ func RunHelperModel(ctx context.Context, coreAdapter types.CoreAdapter, request 
 }
 
 // RunModelCall runs one core model call for a named task, sends its fixed thinking level and limits, and emits
-// exactly one model_call event. At the time limit it cancels the call, tries once with a smaller task at the same
-// level, then stops with ErrThinkingLimitReached. An empty answer with finish_reason length is "thought too long".
-// When a model refuses off it retries once at low, saves that per model and logs it once.
+// exactly one model_call event with the summed usage of every paying attempt. At the time limit it cancels the call,
+// tries once with a smaller task at the same level, then stops with ErrThinkingLimitReached. An empty answer with
+// finish_reason length is "thought too long". When a model refuses off it retries once at low, saves that per model
+// and logs it once. Answer size policy: a plain-text answer over the limit is split into AnswerParts (FinalText keeps
+// the whole text; callers that consume plain text must prefer AnswerParts when non-empty); structured JSON is never
+// cut and gets one smaller retry whose error (including cancellation and thought-too-long) is propagated.
 func RunModelCall(ctx context.Context, coreAdapter types.CoreAdapter, request types.AgentRunRequest, role string,
 	task string, sink types.EventSink, clock func() time.Time, phaseService types.PhaseService, logger *slog.Logger) (types.AgentRunResult, error) {
 	// 1. Name the task's fixed thinking level and its token limit.
@@ -97,8 +100,9 @@ func hasStructuredAnswer(result types.AgentRunResult) bool {
 	return structured != "" && structured != "null"
 }
 
-// applyAnswerSizePolicy enforces the answer limit: plain text is split into AnswerParts; structured JSON gets one
-// smaller-task retry and, if still too large, stops with ErrAnswerTooLarge instead of cutting JSON.
+// applyAnswerSizePolicy enforces the answer limit: plain text is split into AnswerParts; structured JSON is never
+// cut and gets one smaller-task retry. Both calls' usage is summed so the model_call event and caller keep the cost of
+// the paid first call, and a retry error (cancellation, thought-too-long or other) is returned unchanged.
 func applyAnswerSizePolicy(ctx context.Context, coreAdapter types.CoreAdapter, request types.AgentRunRequest,
 	sink types.EventSink, task string, phaseService types.PhaseService, logger *slog.Logger, role string,
 	result types.AgentRunResult) (types.AgentRunResult, types.AgentRunRequest, error) {
@@ -118,22 +122,61 @@ func applyAnswerSizePolicy(ctx context.Context, coreAdapter types.CoreAdapter, r
 	if retryError == nil && isThoughtTooLong(retryResult) {
 		retryError = sharederrors.NewErrThoughtTooLong(task)
 	}
-	if retryError == nil && !AnswerNeedsSplit(answerTextOf(retryResult)) {
+	retryResult.Usage = addRunUsage(result.Usage, retryResult.Usage)
+	if retryError != nil {
+		if logger != nil {
+			logger.Warn("the smaller retry for a long answer failed; returning its error with both calls' usage", "role", role, "error", retryError)
+		}
+		return retryResult, retryRequest, retryError
+	}
+	if !AnswerNeedsSplit(answerTextOf(retryResult)) {
 		if logger != nil {
 			logger.Info("model answer over the limit; the smaller retry fits", "role", role, "tokens", tokens)
 		}
 		return retryResult, retryRequest, nil
 	}
-	if retryError != nil {
-		if logger != nil {
-			logger.Warn("the smaller retry for a long answer failed; keeping the first answer whole", "role", role, "error", retryError)
-		}
-		return result, request, nil
-	}
 	if logger != nil {
 		logger.Warn("structured model answer stayed over the answer limit after one smaller retry; keeping it whole", "role", role, "tokens", EstimatePromptTokens(answerTextOf(retryResult)))
 	}
 	return retryResult, retryRequest, nil
+}
+
+// addRunUsage sums the tokens and cost of two paying calls of one task for the result and its one model_call event.
+func addRunUsage(first types.Usage, second types.Usage) types.Usage {
+	combined := first
+	if combined.Model == "" {
+		combined.Model = second.Model
+	}
+	combined.InputTokens += second.InputTokens
+	combined.OutputTokens += second.OutputTokens
+	combined.ThinkingTokens += second.ThinkingTokens
+	combined.CacheReadTokens += second.CacheReadTokens
+	combined.CacheWriteTokens += second.CacheWriteTokens
+	combined.CostUSD += second.CostUSD
+	combined.UnknownCostTokens = UnknownCostTokensOf(first) + UnknownCostTokensOf(second)
+	combined.OverBudgetTokens += second.OverBudgetTokens
+	combined.ThinkingTokensKnown = first.ThinkingTokensKnown && second.ThinkingTokensKnown
+	combined.ThinkingMS += second.ThinkingMS
+	combined.ThinkingMSKnown = first.ThinkingMSKnown && second.ThinkingMSKnown
+	combined.CostSource = combinedCostSource(first, second)
+	return combined
+}
+
+// combinedCostSource keeps the weakest cost source of a sum: unknown beats an estimate, and an estimate beats a cost.
+func combinedCostSource(first types.Usage, second types.Usage) string {
+	if first.CostSource == types.CostSourceUnknown || second.CostSource == types.CostSourceUnknown {
+		return types.CostSourceUnknown
+	}
+	if first.CostSource == types.CostSourceOpenRouterListPrice || second.CostSource == types.CostSourceOpenRouterListPrice {
+		return types.CostSourceOpenRouterListPrice
+	}
+	if first.CostSource == types.CostSourceClaudeListPrice || second.CostSource == types.CostSourceClaudeListPrice {
+		return types.CostSourceClaudeListPrice
+	}
+	if first.CostSource != "" {
+		return first.CostSource
+	}
+	return second.CostSource
 }
 
 // RunCoreCallWithFallback runs one core call at request.ThinkingLevel: off uses the model's saved fallback and,

@@ -30,15 +30,19 @@ func RepairedWithoutPersonMeasure(failedSteps int, repairedWithoutPerson int) be
 	return benchmodels.BenchMeasure{Name: RepairMeasureName, Outcome: benchmodels.MeasureOutcomeFailed, Reason: reason, Value: rate}
 }
 
-// RepairCountsFromEvents counts failed steps and the ones repaired without a person from a task's event log:
-// every repair event with attempt 1 is one failed step repaired without a person; a failed phase with no repair
-// event in it is one failed step that stayed unrepaired. With no such events both counts are zero (not measured).
+// RepairCountsFromEvents counts failed steps and the ones repaired without a person from a task's event log.
+// Every repair event with attempt 1 is one failed step; it counts as repaired without a person only when its phase
+// later finishes passed. A failed phase with no repair event is one more failed, unrepaired step. With no such
+// events both counts are zero (not measured).
 func RepairCountsFromEvents(events []types.Event) (int, int) {
 	failedSteps := 0
 	repairedWithoutPerson := 0
+	repairStepsByPhase := map[string]int{}
 	phasesWithRepair := map[string]bool{}
+	phaseResults := map[string]string{}
 	for _, event := range events {
-		if event.Type == eventadapters.EventTypeRepair {
+		switch event.Type {
+		case eventadapters.EventTypeRepair:
 			var repair types.RepairData
 			if json.Unmarshal(event.Data, &repair) != nil {
 				continue
@@ -46,21 +50,32 @@ func RepairCountsFromEvents(events []types.Event) (int, int) {
 			phasesWithRepair[event.Phase] = true
 			if repair.Attempt == 1 {
 				failedSteps++
-				repairedWithoutPerson++
+				repairStepsByPhase[event.Phase]++
+			}
+		case eventadapters.EventTypePhaseFinished:
+			var finished struct {
+				Phase  string `json:"phase"`
+				Result string `json:"result"`
+			}
+			if json.Unmarshal(event.Data, &finished) != nil {
+				continue
+			}
+			phase := event.Phase
+			if phase == "" {
+				phase = finished.Phase
+			}
+			if finished.Result != "" {
+				phaseResults[phase] = finished.Result
 			}
 		}
 	}
-	for _, event := range events {
-		if event.Type != eventadapters.EventTypePhaseFinished {
-			continue
+	for phase, steps := range repairStepsByPhase {
+		if phaseResults[phase] == eventadapters.PhaseResultPassed {
+			repairedWithoutPerson += steps
 		}
-		var finished struct {
-			Result string `json:"result"`
-		}
-		if json.Unmarshal(event.Data, &finished) != nil || finished.Result != eventadapters.PhaseResultFailed {
-			continue
-		}
-		if !phasesWithRepair[event.Phase] {
+	}
+	for phase, result := range phaseResults {
+		if result == eventadapters.PhaseResultFailed && !phasesWithRepair[phase] {
 			failedSteps++
 		}
 	}
