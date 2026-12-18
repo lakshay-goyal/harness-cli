@@ -181,3 +181,7 @@ forge ask_user / stages      → reads config.json and answers.json; every asked
 A blank job uses `default`, and a blank default uses the saved login model, so old config files keep working. The
 `stronger` model is used only after two failed repairs and only with a recorded yes (`FORGE_STRONGER_MODEL=yes` is also
 required for a headless run); Forge suggests it only when the S08 bench pass table (`model_table.json`) passed that model.
+
+The chat command `/models [job] [model id]` shows the five jobs and sets or resets one in `.forge/config.json` (a blank
+model id resets that job to default). The `stronger` model is recorded with a `models.stronger` decision yes only after
+the person answers yes; a headless run also needs `FORGE_STRONGER_MODEL=yes`.

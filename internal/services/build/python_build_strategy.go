@@ -156,14 +156,37 @@ func (service *buildService) buildOnePythonNode(ctx context.Context, run *buildR
 		if err := service.writePythonBodyFromBuilder(ctx, run, writer, framework, node, nodeHash, currentBody, failures, record); err != nil {
 			return err
 		}
+		if err := service.diagnosePythonProblem(ctx, run, writer, framework, node, record, result); err != nil {
+			return err
+		}
 		record.Action = buildmodels.NodeBuildRebuilt
 		return service.testPythonNode(ctx, run, writer, framework, node, record, result)
 	}
 	if err := service.writePythonBodyFromBuilder(ctx, run, writer, framework, node, nodeHash, currentBody, nil, record); err != nil {
 		return err
 	}
+	if err := service.diagnosePythonProblem(ctx, run, writer, framework, node, record, result); err != nil {
+		return err
+	}
 	record.Action = buildmodels.NodeBuildBuilt
 	return service.testPythonNode(ctx, run, writer, framework, node, record, result)
+}
+
+// diagnosePythonProblem verifies Python builder problem hints and diagnoses them before Python tests.
+func (service *buildService) diagnosePythonProblem(ctx context.Context, run *buildRun, writer *pythonBodyWriter, framework string, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, result *buildmodels.BuildResult) error {
+	verified := VerifyNodeProblems(record.Problems, node, run.spec, service.projectFileStore, sampleInputJSON(node, run.spec))
+	if len(verified) == 0 {
+		return nil
+	}
+	repair := func(repairCtx context.Context, repairRun *buildRun, repairNode designmodels.SpecNode, fix string, failures []sharedmodels.CheckFailure, repairRecord *buildmodels.NodeBuildRecord) error {
+		hash := NodeSpecHash(repairRun.spec, repairNode)
+		currentBody, _, bodyErr := writer.CurrentBody(repairNode.ID, hash)
+		if bodyErr != nil {
+			return bodyErr
+		}
+		return service.writePythonBodyFromBuilder(repairCtx, repairRun, writer, framework, repairNode, hash, currentBody, failures, repairRecord)
+	}
+	return service.applyVerifiedProblem(ctx, run, node, record, result, verified[0], repair)
 }
 
 // writePythonBodyFromBuilder asks the builder for one Python body and retries once with the answer problem.
@@ -222,7 +245,7 @@ func (service *buildService) runPythonBuilderOnce(ctx context.Context, run *buil
 	if err != nil {
 		return buildmodels.PythonBodyOutput{}, "", err
 	}
-	request := service.builderRequest(run, runID, BuildPythonNodePrompt(framework, input), allowedPaths, input.Repair)
+	request := service.builderRequest(run, runID, BuildPythonNodePrompt(framework, input), allowedPaths, input.Repair, input.Node.ID)
 	request.SystemPrompt = pythonBuilderSystemPrompt(run.systemPrompt)
 	request.OutputSchemaJSON = assets.PythonBodySchemaJSON
 	runResult, runError := service.coreAdapter.Run(ctx, request, service.eventSink)
@@ -270,31 +293,46 @@ func (service *buildService) testPythonNode(ctx context.Context, run *buildRun, 
 		if !RepairAllowed(run.repairsByNode[node.ID], run.repairsTotal) {
 			return service.stopPythonNodeFailure(node, failure)
 		}
-		diagnosis := DiagnoseFailure(ctx, failureInputFromNodeFailures(node.ID, failures), service.causeChooser)
+		diagnosis := DiagnoseFailure(ctx, service.failureInputForNode(run, node, failures), service.causeChooser)
 		result.Failure = &diagnosis
 		service.logger.Info("diagnosed Python node failure", "node_id", node.ID, "cause", diagnosis.Cause, "evidence", diagnosis.Evidence)
 		switch diagnosis.Cause {
 		case CauseTest:
-			service.countRepair(run, node.ID)
+			if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
+				return err
+			}
 			if err := service.writePythonSharedCases(run, framework); err != nil {
 				return err
 			}
+			service.emitRepair(run, node.ID, diagnosis, 0)
 		case CauseSpec:
+			if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
+				return err
+			}
 			if err := service.repairSpecForFailure(ctx, node, diagnosis); err != nil {
 				return err
 			}
-			service.countRepair(run, node.ID)
+			if err := service.reloadSpecAndRegenerateTests(run, node.ID); err != nil {
+				return err
+			}
+			service.emitRepair(run, node.ID, diagnosis, 0)
 		case CauseTemplate:
 			return builderrors.NewErrBuildForgeBug(node.ID, diagnosis.Evidence)
 		case CauseEnvironment:
 			if DiagnosisAllowsEnvironmentRetry(diagnosis) && !run.environmentRetried[node.ID] {
+				if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
+					return err
+				}
 				run.environmentRetried[node.ID] = true
+				service.emitRepair(run, node.ID, diagnosis, 0)
 			} else {
 				return service.stopPythonNodeFailure(node, failure)
 			}
 		case CauseCode:
-			service.countRepair(run, node.ID)
-			service.emitRepair(run, node.ID, diagnosis)
+			if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
+				return err
+			}
+			costBefore := record.CostUSD
 			nodeHash := NodeSpecHash(run.spec, node)
 			currentBody, _, bodyErr := writer.CurrentBody(node.ID, nodeHash)
 			if bodyErr != nil {
@@ -303,6 +341,7 @@ func (service *buildService) testPythonNode(ctx context.Context, run *buildRun, 
 			if err := service.writePythonBodyFromBuilder(ctx, run, writer, framework, node, nodeHash, currentBody, failures, record); err != nil {
 				return err
 			}
+			service.emitRepair(run, node.ID, diagnosis, record.CostUSD-costBefore)
 		default:
 			return service.stopPythonNodeFailure(node, failure)
 		}

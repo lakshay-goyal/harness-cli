@@ -22,7 +22,7 @@
         "additionalProperties": false,
         "required": ["kind", "detail"],
         "properties": {
-          "kind": {"type": "string", "enum": ["missing_file", "unclear_rule", "impossible_input", "other"]},
+          "kind": {"type": "string", "description": "one of missing_file, unclear_rule, impossible_input or other"},
           "detail": {"type": "string"}
         }
       }

@@ -194,3 +194,11 @@ Slice 13 changed `research/claims.jsonl` claims from schema version 1 (`claim`) 
 ## Slice 30 notes
 
 Slice 30 (help small models succeed) added the per-job models block, failure diagnosis/repair loop, builder problem hints and hiding-error checks, prompt size limits and the `Reviews: Codex` start line; see `slices/30-help-small-models.md`. Live 80% bench repair proof is `NOT_RUN` (owner runs the ten bench requests and checks `failed_steps_repaired_without_person`).
+
+## Slice 30 fix round 1 note
+
+Slice 30's fix round wired prompt limits/drop logging at every prompt site, answer splitting/wrong-shape field+reason,
+repair events/caps for every applied cause, the production closed-list cause chooser, stronger-model ask/recorded-yes
+policy from the bench pass table, spec reload after repair, real problem verification on TS and Python paths, a
+brace/indent-aware hiding-error scanner, schema-aware examples, repair `ReadAllowlist`, `/models` chat command, and the
+bench repair measure. The live 80% bench repair proof stays `NOT_RUN` with the owner command in `slices/30-help-small-models.md`.

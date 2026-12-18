@@ -33,9 +33,10 @@ type PromptBlock struct {
 
 // PromptFitResult is the fitted prompt, its estimated size and the names of the blocks dropped.
 type PromptFitResult struct {
-	Text    string
-	Tokens  int
-	Dropped []string
+	Text      string
+	Tokens    int
+	Dropped   []string
+	OverLimit bool
 }
 
 // EstimatePromptTokens estimates the token count from characters.
@@ -66,6 +67,39 @@ func AnswerNeedsSplit(text string) bool {
 	return EstimatePromptTokens(text) > PromptAnswerLimitTokens
 }
 
+// SplitAnswer splits a too-long answer at line boundaries into parts each within the answer limit. It keeps
+// every character and returns the text as one part when it already fits.
+func SplitAnswer(text string) []string {
+	if !AnswerNeedsSplit(text) {
+		return []string{text}
+	}
+	limitChars := PromptAnswerLimitTokens * promptCharactersPerToken
+	parts := []string{}
+	var current strings.Builder
+	for _, line := range strings.SplitAfter(text, "\n") {
+		if current.Len() > 0 && current.Len()+len(line) > limitChars {
+			parts = append(parts, current.String())
+			current.Reset()
+		}
+		if len(line) > limitChars {
+			for len(line) > limitChars {
+				parts = append(parts, line[:limitChars])
+				line = line[limitChars:]
+			}
+			current.WriteString(line)
+			continue
+		}
+		current.WriteString(line)
+	}
+	if current.Len() > 0 {
+		parts = append(parts, current.String())
+	}
+	if len(parts) == 0 {
+		return []string{text}
+	}
+	return parts
+}
+
 // WrongShapeProblem is the short message sent back when an answer has the wrong shape: the wrong field and
 // why, never the whole wrong answer.
 func WrongShapeProblem(field string, reason string) string {
@@ -92,6 +126,12 @@ func FitPromptToLimit(limit int, blocks []PromptBlock, logger *slog.Logger) Prom
 	}
 	result.Text = renderPromptBlocksText(kept)
 	result.Tokens = EstimatePromptTokens(result.Text)
+	if result.Tokens > limit {
+		result.OverLimit = true
+		if logger != nil {
+			logger.Error("prompt over the limit; nothing left to drop", "limit", limit, "tokens", result.Tokens)
+		}
+	}
 	return result
 }
 
@@ -144,25 +184,42 @@ func DropNamedPromptBlocks(limit int, prompt string, dropOrder []string, logger 
 			logger.Warn("prompt over the limit; dropped block", "limit", limit, "tokens", result.Tokens, "block", blockName)
 		}
 	}
+	if result.Tokens > limit {
+		result.OverLimit = true
+		if logger != nil {
+			logger.Error("prompt over the limit; nothing left to drop", "limit", limit, "tokens", result.Tokens)
+		}
+	}
 	return result
 }
 
 // removeNamedPromptBlock removes one named data block, with its surrounding blank line, and reports whether found.
 func removeNamedPromptBlock(prompt string, blockName string) (string, bool) {
-	for _, opening := range []string{`<data name="` + blockName + `">`, `<forge-data name="` + blockName + `">`} {
-		start := strings.Index(prompt, opening)
+	type tagPair struct{ opening, closing string }
+	pairs := []tagPair{
+		{`<data name="` + blockName + `">`, "</data>"},
+		{`<forge-data name="` + blockName + `">`, "</forge-data>"},
+		{`<forge_data name="` + blockName + `">`, "</forge_data>"},
+	}
+	if blockName == "task_card_requirements" {
+		return removeTaskCardRequirements(prompt)
+	}
+	switch blockName {
+	case "intake_data":
+		pairs = append(pairs, tagPair{"<forge_data>{", "</forge_data>"})
+	case "intent_data":
+		pairs = append(pairs, tagPair{"<intent_data>{", "</intent_data>"})
+	}
+	for _, pair := range pairs {
+		start := strings.Index(prompt, pair.opening)
 		if start < 0 {
 			continue
 		}
-		closing := "</data>"
-		if strings.HasPrefix(opening, "<forge-data") {
-			closing = "</forge-data>"
-		}
-		endRelative := strings.Index(prompt[start:], closing)
+		endRelative := strings.Index(prompt[start:], pair.closing)
 		if endRelative < 0 {
 			continue
 		}
-		end := start + endRelative + len(closing)
+		end := start + endRelative + len(pair.closing)
 		for end < len(prompt) && prompt[end] == '\n' {
 			end++
 		}
@@ -170,6 +227,21 @@ func removeNamedPromptBlock(prompt string, blockName string) (string, bool) {
 		return prompt[:start] + prompt[end:], true
 	}
 	return prompt, false
+}
+
+// removeTaskCardRequirements drops the escaped requirement lines of a task card, keeping TASK/FRAMEWORK and the
+// final task line. It returns the prompt unchanged when the card has no requirement lines.
+func removeTaskCardRequirements(prompt string) (string, bool) {
+	start := strings.Index(prompt, "THE USER ASKED FOR:\n")
+	if start < 0 {
+		return prompt, false
+	}
+	contentStart := start + len("THE USER ASKED FOR:\n")
+	end := strings.Index(prompt[contentStart:], "\nNOT PART OF THIS TASK:")
+	if end < 0 {
+		return prompt, false
+	}
+	return prompt[:contentStart] + prompt[contentStart+end+1:], true
 }
 
 // trimPrecedingBlankLine moves start back over one blank line before a block.

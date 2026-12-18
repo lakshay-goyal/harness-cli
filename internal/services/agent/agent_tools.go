@@ -618,6 +618,9 @@ func (toolbox *Toolbox) runBuild(ctx context.Context, _ json.RawMessage, prompte
 	if err := build.AskBeforeBuild(ctx, toolbox.dependencies.ProductEnvironmentService, toolbox.dependencies.IntentService, prompter); err != nil {
 		return nil, err
 	}
+	if prompter != nil {
+		ctx = shared.WithPrompter(ctx, prompter)
+	}
 	result, err := toolbox.dependencies.BuildService.Build(ctx)
 	var notRunError *builderrors.ErrBuiltNotRun
 	if errors.As(err, &notRunError) {

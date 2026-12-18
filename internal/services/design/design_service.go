@@ -749,7 +749,7 @@ func prompterAsksPerson(prompter types.Prompter) bool {
 // buildAgentRequest fills one architect request (spec §4.6). A nil schema means no structured output.
 func (service *DesignServiceImpl) buildAgentRequest(run designRun, runIdentifier string, prompt string, resumeSessionIdentifier string, outputSchema []byte) types.AgentRunRequest {
 	fittedPrompt := shared.DropNamedPromptBlocks(shared.PromptTokenLimitDesign, prompt,
-		[]string{"lint_rules", "claims", "gaps", "reference_workflow", "example_settings", "current_spec", "saved_spec", "spec_skeleton", "plan", "intent"}, service.logger).Text
+		[]string{"lint_rules", "claims", "gaps", "failed_points", "blocks", "reference_workflow", "example_settings", "findings", "problems", "current_spec", "saved_spec", "spec_skeleton", "plan", "intent", "task_card_requirements"}, service.logger).Text
 	request := types.AgentRunRequest{
 		RunID:            runIdentifier,
 		ProfileName:      sharedmodels.ProfileArchitect,

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"os/exec"
 	"sort"
 	"strings"
 	"time"
@@ -13,6 +12,7 @@ import (
 
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/commands"
+	"harness_cli/internal/config"
 	"harness_cli/internal/types"
 )
 
@@ -65,20 +65,20 @@ func renderWelcome(styles sessionStyles, version string, model string, folder st
 	return header + "\n"
 }
 
-// codexReviewsEnabled says whether the start header should show "Reviews: Codex": the codex program is installed
-// and judge settings do not choose another judge.
-func codexReviewsEnabled(codexInstalled func() bool) bool {
-	if judge := strings.ToLower(strings.TrimSpace(getJudgeEnv())); judge == "core" || judge == "scripted" {
+// codexReviewsEnabled says whether the start header should show "Reviews: Codex": the configured judge is codex
+// and the process adapter finds its program. No env var or LookPath is read here directly.
+func codexReviewsEnabled(codexInstalled func() bool, runner types.ProcessRunner) bool {
+	judgeConfig, err := config.LoadJudgeConfig()
+	if err != nil || judgeConfig.Judge != config.JudgeCodex {
 		return false
 	}
 	if codexInstalled != nil {
 		return codexInstalled()
 	}
-	command := strings.TrimSpace(getCodexCommandEnv())
-	if command == "" {
-		command = "codex"
+	if runner == nil {
+		return false
 	}
-	_, err := exec.LookPath(command)
+	_, err = runner.LookPath(judgeConfig.CodexCommand)
 	return err == nil
 }
 

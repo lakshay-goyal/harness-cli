@@ -21,13 +21,10 @@ type BodyHidingProblem struct {
 	Detail string
 }
 
-// The hidden-error patterns. Go scans line by line so the line number is exact.
 var (
-	tsEmptyCatchPattern = regexp.MustCompile(`catch\s*(\([^)]*\))?\s*\{\s*\}`)
-	tsCatchLinePattern  = regexp.MustCompile(`\bcatch\s*(\([^)]*\))?\s*\{`)
-	tsReturnPattern     = regexp.MustCompile(`\breturn\b`)
-	pyExceptLinePattern = regexp.MustCompile(`^\s*except\b[^:]*:`)
-	pyReturnPattern     = regexp.MustCompile(`^\s*return\b`)
+	tsCatchPattern  = regexp.MustCompile(`\bcatch\s*(\([^)]*\))?\s*\{`)
+	tsReturnToken   = regexp.MustCompile(`\breturn\b`)
+	pyExceptPattern = regexp.MustCompile(`^(\s*)except\b[^:]*:`)
 )
 
 // FindHidingProblems finds code that hides errors: an empty catch in TypeScript, except: pass or a bare except
@@ -39,98 +36,254 @@ func FindHidingProblems(language string, body string, rules []string) []BodyHidi
 	return findTypeScriptHidingProblems(body, rules)
 }
 
-// findTypeScriptHidingProblems scans TypeScript lines for empty catches and normal returns from a catch.
+// findTypeScriptHidingProblems scans TypeScript with brace-aware block scanning, ignoring comments and strings.
 func findTypeScriptHidingProblems(body string, rules []string) []BodyHidingProblem {
+	cleaned := stripTypeScriptComments(body)
+	lines := strings.Split(body, "\n")
 	problems := []BodyHidingProblem{}
-	for index, line := range strings.Split(body, "\n") {
-		lineNumber := index + 1
-		if tsEmptyCatchPattern.MatchString(line) {
+	for offset := 0; offset < len(cleaned); {
+		location := tsCatchPattern.FindStringIndex(cleaned[offset:])
+		if location == nil {
+			break
+		}
+		start := offset + location[0]
+		brace := offset + location[1] - 1
+		endBrace := matchingBrace(cleaned, brace)
+		if endBrace < 0 {
+			break
+		}
+		lineNumber := lineOfByte(body, start)
+		block := cleaned[brace+1 : endBrace]
+		trimmed := strings.TrimSpace(block)
+		if trimmed == "" || onlyPunctuation(trimmed) {
 			problems = append(problems, BodyHidingProblem{Line: lineNumber, Kind: HidingEmptyCatch, Detail: "empty catch block hides the error"})
-			continue
+		} else if !SpecAllowsErrorFallback(rules) && hasTSNormalReturn(block) {
+			problems = append(problems, BodyHidingProblem{Line: lineNumber, Kind: HidingReturnFromError, Detail: "catch returns a normal value without a spec rule"})
 		}
-		if tsCatchLinePattern.MatchString(line) && !SpecAllowsErrorFallback(rules) {
-			if hidden := returnFromCatchBlock(strings.Split(body, "\n"), index); hidden {
-				problems = append(problems, BodyHidingProblem{Line: lineNumber, Kind: HidingReturnFromError, Detail: "catch returns a normal value without a spec rule"})
-			}
-		}
+		offset = endBrace + 1
+		_ = lines
 	}
 	return problems
 }
 
-// returnFromCatchBlock reports whether a catch block returns a normal value instead of throwing.
-func returnFromCatchBlock(lines []string, catchIndex int) bool {
-	for index := catchIndex; index < len(lines); index++ {
-		line := lines[index]
-		if index == catchIndex {
-			if brace := strings.Index(line, "{"); brace >= 0 {
-				line = line[brace+1:]
+// stripTypeScriptComments removes // and /* */ comments while keeping strings and newlines so line numbers stay.
+func stripTypeScriptComments(text string) string {
+	out := []byte{}
+	inBlock := false
+	inString := byte(0)
+	escaped := false
+	for index := 0; index < len(text); index++ {
+		current := text[index]
+		if inBlock {
+			if current == '*' && index+1 < len(text) && text[index+1] == '/' {
+				out = append(out, ' ', ' ')
+				index++
+				inBlock = false
+				continue
+			}
+			if current == '\n' {
+				out = append(out, '\n')
+			} else {
+				out = append(out, ' ')
+			}
+			continue
+		}
+		if inString != 0 {
+			out = append(out, current)
+			if escaped {
+				escaped = false
+				continue
+			}
+			if current == '\\' {
+				escaped = true
+				continue
+			}
+			if current == inString {
+				inString = 0
+			}
+			continue
+		}
+		if current == '"' || current == '\'' || current == '`' {
+			inString = current
+			out = append(out, current)
+			continue
+		}
+		if current == '/' && index+1 < len(text) && text[index+1] == '/' {
+			for index < len(text) && text[index] != '\n' {
+				out = append(out, ' ')
+				index++
+			}
+			if index < len(text) {
+				out = append(out, '\n')
+			}
+			continue
+		}
+		if current == '/' && index+1 < len(text) && text[index+1] == '*' {
+			inBlock = true
+			out = append(out, ' ', ' ')
+			index++
+			continue
+		}
+		out = append(out, current)
+	}
+	return string(out)
+}
+
+// matchingBrace finds the closing brace matching the opening one, ignoring strings and braces inside them.
+func matchingBrace(text string, openIndex int) int {
+	depth := 0
+	inString := byte(0)
+	escaped := false
+	for index := openIndex; index < len(text); index++ {
+		current := text[index]
+		if inString != 0 {
+			if escaped {
+				escaped = false
+				continue
+			}
+			if current == '\\' {
+				escaped = true
+				continue
+			}
+			if current == inString {
+				inString = 0
+			}
+			continue
+		}
+		if current == '"' || current == '\'' || current == '`' {
+			inString = current
+			continue
+		}
+		if current == '{' {
+			depth++
+		}
+		if current == '}' {
+			depth--
+			if depth == 0 {
+				return index
 			}
 		}
-		if tsReturnPattern.MatchString(line) {
-			if !strings.Contains(line, "throw") {
-				return true
-			}
-		}
-		if strings.Contains(line, "}") && index > catchIndex {
+	}
+	return -1
+}
+
+// onlyPunctuation reports whether a block only holds semicolons (for example `;`).
+func onlyPunctuation(text string) bool {
+	for _, character := range text {
+		if character != ';' && character != '\n' && character != '\t' && character != ' ' {
 			return false
+		}
+	}
+	return true
+}
+
+// hasTSNormalReturn reports whether a catch block has a return not followed by throw on the same line.
+func hasTSNormalReturn(block string) bool {
+	for _, line := range strings.Split(block, "\n") {
+		if tsReturnToken.MatchString(line) && !strings.Contains(line, "throw") {
+			return true
 		}
 	}
 	return false
 }
 
-// findPythonHidingProblems scans Python lines for except pass, a bare except, and normal returns from except.
+// lineOfByte returns the 1-based line number of a byte offset in text.
+func lineOfByte(text string, offset int) int {
+	if offset > len(text) {
+		offset = len(text)
+	}
+	return strings.Count(text[:offset], "\n") + 1
+}
+
+// findPythonHidingProblems scans Python with indentation-aware blocks, ignoring comment lines.
 func findPythonHidingProblems(body string, rules []string) []BodyHidingProblem {
 	problems := []BodyHidingProblem{}
 	lines := strings.Split(body, "\n")
-	for index, line := range lines {
-		lineNumber := index + 1
-		if !pyExceptLinePattern.MatchString(line) {
+	for index := 0; index < len(lines); index++ {
+		line := lines[index]
+		trimmedLine := strings.TrimSpace(line)
+		if strings.HasPrefix(trimmedLine, "#") {
 			continue
 		}
-		colon := strings.Index(line, ":")
-		tail := strings.TrimSpace(line[colon+1:])
-		bare := !strings.Contains(strings.TrimSpace(line[:colon]), " ")
-		nextLine := nextNonBlankLine(lines, index+1)
-		isPass := strings.HasPrefix(tail, "pass") || (tail == "" && strings.HasPrefix(strings.TrimSpace(nextLine), "pass"))
-		if isPass {
+		match := pyExceptPattern.FindStringSubmatch(line)
+		if match == nil {
+			continue
+		}
+		exceptIndent := len(match[1])
+		header := strings.TrimSpace(line[strings.Index(line, ":")+1:])
+		blockLines := []string{}
+		blockIndices := []int{}
+		if header != "" {
+			blockLines = append(blockLines, header)
+			blockIndices = append(blockIndices, index)
+		}
+		for next := index + 1; next < len(lines); next++ {
+			nextLine := lines[next]
+			if strings.TrimSpace(nextLine) == "" || strings.HasPrefix(strings.TrimSpace(nextLine), "#") {
+				continue
+			}
+			if leadingSpaces(nextLine) <= exceptIndent {
+				break
+			}
+			blockLines = append(blockLines, nextLine)
+			blockIndices = append(blockIndices, next)
+		}
+		lineNumber := index + 1
+		if isExceptPass(blockLines) {
 			problems = append(problems, BodyHidingProblem{Line: lineNumber, Kind: HidingExceptPass, Detail: "except pass hides the error"})
 			continue
 		}
-		if bare {
+		headerKeyword := strings.TrimSpace(line[:strings.Index(line, ":")])
+		if headerKeyword == "except" {
 			problems = append(problems, BodyHidingProblem{Line: lineNumber, Kind: HidingBareExcept, Detail: "bare except hides the error"})
 			continue
 		}
-		if !SpecAllowsErrorFallback(rules) && pythonExceptReturns(lines, index) {
+		if !SpecAllowsErrorFallback(rules) && pythonBlockReturns(blockLines) {
 			problems = append(problems, BodyHidingProblem{Line: lineNumber, Kind: HidingReturnFromError, Detail: "except returns a normal value without a spec rule"})
 		}
+		_ = blockIndices
 	}
 	return problems
 }
 
-// nextNonBlankLine returns the next non-blank line after start, or "".
-func nextNonBlankLine(lines []string, start int) string {
-	for index := start; index < len(lines); index++ {
-		if strings.TrimSpace(lines[index]) != "" {
-			return lines[index]
-		}
-	}
-	return ""
-}
-
-// pythonExceptReturns reports whether the except block returns a normal value.
-func pythonExceptReturns(lines []string, exceptIndex int) bool {
-	for index := exceptIndex; index < len(lines); index++ {
-		if index > exceptIndex && pyExceptLinePattern.MatchString(lines[index]) {
-			return false
-		}
-		if index == exceptIndex {
-			colon := strings.Index(lines[index], ":")
-			if tail := strings.TrimSpace(lines[index][colon+1:]); tail != "" && strings.HasPrefix(tail, "return") {
-				return true
-			}
+// leadingSpaces counts spaces before the first non-space character.
+func leadingSpaces(line string) int {
+	count := 0
+	for _, character := range line {
+		if character == ' ' {
+			count++
 			continue
 		}
-		if pyReturnPattern.MatchString(lines[index]) {
+		if character == '\t' {
+			count += 4
+			continue
+		}
+		break
+	}
+	return count
+}
+
+// isExceptPass reports whether every statement of an except block is pass.
+func isExceptPass(blockLines []string) bool {
+	hasStatement := false
+	for _, line := range blockLines {
+		trimmed := strings.TrimSpace(strings.SplitN(line, "#", 2)[0])
+		if trimmed == "" {
+			continue
+		}
+		hasStatement = true
+		if trimmed != "pass" {
+			return false
+		}
+	}
+	return hasStatement
+}
+
+// pythonBlockReturns reports whether an except block returns a normal value.
+func pythonBlockReturns(blockLines []string) bool {
+	for _, line := range blockLines {
+		trimmed := strings.TrimSpace(strings.SplitN(line, "#", 2)[0])
+		if strings.HasPrefix(trimmed, "return") {
 			return true
 		}
 	}

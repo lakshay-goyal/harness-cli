@@ -17,7 +17,7 @@ const (
 // steps it is honestly not measured.
 func RepairedWithoutPersonMeasure(failedSteps int, repairedWithoutPerson int) benchmodels.BenchMeasure {
 	if failedSteps <= 0 {
-		return benchmodels.BenchMeasure{Name: RepairMeasureName, Outcome: benchmodels.MeasureOutcomeNotMeasured, Reason: "no failed steps were recorded"}
+		return benchmodels.BenchMeasure{Name: RepairMeasureName, Outcome: benchmodels.MeasureOutcomeNotMeasured, Reason: "no failed steps were recorded; live 80% repair proof is NOT_RUN: run forge bench run --filter ten --repetitions 3 --models <models> --max-cost <usd>, score it, and check failed_steps_repaired_without_person"}
 	}
 	rate := float64(repairedWithoutPerson) / float64(failedSteps)
 	reason := fmt.Sprintf("repaired %d of %d failed steps without a person (target %.0f%%)", repairedWithoutPerson, failedSteps, MinRepairedWithoutPersonRate*repairMetricPercentScale)
