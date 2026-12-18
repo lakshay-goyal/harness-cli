@@ -210,6 +210,15 @@ func readLastLineOf(file *os.File) ([]byte, error) {
 	return lastLineOf(endOfFile), nil
 }
 
+// FileSize returns the size in bytes of a file, or fs.ErrNotExist when it is missing.
+func (store *LocalFileStore) FileSize(relativePath string) (int64, error) {
+	fileInfo, err := os.Stat(store.fullPath(relativePath))
+	if err != nil {
+		return 0, err
+	}
+	return fileInfo.Size(), nil
+}
+
 // EndsWithLineBreak reads only the last byte of the file. A missing or empty file is true.
 func (store *LocalFileStore) EndsWithLineBreak(relativePath string) (bool, error) {
 	file, err := os.Open(store.fullPath(relativePath))
