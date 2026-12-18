@@ -850,7 +850,7 @@ func (service *intakeService) requestQuestionProposal(ctx context.Context, inten
 	if len(slotNames) > 0 {
 		taskRules += " " + shared.ClosedValuesPromptLine("slot", slotNames)
 	}
-	prompt, err := buildIntakePrompt(intakeTaskProposeQuestions, buildIntakeProposalData(intent, states), taskRules, card)
+	prompt, err := buildIntakePrompt(intakeTaskProposeQuestions, buildIntakeProposalData(intent, states), taskRules, card, service.logger)
 	if err != nil {
 		return err
 	}
@@ -1103,13 +1103,15 @@ func (service *intakeService) warnInterviewerCallSkipped(task string, reason str
 }
 
 // buildIntakePrompt lays out one interviewer prompt: the task card, the data warning, one data block, the rules.
-func buildIntakePrompt(task string, data any, taskRules string, card string) (string, error) {
+func buildIntakePrompt(task string, data any, taskRules string, card string, logger *slog.Logger) (string, error) {
 	dataBlock, err := buildIntakeDataBlock(data)
 	if err != nil {
 		return "", err
 	}
-	lines := []string{"Task: " + task + ".", intakePromptDataWarning, dataBlock, taskRules, intakePromptLastLine}
-	return shared.PrependTaskCard(card, strings.Join(lines, "\n")+"\n"), nil
+	lines := []string{"Task: " + task + ".", intakePromptDataWarning, dataBlock,
+		`<rules name="task_rules">` + taskRules + `</rules>`, intakePromptLastLine}
+	prompt := shared.PrependTaskCard(card, strings.Join(lines, "\n")+"\n")
+	return shared.DropNamedPromptBlocks(shared.PromptTokenLimitIntake, prompt, []string{"task_rules", "intake_data", "task_card_requirements"}, logger).Text, nil
 }
 
 // buildIntakeDataBlock wraps the data in <forge_data> tags. json.Marshal escapes <, > and & as the
@@ -1395,7 +1397,7 @@ func renumberCriteria(userCriteria []intakemodels.SuccessCriterion, keptForge []
 func (service *intakeService) listCriteriaQuotes(ctx context.Context, intent *intakemodels.IntentContract, data intakeDraftCriteriaData, progress *intakeProgress) ([]intakeQuote, error) {
 	card := service.intakeTaskCard(intent, intakeTaskListQuotes+": list what the user asked for, with exact quotes",
 		"planning the workflow, research and building", "a wish that does not quote the user", "JSON with quotes that pass the schema")
-	prompt, err := buildIntakePrompt(intakeTaskListQuotes, data, intakeRulesListQuotes, card)
+	prompt, err := buildIntakePrompt(intakeTaskListQuotes, data, intakeRulesListQuotes, card, service.logger)
 	if err != nil {
 		return nil, err
 	}
@@ -1648,7 +1650,7 @@ func findCriterionByID(criteria []intakemodels.SuccessCriterion, id string) inta
 // requestCriteria makes one criteria call and decodes its answer. It returns false when the answer is unusable.
 func (service *intakeService) requestCriteria(ctx context.Context, intent *intakemodels.IntentContract, task string, data any, taskRules string, schema []byte, progress *intakeProgress) (intakeCriteriaProposal, bool, error) {
 	card := service.intakeTaskCard(intent, task+": write checkable success criteria", "planning the workflow, research, building and testing it", "a vague wish that is not a checkable criterion", "JSON with criteria that pass the schema")
-	prompt, err := buildIntakePrompt(task, data, taskRules, card)
+	prompt, err := buildIntakePrompt(task, data, taskRules, card, service.logger)
 	if err != nil {
 		return intakeCriteriaProposal{}, false, err
 	}

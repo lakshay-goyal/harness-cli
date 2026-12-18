@@ -53,6 +53,7 @@ type NodePromptInput struct {
 	CurrentPrompt   string                      // llm only
 	EarlierFailures []sharedmodels.CheckFailure // rebuild only; "<assertion>: <message>" per line
 	AnswerProblem   string                      // retry only
+	Repair          bool                        // repair of an existing body: Read tool only
 }
 
 // EdgeCompatibility is the static result for one edge.
@@ -163,6 +164,33 @@ type BuildDependencies struct {
 	PythonRunner NodeRunner
 	// NodeRunner runs the TypeScript product's whole-workflow sample runs; nil skips them.
 	NodeRunner NodeRunner
+	// SpecRepairService fixes a spec cause in the build repair loop; nil stops with the suggestion.
+	SpecRepairService SpecRepairService
+	// RepairPrompter is the person asked before a spec repair changes a signed promise; nil asks nobody.
+	RepairPrompter Prompter
+	// ConfigService reads the models block and stronger model decision; nil uses profile models.
+	ConfigService ProjectConfigService
+	// CauseChooser asks one closed-list small-model call when no cause rule matched; nil stops unknown.
+	CauseChooser CauseChooser
+}
+
+// CauseChoiceRequest is the closed-list question asked of one small model when no cause rule matched.
+type CauseChoiceRequest struct {
+	NodeID   string
+	Evidence string
+	Causes   []string
+	// RecordUsage, when set, hands the call's usage to the build so its cost is added to the build result.
+	RecordUsage func(Usage)
+}
+
+// CauseChooser chooses one cause from the closed list for an unknown failure.
+type CauseChooser interface {
+	ChooseCause(ctx context.Context, request CauseChoiceRequest) (string, error)
+}
+
+// SpecRepairService applies a small checked spec patch after a person's yes (S05 step 6).
+type SpecRepairService interface {
+	RepairSpec(ctx context.Context, request SpecRepairRequest, prompter Prompter) (designmodels.SpecRepairOutcome, error)
 }
 
 // SecretEnvFileSettings are fixed for the process.

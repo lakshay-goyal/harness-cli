@@ -18,6 +18,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/services/design"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -123,12 +124,13 @@ func ParseNodeBodyOutputWithIntent(raw json.RawMessage, node designmodels.SpecNo
 
 // nodeBodyAnswerFields is the answer as decoded. Pointers tell a missing field (or null) from an empty string.
 type nodeBodyAnswerFields struct {
-	NodeID   *string         `json:"node_id"`
-	BodyTS   *string         `json:"body_ts"`
-	PromptMD *string         `json:"prompt_md"`
-	Notes    *string         `json:"notes"`
-	Unknown  *string         `json:"unknown,omitempty"`
-	Plan     json.RawMessage `json:"plan,omitempty"`
+	NodeID   *string                   `json:"node_id"`
+	BodyTS   *string                   `json:"body_ts"`
+	PromptMD *string                   `json:"prompt_md"`
+	Notes    *string                   `json:"notes"`
+	Unknown  *string                   `json:"unknown,omitempty"`
+	Problems []buildmodels.NodeProblem `json:"problems,omitempty"`
+	Plan     json.RawMessage           `json:"plan,omitempty"`
 }
 
 // decodeNodeBodyAnswer reads exactly one JSON object with exactly the four string fields.
@@ -155,7 +157,28 @@ func decodeNodeBodyAnswer(raw json.RawMessage) (buildmodels.NodeBodyOutput, erro
 	if missingField := missingNodeBodyField(fields); missingField != "" {
 		return buildmodels.NodeBodyOutput{}, errors.New("missing field " + missingField)
 	}
-	return buildmodels.NodeBodyOutput{NodeID: *fields.NodeID, BodyTS: *fields.BodyTS, PromptMD: *fields.PromptMD, Notes: *fields.Notes, PlanJSON: fields.Plan}, nil
+	if problem := nodeProblemsProblem(fields.Problems); problem != "" {
+		return buildmodels.NodeBodyOutput{}, errors.New(problem)
+	}
+	return buildmodels.NodeBodyOutput{NodeID: *fields.NodeID, BodyTS: *fields.BodyTS, PromptMD: *fields.PromptMD, Notes: *fields.Notes, Problems: fields.Problems, PlanJSON: fields.Plan}, nil
+}
+
+// nodeProblemsProblem checks the optional builder problem hints: known kind and non-blank detail.
+func nodeProblemsProblem(problems []buildmodels.NodeProblem) string {
+	if len(problems) > 20 {
+		return "problems must have at most 20 entries"
+	}
+	for index, problem := range problems {
+		switch problem.Kind {
+		case "missing_file", "unclear_rule", "impossible_input", "other":
+		default:
+			return "problems[" + fmt.Sprint(index) + "].kind must be missing_file, unclear_rule, impossible_input or other"
+		}
+		if strings.TrimSpace(problem.Detail) == "" {
+			return "problems[" + fmt.Sprint(index) + "].detail must not be blank"
+		}
+	}
+	return ""
 }
 
 // missingNodeBodyField returns the first field that is missing or null, or "".
@@ -184,16 +207,16 @@ func nodeBodyAnswerProblem(output buildmodels.NodeBodyOutput, node designmodels.
 		return ""
 	}
 	if output.NodeID != node.ID {
-		return fmt.Sprintf("node_id must be %q, got %q", node.ID, output.NodeID)
+		return shared.WrongShapeProblem("node_id", fmt.Sprintf("must be %q, got %q", node.ID, output.NodeID))
 	}
 	if strings.TrimSpace(output.BodyTS) == "" {
-		return "body_ts is empty"
+		return shared.WrongShapeProblem("body_ts", "is empty")
 	}
 	if len(output.BodyTS) > maxNodeBodyBytes {
-		return fmt.Sprintf("body_ts is %d bytes; the limit is %d", len(output.BodyTS), maxNodeBodyBytes)
+		return shared.WrongShapeProblem("body_ts", fmt.Sprintf("is %d bytes; the limit is %d", len(output.BodyTS), maxNodeBodyBytes))
 	}
 	if fieldName := firstNodeBodyFieldThatIsNotText(output); fieldName != "" {
-		return fieldName + " is not valid text"
+		return shared.WrongShapeProblem(fieldName, "is not valid text")
 	}
 	return nodePromptAndNotesProblem(output, node.Kind)
 }

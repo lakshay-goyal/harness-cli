@@ -87,7 +87,13 @@ func (service *projectConfigService) SetPreferences(preferences map[string]strin
 
 // setPreference saves one preference; a blank key or value is skipped, and the framework is fixed once it is saved.
 func setPreference(config *sharedmodels.ProjectConfig, key string, value string) error {
-	if key == "" || value == "" {
+	if key == "" {
+		return nil
+	}
+	if setModelPreference(config, key, value) {
+		return nil
+	}
+	if value == "" {
 		return nil
 	}
 	if key == intakemodels.FrameworkSlot {
@@ -362,8 +368,39 @@ func normalizeProjectConfig(config *sharedmodels.ProjectConfig) {
 	if config.Decisions == nil {
 		config.Decisions = []sharedmodels.ConfigDecision{}
 	}
+	config.Model = strings.TrimSpace(config.Model)
+	config.Models = sharedmodels.ProjectModels{
+		Default:  strings.TrimSpace(config.Models.Default),
+		Design:   strings.TrimSpace(config.Models.Design),
+		Build:    strings.TrimSpace(config.Models.Build),
+		Review:   strings.TrimSpace(config.Models.Review),
+		Stronger: strings.TrimSpace(config.Models.Stronger),
+	}
 	config.Answers = uniqueConfigAnswers(config.Answers)
 	config.Decisions = uniqueConfigDecisions(withoutDecisionsMatchingAnswers(config.Decisions, config.Answers))
+}
+
+// setModelPreference saves preferences named "models.<job>" into the models block. It reports whether handled.
+func setModelPreference(config *sharedmodels.ProjectConfig, key string, value string) bool {
+	const prefix = "models."
+	if !strings.HasPrefix(key, prefix) {
+		return false
+	}
+	switch strings.TrimPrefix(key, prefix) {
+	case ModelJobDefault:
+		config.Models.Default = value
+	case ModelJobDesign:
+		config.Models.Design = value
+	case ModelJobBuild:
+		config.Models.Build = value
+	case ModelJobReview:
+		config.Models.Review = value
+	case ModelJobStronger:
+		config.Models.Stronger = value
+	default:
+		return false
+	}
+	return true
 }
 
 // uniqueConfigAnswers keeps the last answer for each slot or question text, in answer order.

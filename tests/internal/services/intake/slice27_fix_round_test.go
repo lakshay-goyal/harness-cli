@@ -84,11 +84,11 @@ func TestSlice27FinalIntakeUnknownOnlySchemasAskValidationAndRewriteStop(t *test
 	_, _ = harness.runIntake(requests.IntakeRequest{Goal: "Every day at 9am email me a digest of job alerts from Gmail."})
 	quotesCalls := harness.core.callsFor(intakeTestTaskListQuotes)
 	if len(quotesCalls) != 1 || strings.Contains(quotesCalls[0].Prompt, "source names") {
-		t.Errorf("prompt must not ask for a source field, got %q", quotesCalls)
+		t.Errorf("prompt must not ask for a source field, got %+v", quotesCalls)
 	}
 	draftCalls := harness.core.callsFor(intakeTestTaskDraft)
 	if len(draftCalls) != 1 || strings.Contains(draftCalls[0].Prompt, "weekly marketing report") {
-		t.Errorf("invented ask must be dropped, got %q", draftCalls)
+		t.Errorf("invented ask must be dropped, got %+v", draftCalls)
 	}
 
 	// Unknown-only quotes answer is legal and yields no quotes.

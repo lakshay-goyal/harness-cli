@@ -58,6 +58,8 @@ type AgentRunRequest struct {
 	ThinkingLevel string `json:"thinking_level,omitempty"`
 	// ThinkingTokenLimit is the thinking token limit of S09 step 7 when the model supports a limit (0 for off).
 	ThinkingTokenLimit int `json:"thinking_token_limit,omitempty"`
+	// ReadAllowlist limits which project files a Read tool may read in this run; empty keeps the profile's normal reads.
+	ReadAllowlist []string `json:"read_allowlist,omitempty"`
 }
 
 // AgentToolExecutor runs one of Forge's own tools for a sidecar host and returns text for the model.
@@ -89,6 +91,10 @@ type AgentRunResult struct {
 	StopReason           string          `json:"stop_reason"`
 	// NumTurns is how many turns the agent took. 0 means nobody knows, so it is left out of what Forge saves.
 	NumTurns int `json:"num_turns,omitempty"`
+	// AnswerParts holds a too-long plain-text answer split at line or word boundaries (never structured JSON).
+	// Contract: FinalText keeps the whole answer; callers that consume plain text must use AnswerParts when it is
+	// non-empty. Structured answers never set AnswerParts and are retried once rather than cut.
+	AnswerParts []string `json:"-"`
 }
 
 // SessionRecord is what Forge keeps about one agent session in sessions/<session-id>.json.
