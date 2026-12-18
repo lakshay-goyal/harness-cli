@@ -13,6 +13,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/services/shared"
 )
 
 // shortDesignBlock is one line of the short block list in the first design call: no schemas, no examples.
@@ -258,4 +259,99 @@ func skeletonNodeIDs(skeleton *designmodels.WorkflowSpec) map[string]bool {
 		ids[node.ID] = true
 	}
 	return ids
+}
+
+// buildTemplateBaseDesign turns a strong template match into the design skeleton and plan (S05-001, S04 step 1).
+func buildTemplateBaseDesign(run designRun, template *researchmodels.TemplateMatch) (*designmodels.WorkflowSpec, designmodels.DesignPlan, error) {
+	data, err := json.Marshal(template.BaseDesign)
+	if err != nil {
+		return nil, designmodels.DesignPlan{}, designerrors.NewErrDesignInternal("template base design", err)
+	}
+	var spec designmodels.WorkflowSpec
+	if err := json.Unmarshal(data, &spec); err != nil {
+		return nil, designmodels.DesignPlan{}, designerrors.NewErrDesignInternal("template base design", err)
+	}
+	spec.Version = designmodels.CurrentWorkflowSpecVersion
+	spec.ID = "design-plan"
+	spec.Intent = ".forge/intent.yaml"
+	spec.Trigger = skeletonTrigger(run.inputs.Intent)
+	if run.inputs.Intent != nil && run.inputs.Intent.Target != nil {
+		target := *run.inputs.Intent.Target
+		spec.Target = &target
+	}
+	if spec.Schemas == nil {
+		spec.Schemas = map[string]designmodels.JSONSchemaSubset{}
+	}
+	catalogue, err := definitions.DefaultBlockCatalogue()
+	if err != nil {
+		return nil, designmodels.DesignPlan{}, designerrors.NewErrDesignInternal("template base design", err)
+	}
+	for index := range spec.Nodes {
+		node := &spec.Nodes[index]
+		definition, found := catalogue.Definition(node.Block)
+		if !found {
+			return nil, designmodels.DesignPlan{}, designerrors.NewErrDesignInternal("template base design", fmt.Errorf("unknown block %q", node.Block))
+		}
+		if node.Kind == "" {
+			node.Kind = definition.Kind
+		}
+		if node.Effects == "" {
+			node.Effects = definition.Effects
+		}
+		schemaName := SchemaTypeName(node.ID) + "Out"
+		if node.Out.Schema == "" {
+			node.Out.Schema = schemaName
+		}
+		if _, found := spec.Schemas[node.Out.Schema]; !found {
+			schema, schemaErr := definitionSchema(definition)
+			if schemaErr != nil {
+				return nil, designmodels.DesignPlan{}, designerrors.NewErrDesignInternal("template base design", schemaErr)
+			}
+			spec.Schemas[node.Out.Schema] = schema
+		}
+	}
+	if err := applyTemplateBindings(&spec); err != nil {
+		return nil, designmodels.DesignPlan{}, err
+	}
+	requirements := shared.RequestRequirementsForIntent(run.inputs.Intent)
+	serves := []string{}
+	for _, requirement := range requirements {
+		serves = append(serves, requirement.ID)
+	}
+	plan := designmodels.DesignPlan{
+		Plan: []designmodels.DesignPlanStep{{Step: template.TemplateID, Serves: serves,
+			Because: "starts from the matched template"}},
+		Conflicts: []designmodels.DesignPlanConflict{}, Missing: []string{},
+	}
+	return &spec, plan, nil
+}
+
+// applyTemplateBindings fills missing bindings from the block catalogue and keeps the template's own bindings.
+func applyTemplateBindings(spec *designmodels.WorkflowSpec) error {
+	for index := 1; index < len(spec.Nodes); index++ {
+		if len(spec.Nodes[index].In) > 0 {
+			continue
+		}
+		previous := spec.Nodes[index-1]
+		previousFields := schemaFieldNames(spec, previous)
+		bindings := map[string]string{}
+		switch spec.Nodes[index].Block {
+		case "list.filter", "list.limit", "list.new_only":
+			if previousFields["items"] {
+				bindings["items"] = previous.ID + ".out.items"
+			} else if previousFields["text"] {
+				bindings["items"] = previous.ID + ".out.text"
+			}
+		case "text.write", "agent.task":
+			if previousFields["items"] {
+				bindings["items"] = previous.ID + ".out.items"
+			} else if previousFields["text"] {
+				bindings["text"] = previous.ID + ".out.text"
+			}
+		}
+		if len(bindings) > 0 {
+			spec.Nodes[index].In = bindings
+		}
+	}
+	return nil
 }

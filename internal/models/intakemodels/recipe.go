@@ -10,6 +10,11 @@ type RecipeSummary struct {
 	Title       string   `json:"title" yaml:"title"`
 	Description string   `json:"description" yaml:"description"`
 	Keywords    []string `json:"keywords" yaml:"keywords"`
+	Trigger     []string `json:"trigger,omitempty" yaml:"trigger,omitempty"`
+	Source      []string `json:"source,omitempty" yaml:"source,omitempty"`
+	Output      []string `json:"output,omitempty" yaml:"output,omitempty"`
+	Processing  []string `json:"processing,omitempty" yaml:"processing,omitempty"`
+	Framework   string   `json:"framework,omitempty" yaml:"framework,omitempty"`
 }
 
 // Recipe is one versioned domain package: front matter plus the Markdown body.
@@ -20,6 +25,11 @@ type Recipe struct {
 	Title         string       `json:"title" yaml:"title"`
 	Description   string       `json:"description" yaml:"description"`
 	Keywords      []string     `json:"keywords" yaml:"keywords"`
+	Trigger       []string     `json:"trigger,omitempty" yaml:"trigger,omitempty"`
+	Source        []string     `json:"source,omitempty" yaml:"source,omitempty"`
+	Output        []string     `json:"output,omitempty" yaml:"output,omitempty"`
+	Processing    []string     `json:"processing,omitempty" yaml:"processing,omitempty"`
+	Framework     string       `json:"framework,omitempty" yaml:"framework,omitempty"`
 	Slots         []RecipeSlot `json:"slots" yaml:"slots"`
 	Checklist     []string     `json:"checklist" yaml:"checklist"`
 	KnownLimits   []string     `json:"known_limits" yaml:"known_limits"`

@@ -243,6 +243,7 @@ type DesignInputs struct {
 	Claims    []researchmodels.Claim
 	Reference *researchmodels.ReferenceWorkflow
 	Gaps      *researchmodels.GapList
+	Template  *researchmodels.TemplateMatch // strong template match from research (S04 step 1, S05-001)
 }
 
 // SemanticVersionParts are the three numbers of a vMAJOR.MINOR.PATCH version.

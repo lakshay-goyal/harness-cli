@@ -67,6 +67,11 @@ func (repository *recipeRepository) ListRecipeSummaries() ([]intakemodels.Recipe
 			Title:       recipe.Title,
 			Description: recipe.Description,
 			Keywords:    recipe.Keywords,
+			Trigger:     recipe.Trigger,
+			Source:      recipe.Source,
+			Output:      recipe.Output,
+			Processing:  recipe.Processing,
+			Framework:   recipe.Framework,
 		})
 	}
 

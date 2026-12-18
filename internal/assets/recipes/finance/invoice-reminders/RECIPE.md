@@ -5,6 +5,11 @@ version: v1.0.0
 title: Invoice payment reminders
 description: Remind customers about unpaid or overdue invoices on a schedule, check the current balance before every reminder and stop the moment the invoice is paid. Use when the goal is invoice reminders, chasing overdue invoices or unpaid invoices, or payment reminders.
 keywords: [invoice, invoices, invoicing, invoice reminder, invoice reminders, payment reminder, payment reminders, overdue invoice, overdue invoices, unpaid invoice, unpaid invoices]
+trigger: [schedule]
+source: [sheet, accounting]
+output: [email]
+processing: [condition, reminder]
+framework: all
 slots:
   - {id: invoice_source, question: "Where do the invoices live?", options: [accounting tool, google sheets, csv file, other], default: "", leverage: 86, required: true, intent_field: ""}
   - {id: paid_signal, question: "How will Forge know an invoice has been paid?", options: [payment status in the accounting tool, payment notification, bank export, i mark it paid by hand, not sure], default: "", leverage: 84, required: true, intent_field: ""}

@@ -5,6 +5,11 @@ version: v1.0.0
 title: Google Sheets connector notes
 description: Rules for any workflow that reads or writes a Google Sheet, such as columns found by name, a stable row key, small writes and a status column. Use when the goal names Google Sheets or a spreadsheet as a source or an output.
 keywords: [google sheets, google sheet, spreadsheet, spreadsheets]
+trigger: [schedule]
+source: [sheet, google sheets]
+output: [sheet]
+processing: [fields]
+framework: all
 slots:
   - {id: sheet_location, question: "Which spreadsheet and tab does it use?", options: [], default: "", leverage: 86, required: true, intent_field: ""}
   - {id: sheet_columns, question: "Which columns exist, and which one identifies a row for good?", options: [], default: "", leverage: 84, required: true, intent_field: ""}

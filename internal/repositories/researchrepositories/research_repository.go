@@ -332,3 +332,42 @@ func checkFileSchemaVersion(fileName string, version int) error {
 	}
 	return nil
 }
+
+// templateMatchPath is runs/<run-id>/work/research/template_match.json.
+func (repository *researchRepository) templateMatchPath() string {
+	return sharedrepositories.RunWorkPath(repository.runID, "research/template_match.json")
+}
+
+// SaveTemplateMatch writes the best template match as pretty JSON in one atomic write.
+func (repository *researchRepository) SaveTemplateMatch(match *researchmodels.TemplateMatch) error {
+	if match == nil {
+		return sharederrors.NewErrInvalidInput("template_match", "is required")
+	}
+	copied := *match
+	copied.SchemaVersion = researchmodels.CurrentTemplateMatchSchemaVersion
+	data, err := sharedrepositories.EncodePrettyJSON(copied)
+	if err != nil {
+		return err
+	}
+	if err := sharedrepositories.RegisterRunID(repository.fileStore, repository.runID); err != nil {
+		return err
+	}
+	return repository.fileStore.WriteFile(repository.templateMatchPath(), data)
+}
+
+// FindTemplateMatch reads template_match.json. A missing file matches fs.ErrNotExist.
+func (repository *researchRepository) FindTemplateMatch() (*researchmodels.TemplateMatch, error) {
+	data, pathRead, err := sharedrepositories.ReadRunWorkFile(repository.fileStore, repository.runID,
+		"research/template_match.json", "research/template_match.json")
+	if err != nil {
+		return nil, err
+	}
+	var match researchmodels.TemplateMatch
+	if err := decodeWholeFile(pathRead, data, &match); err != nil {
+		return nil, err
+	}
+	if match.SchemaVersion > researchmodels.CurrentTemplateMatchSchemaVersion {
+		return nil, researcherrors.NewErrUnsupportedResearchVersion(pathRead, 0, match.SchemaVersion, researchmodels.CurrentTemplateMatchSchemaVersion)
+	}
+	return &match, nil
+}
