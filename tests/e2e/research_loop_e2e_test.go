@@ -117,7 +117,7 @@ func TestAgentDoesNotLoopResearchWhenTheJudgeFails(t *testing.T) {
 	environment := waveNineResearchProject(t, workingDirectory, script, "FORGE_AGENT_API_BASE_URL="+httpServer.URL+"/api")
 	saveE2EOpenRouterKey(t, workingDirectory)
 	// The seeded project holds one verified claim from an earlier run; 2026-12-13 started with none, so remove it.
-	if err := os.Remove(filepath.Join(workingDirectory, ".forge", "research", "claims.jsonl")); err != nil {
+	if err := os.Remove(filepath.Join(workingDirectory, ".forge", "runs", "current", "work", "research", "claims.jsonl")); err != nil {
 		t.Fatalf("could not remove the seeded claims: %v", err)
 	}
 

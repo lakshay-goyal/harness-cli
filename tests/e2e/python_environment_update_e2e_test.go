@@ -95,7 +95,7 @@ func TestAbortBringsTheOldVersionBackWhenItsPythonEnvironmentIsGone(t *testing.T
 	workingDirectory, environment := pythonLiveCrewAIProject(t)
 	liveBefore := pythonReadDeployment(t, workingDirectory)
 	frameworkScriptUpdate(t, workingDirectory)
-	waveEightAppendCoreEntries(t, workingDirectory, pythonPortEntries()...)
+	waveEightPrependCoreEntries(t, workingDirectory, pythonPortEntries()...)
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "update", "also post to LinkedIn")
 
 	if err := os.RemoveAll(filepath.Join(workingDirectory, "exports", "crewai", ".venv")); err != nil {
@@ -191,7 +191,7 @@ func pythonUpdatedPortEntries() []map[string]any {
 func TestUpdateCanaryRunsTheNewExportedCode(t *testing.T) {
 	workingDirectory, environment := pythonLiveCrewAIProject(t)
 	frameworkScriptUpdate(t, workingDirectory)
-	waveEightAppendCoreEntries(t, workingDirectory, pythonUpdatedPortEntries()...)
+	waveEightPrependCoreEntries(t, workingDirectory, pythonUpdatedPortEntries()...)
 
 	output, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "update", "also post to LinkedIn")
 	if exitCode != 0 {

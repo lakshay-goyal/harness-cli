@@ -124,7 +124,7 @@ func TestTheLiveProductRunsWhileAnUpdateInstallsAndAfterItWasKilled(t *testing.T
 	pythonEditDeployment(t, workingDirectory, map[string]any{"python_path": nil})
 	environment = append(append(environment, pythonRunSecrets...), "FORGE_PYTHON_COMMAND="+outsidePython)
 	frameworkScriptUpdate(t, workingDirectory)
-	waveEightAppendCoreEntries(t, workingDirectory, pythonPortEntries()...)
+	waveEightPrependCoreEntries(t, workingDirectory, pythonPortEntries()...)
 	pythonRequireRunSucceeds(t, workingDirectory, environment, "before the update")
 
 	holdPath := filepath.Join(workingDirectory, "exports", "crewai", filepath.FromSlash(pythonHoldInstallFile))

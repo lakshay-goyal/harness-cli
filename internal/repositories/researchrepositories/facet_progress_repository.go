@@ -119,15 +119,37 @@ func (repository *facetProgressRepository) SaveFacetOutput(output *researchmodel
 	return repository.fileStore.WriteFile(path.Join(repository.outputDirectory(), path.Base(outputRel)), data)
 }
 
-// DeleteFacetProgress removes facets.json and every file in the staged output folder. Missing files are fine.
+// DeleteFacetProgress removes facets.json and every file in the staged output folder, in the current run, every
+// earlier run work folder (which a later run would otherwise read as fallback) and the old legacy paths. Missing
+// files are fine.
 func (repository *facetProgressRepository) DeleteFacetProgress() error {
-	for _, progressPath := range []string{repository.progressPath(), legacyFacetProgressFile} {
-		if err := repository.fileStore.DeleteFile(progressPath); err != nil {
+	runIDs, err := sharedrepositories.ListRunIDs(repository.fileStore)
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	locations := []struct{ progressPath, outputDirectory string }{
+		{repository.progressPath(), repository.outputDirectory()},
+		{legacyFacetProgressFile, legacyFacetOutputDirectory},
+	}
+	for _, runID := range runIDs {
+		seen[runID] = true
+		locations = append(locations, struct{ progressPath, outputDirectory string }{
+			sharedrepositories.RunWorkPath(runID, "research/facets.json"),
+			sharedrepositories.RunWorkPath(runID, "research/facet_outputs"),
+		})
+	}
+	if !seen[repository.runID] {
+		locations = append(locations, struct{ progressPath, outputDirectory string }{
+			sharedrepositories.RunWorkPath(repository.runID, "research/facets.json"),
+			sharedrepositories.RunWorkPath(repository.runID, "research/facet_outputs"),
+		})
+	}
+	for _, location := range locations {
+		if err := repository.fileStore.DeleteFile(location.progressPath); err != nil {
 			return err
 		}
-	}
-	for _, directory := range []string{repository.outputDirectory(), legacyFacetOutputDirectory} {
-		outputFiles, err := repository.fileStore.ListFiles(directory)
+		outputFiles, err := repository.fileStore.ListFiles(location.outputDirectory)
 		if err != nil {
 			return err
 		}

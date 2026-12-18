@@ -65,3 +65,26 @@ func (store *newLayoutCountingStore) ListAllFiles(relativeDirectory string) ([]s
 	store.recursiveWalks++
 	return store.MemoryFileStore.ListAllFiles(relativeDirectory)
 }
+
+// A new invocation with its own storage run id still continues the sequence of earlier run logs.
+func TestFindLastSequenceWithStorageRunIDReadsEveryRunLog(t *testing.T) {
+	store := storage.NewMemoryFileStore()
+	earlierRun := "run-20261128T090000-aaaaaa"
+	currentRun := "run-20261128T090100-bbbbbb"
+	for _, runID := range []string{earlierRun, currentRun} {
+		if err := sharedrepositories.RegisterRunID(store, runID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := store.WriteFile("runs/"+earlierRun+"/events.jsonl", []byte(`{"at":"2026-11-28T09:00:00Z","run_id":"run-1","type":"assistant_text","data":{},"schema_version":2,"seq":7}`+"\n")); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.WriteFile("runs/"+currentRun+"/events.jsonl", []byte(`{"at":"2026-11-28T09:00:00Z","run_id":"run-1","type":"assistant_text","data":{},"schema_version":2,"seq":2}`+"\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	sequence, err := sharedrepositories.NewEventRepository(store, currentRun).FindLastSequence()
+	if err != nil || sequence != 7 {
+		t.Fatalf("FindLastSequence = %d (%v), want 7 from the earlier run log", sequence, err)
+	}
+}

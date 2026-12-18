@@ -2,6 +2,7 @@ package build
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -437,6 +438,12 @@ func (service *buildService) pythonBuildEnvironment(framework string) []string {
 func (service *buildService) writePythonSharedCases(run *buildRun, framework string) error {
 	productPrefix := compiletarget.ExportDirectoryOf(framework) + "/"
 	for _, node := range run.spec.Nodes {
+		if node.Kind == designmodels.NodeKindAction && node.Block == "" {
+			if err := service.writePythonActionCasesForNode(node, productPrefix); err != nil {
+				return err
+			}
+			continue
+		}
 		if node.Block == "" && !definitions.NodeKindHasBody(node.Kind) {
 			continue
 		}
@@ -445,6 +452,47 @@ func (service *buildService) writePythonSharedCases(run *buildRun, framework str
 		}
 		if err := service.writePythonCasesForNode(node, "mutants", node.Verify.Mutants, productPrefix); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// writePythonActionCasesForNode turns an action node's recorded connector fixture into shared node cases. The
+// recorded file is the one the TypeScript action test reads; the Python runner gets the same connector result as a
+// small fixture context and compares it with the expected node output.
+func (service *buildService) writePythonActionCasesForNode(node designmodels.SpecNode, productPrefix string) error {
+	for _, entry := range node.Verify.Fixtures {
+		fixture := ResolveFixtureEntry(node.ID, "recorded", entry)
+		if fixture.Problem != "" || fixture.Path == "" {
+			continue
+		}
+		content, err := service.projectFileStore.ReadFile(fixture.Path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return builderrors.NewErrLoadingNodeBody(fixture.Path, err)
+		}
+		var recorded struct {
+			Calls []struct {
+				Result any `json:"result"`
+			} `json:"calls"`
+		}
+		if json.Unmarshal(content, &recorded) != nil || len(recorded.Calls) == 0 {
+			continue
+		}
+		result := recorded.Calls[0].Result
+		caseContent, err := json.MarshalIndent(map[string]any{
+			"schema_version": 1, "node_id": node.ID, "name": fixture.Name,
+			"inputs": map[string]any{}, "context": map[string]any{"connector": map[string]any{"result": result}},
+			"expected": result,
+		}, "", "  ")
+		if err != nil {
+			return err
+		}
+		targetPath := productPrefix + ResolveFixtureEntry(node.ID, "cases", entry).Path
+		if err := service.projectFileStore.WriteFile(targetPath, append(caseContent, '\n')); err != nil {
+			return builderrors.NewErrWritingCompiledProject(targetPath, err)
 		}
 	}
 	return nil
