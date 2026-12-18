@@ -309,19 +309,20 @@ func TestSlice29OpenQuestionsShapeGoBuildFilterDedupeAndModelLimit(t *testing.T)
 // T2: a question answered_by block/framework_page/cache does not start a web researcher.
 func TestSlice29NonWebQuestionDoesNotStartResearchModelOrWeb(t *testing.T) {
 	fixture := newFocusedResearcherTestFixture(t)
+	fixture.blocks = []researchmodels.LookupBlock{{Name: "email.send", Says: "Send one email through the configured mailbox.", Settings: []string{"subject"}}}
 	service := slice29FixtureService(fixture, nil, nil)
 	intent := slice29NewsIntent(intakemodels.FrameworkCrewAI)
-	question := researchmodels.ResearchQuestion{ID: "Q1", Framework: "crewai", Text: "What is the capital of France?",
-		Decides: "block:email.send.settings.to", AnsweredBy: researchmodels.AnsweredByBlock}
+	question := researchmodels.ResearchQuestion{ID: "Q1", Framework: "crewai", Text: "What does email.send do?",
+		Decides: "block:email.send", AnsweredBy: researchmodels.AnsweredByBlock}
 	answers, err := service.RunQuestions(context.Background(), intent, []researchmodels.ResearchQuestion{question})
 	if err != nil {
 		t.Fatalf("RunQuestions: %v", err)
 	}
 	if fixture.core.totalCalls() != 0 || len(fixture.fetcher.fetchedURLs) != 0 {
-		t.Errorf("expected zero model/web calls for a non-web question, got model=%d web=%v", fixture.core.totalCalls(), fixture.fetcher.fetchedURLs)
+		t.Errorf("expected zero model/web calls for a local block answer, got model=%d web=%v", fixture.core.totalCalls(), fixture.fetcher.fetchedURLs)
 	}
-	if len(answers) != 1 || answers[0].Status != researchmodels.ResearchAnswerUnknown {
-		t.Errorf("expected an honest unknown answer, got %+v", answers)
+	if len(answers) != 1 || answers[0].Place != researchmodels.LookupPlaceBlocks {
+		t.Errorf("expected a block answer, got %+v", answers)
 	}
 }
 
@@ -334,7 +335,7 @@ func TestSlice29FrameworkValidatorRunsBeforeAndAfterResearch(t *testing.T) {
 	if _, err := service.RunResearch(context.Background(), intent); err != nil {
 		t.Fatalf("RunResearch: %v", err)
 	}
-	if strings.Join(change.GuardCalls, ",") != "research start,research end" {
+	if len(change.GuardCalls) < 2 || change.GuardCalls[0] != "research start" || change.GuardCalls[len(change.GuardCalls)-1] != "research end" {
 		t.Errorf("expected framework validator before and after research, got %v", change.GuardCalls)
 	}
 
@@ -438,10 +439,8 @@ func TestSlice29SharedCachePathKeyFreshnessIsolationAndRedaction(t *testing.T) {
 	}
 	redactionIntent := slice29NewsIntent(intakemodels.FrameworkCrewAI)
 	redactionIntent.Goal = "project alpha"
-	firstKey, firstOK := research.SanitizeQuestionForCache("How does project alpha use CrewAI tokens?", redactionIntent)
-	secondKey, secondOK := research.SanitizeQuestionForCache("How does project use CrewAI tokens?", redactionIntent)
-	if !firstOK || !secondOK || firstKey != secondKey || strings.Contains(firstKey, "alpha") {
-		t.Errorf("expected the project value removed from the cache key, got %q (%v) and %q (%v)", firstKey, firstOK, secondKey, secondOK)
+	if key, cacheable := research.SanitizeQuestionForCache("How does project alpha use CrewAI tokens?", redactionIntent); cacheable {
+		t.Errorf("expected a question containing a project value rejected rather than redacted, got key %q", key)
 	}
 	answer := researchmodels.ResearchAnswer{QuestionID: "Q1", Status: researchmodels.ResearchAnswerAnswered,
 		Answer: "CrewAI returns used tokens in token_usage.", URL: "https://docs.crewai.com/tokens",

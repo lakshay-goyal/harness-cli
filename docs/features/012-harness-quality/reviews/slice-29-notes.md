@@ -16,9 +16,15 @@
   CrewAI result shape/tokens, LangGraph pause/continue, Agent SDK tool limits, Python/TypeScript connector); one
   small no-tools model call (`research_questions.schema.json`) may add at most two. Questions without `decides`,
   for another framework, duplicates, over five, and legal questions unless `regulated_domain` is set or recipients
-  include non-owner people are dropped. `RunResearch` and `RunQuestions` run the framework validator
-  (`research start` / `research end`) before questions and before saving; only `web` questions can start the
-  researcher, and blocks/framework page/cache are tried first.
+  include non-owner people are dropped. Every preset non-web `answered_by` is checked against actual local sources
+  (including a fresh framework page and the shared cache); a stale page, a block with no local answer or a `.settings.`
+  question with no real default is reclassified `web` and starts the researcher, and missing required template
+  settings are marked `must_have`. The question-list call uses the configured helper/small model and shares one
+  120-second research budget with the focused questions. `RunResearch` and `RunQuestions` run the framework
+  validator (`research start` before questions and `research end` before every durable answer, unanswered, shared
+  cache, template-match and claim write); only `web` questions can start the researcher, and blocks/framework
+  page/cache are tried first. `answerFromBlocks` answers `.settings.` decisions only from a real block default,
+  never from generic `Says` text.
 - Step 3 focused researcher: existing `researcher` profile and focused prompt remain, one question at a time with
   `DefaultFocusedResearchTimeout = 120s`; found answers are saved immediately, the rest become `unknown` at a limit,
   a must-have unknown becomes a question event, and a progress pulse every ≤10s keeps event times distinct and no
@@ -29,10 +35,21 @@
 - Step 6 shared cache: `SharedResearchCacheRepository` writes
   `cache/research/<target>-<version>/<question-hash>.json` under the `FORGE_HOME` / `~/.forge` store (wired from
   `config.LoadMemoryConfig().GlobalForgeDirectory`) with source, quote, date, framework and version only. Answers
-  are reused up to 30 calendar days for the same framework and version only. The cache key removes project values
-  (goal, inputs/outputs, assumptions, constraints, criteria) from the question text; a question holding an intent
-  email/URL or an answer/quote holding project data or an intent email/URL is never cached. A fresh cache answer is
-  used before any web/model call, and a model answer from `read_page` is cached after research.
+  are reused up to 30 calendar days for the same framework and version only. Only public platform questions
+  (`framework:` or `block:` decisions) are cached or looked up; the key is the normalized question text, and a
+  question that holds any email, URL or non-empty project value from the intent is rejected rather than redacted, so
+  project-specific questions can never collide across projects. Project values include goal, owner timezone,
+  regulated domain, recipe id, constraints, criteria text/evidence/rubric/id, input/output names, values and nested
+  settings values, assumptions, failure-policy notify/on, irreversible actions and target hosting. The same
+  rejection applies to the answer and quote (plus any email/URL in their text) and to the source URL. A fresh cache
+  answer is used before any web/model call, and a public model answer from `read_page` is cached after research.
+- Fix round 1: template `MatchTemplate` returns nil below the strong threshold and logs every returned failure;
+  shared cache privacy gates reject project-specific collisions, source names, rubric/notify values, emails and
+  URLs in question/answer/quote; preset `answered_by` is validated against real sources and stale pages; end
+  framework checks run before every durable write; the question-list model uses the helper model inside the shared
+  budget. Tests were added in `tests/internal/services/research/slice29_fix_round_test.go` for all of these plus
+  non-owner recipient legal gating, and `slice28` block-answer fixtures use block-level decisions because
+  `.settings.` answers now require a real default.
 - Tests: `tests/internal/services/research/slice29_template_first_cache_test.go` covers T1–T5 (matching sources/score/
   diff, six frameworks, template facts quote_checked, zero web/model calls, open-question JSON/Go build/model limit/
   drop/dedupe/legal gating/framework validator before-after, non-web question no researcher, 120s limit/unknown/
