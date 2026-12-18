@@ -41,10 +41,10 @@ The sidecar hosts are explained in [`polyglot-sidecars.md`](polyglot-sidecars.md
 
 Builds use six `BuildStrategy` implementations over three runtime families (Node, Python, n8n), registered in
 `internal/app/app.go`; a missing strategy is `framework_has_no_strategy` and never a fallback to TypeScript.
-Verify, simulate and deploy get the product program from one `shared.ProductProgramFor(target)`. TypeScript and
-plain Python are built and tested directly; CrewAI, LangGraph, n8n and Agent SDK still use the legacy TypeScript
-path (reported as "converted, not tested") until slices 19 to 22, and deploy has an explicit legacy n8n branch
-that runs the verified TypeScript project until slice 19 (ADR 0011).
+All six strategies build directly in the picked framework, with no legacy TypeScript intermediate and no legacy
+n8n deploy branch. Verify, simulate and deploy get the product program from one `shared.ProductProgramFor(target)`,
+which returns `tested` for all six frameworks. n8n simulate and proof use the pinned-container test copy; deploy runs
+`exports/n8n/workflow.json` after the user activates it, never `node src/main.ts` (ADR 0011, ADR 0012).
 
 A layer only calls the layer directly below it. A command never touches a repository, and a
 repository never logs.
@@ -190,8 +190,9 @@ everything the stage works with is for that framework (feature 012, slice 5). No
 - **Missing proof is a failure** (`framework_not_proven`). Only a run of a product that was deployed before this check
   existed goes on without a label or a hash, with a warning; it stops when the product is for another framework.
 - **A check that cannot be saved** stops the stage too (exit code 1), so the event log has every check that passed.
-- **"Converted, not tested".** Verify and simulate run the TypeScript project. For every other framework their result
-  says so, until the tests run the export itself.
+- **Every framework is tested directly.** Verify and simulate run the product in the framework the user picked. An
+  n8n product reports `tested` only when its level-3 pinned-container check passed; otherwise the tested folder is
+  empty and the result says `not checked` with the reason, never a pass.
 
 ## The event log
 
@@ -251,7 +252,13 @@ work goes on. An older top-level `.forge/events.jsonl` is still read and merged 
 - **An update keeps every cost.** `forge update` installs an older copy of `state.json`, also when it goes back to the
   version before. It takes the costs and calls from the live file first, under the lock; the phases and gates are those
   of the installed version. A model call of the candidate counts in the live project at once (`NewCandidateCostRecorder`),
-  so an update that fails or is aborted still shows what it cost.
+  so an update that fails or is aborted still shows what it cost. During an update, about 3 seconds have nothing
+  deployed; after a kill in that window, `forge update --abort` restores the old version. Gates and phases changed by
+  another process during an update are lost (only costs and calls are preserved).
+- **The lock is Unix-only.** `state.json` uses an OS `flock` on `.forge`; on Windows there is **no lock** for
+  `state.json`. A process refused with exit 5 may leave its phase open in the log until a later process continues or
+  ends it. A person's own `uv`/`pip` configuration stays in force (D115); when packages land elsewhere, readiness says
+  "not run" and names what is missing. `echo yes | forge -p` counts as a person (D114).
 - **A `seq` can repeat** when two Forge processes write at the same moment. No reader sorts or filters by it.
 - **Thinking text is never in the log**, only the number of thinking tokens. A text field named `thinking`,
   `thinking_text` or `reasoning` is removed before an event is stored or shown.

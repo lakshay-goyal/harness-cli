@@ -80,11 +80,12 @@ Later parts of the same feature need packages too: the Agent SDK export, and the
 - **What runs uses that environment.** The load check, live runs and scheduled runs start the environment's python
   without `PYTHONPATH` and `VIRTUAL_ENV`. `deployment.json` saves its path.
 
-Of this decision the Python part is built now. The `npm ci` part is decided here, so that every install follows one
-rule: the helper of the agent core and the Agent SDK export use `npm ci` with a lock file inside their own
-`node_modules`, pinned by `internal/assets/frameworks/versions.json`, and the Agent SDK export needs the fixed Node
-range of that entry (Node 22.18 or newer). Forge never installs global npm packages and never runs `npm install` in a
-folder it did not create. The parts of feature 012 that own the helper and the Agent SDK product build that step.
+Both parts of this decision are built now. The Python part installs into the project environment after a recorded
+yes. The `npm ci` part uses a lock file inside the helper's own `node_modules` and in `exports/agent-sdk/node_modules`,
+pinned by `internal/assets/frameworks/versions.json`; the Agent SDK export needs Node 22.18 or newer. The helper
+repair runs through `SetupCheckService.RepairHelper` after login or chat yes (never silently in `forge -p`); Agent SDK
+`npm ci` also runs only after a yes. Forge never installs global npm packages and never runs `npm install` in a folder
+it did not create.
 
 ## Options considered
 | Option | Good | Bad |
@@ -101,7 +102,11 @@ folder it did not create. The parts of feature 012 that own the helper and the A
   step is about 0.1 to 0.2 seconds of it.
 - A product that says "load check passed" has its pinned framework installed and imported. Anything else says "built, not run".
 - Packages run code while they install. The installer therefore gets an allowlisted environment without API keys.
-  It does reach the network, through the user's own proxy and index settings.
+  It does reach the network, through the user's own proxy and index settings. A person's own `uv`/`pip` configuration
+  stays in force (D115): switching it off would drop a company package index; when packages land elsewhere, readiness
+  says "not run" and names what is missing.
+- During an update, about 3 seconds have nothing deployed; after a kill there, `forge update --abort` restores the old
+  version. Gates and phases changed by another process during an update are lost (only costs and calls are preserved).
 - The `.venv` belongs to one computer. It is in the export's `.gitignore` and outside every file list, hash and cleanup.
 - An environment is not changed while a canary or live deployment runs from it. Undeploy first.
 - `mcp` is pinned at 1.30.0, not at the newest 2.x, because CrewAI 1.15.52 needs `mcp<2`. New pins must be checked
