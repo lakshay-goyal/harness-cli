@@ -311,7 +311,11 @@ func NewApplication(appConfig types.Config, forgeFileStore types.FileStore, proj
 }
 
 // FinalizeRun writes this run's summary.json and cleans old run work. It returns the cleanup message for the user.
+// A read-only command (for example version or status) emits no events, so it leaves the project folder untouched.
 func (application *App) FinalizeRun(runError error) string {
+	if !application.runHasEvents() {
+		return ""
+	}
 	if application.RunSummaryService != nil && application.EventRunID != "" && application.projectStateExists != nil {
 		exists, existsErr := application.projectStateExists()
 		if existsErr != nil {
@@ -334,6 +338,20 @@ func (application *App) FinalizeRun(runError error) string {
 		application.Logger.Info(result.Message)
 	}
 	return result.Message
+}
+
+// runHasEvents reports whether this invocation wrote at least one event. Commands that only read the project write
+// no events, so they need no run folder and must not clean old runs either.
+func (application *App) runHasEvents() bool {
+	if application.EventRunID == "" || application.EventLogService == nil {
+		return false
+	}
+	events, err := application.EventLogService.ListEvents(application.EventRunID)
+	if err != nil {
+		application.Logger.Warn("reading this run's events failed", "run_id", application.EventRunID, "error", err)
+		return false
+	}
+	return len(events) > 0
 }
 
 // addForgeAgentService builds the interactive agent that `forge` runs (ADR 0009). It runs last, because its tools

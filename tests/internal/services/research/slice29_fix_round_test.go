@@ -215,34 +215,40 @@ func TestSlice29FixAnsweredByValidationStalePageBlockAndMissingSetting(t *testin
 // TestSlice29FixFrameworkEndGuardErrorWritesNothing covers the framework check before every durable save.
 func TestSlice29FixFrameworkEndGuardErrorWritesNothing(t *testing.T) {
 	endErr := errors.New("framework changed during research")
-	change := &testutil.FakeFrameworkChangeService{GuardErrors: map[string]error{"research end": endErr}}
+	change := &testutil.FakeFrameworkChangeService{PassingChecks: 1, CheckError: endErr}
 	fixture := newFocusedResearcherTestFixture(t)
 	service := slice29FixtureService(fixture, nil, change)
 	intent := slice29NewsIntent(intakemodels.FrameworkCrewAI)
 	question, _ := research.FrameworkOpenQuestion(intakemodels.FrameworkCrewAI)
 	_, err := service.RunQuestions(context.Background(), intent, []researchmodels.ResearchQuestion{question})
 	if err == nil || !errors.Is(err, endErr) {
-		t.Fatalf("expected end framework guard error, got %v", err)
+		t.Fatalf("expected framework continuation check error, got %v", err)
+	}
+	if len(change.ContinueCalls) != 2 {
+		t.Errorf("expected one check before questions and one before saving, got %v", change.ContinueCalls)
 	}
 	if saved, _ := fixture.answersRepository.FindAnswers(); len(saved) != 0 {
-		t.Errorf("expected no answers written after end guard error, got %+v", saved)
+		t.Errorf("expected no answers written after framework check error, got %+v", saved)
 	}
 	if unanswered, _ := fixture.answersRepository.FindUnanswered(); len(unanswered) != 0 {
-		t.Errorf("expected no unanswered written after end guard error, got %+v", unanswered)
+		t.Errorf("expected no unanswered written after framework check error, got %+v", unanswered)
 	}
 
 	runFixture := newFocusedResearcherTestFixture(t)
-	runChange := &testutil.FakeFrameworkChangeService{GuardErrors: map[string]error{"research end": endErr}}
+	runChange := &testutil.FakeFrameworkChangeService{PassingChecks: 1, CheckError: endErr}
 	runService := slice29FixtureService(runFixture, nil, runChange)
 	if _, err := runService.RunResearch(context.Background(), intent); err == nil || !errors.Is(err, endErr) {
-		t.Fatalf("expected RunResearch end guard error, got %v", err)
+		t.Fatalf("expected RunResearch framework continuation check error, got %v", err)
+	}
+	if len(runChange.ContinueCalls) != 2 {
+		t.Errorf("expected one check before questions and one before saving in RunResearch, got %v", runChange.ContinueCalls)
 	}
 	researchRepo := researchrepositories.NewResearchRepository(runFixture.base.fileStore)
 	if _, err := researchRepo.FindTemplateMatch(); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("expected no template match saved after end guard error, got err=%v", err)
+		t.Errorf("expected no template match saved after framework check error, got err=%v", err)
 	}
 	if claims, _ := researchRepo.FindClaims(); len(claims) != 0 {
-		t.Errorf("expected no claims saved after end guard error, got %+v", claims)
+		t.Errorf("expected no claims saved after framework check error, got %+v", claims)
 	}
 }
 
@@ -562,20 +568,23 @@ func TestSlice29FixRound2EndGuardErrorBlocksCacheWrite(t *testing.T) {
 	}
 	cacheStore := storage.NewMemoryFileStore()
 	cacheRepo := researchrepositories.NewSharedResearchCacheRepository(cacheStore)
-	change := &testutil.FakeFrameworkChangeService{GuardErrors: map[string]error{"research end": endErr}}
+	change := &testutil.FakeFrameworkChangeService{PassingChecks: 1, CheckError: endErr}
 	service := slice29FixtureService(fixture, cacheRepo, change)
 	intent := slice29NewsIntent(intakemodels.FrameworkCrewAI)
 	question := researchmodels.ResearchQuestion{ID: "Q1", Framework: "crewai", Text: "Where is consumption accounting stored for CrewAI?",
 		Decides: "block:agent.task.cost", AnsweredBy: researchmodels.AnsweredByWeb}
 	_, err := service.RunQuestions(context.Background(), intent, []researchmodels.ResearchQuestion{question})
 	if err == nil || !errors.Is(err, endErr) {
-		t.Fatalf("expected end guard error, got %v", err)
+		t.Fatalf("expected framework continuation check error, got %v", err)
+	}
+	if len(change.ContinueCalls) != 2 {
+		t.Errorf("expected one check before questions and one before saving, got %v", change.ContinueCalls)
 	}
 	if files, _ := slice29ListAllFiles(cacheStore); len(files) != 0 {
-		t.Errorf("expected no shared cache write after end guard error, got %v", files)
+		t.Errorf("expected no shared cache write after framework check error, got %v", files)
 	}
 	if saved, _ := fixture.answersRepository.FindAnswers(); len(saved) != 0 {
-		t.Errorf("expected no answers written after end guard error, got %+v", saved)
+		t.Errorf("expected no answers written after framework check error, got %+v", saved)
 	}
 }
 

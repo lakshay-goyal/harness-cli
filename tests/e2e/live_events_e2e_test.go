@@ -86,7 +86,8 @@ func liveEventsCheckPhases(t *testing.T, events []types.Event) {
 	}
 }
 
-// liveEventsCheckResearchIsLive checks that the first topic's progress is in the log before the last topic ended.
+// liveEventsCheckResearchIsLive checks that the first research topic's progress is in the log before the last topic
+// ended. The focused researcher may report its own progress first; the six-topic facet fallback reports these topics.
 func liveEventsCheckResearchIsLive(t *testing.T, events []types.Event) {
 	t.Helper()
 
@@ -98,6 +99,9 @@ func liveEventsCheckResearchIsLive(t *testing.T, events []types.Event) {
 		if event.Type == eventadapters.EventTypeProgress && firstProgress == 0 {
 			var progress types.ProgressData
 			liveEventsDecode(t, event, &progress)
+			if progress.Label != "research topics" {
+				continue
+			}
 			if progress.Done != 1 || progress.Total != len(waveNineFacets) {
 				t.Errorf("expected 1 of %d topics, got %+v", len(waveNineFacets), progress)
 			}

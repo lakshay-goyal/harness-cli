@@ -50,7 +50,7 @@ var (
 // The node fixture folders that sit one level below tests/fixtures/<node>.
 const updateFixturesPrefix = "tests/fixtures/"
 
-var updateFixtureSubfolders = []string{"/recorded", "/mutants"}
+var updateFixtureSubfolders = []string{"/cases", "/recorded", "/mutants"}
 
 // The per-node Forge folders the judge and the evals write: judge/<id>, judge/<id>/run and evals/<id>.
 const (

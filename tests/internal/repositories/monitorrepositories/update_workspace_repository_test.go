@@ -891,7 +891,7 @@ func TestUpdateWorkspaceRepositoryReturnsStoreErrors(t *testing.T) {
 // tests/fixtures/<node>/recorded and /mutants, tests/evals and rubrics.
 func TestUpdateWorkspaceRepositoryCopyLiveCopiesNestedFixturesEvalsAndRubrics(t *testing.T) {
 	forgeStore, projectStore := updateWorkspaceTestSeedLive(t)
-	nestedPaths := []string{"tests/fixtures/draft/recorded/calendar.json", "tests/fixtures/draft/mutants/dead_link.json",
+	nestedPaths := []string{"tests/fixtures/draft/cases/good_example.json", "tests/fixtures/draft/recorded/calendar.json", "tests/fixtures/draft/mutants/dead_link.json",
 		"tests/evals/draft.jsonl", "rubrics/voice.md"}
 	for _, nestedPath := range nestedPaths {
 		updateWorkspaceTestWrite(t, projectStore, nestedPath, "live")

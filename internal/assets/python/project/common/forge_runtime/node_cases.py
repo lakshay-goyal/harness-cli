@@ -41,6 +41,28 @@ class _RefusingConnectors:
         raise RuntimeError("node tests only hand out fixture clients")
 
 
+class _FixtureConnector:
+    """Returns the fixture result recorded for one action node call."""
+
+    def __init__(self, config):
+        self.config = config if isinstance(config, dict) else {}
+
+    def call(self, operation, input, idempotency_key=None):
+        if self.config.get("error"):
+            raise RuntimeError(str(self.config["error"]))
+        return self.config.get("result", {})
+
+
+class _FixtureConnectors:
+    """Hands out the fixture connector for action node cases."""
+
+    def __init__(self, config):
+        self.config = config if isinstance(config, dict) else {}
+
+    def get(self, name):
+        return _FixtureConnector(self.config)
+
+
 class _RefusingGate:
     def perform(self, request):
         raise RuntimeError("node tests never write")
@@ -137,6 +159,7 @@ def _apply_fixture_context(context, data, node_id, block):
         connector = fixture_context.get("connector") or {}
         context.effect_gate = _FixtureEffectGate(connector)
         context.idempotency_store = _FixtureStore()
+        context.connectors = _FixtureConnectors(connector)
     if isinstance(fixture_context.get("approval"), str):
         decision = fixture_context["approval"]
         context.decide_approval = lambda _question, decision=decision: decision
@@ -158,6 +181,8 @@ def _run_body(node_id, kind, definition, workflow, body, inputs, framework, proj
         return body(prompt_text, inputs)
     context = _context_for(node_id, framework, project_directory, workflow.version)
     _apply_fixture_context(context, data, node_id, definition.get("block"))
+    if body is None:
+        return run_node(definition, context, inputs, None, workflow.schemas)
     return body(inputs, context)
 
 

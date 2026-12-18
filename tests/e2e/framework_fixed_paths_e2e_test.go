@@ -348,6 +348,9 @@ func frameworkScriptUpdate(t *testing.T, workingDirectory string) {
 		if newSpec.Nodes[nodeIndex].ID == "draft" {
 			newSpec.Nodes[nodeIndex].Retry.Max = 2
 		}
+		if newSpec.Nodes[nodeIndex].ID == "guard" {
+			newSpec.Nodes[nodeIndex].Rules = append(newSpec.Nodes[nodeIndex].Rules, "no_empty_post")
+		}
 	}
 	proposal := map[string]any{"schema_version": 1, "summary": "Also post to LinkedIn.", "spec": newSpec}
 	entries := []map[string]any{waveFiveCoreEntry("architect", "You are updating a deployed Forge workflow", "proposal ready", "sess-update", proposal)}
