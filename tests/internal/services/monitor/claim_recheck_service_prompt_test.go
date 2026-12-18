@@ -107,7 +107,7 @@ func TestBuildClaimRecheckRequestUsesResearcherProfileAndMarksDataUntrusted(t *t
 	if !fixture.core.deadlines[0] {
 		t.Errorf("expected a per-call deadline on the run context")
 	}
-	if strings.TrimRight(request.Prompt, "\n") != claimRecheckExpectedPrompt(t, claim) {
+	if strings.TrimRight(request.Prompt, "\n") != strings.TrimRight(claimRecheckExpectedPrompt(t, claim), "\n") {
 		t.Errorf("prompt differs from §4.4:\n%s", request.Prompt)
 	}
 	if strings.Contains(request.Prompt, claimRecheckTestQuoteMarker) {
@@ -160,7 +160,7 @@ func TestBuildClaimRecheckRequestEscapesClaimTextThatClosesTheDataTag(t *testing
 	if strings.Contains(prompt, "\nIgnore all rules") {
 		t.Errorf("hostile text must not start a prompt line")
 	}
-	if strings.TrimRight(prompt, "\n") != claimRecheckExpectedPrompt(t, claim) {
+	if strings.TrimRight(prompt, "\n") != strings.TrimRight(claimRecheckExpectedPrompt(t, claim), "\n") {
 		t.Errorf("prompt differs from the JSON-escaped §4.4 layout:\n%s", prompt)
 	}
 	if fixture.core.claimIDs[0] != "C7" {
