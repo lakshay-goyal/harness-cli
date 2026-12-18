@@ -59,6 +59,9 @@ Forge builds all six frameworks directly — TypeScript, Python, n8n, CrewAI, La
 runtime families and shared block test cases (see
 [ADR 0011](docs/decisions/0011-build-directly-for-each-framework.md)). Workflows are made from tested blocks
 (`internal/assets/blocks/`) and Forge's own block-only templates (`internal/assets/templates/`) serve every framework.
+Research matches the signed request to a template or recipe in Go before any web call, lists at most five decision
+questions (answered from blocks, the framework page and the shared research cache first, with one focused researcher
+for the rest), and a strong template becomes the base design for the next design phase.
 Every finished product folder also has a `SETUP.md` written by Forge from its blocks, naming the accounts to connect
 and how to switch it on. A check that cannot run says "not checked" with its reason and is never counted as passed.
 

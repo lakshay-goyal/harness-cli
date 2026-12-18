@@ -1,0 +1,51 @@
+# Slice 29 implementation notes — template first, open questions, shared research cache
+
+- Step 1 template match: `internal/services/research/template_match_service.go` scores embedded templates,
+  built-in recipes (front matter now carries `trigger`/`source`/`output`/`processing`/`framework` tags) and the
+  project's own earlier workflows (`spec.yaml` and `design/previous/*.yaml`, `EarlierWorkflowRepository`) in Go
+  without a model. Each match carries score, matched tags, diff and, when strong, a `BaseDesign` spec and known
+  node-setting and template limit/best-practice/failure-mode facts. `ResearchRepository.SaveTemplateMatch` /
+  `FindTemplateMatch` persist `research/template_match.json`; `FactsFromTemplateMatch` marks facts
+  `source: template`, `quote_checked`, with a checked time and a `forge://template/<id>` source. The same request in
+  all six frameworks finds the same template and only the framework question differs; the questions are answered
+  from the framework page in Go so a complete template makes zero model and web calls. `design` loads a strong
+  template match as its skeleton (S05-001) and asks the model only to fill the variant, with the template title and
+  skeleton in the prompt. Templates' tags.yaml also carries reviewed `best_practice` and `failure_modes` lines.
+- Step 2 open questions: `open_questions_service.go` builds `{id, framework, text, decides, answered_by}` questions,
+  Go-first for unfilled required block settings and one typical framework question per framework (n8n node setting,
+  CrewAI result shape/tokens, LangGraph pause/continue, Agent SDK tool limits, Python/TypeScript connector); one
+  small no-tools model call (`research_questions.schema.json`) may add at most two. Questions without `decides`,
+  for another framework, duplicates, over five, and legal questions unless `regulated_domain` is set or recipients
+  include non-owner people are dropped. `RunResearch` and `RunQuestions` run the framework validator
+  (`research start` / `research end`) before questions and before saving; only `web` questions can start the
+  researcher, and blocks/framework page/cache are tried first.
+- Step 3 focused researcher: existing `researcher` profile and focused prompt remain, one question at a time with
+  `DefaultFocusedResearchTimeout = 120s`; found answers are saved immediately, the rest become `unknown` at a limit,
+  a must-have unknown becomes a question event, and a progress pulse every ≤10s keeps event times distinct and no
+  silence over 15s during model waits. Quote-only facts stay `quote_checked` and never satisfy a must/load-bearing
+  claim (`DecideClaimStatus` keeps them unverified for load-bearing). Output notices name the matched template and
+  framework, list open questions with status (for example `answered (official page)`), and end with research seconds
+  and web actions.
+- Step 6 shared cache: `SharedResearchCacheRepository` writes
+  `cache/research/<target>-<version>/<question-hash>.json` under the `FORGE_HOME` / `~/.forge` store (wired from
+  `config.LoadMemoryConfig().GlobalForgeDirectory`) with source, quote, date, framework and version only. Answers
+  are reused up to 30 calendar days for the same framework and version only. The cache key removes project values
+  (goal, inputs/outputs, assumptions, constraints, criteria) from the question text; a question holding an intent
+  email/URL or an answer/quote holding project data or an intent email/URL is never cached. A fresh cache answer is
+  used before any web/model call, and a model answer from `read_page` is cached after research.
+- Tests: `tests/internal/services/research/slice29_template_first_cache_test.go` covers T1–T5 (matching sources/score/
+  diff, six frameworks, template facts quote_checked, zero web/model calls, open-question JSON/Go build/model limit/
+  drop/dedupe/legal gating/framework validator before-after, non-web question no researcher, 120s limit/unknown/
+  progress events/quote-only never must, shared cache path/key/30 days/framework-version isolation/public facts/
+  URL-email redaction/cache before web, output status/time/web actions) and
+  `tests/internal/services/design/slice29_template_design_test.go` covers S05-001 one design from the template.
+  `tests/internal/services/intake/recipe_service_test.go` expected key order updated for the new recipe tags.
+- S04-068 / S04-070 (demo research ≤12 web calls, ≥80% facts, <3 min): **NOT_RUN** — this slice made no live model,
+  bench or internet call and spent no budget. Offline tests prove the template path makes zero model/web calls and
+  existing slice 28 tests prove the 12-action cap and stop-at-limit behaviour. Owner action: run the demo news-email
+  request with a real OpenRouter key and judge, record web calls, facts used in the design and wall time, and mark
+  the rows DONE/NOT_RUN with those numbers.
+- Checks run: targeted Go tests for `research`, `design`, `pipeline`, `agent`, `config`, `researchrepositories`,
+  `intakerepositories`, template build tests and `-vet=off` intake tests (introspection: pre-existing vet format
+  mismatch in `slice27_fix_round_test.go`; unrelated to this slice). Not run (as instructed for this slice):
+  `make verify`, `golangci-lint`, full e2e suite, live bench/network calls; sidecars/runtimes untouched.

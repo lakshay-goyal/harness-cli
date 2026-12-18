@@ -928,7 +928,7 @@ func TestNewRecipesHaveTheFrontMatterOfTheSpec(t *testing.T) {
 			if !reflect.DeepEqual(recipe.Keywords, testCase.keywords) {
 				t.Errorf("keywords: expected %v, got %v", testCase.keywords, recipe.Keywords)
 			}
-			expectedKeyOrder := []string{"schema_version", "id", "version", "title", "description", "keywords", "slots", "checklist", "known_limits"}
+			expectedKeyOrder := []string{"schema_version", "id", "version", "title", "description", "keywords", "trigger", "source", "output", "processing", "framework", "slots", "checklist", "known_limits"}
 			actualKeyOrder := recipeExpansionFrontMatterKeys(t, testCase.id)
 			if !reflect.DeepEqual(actualKeyOrder, expectedKeyOrder) {
 				t.Errorf("front matter keys: expected %v, got %v", expectedKeyOrder, actualKeyOrder)

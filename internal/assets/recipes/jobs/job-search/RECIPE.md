@@ -5,6 +5,11 @@ version: v1.0.0
 title: Job search assistant (draft and approve)
 description: Find postings from permitted feeds, score them against your preferences, draft tailored applications for your approval and remind you to follow up. Use when the goal is a job search, job hunt or applying to jobs.
 keywords: [job, jobs, job search, job searching, job hunt, apply, applies, application, applications, resume, cover letter]
+trigger: [schedule]
+source: [feed, rss, email]
+output: [sheet, email]
+processing: [summarise, approval]
+framework: all
 slots:
   - {id: submission_mode, question: "How should applications be submitted?", options: [draft and approve], default: draft and approve, leverage: 89, required: true, intent_field: ""}
   - {id: job_feeds, question: "Which permitted sources should it read postings from?", options: [email job alerts, rss feeds, ats public job feeds, official job board api], default: "", leverage: 86, required: true, intent_field: ""}

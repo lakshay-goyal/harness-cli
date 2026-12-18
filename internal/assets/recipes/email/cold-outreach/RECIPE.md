@@ -5,6 +5,11 @@ version: v1.0.0
 title: Cold outreach emails
 description: Send a first email to new prospects from a list the user may contact, personalise it only from facts in the prospect's own data and keep to sender and opt-out rules. Use when the goal is cold outreach, prospecting or a first email to new prospects.
 keywords: [cold outreach, cold emails, first email, first touch, prospecting, prospect, prospects, outbound email]
+trigger: [schedule]
+source: [sheet, list]
+output: [email]
+processing: [personalise, approval]
+framework: all
 slots:
   - {id: list_origin, question: "Where did the prospect list come from?", options: [my own research, they opted in, a business contact database, other, not sure], default: "", leverage: 88, required: true, intent_field: ""}
   - {id: contact_basis, question: "On what basis may you contact these people?", options: [consent, existing relationship, legitimate interest, not sure], default: "", leverage: 87, required: true, intent_field: ""}
