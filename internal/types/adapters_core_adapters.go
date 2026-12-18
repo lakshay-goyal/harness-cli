@@ -86,6 +86,8 @@ type AgentRunResult struct {
 	StopReason           string          `json:"stop_reason"`
 	// NumTurns is how many turns the agent took. 0 means nobody knows, so it is left out of what Forge saves.
 	NumTurns int `json:"num_turns,omitempty"`
+	// AnswerParts holds a too-long plain-text answer split at line or word boundaries (never structured JSON).
+	AnswerParts []string `json:"-"`
 }
 
 // SessionRecord is what Forge keeps about one agent session in sessions/<session-id>.json.

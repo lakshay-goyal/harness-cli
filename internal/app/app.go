@@ -1418,7 +1418,9 @@ func addBuildService(application *App, builtRepositories RepositorySet, projectD
 		RepairPrompter:            shared.NoPersonPrompter{},
 		ConfigService:             application.ConfigService,
 	}
-	buildDependencies.CauseChooser = build.NewSmallModelCauseChooser(application.CoreAdapter, application.ProfileService, projectDirectory, application.Logger)
+	buildDependencies.CauseChooser = build.NewSmallModelCauseChooser(application.CoreAdapter, application.ProfileService, projectDirectory, application.Logger,
+		build.SmallModelCauseChooserOptions{EventSink: application.EventLogService, PhaseService: application.PhaseService,
+			CurrentTime: application.CurrentTime, RandomSource: rand.Reader})
 	buildDependencies.BuildStrategies = build.NewBuildStrategies(buildDependencies, buildSettings, application.Logger, application.CurrentTime)
 	application.BuildService = build.NewBuildService(buildDependencies, buildSettings, application.Logger, application.CurrentTime)
 }

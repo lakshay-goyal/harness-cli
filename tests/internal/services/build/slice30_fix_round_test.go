@@ -270,7 +270,7 @@ func TestSlice30FixCauseRowOrderAndRealSchemas(t *testing.T) {
 func TestSlice30FixStubFailureIsForgeBugAndNamesDiagnosis(t *testing.T) {
 	fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
 	fixture.l1Runner.resultsByNode["guard"] = []verifymodels.NodeResult{
-		slice30GuardFailure("same failure appears with the stub step: TypeError: x"),
+		slice30GuardFailure("WorkflowError: not_built: node guard has no body yet; run forge build"),
 	}
 	_, err := fixture.run()
 	var forgeBug *builderrors.ErrBuildForgeBug
