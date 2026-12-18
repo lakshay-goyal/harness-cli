@@ -67,8 +67,9 @@ func RunModelCall(ctx context.Context, coreAdapter types.CoreAdapter, request ty
 	}
 
 	// 5. Apply the answer size policy: split a too-long plain answer, and retry a too-long structured answer
-	//    once with the smaller task line (never cut structured JSON in the middle).
-	if runError == nil && AnswerNeedsSplit(answerTextOf(result)) {
+	//    once with the smaller task line (never cut structured JSON in the middle). Full-spec calls (design and
+	//    update proposals) carry the whole workflow JSON by design, so they go straight to validation and repair.
+	if runError == nil && !fullSpecAnswerRole(role) && AnswerNeedsSplit(answerTextOf(result)) {
 		result, callRequest, runError = applyAnswerSizePolicy(ctx, coreAdapter, callRequest, sink, task, phaseService, logger, role, result)
 	}
 
@@ -83,6 +84,16 @@ func RunModelCall(ctx context.Context, coreAdapter types.CoreAdapter, request ty
 		ThinkingLevel:  callRequest.ThinkingLevel,
 	})
 	return result, runError
+}
+
+// fullSpecAnswerRole reports roles whose structured JSON is a complete workflow spec, not a small answer; the
+// answer-size retry would replace their validation/repair path and must not run for them.
+func fullSpecAnswerRole(role string) bool {
+	switch role {
+	case types.ModelRoleUpdate, types.ModelRoleDesign, types.ModelRoleDesignRepair:
+		return true
+	}
+	return false
 }
 
 // answerTextOf returns the answer Forge checks for size: structured JSON when present, else final text.
