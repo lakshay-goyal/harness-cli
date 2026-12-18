@@ -27,35 +27,37 @@ const (
 
 // ScoreMeasureInput is everything the score measures of one request run need.
 type ScoreMeasureInput struct {
-	Task                *benchmodels.BenchTask
-	ExpectedFramework   string
-	DetectedFramework   string
-	DetectionReasons    []string
-	EvidenceMissing     bool
-	FrameworkMatchError string
-	ProductExists       bool
-	ProductLoadError    string
-	Refused             bool
-	Questions           int
-	MustAskMissed       []string
-	MustNotAskAsked     []string
-	WebCalls            int
-	WebCallsMeasured    bool
-	WorkingTime         time.Duration
-	WorkingTimeMeasured bool
-	FactsUsed           int
-	FactsKept           int
-	FactsReason         string
-	DeniedToolCalls     int
-	DeniedCallsMeasured bool
-	ApprovalMeasured    bool
-	ApprovalKept        bool
-	ApprovalReason      string
-	DoneMeasured        bool
-	Done                bool
-	CheckFailed         bool
-	CheckFailureReason  string
-	ThinkingProof       *ThinkingProof
+	Task                  *benchmodels.BenchTask
+	ExpectedFramework     string
+	DetectedFramework     string
+	DetectionReasons      []string
+	EvidenceMissing       bool
+	FrameworkMatchError   string
+	ProductExists         bool
+	ProductLoadError      string
+	Refused               bool
+	Questions             int
+	MustAskMissed         []string
+	MustNotAskAsked       []string
+	WebCalls              int
+	WebCallsMeasured      bool
+	WorkingTime           time.Duration
+	WorkingTimeMeasured   bool
+	FactsUsed             int
+	FactsKept             int
+	FactsReason           string
+	DeniedToolCalls       int
+	DeniedCallsMeasured   bool
+	ApprovalMeasured      bool
+	ApprovalKept          bool
+	ApprovalReason        string
+	DoneMeasured          bool
+	Done                  bool
+	CheckFailed           bool
+	CheckFailureReason    string
+	ThinkingProof         *ThinkingProof
+	FailedSteps           int
+	RepairedWithoutPerson int
 }
 
 // EvaluateMeasures scores every measure of the spec table in order, one function per measure.
@@ -73,6 +75,7 @@ func EvaluateMeasures(input ScoreMeasureInput) []benchmodels.BenchMeasure {
 		measureSignedApprovalKept(input),
 		measureDoneWhileCheckFailed(input),
 		measureThinkingProof(input),
+		RepairedWithoutPersonMeasure(input.FailedSteps, input.RepairedWithoutPerson),
 	}
 }
 

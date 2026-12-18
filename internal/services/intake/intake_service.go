@@ -1108,9 +1108,10 @@ func buildIntakePrompt(task string, data any, taskRules string, card string, log
 	if err != nil {
 		return "", err
 	}
-	lines := []string{"Task: " + task + ".", intakePromptDataWarning, dataBlock, taskRules, intakePromptLastLine}
+	lines := []string{"Task: " + task + ".", intakePromptDataWarning, dataBlock,
+		`<forge-data name="task_rules">` + taskRules + `</forge-data>`, intakePromptLastLine}
 	prompt := shared.PrependTaskCard(card, strings.Join(lines, "\n")+"\n")
-	return shared.DropNamedPromptBlocks(shared.PromptTokenLimitIntake, prompt, nil, logger).Text, nil
+	return shared.DropNamedPromptBlocks(shared.PromptTokenLimitIntake, prompt, []string{"task_rules", "intake_data", "task_card_requirements"}, logger).Text, nil
 }
 
 // buildIntakeDataBlock wraps the data in <forge_data> tags. json.Marshal escapes <, > and & as the

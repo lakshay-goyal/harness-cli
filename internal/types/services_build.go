@@ -168,6 +168,22 @@ type BuildDependencies struct {
 	SpecRepairService SpecRepairService
 	// RepairPrompter is the person asked before a spec repair changes a signed promise; nil asks nobody.
 	RepairPrompter Prompter
+	// ConfigService reads the models block and stronger model decision; nil uses profile models.
+	ConfigService ProjectConfigService
+	// CauseChooser asks one closed-list small-model call when no cause rule matched; nil stops unknown.
+	CauseChooser CauseChooser
+}
+
+// CauseChoiceRequest is the closed-list question asked of one small model when no cause rule matched.
+type CauseChoiceRequest struct {
+	NodeID   string
+	Evidence string
+	Causes   []string
+}
+
+// CauseChooser chooses one cause from the closed list for an unknown failure.
+type CauseChooser interface {
+	ChooseCause(ctx context.Context, request CauseChoiceRequest) (string, error)
 }
 
 // SpecRepairService applies a small checked spec patch after a person's yes (S05 step 6).

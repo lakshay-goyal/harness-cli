@@ -111,7 +111,7 @@ func NewSessionModel(dependencies types.SessionDependencies, sender *MessageSend
 	}
 	_, keyError := dependencies.LoginService.SavedOpenRouterAPIKey()
 	model.LoggedIn = keyError == nil
-	model.Print(renderWelcome(model.styles, dependencies.Version, dependencies.Model, dependencies.Folder, model.LoggedIn, codexReviewsEnabled(dependencies.CodexInstalled)))
+	model.Print(renderWelcome(model.styles, dependencies.Version, dependencies.Model, dependencies.Folder, model.LoggedIn, codexReviewsEnabled(dependencies.CodexInstalled, dependencies.ProcessRunner)))
 	if framework, isFrameworkFixed := dependencies.LoginService.FixedFramework(); isFrameworkFixed {
 		model.Print(renderNotice(model.styles, SanitizeScreenText(shared.FrameworkLoginLine(framework))))
 	}

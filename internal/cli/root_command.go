@@ -57,7 +57,8 @@ func NewRootCommand(application *app.App) *cobra.Command {
 		EventObserver:     application.EventObserver, Model: application.AgentModel,
 		ProjectDirectory: application.AbsoluteProjectDirectory, PhaseService: application.PhaseService,
 		MemoryService: application.AgentMemoryService, ReflectOnExit: application.AgentReflectOnExit,
-		CurrentTime: application.CurrentTime,
+		CurrentTime: application.CurrentTime, ConfigService: application.ConfigService,
+		ProcessRunner: application.ProcessRunner,
 	})
 	return rootCommand
 }

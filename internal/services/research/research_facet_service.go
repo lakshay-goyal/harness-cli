@@ -466,7 +466,7 @@ func (service *researchFacetService) planFacetRuns(progress *researchmodels.Face
 			"other facets, new requirements and writing files", "a page that supports no claim (return no claim)",
 			"JSON claims that match the schema")
 		prompt := buildFacetPrompt(record.Facet, intentDataBlock, today, framework, card)
-		prompt = shared.DropNamedPromptBlocks(shared.PromptTokenLimitResearch, prompt, nil, service.logger).Text
+		prompt = shared.DropNamedPromptBlocks(shared.PromptTokenLimitResearch, prompt, []string{"intent_data", "task_card_requirements"}, service.logger).Text
 		request := service.buildFacetRequest(runID, prompt, researcher, record.Facet, deepResearch, sharedWeb, priorState)
 		budget, _ := request.ToolBudget.(*shared.ToolBudget)
 		runs = append(runs, &FacetRun{service: service, Facet: record.Facet, recordIndex: index, request: request, retrievedDate: today, finished: finished, budget: budget})

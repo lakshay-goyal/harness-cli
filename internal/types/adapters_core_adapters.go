@@ -56,6 +56,8 @@ type AgentRunRequest struct {
 	ThinkingLevel string `json:"thinking_level,omitempty"`
 	// ThinkingTokenLimit is the thinking token limit of S09 step 7 when the model supports a limit (0 for off).
 	ThinkingTokenLimit int `json:"thinking_token_limit,omitempty"`
+	// ReadAllowlist limits which project files a Read tool may read in this run; empty keeps the profile's normal reads.
+	ReadAllowlist []string `json:"read_allowlist,omitempty"`
 }
 
 // ToolCallBudget is the live tool counter of one agent run. The service that starts the run makes it, the sidecar

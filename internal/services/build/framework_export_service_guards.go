@@ -12,6 +12,7 @@ import (
 
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/services/shared"
 )
 
 // pythonBodyDecodeProblemPrefix starts the problem text of an answer that is not the python_body object.
@@ -70,7 +71,7 @@ func ParsePythonBodyOutput(raw json.RawMessage, node designmodels.SpecNode) (bui
 // are the same table as the TypeScript answer checks.
 func pythonBodyAnswerProblem(output buildmodels.PythonBodyOutput, node designmodels.SpecNode) string {
 	if output.NodeID != node.ID {
-		return fmt.Sprintf("node_id must be %q, got %q", node.ID, output.NodeID)
+		return shared.WrongShapeProblem("node_id", fmt.Sprintf("must be %q, got %q", node.ID, output.NodeID))
 	}
 	if strings.TrimSpace(output.BodyPy) == "" {
 		return "body_py is empty"

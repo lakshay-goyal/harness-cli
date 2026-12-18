@@ -171,7 +171,7 @@ func TestNodeBodySchemaIsStrictAndUsesOnlySupportedKeywords(t *testing.T) {
 	}
 	keys := map[string]bool{}
 	nodeBodyCollectKeys(schema, keys)
-	for _, forbiddenKeyword := range []string{"minLength", "maxLength", "pattern", "$ref", "format"} {
+	for _, forbiddenKeyword := range []string{"minLength", "maxLength", "pattern", "$ref", "format", "enum"} {
 		if keys[forbiddenKeyword] {
 			t.Errorf("the schema must not use %q", forbiddenKeyword)
 		}

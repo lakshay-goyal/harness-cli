@@ -1415,7 +1415,10 @@ func addBuildService(application *App, builtRepositories RepositorySet, projectD
 		PythonRunner:              pythonRunner,
 		NodeRunner:                application.NodeRunner,
 		SpecRepairService:         application.DesignService,
+		RepairPrompter:            shared.NoPersonPrompter{},
+		ConfigService:             application.ConfigService,
 	}
+	buildDependencies.CauseChooser = build.NewSmallModelCauseChooser(application.CoreAdapter, application.ProfileService, projectDirectory, application.Logger)
 	buildDependencies.BuildStrategies = build.NewBuildStrategies(buildDependencies, buildSettings, application.Logger, application.CurrentTime)
 	application.BuildService = build.NewBuildService(buildDependencies, buildSettings, application.Logger, application.CurrentTime)
 }
@@ -1781,6 +1784,7 @@ func newFixLoopDependencies(application *App, builtRepositories RepositorySet,
 		BlockedReportRepository: builtRepositories.blockedReportRepository,
 		DeploymentRepository:    builtRepositories.deploymentRepository,
 		Clock:                   application.CurrentTime, RandomSource: rand.Reader, Logger: application.Logger,
+		ConfigService: application.ConfigService,
 	}
 }
 

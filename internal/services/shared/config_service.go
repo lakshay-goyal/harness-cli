@@ -87,14 +87,17 @@ func (service *projectConfigService) SetPreferences(preferences map[string]strin
 
 // setPreference saves one preference; a blank key or value is skipped, and the framework is fixed once it is saved.
 func setPreference(config *sharedmodels.ProjectConfig, key string, value string) error {
-	if key == "" || value == "" {
+	if key == "" {
+		return nil
+	}
+	if setModelPreference(config, key, value) {
+		return nil
+	}
+	if value == "" {
 		return nil
 	}
 	if key == intakemodels.FrameworkSlot {
 		return fixFramework(config, value)
-	}
-	if setModelPreference(config, key, value) {
-		return nil
 	}
 	config.Preferences[key] = value
 	if key == modelPreference {

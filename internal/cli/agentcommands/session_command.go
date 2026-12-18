@@ -83,6 +83,8 @@ func runInteractiveSession(ctx context.Context, command *cobra.Command, services
 		MemoryService:     services.MemoryService,
 		ReflectOnExit:     services.ReflectOnExit,
 		CurrentTime:       services.CurrentTime,
+		ConfigService:     services.ConfigService,
+		ProcessRunner:     services.ProcessRunner,
 	}
 	sessionModel := NewSessionModel(dependencies, sender) //nolint:contextcheck // refreshSetupCheck builds its own turn context through NewTurnContext.
 	program := tea.NewProgram(sessionModel,

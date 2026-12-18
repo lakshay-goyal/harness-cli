@@ -232,6 +232,15 @@ type ErrBuildNodeFailed struct {
 	NodeID    string
 	Assertion string
 	Message   string
+	Diagnosis *FailureDiagnosis
+}
+
+// FailureDiagnosis is the diagnosis fields kept on a node failure error.
+type FailureDiagnosis struct {
+	Cause    string
+	NodeID   string
+	Evidence string
+	Fix      string
 }
 
 // NewErrBuildNodeFailed creates an ErrBuildNodeFailed.
@@ -240,7 +249,11 @@ func NewErrBuildNodeFailed(nodeID string, assertion string, message string) erro
 }
 
 func (e *ErrBuildNodeFailed) Error() string {
-	return fmt.Sprintf("node %q failed its L1 tests: %s: %s", e.NodeID, e.Assertion, e.Message)
+	base := fmt.Sprintf("node %q failed its L1 tests: %s: %s", e.NodeID, e.Assertion, e.Message)
+	if e.Diagnosis != nil {
+		base += fmt.Sprintf(" (node %s; cause %s; evidence %s; fix %s)", e.Diagnosis.NodeID, e.Diagnosis.Cause, e.Diagnosis.Evidence, e.Diagnosis.Fix)
+	}
+	return base
 }
 
 func (e *ErrBuildNodeFailed) ExitCode() int     { return sharederrors.ExitCodeCheckFailed }

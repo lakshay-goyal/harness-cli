@@ -57,6 +57,7 @@ type buildService struct {
 	strategies            map[string]types.BuildStrategy
 	specRepairService     types.SpecRepairService
 	repairPrompter        types.Prompter
+	configService         types.ProjectConfigService
 	causeChooser          CauseChooser
 	settings              types.BuildSettings
 	logger                *slog.Logger
@@ -102,6 +103,8 @@ func newBuildService(dependencies types.BuildDependencies, settings types.BuildS
 		nodeRunner:            dependencies.NodeRunner,
 		specRepairService:     dependencies.SpecRepairService,
 		repairPrompter:        dependencies.RepairPrompter,
+		configService:         dependencies.ConfigService,
+		causeChooser:          dependencies.CauseChooser,
 		settings:              settings,
 		logger:                logger,
 		currentTime:           currentTime,
@@ -132,6 +135,8 @@ type buildRun struct {
 	repairsByNode        map[string]int  // repairs done for each node (max 2)
 	repairsTotal         int             // repairs done in this build (max 6)
 	environmentRetried   map[string]bool // environment transient failures already retried once
+	strongerForNode      map[string]bool // node may use the stronger model after two failed repairs
+	failedRepairsByNode  map[string]int  // failed repair attempts per node for stronger escalation
 }
 
 // Build is `forge build`: compile, generate tests, then for each node in spec order let the builder write the body
@@ -233,7 +238,7 @@ func (service *buildService) buildTypeScript(ctx context.Context, run *buildRun)
 func (service *buildService) buildRunOf(run *types.BuildRun) *buildRun {
 	writer := NewNodeBodyWriter(service.projectFileStore, run.Profile.WriteAllowlist)
 	return &buildRun{spec: run.Spec, intent: run.Intent, profile: run.Profile, systemPrompt: run.SystemPrompt, writer: writer,
-		testFileStore: service.projectFileStore, repairsByNode: map[string]int{}, environmentRetried: map[string]bool{}}
+		testFileStore: service.projectFileStore, repairsByNode: map[string]int{}, environmentRetried: map[string]bool{}, strongerForNode: map[string]bool{}, failedRepairsByNode: map[string]int{}}
 }
 
 // guardBuildRunCanPay runs the checks that must pass before the first paid builder run: every body path is on the
@@ -331,7 +336,7 @@ func (service *buildService) loadBuildRun() (*buildRun, error) {
 	}
 	writer := NewNodeBodyWriter(service.projectFileStore, profile.WriteAllowlist)
 	return &buildRun{spec: spec, intent: intent, profile: profile, systemPrompt: systemPrompt, writer: writer,
-		testFileStore: service.projectFileStore, repairsByNode: map[string]int{}, environmentRetried: map[string]bool{}}, nil
+		testFileStore: service.projectFileStore, repairsByNode: map[string]int{}, environmentRetried: map[string]bool{}, strongerForNode: map[string]bool{}, failedRepairsByNode: map[string]int{}}, nil
 }
 
 // newBuildResult is the result after the compile step: every node listed in spec order, not started yet.
@@ -570,7 +575,7 @@ func (service *buildService) runBuilderOnce(ctx context.Context, run *buildRun, 
 		service.logger.Error("making a builder run id failed", "node_id", nodeID, "error", err)
 		return buildmodels.NodeBodyOutput{}, "", err
 	}
-	request := service.builderRequest(run, runID, BuildNodePromptWithLogger(promptInput, service.logger), allowedPaths, promptInput.Repair)
+	request := service.builderRequest(run, runID, BuildNodePromptWithLogger(promptInput, service.logger), allowedPaths, promptInput.Repair, promptInput.Node.ID)
 	runResult, runError := shared.RunModelCall(ctx, service.coreAdapter, request, types.ModelRoleBuildNode,
 		shared.ThinkingTaskSmallFunction, service.eventSink, service.currentTime, service.phaseService, service.logger)
 	// Every run counts, even a failed one. The event sink already adds its cost to the project (D07).
@@ -600,13 +605,13 @@ func (service *buildService) newBuildRunID() (string, error) {
 
 // builderRequest is the §4.4 request: read-only tools (none for a new step, Read for a repair), the node's own
 // paths, the node_body schema, a fresh session.
-func (service *buildService) builderRequest(run *buildRun, runID string, prompt string, allowedPaths []string, repair bool) types.AgentRunRequest {
+func (service *buildService) builderRequest(run *buildRun, runID string, prompt string, allowedPaths []string, repair bool, nodeID string) types.AgentRunRequest {
 	request := types.AgentRunRequest{
 		RunID:            runID,
 		ProfileName:      sharedmodels.ProfileBuilder,
 		SystemPrompt:     run.systemPrompt,
 		Prompt:           prompt,
-		Model:            run.profile.Model,
+		Model:            service.repairModelFor(run, nodeID),
 		WriteAllowlist:   allowedPaths,
 		TokenBudget:      run.profile.TokenBudget,
 		OutputSchemaJSON: assets.NodeBodySchemaJSON,
@@ -615,6 +620,7 @@ func (service *buildService) builderRequest(run *buildRun, runID string, prompt 
 	task := shared.TaskBuilderNewStep
 	if repair {
 		task = shared.TaskBuilderRepair
+		request.ReadAllowlist = append([]string{}, allowedPaths...)
 	}
 	shared.ApplyTaskPolicy(&request, shared.TaskPolicyOptions{
 		Task: task, Role: sharedmodels.ProfileBuilder, Profile: *run.profile,
