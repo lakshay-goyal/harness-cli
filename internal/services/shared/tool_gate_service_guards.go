@@ -223,7 +223,9 @@ func checkReadDenylist(toolName string, profile sharedmodels.AgentProfile, targe
 		matches := MatchPathPattern(pattern, target.patternPath, true)
 		coversDeniedFolder := isFolderAbovePattern(target.patternPath, pattern)
 		if matches || coversDeniedFolder {
-			return denyDecision(sharedmodels.RuleReadDenied, toolName+" of "+target.patternPath+" is denied by read_denylist "+pattern), true
+			reason := toolName + " of " + target.patternPath + " is denied by read_denylist " + pattern +
+				". Search a folder instead: `src/`, `prompts/`, `tests/`."
+			return denyDecision(sharedmodels.RuleReadDenied, reason), true
 		}
 	}
 	return sharedmodels.ToolCallDecision{}, false

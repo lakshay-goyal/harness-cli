@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os/exec"
 	"sort"
 	"strings"
 	"time"
@@ -42,11 +43,15 @@ var spinnerFrames = []string{"·", "✢", "✳", "✶", "✻", "✽", "✻", "�
 // workingVerbs are what the spinner line says while the agent works, picked by how long the turn has run.
 var workingVerbs = []string{"Forging", "Hammering", "Tempering", "Smelting", "Annealing", "Quenching"}
 
-// renderWelcome draws the header: the logo, the version, the model and the folder.
-func renderWelcome(styles sessionStyles, version string, model string, folder string, loggedIn bool) string {
+// renderWelcome draws the header: the logo, the version, the model, the folder and when reviews go to Codex.
+func renderWelcome(styles sessionStyles, version string, model string, folder string, loggedIn bool, reviewsCodex bool) string {
+	reviewLine := model + " · OpenRouter"
+	if reviewsCodex {
+		reviewLine += " · Reviews: Codex"
+	}
 	infoLines := []string{
 		styles.title.Render("Forge") + " " + styles.dim.Render(version),
-		styles.dim.Render(model + " · OpenRouter"),
+		styles.dim.Render(reviewLine),
 		styles.dim.Render(folder),
 	}
 	lines := []string{}
@@ -58,6 +63,23 @@ func renderWelcome(styles sessionStyles, version string, model string, folder st
 		header += "\n\n" + styles.warningText.Render("  Not logged in. Type /login to save your OpenRouter API key.")
 	}
 	return header + "\n"
+}
+
+// codexReviewsEnabled says whether the start header should show "Reviews: Codex": the codex program is installed
+// and judge settings do not choose another judge.
+func codexReviewsEnabled(codexInstalled func() bool) bool {
+	if judge := strings.ToLower(strings.TrimSpace(getJudgeEnv())); judge == "core" || judge == "scripted" {
+		return false
+	}
+	if codexInstalled != nil {
+		return codexInstalled()
+	}
+	command := strings.TrimSpace(getCodexCommandEnv())
+	if command == "" {
+		command = "codex"
+	}
+	_, err := exec.LookPath(command)
+	return err == nil
 }
 
 // renderUserPrompt draws what the user typed, on a grey band like other agent CLIs.

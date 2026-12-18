@@ -48,6 +48,8 @@ type SessionDependencies struct {
 	MemoryService     MemoryService // nil: /memory says memory is off
 	ReflectOnExit     bool
 	CurrentTime       func() time.Time // heartbeat and status line clock; nil uses time.Now
+	// CodexInstalled overrides the codex check of the welcome header; nil runs the real check.
+	CodexInstalled func() bool
 }
 
 // ReflectionFinishedMessage is sent when the end-of-session reflection returns.

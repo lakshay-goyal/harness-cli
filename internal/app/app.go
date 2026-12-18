@@ -777,7 +777,7 @@ func addAgentServices(application *App, builtRepositories RepositorySet) error {
 	application.LoginModel = savedLoginModel(builtRepositories.credentialsRepository)
 	application.ProfileService = shared.NewLoginModelProfileService(shared.NewForgeIndexProfileService(
 		shared.NewProfileService(builtRepositories.profileRepository, application.Logger),
-		application.ForgeIndexService, application.Logger), builtRepositories.credentialsRepository)
+		application.ForgeIndexService, application.Logger), builtRepositories.credentialsRepository, application.ConfigService)
 	application.ToolGateService = shared.NewToolGateService(application.ProfileService, toolGateSettings,
 		shared.ResolveExistingPath, application.Logger)
 	return nil
@@ -1414,6 +1414,7 @@ func addBuildService(application *App, builtRepositories RepositorySet, projectD
 		ProductEnvironmentService: application.ProductEnvironmentService,
 		PythonRunner:              pythonRunner,
 		NodeRunner:                application.NodeRunner,
+		SpecRepairService:         application.DesignService,
 	}
 	buildDependencies.BuildStrategies = build.NewBuildStrategies(buildDependencies, buildSettings, application.Logger, application.CurrentTime)
 	application.BuildService = build.NewBuildService(buildDependencies, buildSettings, application.Logger, application.CurrentTime)

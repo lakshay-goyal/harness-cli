@@ -218,7 +218,11 @@ func TestAnalyzeGapsSendsOnlyVerifiedClaimsAsDataWithNoTools(t *testing.T) {
 	if !hasCard {
 		t.Fatalf("expected a blank line after the task card")
 	}
-	lines := strings.Split(strings.TrimSuffix(afterCard, "\n"), "\n")
+	if !strings.HasSuffix(strings.TrimRight(afterCard, "\n"), "\nTASK: plan_design: write the reference workflow and the gaps from the verified claims") {
+		t.Errorf("expected the task repeated as the last prompt line")
+	}
+	bodyOnly, _, _ := strings.Cut(afterCard, "\n\nTASK: ")
+	lines := strings.Split(strings.TrimSuffix(bodyOnly, "\n"), "\n")
 	if len(lines) != 12 {
 		t.Fatalf("expected 12 prompt lines, got %d:\n%s", len(lines), afterCard)
 	}

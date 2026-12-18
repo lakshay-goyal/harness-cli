@@ -170,7 +170,11 @@ func TestRunIntakeProposalCallUsesInterviewerProfileAndDataBlock(t *testing.T) {
 	if !hasCard || !strings.HasPrefix(card, "TASK: propose_questions:") || !strings.Contains(card, "FRAMEWORK: ") || !strings.Contains(card, "THE USER ASKED FOR:") {
 		t.Errorf("expected the task card first, got %q", request.Prompt[:min(len(request.Prompt), 200)])
 	}
-	promptLines := strings.Split(strings.TrimRight(restPrompt, "\n"), "\n")
+	if !strings.HasSuffix(strings.TrimRight(restPrompt, "\n"), "\nTASK: propose_questions: ask the interview questions and pre-fill only what the goal states outright") {
+		t.Errorf("expected the task repeated as the last line, got %q", restPrompt)
+	}
+	bodyPrompt, _, _ := strings.Cut(restPrompt, "\n\nTASK: ")
+	promptLines := strings.Split(strings.TrimRight(bodyPrompt, "\n"), "\n")
 	if promptLines[0] != "Task: propose_questions." || promptLines[1] != intakeTestPromptDataWarning {
 		t.Errorf("unexpected first prompt lines: %q", promptLines[:2])
 	}
