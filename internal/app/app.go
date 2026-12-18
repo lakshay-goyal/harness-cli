@@ -463,6 +463,8 @@ type RepositorySet struct {
 	facetProgressRepository types.FacetProgressRepository
 	pageCacheRepository     types.PageCacheRepository
 	answerRepository        types.ResearchAnswerRepository
+	// Slice 29: the project's own earlier workflows for template matching.
+	earlierWorkflowRepository types.EarlierWorkflowRepository
 	// Wave 5: design variants, eval sets and simulation output.
 	variantRepository    types.VariantRepository
 	evalRepository       types.EvalRepository
@@ -522,9 +524,10 @@ func NewRepositorySet(forgeFileStore types.FileStore, projectFileStore types.Fil
 		recipeRepository:   intakerepositories.NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory),
 		lockRepository:     sharedrepositories.NewLockRepository(projectFileStore),
 
-		facetProgressRepository: researchrepositories.NewFacetProgressRepository(forgeFileStore, workRunID),
-		pageCacheRepository:     researchrepositories.NewPageCacheRepository(forgeFileStore),
-		answerRepository:        researchrepositories.NewResearchAnswerRepository(forgeFileStore, workRunID),
+		facetProgressRepository:   researchrepositories.NewFacetProgressRepository(forgeFileStore, workRunID),
+		pageCacheRepository:       researchrepositories.NewPageCacheRepository(forgeFileStore),
+		answerRepository:          researchrepositories.NewResearchAnswerRepository(forgeFileStore, workRunID),
+		earlierWorkflowRepository: researchrepositories.NewEarlierWorkflowRepository(forgeFileStore),
 
 		variantRepository:    designrepositories.NewVariantRepository(forgeFileStore, workRunID),
 		evalRepository:       verifyrepositories.NewEvalRepository(projectFileStore, forgeFileStore),
@@ -1152,12 +1155,21 @@ func addResearchHelpers(application *App, builtRepositories RepositorySet, proje
 		ProductPythonGuard:      application.ProductEnvironmentService,
 		PageReader:              pageReader,
 	}, types.ResearchFacetSettings{WorkingDirectory: projectDirectory}, application.Logger, application.CurrentTime)
+	var sharedResearchCache types.SharedResearchCacheRepository
+	if globalForgeDirectory := config.LoadMemoryConfig().GlobalForgeDirectory; globalForgeDirectory != "" {
+		sharedResearchCache = researchrepositories.NewSharedResearchCacheRepository(storage.NewLocalFileStore(globalForgeDirectory))
+	}
+	templateMatcher := research.NewTemplateMatchService(builtRepositories.recipeRepository,
+		builtRepositories.earlierWorkflowRepository, application.Logger)
 	application.FocusedResearcherService = research.NewFocusedResearcherService(types.FocusedResearcherDependencies{
 		PhaseService: application.PhaseService, IntentService: application.IntentService,
 		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, ResearchRepository: builtRepositories.researchRepository,
 		AnswerRepository: builtRepositories.answerRepository, PageReader: pageReader,
 		ProductPythonGuard: application.ProductEnvironmentService, LookupBlocks: lookupBlocksFromCatalogue(),
+		FrameworkChangeService: application.FrameworkChangeService, TemplateMatcher: templateMatcher,
+		RecipeRepository: builtRepositories.recipeRepository, EarlierWorkflowRepository: builtRepositories.earlierWorkflowRepository,
+		SharedCache: sharedResearchCache,
 	}, types.FocusedResearcherSettings{WorkingDirectory: projectDirectory}, application.Logger, application.CurrentTime)
 	application.QuoteVerifierService = research.NewQuoteVerifierService(builtRepositories.researchRepository,
 		builtRepositories.pageCacheRepository, webFetcher, textExtractor, application.JudgeAdapter,

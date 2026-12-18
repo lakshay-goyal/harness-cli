@@ -586,7 +586,14 @@ func (service *DesignServiceImpl) LoadDesignInputs() (types.DesignInputs, error)
 	if err := guardResearchIsForTarget(gaps, intent); err != nil {
 		return types.DesignInputs{}, err
 	}
-	return types.DesignInputs{Intent: intent, Claims: claims, Reference: reference, Gaps: gaps}, nil
+	templateMatch, err := service.researchRepository.FindTemplateMatch()
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return types.DesignInputs{}, designInputLoadError("research/template_match.json", err)
+	}
+	if errors.Is(err, fs.ErrNotExist) {
+		templateMatch = nil
+	}
+	return types.DesignInputs{Intent: intent, Claims: claims, Reference: reference, Gaps: gaps, Template: templateMatch}, nil
 }
 
 // designInputLoadError keeps an error that already has an exit code, and wraps any other one naming the file.
@@ -633,6 +640,16 @@ func (service *DesignServiceImpl) deleteOldVariants() error {
 // runDesignContext runs the first design call that writes the short plan and chooses blocks, checks the plan
 // against the request, expands the skeleton and returns it. Each call starts fresh; only the saved result passes on.
 func (service *DesignServiceImpl) runDesignContext(ctx context.Context, run *designRun) error {
+	if template := run.inputs.Template; template != nil && template.Strong && template.BaseDesign != nil {
+		skeleton, plan, err := buildTemplateBaseDesign(*run, template)
+		if err != nil {
+			return err
+		}
+		run.plan = plan
+		run.planCoverage = formatCoverageLine(len(plan.Plan), len(plan.Plan))
+		run.skeleton = skeleton
+		return nil
+	}
 	plan, check, err := service.runDesignPlanCall(ctx, *run, nil, "")
 	if err != nil && !isPlanCheckError(err) {
 		return err
@@ -1461,6 +1478,9 @@ func (service *DesignServiceImpl) buildVariantPrompt(run designRun, letter strin
 	var prompt strings.Builder
 	prompt.WriteString(shared.ProductLine(run.framework) + "\n")
 	prompt.WriteString(assets.FrameworkPage(run.framework))
+	if template := run.inputs.Template; template != nil && template.Strong && template.BaseDesign != nil {
+		prompt.WriteString(fmt.Sprintf("Start from the matched template %q.\n", template.Title))
+	}
 	prompt.WriteString("variant: " + letter + " · style: " + style + "\n")
 	prompt.WriteString(variantStyleLine(style) + "\n")
 	prompt.WriteString(approvalLine + "\n")

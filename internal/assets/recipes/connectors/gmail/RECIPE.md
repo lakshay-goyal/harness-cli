@@ -5,6 +5,11 @@ version: v1.0.0
 title: Gmail connector notes
 description: Rules for any workflow that reads, drafts or sends mail through the user's Gmail account, such as smallest access first, secret references and one send per message. Use when the goal names Gmail or Google Mail.
 keywords: [gmail, google mail]
+trigger: [schedule]
+source: [email, gmail]
+output: [email, gmail]
+processing: []
+framework: all
 slots:
   - {id: gmail_account, question: "Which Gmail account does the workflow use, and is it yours or someone else's?", options: [], default: "", leverage: 86, required: true, intent_field: ""}
   - {id: mail_access, question: "What may the workflow do in that mailbox?", options: [read only, read and draft, read and send], default: read only, leverage: 84, required: true, intent_field: ""}

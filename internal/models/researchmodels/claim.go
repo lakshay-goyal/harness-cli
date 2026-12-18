@@ -74,4 +74,6 @@ type ClaimSource struct {
 	Primary   bool   `json:"primary,omitempty"`   // official docs or the statute itself
 	// QuoteCopied marks a quote Go copied from a read_page paragraph (S10 step 4, S04-049).
 	QuoteCopied bool `json:"quote_copied,omitempty"`
+	// Source names a non-web origin, such as "template" for a fact known when a template was released (S04 step 1).
+	Source string `json:"source,omitempty"`
 }
