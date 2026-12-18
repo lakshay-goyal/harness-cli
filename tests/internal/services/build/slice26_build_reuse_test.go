@@ -1,6 +1,7 @@
 package build_test
 
 import (
+	"bytes"
 	"reflect"
 	"testing"
 
@@ -34,7 +35,7 @@ func TestSlice26BuildKeepsUnchangedStepCodeAfterOneNodeChanges(t *testing.T) {
 		t.Errorf("expected the unchanged guard reused, got %+v", buildServiceNodeRecord(t, result, "guard"))
 	}
 	guardAfter, readErr := fixture.memoryStore.ReadFile(build.NodeBodyPath("guard"))
-	if readErr != nil || string(guardAfter) != string(guardBefore) {
+	if readErr != nil || !bytes.Equal(guardAfter, guardBefore) {
 		t.Errorf("expected the unchanged guard file byte-for-byte the same")
 	}
 }

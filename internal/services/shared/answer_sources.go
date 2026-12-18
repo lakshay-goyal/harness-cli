@@ -51,19 +51,6 @@ func SourceKindOf(source string, catalog AnswerSourceCatalog) string {
 	return ""
 }
 
-// requirementIDShape reports whether text looks like a requirement id such as R1.
-func requirementIDShape(text string) bool {
-	if len(text) < 2 || text[0] != 'R' {
-		return false
-	}
-	for _, character := range text[1:] {
-		if character < '0' || character > '9' {
-			return false
-		}
-	}
-	return true
-}
-
 // ValidateSourcedAnswer keeps only facts whose source is a known requirement id, fact id or block name.
 // It removes facts with an unknown or missing source and returns the kept facts and failed points.
 func ValidateSourcedAnswer(answer SourcedAnswer, catalog AnswerSourceCatalog) ([]SourcedAnswerFact, []string) {

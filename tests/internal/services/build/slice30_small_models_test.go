@@ -470,6 +470,7 @@ func slice30RunWithRepair(t *testing.T, fixture *buildServiceFixture, repair typ
 // T2 (S07-035, 047): a spec cause calls repair_spec and needs the person's yes.
 func TestSlice30SpecCauseRepairNeedsUserYes(t *testing.T) {
 	runCase := func(t *testing.T, prompter types.Prompter) (*slice30FakeSpecRepair, error) {
+		t.Helper()
 		fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
 		fixture.l1Runner.resultsByNode["guard"] = []verifymodels.NodeResult{
 			slice30GuardFailure("missing_input: subject"),

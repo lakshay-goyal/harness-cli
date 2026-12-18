@@ -426,7 +426,8 @@ func uniqueConfigDecisions(decisions []sharedmodels.ConfigDecision) []sharedmode
 			}
 			filtered = append(filtered, earlier)
 		}
-		kept = append(filtered, normalized)
+		filtered = append(filtered, normalized)
+		kept = filtered
 	}
 	return kept
 }

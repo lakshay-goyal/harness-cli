@@ -85,41 +85,45 @@ func isApprovalBlockFinding(finding designmodels.SpecReviewFinding) bool {
 func (service *DesignServiceImpl) confirmBlockedVariants(variants []designmodels.DesignVariant, prompter types.Prompter) ([]designmodels.DesignVariant, error) {
 	updated := append([]designmodels.DesignVariant{}, variants...)
 	for index := range updated {
-		variant := updated[index]
-		if !variantBlocked(variant) {
-			continue
-		}
-		blocks := blockFindings(variant.Review)
-		for _, finding := range blocks {
-			if isApprovalBlockFinding(finding) {
-				return updated, designerrors.NewErrDesignBlockedByReview(variant.Record.Letter, blockApprovalSummary+": "+formatBlockFinding(finding))
-			}
-		}
-		summary := summarizeFindings(blocks)
-		if prompter == nil || !prompteradapters.AsksPerson(prompter) {
-			return updated, designerrors.NewErrDesignBlockedByReview(variant.Record.Letter, strings.TrimSpace(summary))
-		}
-		question := sharedmodels.Question{
-			ID: blockOverrideQuestionID, Slot: blockOverrideQuestionSlot, Kind: sharedmodels.QuestionKindFreeText,
-			Text: "The reviewer blocked variant " + variant.Record.Letter + ":\n" + summary + "\n" + blockOverrideAskLine,
-			Why:  "Continuing with a block needs a typed reason, saved in the gate records.",
-		}
-		answer, err := prompter.Ask(question)
-		if err != nil {
-			return updated, err
-		}
-		reason := ""
-		if len(answer.Values) > 0 {
-			reason = strings.TrimSpace(answer.Values[0])
-		}
-		if reason == "" {
-			return updated, designerrors.NewErrDesignBlockedByReview(variant.Record.Letter, strings.TrimSpace(summary))
-		}
-		if err := service.recordBlockOverride(variant.Record.Letter, reason, &updated[index]); err != nil {
+		if err := service.confirmOneBlockedVariant(&updated[index], prompter); err != nil {
 			return updated, err
 		}
 	}
 	return updated, nil
+}
+
+// confirmOneBlockedVariant stops on one variant's block, or records the person's override reason.
+func (service *DesignServiceImpl) confirmOneBlockedVariant(variant *designmodels.DesignVariant, prompter types.Prompter) error {
+	if !variantBlocked(*variant) {
+		return nil
+	}
+	blocks := blockFindings(variant.Review)
+	for _, finding := range blocks {
+		if isApprovalBlockFinding(finding) {
+			return designerrors.NewErrDesignBlockedByReview(variant.Record.Letter, blockApprovalSummary+": "+formatBlockFinding(finding))
+		}
+	}
+	summary := summarizeFindings(blocks)
+	if prompter == nil || !prompteradapters.AsksPerson(prompter) {
+		return designerrors.NewErrDesignBlockedByReview(variant.Record.Letter, strings.TrimSpace(summary))
+	}
+	question := sharedmodels.Question{
+		ID: blockOverrideQuestionID, Slot: blockOverrideQuestionSlot, Kind: sharedmodels.QuestionKindFreeText,
+		Text: "The reviewer blocked variant " + variant.Record.Letter + ":\n" + summary + "\n" + blockOverrideAskLine,
+		Why:  "Continuing with a block needs a typed reason, saved in the gate records.",
+	}
+	answer, err := prompter.Ask(question)
+	if err != nil {
+		return err
+	}
+	reason := ""
+	if len(answer.Values) > 0 {
+		reason = strings.TrimSpace(answer.Values[0])
+	}
+	if reason == "" {
+		return designerrors.NewErrDesignBlockedByReview(variant.Record.Letter, strings.TrimSpace(summary))
+	}
+	return service.recordBlockOverride(variant.Record.Letter, reason, variant)
 }
 
 // recordBlockOverride saved the typed reason on the variant review and as a gate record.
@@ -154,7 +158,7 @@ func (service *DesignServiceImpl) repairBlockFinding(ctx context.Context, run de
 	}
 	card := service.designTaskCard(run, "plan_design: repair the reviewer block in variant "+letter, designTaskReturnSpecPatch)
 	request := service.buildAgentRequest(run, run.runIdentifier+"-"+letter+"-review-repair",
-		shared.PrependTaskCard(card, prompt), "", assets.SpecPatchSchemaJSON)
+		shared.PrependTaskCard(card, prompt), assets.SpecPatchSchemaJSON)
 	eventadapters.EmitRepair(service.eventSink, request.RunID, "variant "+letter+": "+blocks[0].Problem, 1)
 	result, err := shared.RunModelCall(ctx, service.coreAdapter, request, types.ModelRoleDesignRepair,
 		shared.ThinkingTaskPlanDesign, service.eventSink, service.clock, service.phaseService, service.logger)

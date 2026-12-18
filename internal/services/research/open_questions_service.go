@@ -53,6 +53,24 @@ func LegalResearchAllowed(intent *intakemodels.IntentContract) bool {
 
 // namedSourceHasNonOwnerRecipient reports whether a source names recipients other than the owner alone.
 func namedSourceHasNonOwnerRecipient(source intakemodels.NamedSource) bool {
+	texts, recipientName := sourceRecipientTexts(source)
+	if textsHaveNonOwnerEmail(texts) {
+		return true
+	}
+	if !recipientName {
+		return false
+	}
+	for _, text := range texts {
+		trimmed := strings.ToLower(strings.TrimSpace(text))
+		if trimmed != "" && trimmed != "me" && trimmed != "owner" && trimmed != "myself" && trimmed != "owner@example.com" {
+			return true
+		}
+	}
+	return false
+}
+
+// sourceRecipientTexts collects the source's values and reports whether its name or keys name recipients.
+func sourceRecipientTexts(source intakemodels.NamedSource) ([]string, bool) {
 	loweredName := strings.ToLower(source.Name)
 	recipientName := false
 	for _, marker := range []string{"recipient", "recipients", "audience", "subscriber", "customer", "client", "prospect", "attendee", "guest", "team", "cc", "bcc"} {
@@ -69,21 +87,17 @@ func namedSourceHasNonOwnerRecipient(source intakemodels.NamedSource) bool {
 		}
 		texts = append(texts, fmt.Sprint(value))
 	}
+	return texts, recipientName
+}
+
+// textsHaveNonOwnerEmail reports whether any text holds an email whose local part is not the owner.
+func textsHaveNonOwnerEmail(texts []string) bool {
 	for _, text := range texts {
 		for _, email := range sharedCacheEmailPattern.FindAllString(strings.ToLower(text), -1) {
 			localPart, _, _ := strings.Cut(email, "@")
 			if localPart != "owner" && localPart != "me" && localPart != "myself" {
 				return true
 			}
-		}
-	}
-	if !recipientName {
-		return false
-	}
-	for _, text := range texts {
-		trimmed := strings.ToLower(strings.TrimSpace(text))
-		if trimmed != "" && trimmed != "me" && trimmed != "owner" && trimmed != "myself" && trimmed != "owner@example.com" {
-			return true
 		}
 	}
 	return false
@@ -138,39 +152,46 @@ func FilterResearchQuestions(questions []researchmodels.ResearchQuestion, framew
 	kept := []researchmodels.ResearchQuestion{}
 	seenText := map[string]bool{}
 	for _, question := range questions {
-		question.Text = strings.TrimSpace(question.Text)
-		question.Decides = strings.TrimSpace(question.Decides)
-		if question.Text == "" || question.Decides == "" {
+		prepared, ok := prepareFilteredQuestion(question, framework, intent)
+		if !ok {
 			continue
 		}
-		if strings.TrimSpace(question.Framework) == "" {
-			question.Framework = framework
-		}
-		if !strings.EqualFold(strings.TrimSpace(question.Framework), framework) {
-			continue
-		}
-		question.Framework = framework
-		if QuestionIsLegal(question) && !LegalResearchAllowed(intent) {
-			continue
-		}
-		normalized := strings.Join(strings.Fields(strings.ToLower(question.Text)), " ")
+		normalized := strings.Join(strings.Fields(strings.ToLower(prepared.Text)), " ")
 		if seenText[normalized] {
 			continue
 		}
 		seenText[normalized] = true
-		if question.AnsweredBy == "" {
-			question.AnsweredBy = researchmodels.AnsweredByWeb
-		}
-		if !isValidAnsweredBy(question.AnsweredBy) {
-			question.AnsweredBy = researchmodels.AnsweredByWeb
+		if !isValidAnsweredBy(prepared.AnsweredBy) {
+			prepared.AnsweredBy = researchmodels.AnsweredByWeb
 		}
 		if len(kept) >= researchmodels.MaxResearchQuestions {
 			break
 		}
-		kept = append(kept, question)
+		kept = append(kept, prepared)
 	}
 	assignQuestionIDs(kept)
 	return kept
+}
+
+// prepareFilteredQuestion trims and validates one question for a framework and intent.
+func prepareFilteredQuestion(question researchmodels.ResearchQuestion, framework string,
+	intent *intakemodels.IntentContract) (researchmodels.ResearchQuestion, bool) {
+	question.Text = strings.TrimSpace(question.Text)
+	question.Decides = strings.TrimSpace(question.Decides)
+	if question.Text == "" || question.Decides == "" {
+		return question, false
+	}
+	if strings.TrimSpace(question.Framework) == "" {
+		question.Framework = framework
+	}
+	if !strings.EqualFold(strings.TrimSpace(question.Framework), framework) {
+		return question, false
+	}
+	question.Framework = framework
+	if QuestionIsLegal(question) && !LegalResearchAllowed(intent) {
+		return question, false
+	}
+	return question, true
 }
 
 // isValidAnsweredBy reports whether an answered_by value is one of the four allowed places.
@@ -339,7 +360,7 @@ func ClassifyQuestionAnsweredBy(question researchmodels.ResearchQuestion, framew
 }
 
 // recipeSlotQuestions turns the required unfinished slots of a matched recipe into open questions.
-func (service *focusedResearcherService) recipeSlotQuestions(match *researchmodels.TemplateMatch, intent *intakemodels.IntentContract,
+func (service *focusedResearcherService) recipeSlotQuestions(match *researchmodels.TemplateMatch,
 	framework string, sources LookupSources) []researchmodels.ResearchQuestion {
 	if match == nil || service.dependencies.RecipeRepository == nil {
 		return []researchmodels.ResearchQuestion{}
@@ -368,42 +389,53 @@ type openQuestionModelOutput struct {
 
 // buildResearchQuestions runs the Go question builder and one optional small model call (max 2 model questions).
 func (service *focusedResearcherService) buildResearchQuestions(ctx context.Context, intent *intakemodels.IntentContract,
-	framework string, match *researchmodels.TemplateMatch) ([]researchmodels.ResearchQuestion, error) {
+	framework string, match *researchmodels.TemplateMatch) []researchmodels.ResearchQuestion {
 	sources := service.lookupSourcesForQuestions(framework, intent)
 	goQuestions := BuildGoQuestions(intent, framework, match, sources)
 	if match != nil && match.Strong && match.Kind == researchmodels.TemplateMatchKindRecipe {
-		goQuestions = append(goQuestions, service.recipeSlotQuestions(match, intent, framework, sources)...)
+		goQuestions = append(goQuestions, service.recipeSlotQuestions(match, framework, sources)...)
 	}
 	questions := goQuestions
-	strongTemplateNoGaps := match != nil && match.Strong && match.Kind == researchmodels.TemplateMatchKindTemplate &&
-		len(MissingRequiredSettings(match.BaseDesign)) == 0
-	if !strongTemplateNoGaps {
+	if !strongTemplateHasNoGaps(match) {
 		modelQuestions := service.askQuestionModel(ctx, intent, framework)
-		added := 0
-		existing := map[string]bool{}
-		for _, question := range questions {
-			existing[normalizedQuestionText(question.Text)] = true
-		}
-		for _, question := range modelQuestions {
-			if added >= openQuestionModelLimit {
-				break
-			}
-			normalized := normalizedQuestionText(question.Text)
-			if existing[normalized] || strings.TrimSpace(question.Decides) == "" {
-				continue
-			}
-			if QuestionIsLegal(question) && !LegalResearchAllowed(intent) {
-				continue
-			}
-			if !isValidAnsweredBy(question.AnsweredBy) {
-				question.AnsweredBy = researchmodels.AnsweredByWeb
-			}
-			existing[normalized] = true
-			questions = append(questions, question)
-			added++
-		}
+		questions = appendModelQuestions(questions, modelQuestions, intent)
 	}
-	return FilterResearchQuestionsWithClassify(questions, framework, intent, sources), nil
+	return FilterResearchQuestionsWithClassify(questions, framework, intent, sources)
+}
+
+// strongTemplateHasNoGaps reports whether a matched strong template needs no extra model questions.
+func strongTemplateHasNoGaps(match *researchmodels.TemplateMatch) bool {
+	return match != nil && match.Strong && match.Kind == researchmodels.TemplateMatchKindTemplate &&
+		len(MissingRequiredSettings(match.BaseDesign)) == 0
+}
+
+// appendModelQuestions adds at most openQuestionModelLimit valid, unique model questions.
+func appendModelQuestions(questions []researchmodels.ResearchQuestion,
+	modelQuestions []researchmodels.ResearchQuestion, intent *intakemodels.IntentContract) []researchmodels.ResearchQuestion {
+	added := 0
+	existing := map[string]bool{}
+	for _, question := range questions {
+		existing[normalizedQuestionText(question.Text)] = true
+	}
+	for _, question := range modelQuestions {
+		if added >= openQuestionModelLimit {
+			break
+		}
+		normalized := normalizedQuestionText(question.Text)
+		if existing[normalized] || strings.TrimSpace(question.Decides) == "" {
+			continue
+		}
+		if QuestionIsLegal(question) && !LegalResearchAllowed(intent) {
+			continue
+		}
+		if !isValidAnsweredBy(question.AnsweredBy) {
+			question.AnsweredBy = researchmodels.AnsweredByWeb
+		}
+		existing[normalized] = true
+		questions = append(questions, question)
+		added++
+	}
+	return questions
 }
 
 // lookupSourcesForQuestions loads the Go lookup places for classifying open questions.
@@ -539,40 +571,59 @@ func filterModelQuestions(questions []researchmodels.ResearchQuestion, framework
 	filtered := []researchmodels.ResearchQuestion{}
 	seen := map[string]bool{}
 	for _, question := range questions {
-		question.Text = strings.TrimSpace(question.Text)
-		question.Decides = strings.TrimSpace(question.Decides)
-		if question.Text == "" || question.Decides == "" || len(question.Text) > openQuestionTextLimit || len(question.Decides) > openQuestionDecidesLimit {
+		prepared, ok := prepareModelQuestion(question, framework, intent)
+		if !ok {
 			continue
 		}
-		question.Framework = strings.TrimSpace(question.Framework)
-		if question.Framework == "" {
-			question.Framework = framework
-		}
-		if !strings.EqualFold(question.Framework, framework) {
-			continue
-		}
-		question.Framework = framework
-		if QuestionIsLegal(question) && !LegalResearchAllowed(intent) {
-			continue
-		}
-		if !isValidAnsweredBy(question.AnsweredBy) {
-			if strings.TrimSpace(question.AnsweredBy) == "" {
-				question.AnsweredBy = researchmodels.AnsweredByWeb
-			} else {
-				continue
-			}
-		}
-		normalized := normalizedQuestionText(question.Text)
+		normalized := normalizedQuestionText(prepared.Text)
 		if seen[normalized] {
 			continue
 		}
 		seen[normalized] = true
-		if len(question.ID) > openQuestionIDLimit {
-			question.ID = question.ID[:openQuestionIDLimit]
+		if len(prepared.ID) > openQuestionIDLimit {
+			prepared.ID = prepared.ID[:openQuestionIDLimit]
 		}
-		filtered = append(filtered, question)
+		filtered = append(filtered, prepared)
 	}
 	return filtered
+}
+
+// prepareModelQuestion trims and validates one model question against the framework and intent.
+func prepareModelQuestion(question researchmodels.ResearchQuestion, framework string,
+	intent *intakemodels.IntentContract) (researchmodels.ResearchQuestion, bool) {
+	question.Text = strings.TrimSpace(question.Text)
+	question.Decides = strings.TrimSpace(question.Decides)
+	if question.Text == "" || question.Decides == "" || len(question.Text) > openQuestionTextLimit || len(question.Decides) > openQuestionDecidesLimit {
+		return question, false
+	}
+	question.Framework = strings.TrimSpace(question.Framework)
+	if question.Framework == "" {
+		question.Framework = framework
+	}
+	if !strings.EqualFold(question.Framework, framework) {
+		return question, false
+	}
+	question.Framework = framework
+	if QuestionIsLegal(question) && !LegalResearchAllowed(intent) {
+		return question, false
+	}
+	answeredBy, valid := normalizeModelAnsweredBy(question.AnsweredBy)
+	if !valid {
+		return question, false
+	}
+	question.AnsweredBy = answeredBy
+	return question, true
+}
+
+// normalizeModelAnsweredBy accepts a known place, treats an empty one as web, and rejects any other value.
+func normalizeModelAnsweredBy(place string) (string, bool) {
+	if isValidAnsweredBy(place) {
+		return place, true
+	}
+	if strings.TrimSpace(place) == "" {
+		return researchmodels.AnsweredByWeb, true
+	}
+	return "", false
 }
 
 // normalizedQuestionText lowercases and collapses spaces for duplicate detection.

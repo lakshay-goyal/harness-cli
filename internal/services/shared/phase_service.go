@@ -464,17 +464,21 @@ func gateOfPhase(phase sharedmodels.ProjectPhase) sharedmodels.GateName {
 
 // phaseOfGate returns the phase a gate belongs to, or "" for an unknown (or empty) gate name.
 func phaseOfGate(gate sharedmodels.GateName) sharedmodels.ProjectPhase {
-	if gate == "" {
-		return ""
-	}
 	switch gate {
-	case sharedmodels.GateSpecRepaired, sharedmodels.GateReviewBlockOverride:
+	case sharedmodels.GateIntentSigned:
+		return sharedmodels.PhaseIntake
+	case sharedmodels.GateGapsAcknowledged:
+		return sharedmodels.PhaseResearch
+	case sharedmodels.GateVariantPicked, sharedmodels.GateSpecRepaired, sharedmodels.GateReviewBlockOverride:
 		return sharedmodels.PhaseDesign
-	}
-	for _, phaseGate := range sharedmodels.PipelinePhases() {
-		if phaseGate.Gate == gate {
-			return phaseGate.Phase
-		}
+	case sharedmodels.GateBuildCompiled:
+		return sharedmodels.PhaseBuild
+	case sharedmodels.GateVerifyThresholds:
+		return sharedmodels.PhaseVerify
+	case sharedmodels.GateSimulationAccepted:
+		return sharedmodels.PhaseSimulate
+	case sharedmodels.GateCanarySLO:
+		return sharedmodels.PhaseDeploy
 	}
 	return ""
 }

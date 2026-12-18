@@ -158,21 +158,15 @@ type llmEvalEarlyStop struct {
 
 // EvaluateNode runs every case of the node's eval set k times, scores the samples and saves results.json.
 func (service *llmEvalService) EvaluateNode(ctx context.Context, nodeID string, k int) (verifymodels.NodeResult, error) {
-	// 1. Check the node id and k before anything is read.
-	if err := guardEvalRequest(nodeID, k); err != nil {
-		return verifymodels.NodeResult{}, err
-	}
-	// 2. Load the spec, the node, the intent and the claims about the node, and decide how many samples each
-	//    case gets: k, else the node's verify.k, else the default.
-	run, err := service.newLLMEvalRun(nodeID, k)
+	// 1. Check the node id and k, then load the inputs and decide how many samples each case gets.
+	run, err := service.prepareLLMEvalRun(nodeID, k)
 	if err != nil {
 		return verifymodels.NodeResult{}, err
 	}
 	inputs := run.inputs
 	// 2b. n8n runs in its own engine and has no node eval mode: the check is not run, never a fake node pass.
-	if product, productErr := shared.ProductProgramFor(inputs.intent.Target); productErr == nil && product.Runtime == shared.RuntimeN8n {
-		return service.finishWithoutSamples(run, newEarlyStop(sharedmodels.CheckStatusUnknown, evalAssertionNodeUnavailable,
-			"n8n products run in n8n, not with node; the LLM node eval is not checked here (use the n8n proof/test copy)"))
+	if earlyStop := n8nNodeEvalEarlyStop(inputs); earlyStop != nil {
+		return service.finishWithoutSamples(run, *earlyStop)
 	}
 	// 3. Use the saved eval set, or generate one. A generation that cannot run, and an eval set without cases,
 	//    are reported as a saved result, not returned.
@@ -184,20 +178,21 @@ func (service *llmEvalService) EvaluateNode(ctx context.Context, nodeID string, 
 		return service.finishWithoutSamples(run, *earlyStop)
 	}
 	// 6. Read the rubric; a node rubric file that does not exist leaves the node unknown.
-	rubricText, rubricFound, err := service.loadRubricText(inputs.node)
+	rubricText, earlyStop, err := service.rubricOrEarlyStop(inputs.node)
 	if err != nil {
 		return verifymodels.NodeResult{}, err
 	}
-	if !rubricFound {
-		return service.finishWithoutSamples(run, newEarlyStop(sharedmodels.CheckStatusUnknown, evalAssertionRubric, "rubric file "+inputs.node.Verify.Rubric+" does not exist"))
+	if earlyStop != nil {
+		return service.finishWithoutSamples(run, *earlyStop)
 	}
 	run.rubricText = rubricText
 	// 7. Check that node can run at all; without it every sample would be an infrastructure failure.
-	if _, err := service.nodeRunner.CheckVersion(ctx); err != nil {
-		if ctx.Err() != nil {
-			return verifymodels.NodeResult{}, verifyerrors.NewErrEvalCancelled(nodeID, ctx.Err())
-		}
-		return service.finishWithoutSamples(run, newEarlyStop(sharedmodels.CheckStatusErrorInfra, evalAssertionNodeUnavailable, "node cannot run: "+err.Error()))
+	earlyStop, err = service.checkNodeRunnable(ctx, nodeID)
+	if err != nil {
+		return verifymodels.NodeResult{}, err
+	}
+	if earlyStop != nil {
+		return service.finishWithoutSamples(run, *earlyStop)
 	}
 	// 8. Run every case k times: deterministic checks first, then the judge.
 	caseResults, err := service.runEveryCase(ctx, run, evalSet)
@@ -206,6 +201,47 @@ func (service *llmEvalService) EvaluateNode(ctx context.Context, nodeID string, 
 	}
 	// 9. Compute the metrics, check the thresholds and save results.json.
 	return service.finishWithSamples(run, caseResults)
+}
+
+// checkNodeRunnable checks that the node binary can run, returning a cancelled error or an early stop.
+func (service *llmEvalService) checkNodeRunnable(ctx context.Context, nodeID string) (*llmEvalEarlyStop, error) {
+	if _, err := service.nodeRunner.CheckVersion(ctx); err != nil {
+		if ctx.Err() != nil {
+			return nil, verifyerrors.NewErrEvalCancelled(nodeID, ctx.Err())
+		}
+		stop := newEarlyStop(sharedmodels.CheckStatusErrorInfra, evalAssertionNodeUnavailable, "node cannot run: "+err.Error())
+		return &stop, nil
+	}
+	return nil, nil
+}
+
+// prepareLLMEvalRun checks the node id and k, then loads the eval inputs.
+func (service *llmEvalService) prepareLLMEvalRun(nodeID string, k int) (*llmEvalRun, error) {
+	if err := guardEvalRequest(nodeID, k); err != nil {
+		return nil, err
+	}
+	return service.newLLMEvalRun(nodeID, k)
+}
+
+// n8nNodeEvalEarlyStop reports that n8n products have no node eval mode.
+func n8nNodeEvalEarlyStop(inputs llmEvalInputs) *llmEvalEarlyStop {
+	product, err := shared.ProductProgramFor(inputs.intent.Target)
+	if err != nil || product.Runtime != shared.RuntimeN8n {
+		return nil
+	}
+	stop := newEarlyStop(sharedmodels.CheckStatusUnknown, evalAssertionNodeUnavailable,
+		"n8n products run in n8n, not with node; the LLM node eval is not checked here (use the n8n proof/test copy)")
+	return &stop
+}
+
+// rubricOrEarlyStop loads the node rubric or returns the early stop for a missing rubric file.
+func (service *llmEvalService) rubricOrEarlyStop(node designmodels.SpecNode) (string, *llmEvalEarlyStop, error) {
+	rubricText, found, err := service.loadRubricText(node)
+	if err != nil || found {
+		return rubricText, nil, err
+	}
+	stop := newEarlyStop(sharedmodels.CheckStatusUnknown, evalAssertionRubric, "rubric file "+node.Verify.Rubric+" does not exist")
+	return "", &stop, nil
 }
 
 // guardEvalRequest checks the node id and k before anything is read.

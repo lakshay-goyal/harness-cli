@@ -56,20 +56,21 @@ func NewSmallModelCauseChooser(coreAdapter types.CoreAdapter, profileService typ
 		coreAdapter: coreAdapter, profileService: profileService, workingDirectory: workingDirectory, logger: logger,
 		eventSink: discardEventSink{}, currentTime: time.Now, randomSource: rand.Reader,
 	}
-	if len(options) > 0 {
-		option := options[0]
-		if option.EventSink != nil {
-			chooser.eventSink = option.EventSink
-		}
-		if option.PhaseService != nil {
-			chooser.phaseService = option.PhaseService
-		}
-		if option.CurrentTime != nil {
-			chooser.currentTime = option.CurrentTime
-		}
-		if option.RandomSource != nil {
-			chooser.randomSource = option.RandomSource
-		}
+	if len(options) == 0 {
+		return chooser
+	}
+	option := options[0]
+	if option.EventSink != nil {
+		chooser.eventSink = option.EventSink
+	}
+	if option.PhaseService != nil {
+		chooser.phaseService = option.PhaseService
+	}
+	if option.CurrentTime != nil {
+		chooser.currentTime = option.CurrentTime
+	}
+	if option.RandomSource != nil {
+		chooser.randomSource = option.RandomSource
 	}
 	return chooser
 }

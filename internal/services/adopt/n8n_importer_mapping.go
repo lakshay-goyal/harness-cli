@@ -94,6 +94,21 @@ func (state *n8nImportState) roleOf(nodeType string) string {
 	return state.roleOfFixedType(nodeType)
 }
 
+// n8nFixedNodeRoles maps the fixed n8n core node types to their table roles.
+var n8nFixedNodeRoles = map[string]string{
+	n8nTypeIf:               n8nRoleBranch,
+	n8nTypeSwitch:           n8nRoleBranch,
+	n8nTypeSet:              n8nRolePlainTransform,
+	n8nTypeMerge:            n8nRolePlainTransform,
+	n8nTypeNoOp:             n8nRolePlainTransform,
+	n8nTypeFilter:           n8nRoleFilter,
+	n8nTypeSplitInBatches:   n8nRoleLoop,
+	n8nTypeRSSFeedRead:      n8nRoleRSS,
+	n8nTypeLimit:            n8nRoleLimit,
+	n8nTypeAggregate:        n8nRoleAggregate,
+	n8nTypeRemoveDuplicates: n8nRoleRemoveDuplicates,
+}
+
 // roleOfFixedType handles the node types the catalog does not list: connectors, core nodes and chat models.
 func (state *n8nImportState) roleOfFixedType(nodeType string) string {
 	if _, isConnector := state.findConnectorKey(nodeType); isConnector {
@@ -102,23 +117,8 @@ func (state *n8nImportState) roleOfFixedType(nodeType string) string {
 	if strings.HasPrefix(nodeType, n8nTypeChatModelStart) {
 		return n8nRoleChatModel
 	}
-	switch nodeType {
-	case n8nTypeIf, n8nTypeSwitch:
-		return n8nRoleBranch
-	case n8nTypeSet, n8nTypeMerge, n8nTypeNoOp:
-		return n8nRolePlainTransform
-	case n8nTypeFilter:
-		return n8nRoleFilter
-	case n8nTypeSplitInBatches:
-		return n8nRoleLoop
-	case n8nTypeRSSFeedRead:
-		return n8nRoleRSS
-	case n8nTypeLimit:
-		return n8nRoleLimit
-	case n8nTypeAggregate:
-		return n8nRoleAggregate
-	case n8nTypeRemoveDuplicates:
-		return n8nRoleRemoveDuplicates
+	if role, found := n8nFixedNodeRoles[nodeType]; found {
+		return role
 	}
 	return n8nRoleUnknown
 }
@@ -235,8 +235,18 @@ func (state *n8nImportState) mapNodeByRole(kept n8nKeptNode, role string) design
 	return state.mapNodeByLocalRole(kept, role)
 }
 
+// n8nLocalNodeKinds maps local roles to a plain spec node kind without extra mapping logic.
+var n8nLocalNodeKinds = map[string]string{
+	n8nRoleBranch:         designmodels.NodeKindBranch,
+	n8nRoleLoop:           designmodels.NodeKindMap,
+	n8nRolePlainTransform: designmodels.NodeKindTransform,
+}
+
 // mapNodeByLocalRole builds the spec node of the table rows that need no call to a service or connector.
 func (state *n8nImportState) mapNodeByLocalRole(kept n8nKeptNode, role string) designmodels.SpecNode {
+	if kind, found := n8nLocalNodeKinds[role]; found {
+		return designmodels.SpecNode{ID: kept.ID, Kind: kind}
+	}
 	switch role {
 	case n8nRoleCode:
 		return state.mapTransformNode(kept, "the code body is not imported")
@@ -246,12 +256,6 @@ func (state *n8nImportState) mapNodeByLocalRole(kept n8nKeptNode, role string) d
 		return state.mapWaitNode(kept)
 	case n8nRoleDataTable:
 		return state.mapDataTableNode(kept)
-	case n8nRoleBranch:
-		return designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindBranch}
-	case n8nRoleLoop:
-		return designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindMap}
-	case n8nRolePlainTransform:
-		return designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindTransform}
 	case n8nRoleRSS:
 		return state.mapRSSNode(kept)
 	case n8nRoleLimit:

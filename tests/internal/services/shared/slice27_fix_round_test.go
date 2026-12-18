@@ -31,7 +31,10 @@ func (core *slice27TickCore) Run(ctx context.Context, request types.AgentRunRequ
 			return types.AgentRunResult{}, ctx.Err()
 		case <-time.After(10 * time.Millisecond):
 		}
-		data, _ := json.Marshal(types.AssistantTextData{Text: "answer text"})
+		data, err := json.Marshal(types.AssistantTextData{Text: "answer text"})
+		if err != nil {
+			return types.AgentRunResult{}, err
+		}
 		if sink != nil {
 			if err := sink.Emit(types.Event{Type: eventadapters.EventTypeAssistantText, Data: data}); err != nil {
 				return types.AgentRunResult{}, err

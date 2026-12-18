@@ -247,52 +247,9 @@ func NewApplication(appConfig types.Config, forgeFileStore types.FileStore, proj
 	application.EventRunID = eventRunID
 	builtRepositories := NewRepositorySet(forgeFileStore, projectFileStore, eventRunID)
 	builtRepositories.runProofRepository = verifyrepositories.NewRunProofRepository(forgeFileStore, scannerEventRedactor{scanner: application.SecretScanner})
-	if err := addProjectServices(application, builtRepositories); err != nil {
+	if err := addAllApplicationServices(application, builtRepositories, sharedAdapters, forgeFileStore); err != nil {
 		return nil, err
 	}
-	err = useLiveLogin(application, sharedAdapters)
-	if err != nil {
-		return nil, err
-	}
-	useLiveProjectOutputs(application, sharedAdapters)
-	wrapPhaseServiceToGrowForgeIndex(application, sharedAdapters)
-	addBuildCostRecorder(application, sharedAdapters)
-	addContractServices(application, builtRepositories)
-	err = addAgentServices(application, builtRepositories)
-	if err != nil {
-		return nil, err
-	}
-	err = addCostService(application)
-	if err != nil {
-		return nil, err
-	}
-	addRecipeService(application, builtRepositories)
-	addAgentAdapters(application, builtRepositories, sharedAdapters)
-	err = addSlotEngine(application)
-	if err != nil {
-		return nil, err
-	}
-	err = addUsePolicyService(application)
-	if err != nil {
-		return nil, err
-	}
-	err = addWaveFourServices(application, builtRepositories)
-	if err != nil {
-		return nil, err
-	}
-	addSetupCheckService(application)
-	addLintService(application, builtRepositories) // after the compile service, which answers rule L0-17
-	err = addWaveFiveServices(application, builtRepositories)
-	if err != nil {
-		return nil, err
-	}
-	addDisclosingDesignService(application, builtRepositories)
-	addSpecDiagramService(application, builtRepositories)
-	err = addLaterWaveServices(application, builtRepositories, forgeFileStore)
-	if err != nil {
-		return nil, err
-	}
-	addForgeAgentService(application, builtRepositories, forgeFileStore)
 	application.RunSummaryService = shared.NewRunSummaryService(types.RunSummaryDependencies{
 		SummaryRepository:  builtRepositories.runSummaryRepository,
 		EventRepository:    builtRepositories.eventRepository,
@@ -310,22 +267,81 @@ func NewApplication(appConfig types.Config, forgeFileStore types.FileStore, proj
 	return application, nil
 }
 
+// addAllApplicationServices builds every service of the application, after the repositories exist.
+func addAllApplicationServices(application *App, builtRepositories RepositorySet, sharedAdapters *types.AgentAdapters, forgeFileStore types.FileStore) error {
+	if err := addCoreApplicationServices(application, builtRepositories, sharedAdapters); err != nil {
+		return err
+	}
+	addRecipeService(application, builtRepositories)
+	addAgentAdapters(application, builtRepositories, sharedAdapters)
+	if err := addSlotEngine(application); err != nil {
+		return err
+	}
+	if err := addUsePolicyService(application); err != nil {
+		return err
+	}
+	if err := addWaveFourServices(application, builtRepositories); err != nil {
+		return err
+	}
+	addSetupCheckService(application)
+	addLintService(application, builtRepositories) // after the compile service, which answers rule L0-17
+	if err := addWaveFiveServices(application, builtRepositories); err != nil {
+		return err
+	}
+	addDisclosingDesignService(application, builtRepositories)
+	addSpecDiagramService(application, builtRepositories)
+	if err := addLaterWaveServices(application, builtRepositories, forgeFileStore); err != nil {
+		return err
+	}
+	addForgeAgentService(application, builtRepositories, forgeFileStore)
+	return nil
+}
+
+func addCoreApplicationServices(application *App, builtRepositories RepositorySet, sharedAdapters *types.AgentAdapters) error {
+	if err := addProjectServices(application, builtRepositories); err != nil {
+		return err
+	}
+	if err := useLiveLogin(application, sharedAdapters); err != nil {
+		return err
+	}
+	useLiveProjectOutputs(application, sharedAdapters)
+	wrapPhaseServiceToGrowForgeIndex(application, sharedAdapters)
+	addBuildCostRecorder(application, sharedAdapters)
+	addContractServices(application, builtRepositories)
+	if err := addAgentServices(application, builtRepositories); err != nil {
+		return err
+	}
+	return addCostService(application)
+}
+
 // FinalizeRun writes this run's summary.json and cleans old run work. It returns the cleanup message for the user.
 // A read-only command (for example version or status) emits no events, so it leaves the project folder untouched.
 func (application *App) FinalizeRun(runError error) string {
 	if !application.runHasEvents() {
 		return ""
 	}
-	if application.RunSummaryService != nil && application.EventRunID != "" && application.projectStateExists != nil {
-		exists, existsErr := application.projectStateExists()
-		if existsErr != nil {
-			application.Logger.Warn("checking the project for the run summary failed", "error", existsErr)
-		} else if exists {
-			if _, err := application.RunSummaryService.WriteRunSummary(application.EventRunID, runError); err != nil {
-				application.Logger.Warn("writing the run summary failed", "run_id", application.EventRunID, "error", err)
-			}
-		}
+	application.writeRunSummary(runError)
+	return application.cleanOldRuns()
+}
+
+func (application *App) writeRunSummary(runError error) {
+	if application.RunSummaryService == nil || application.EventRunID == "" || application.projectStateExists == nil {
+		return
 	}
+	exists, existsErr := application.projectStateExists()
+	if existsErr != nil {
+		application.Logger.Warn("checking the project for the run summary failed", "error", existsErr)
+		return
+	}
+	if !exists {
+		return
+	}
+	if _, err := application.RunSummaryService.WriteRunSummary(application.EventRunID, runError); err != nil {
+		application.Logger.Warn("writing the run summary failed", "run_id", application.EventRunID, "error", err)
+	}
+}
+
+func (application *App) cleanOldRuns() string {
 	if application.RunCleanupService == nil {
 		return ""
 	}
@@ -1404,14 +1420,14 @@ func addEvalServices(application *App, builtRepositories RepositorySet, projectD
 // addSimulationService builds the L3 simulation service (S44). The pinned n8n container image version comes from
 // versions.json; a missing version is a startup error, never a hardcoded fallback.
 func addSimulationService(application *App, builtRepositories RepositorySet, projectDirectory string, forgeDirectory string) error {
-	version, versionErr := shared.FrameworkVersionOf("n8n")
+	n8nVersion, versionErr := shared.FrameworkVersionOf("n8n")
 	if versionErr != nil {
 		return sharederrors.NewErrBuildingApplication(n8nContainerPart, versionErr)
 	}
-	if strings.TrimSpace(version.Version) == "" {
+	if strings.TrimSpace(n8nVersion.Version) == "" {
 		return sharederrors.NewErrBuildingApplication(n8nContainerPart, sharederrors.NewErrFrameworkVersionMissing("n8n", nil))
 	}
-	n8nImage := processadapters.DescribeN8nImage(version.Version)
+	n8nImage := processadapters.DescribeN8nImage(n8nVersion.Version)
 	n8nContainer := processadapters.NewN8nContainerRunner(application.ProcessRunner, n8nImage)
 	proofService := simulate.NewProofService(types.ProofDependencies{
 		SpecService: application.SpecService, IntentService: application.IntentService,
@@ -2052,27 +2068,54 @@ func (factory CandidateServicesFactory) linkBaselineEnvironments(workspace monit
 		if !entry.IsDir() {
 			continue
 		}
-		sourceEnvironment := filepath.Join(exportsDirectory, entry.Name(), ".venv")
-		if _, statErr := os.Stat(sourceEnvironment); statErr != nil {
-			sourceEnvironment = filepath.Join(candidateProjectDirectory, "exports", entry.Name(), ".venv")
-			if _, candidateErr := os.Stat(sourceEnvironment); candidateErr != nil {
-				continue
-			}
-		}
-		targetEnvironment := filepath.Join(workspaceProjectDirectory, "exports", entry.Name(), ".venv")
-		if _, statErr := os.Lstat(targetEnvironment); statErr == nil {
-			continue
-		} else if !errors.Is(statErr, os.ErrNotExist) {
-			return statErr
-		}
-		if err := os.MkdirAll(filepath.Dir(targetEnvironment), 0o755); err != nil {
-			return err
-		}
-		if err := os.Symlink(sourceEnvironment, targetEnvironment); err != nil {
+		err := factory.linkBaselineEnvironment(workspaceProjectDirectory, exportsDirectory, candidateProjectDirectory, entry.Name())
+		if err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (factory CandidateServicesFactory) linkBaselineEnvironment(workspaceProjectDirectory string, exportsDirectory string, candidateProjectDirectory string, name string) error {
+	sourceEnvironment, found := baselineSourceEnvironment(exportsDirectory, candidateProjectDirectory, name)
+	if !found {
+		return nil
+	}
+	targetEnvironment := filepath.Join(workspaceProjectDirectory, "exports", name, ".venv")
+	exists, statErr := linkTargetExists(targetEnvironment)
+	if statErr != nil {
+		return statErr
+	}
+	if exists {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(targetEnvironment), 0o755); err != nil {
+		return err
+	}
+	return os.Symlink(sourceEnvironment, targetEnvironment)
+}
+
+func baselineSourceEnvironment(exportsDirectory string, candidateProjectDirectory string, name string) (string, bool) {
+	sourceEnvironment := filepath.Join(exportsDirectory, name, ".venv")
+	if _, statErr := os.Stat(sourceEnvironment); statErr == nil {
+		return sourceEnvironment, true
+	}
+	sourceEnvironment = filepath.Join(candidateProjectDirectory, "exports", name, ".venv")
+	if _, candidateErr := os.Stat(sourceEnvironment); candidateErr == nil {
+		return sourceEnvironment, true
+	}
+	return "", false
+}
+
+func linkTargetExists(targetEnvironment string) (bool, error) {
+	_, statErr := os.Lstat(targetEnvironment)
+	if statErr == nil {
+		return true, nil
+	}
+	if errors.Is(statErr, os.ErrNotExist) {
+		return false, nil
+	}
+	return false, statErr
 }
 
 // OpenWorkspace builds a candidate App over the workspace folders and returns the services S63 uses. Folders

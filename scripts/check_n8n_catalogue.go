@@ -4,6 +4,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"sort"
@@ -28,33 +29,32 @@ type n8nNode struct {
 }
 
 func main() {
-	if len(os.Args) < 2 {
+	os.Exit(run(os.Args)) //nolint:forbidigo // developer script: main reports its own exit status
+}
+
+func run(args []string) int {
+	if len(args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: scripts/check_n8n_catalogue <path to n8n nodes.json>")
-		os.Exit(2)
+		return 2
 	}
-	n8nPath := os.Args[1]
+	n8nPath := args[1]
 	if os.Getenv("N8N_NODES_JSON") != "" && n8nPath == "" {
 		n8nPath = os.Getenv("N8N_NODES_JSON")
 	}
-	catalogueBytes, err := os.ReadFile("internal/assets/n8n/node_types.json")
+	catalogue, err := readCatalogue()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "cannot read internal/assets/n8n/node_types.json:", err)
-		os.Exit(1)
+		fmt.Fprintln(os.Stderr, err)
+		return 1
 	}
-	var catalogue catalogueFile
-	if err := json.Unmarshal(catalogueBytes, &catalogue); err != nil {
-		fmt.Fprintln(os.Stderr, "invalid Forge n8n catalogue:", err)
-		os.Exit(1)
-	}
-	n8nBytes, err := os.ReadFile(n8nPath)
+	n8nBytes, err := os.ReadFile(n8nPath) //nolint:gosec // developer script reads the path passed on the command line
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "cannot read the n8n nodes file:", err)
-		os.Exit(1)
+		return 1
 	}
 	nodes, err := parseN8nNodes(n8nBytes)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "invalid n8n nodes file:", err)
-		os.Exit(1)
+		return 1
 	}
 	problems := checkEntries("nodes", catalogue.Nodes, nodes)
 	problems = append(problems, checkEntries("connectors", catalogue.Connectors, nodes)...)
@@ -63,9 +63,22 @@ func main() {
 		for _, problem := range problems {
 			fmt.Fprintln(os.Stderr, problem)
 		}
-		os.Exit(1)
+		return 1
 	}
 	fmt.Printf("ok: %d catalogue entries match %s\n", len(catalogue.Nodes)+len(catalogue.Connectors), n8nPath)
+	return 0
+}
+
+func readCatalogue() (catalogueFile, error) {
+	var catalogue catalogueFile
+	catalogueBytes, err := os.ReadFile("internal/assets/n8n/node_types.json")
+	if err != nil {
+		return catalogue, errors.New("cannot read internal/assets/n8n/node_types.json: " + err.Error())
+	}
+	if err := json.Unmarshal(catalogueBytes, &catalogue); err != nil {
+		return catalogue, errors.New("invalid Forge n8n catalogue: " + err.Error())
+	}
+	return catalogue, nil
 }
 
 func checkEntries(group string, entries map[string]catalogueEntry, nodes map[string]n8nNode) []string {
@@ -76,19 +89,23 @@ func checkEntries(group string, entries map[string]catalogueEntry, nodes map[str
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
-		entry := entries[key]
-		node, found := nodes[entry.Type]
-		if !found {
-			problems = append(problems, fmt.Sprintf("%s.%s: %s is not in the n8n file", group, key, entry.Type))
-			continue
-		}
-		if len(node.versions) > 0 && !containsVersion(node.versions, entry.TypeVersion) {
-			problems = append(problems, fmt.Sprintf("%s.%s: type_version %v is not one of %v", group, key, entry.TypeVersion, node.versions))
-		}
-		for _, setting := range entry.RequiredSettings {
-			if !node.properties[setting] {
-				problems = append(problems, fmt.Sprintf("%s.%s: required setting %q is missing in %s", group, key, setting, entry.Type))
-			}
+		problems = append(problems, checkEntry(group, key, entries[key], nodes)...)
+	}
+	return problems
+}
+
+func checkEntry(group string, key string, entry catalogueEntry, nodes map[string]n8nNode) []string {
+	node, found := nodes[entry.Type]
+	if !found {
+		return []string{fmt.Sprintf("%s.%s: %s is not in the n8n file", group, key, entry.Type)}
+	}
+	problems := []string{}
+	if len(node.versions) > 0 && !containsVersion(node.versions, entry.TypeVersion) {
+		problems = append(problems, fmt.Sprintf("%s.%s: type_version %v is not one of %v", group, key, entry.TypeVersion, node.versions))
+	}
+	for _, setting := range entry.RequiredSettings {
+		if !node.properties[setting] {
+			problems = append(problems, fmt.Sprintf("%s.%s: required setting %q is missing in %s", group, key, setting, entry.Type))
 		}
 	}
 	return problems
@@ -115,7 +132,7 @@ func parseN8nNodes(data []byte) (map[string]n8nNode, error) {
 	}
 	nodesValue, hasNodes := object["nodes"]
 	if !hasNodes {
-		return nil, fmt.Errorf(`missing "nodes"`)
+		return nil, errors.New(`missing "nodes"`)
 	}
 	switch typed := nodesValue.(type) {
 	case []any:
@@ -129,7 +146,7 @@ func parseN8nNodes(data []byte) (map[string]n8nNode, error) {
 	case map[string]any:
 		return indexN8nNodeMap(typed), nil
 	}
-	return nil, fmt.Errorf(`"nodes" is not a list or object`)
+	return nil, errors.New(`"nodes" is not a list or object`)
 }
 
 func indexN8nNodes(list []map[string]any) map[string]n8nNode {

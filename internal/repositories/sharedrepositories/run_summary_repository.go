@@ -160,36 +160,59 @@ func ClearCache(fileStore types.FileStore) ([]string, error) {
 
 // DeployedRunIDs returns the run ids named in deploy/runs.jsonl and run folders that hold a runtime run.json.
 func DeployedRunIDs(fileStore types.FileStore) ([]string, error) {
-	seen := map[string]bool{}
-	ids := []string{}
-	add := func(runID string) {
-		if runID != "" && !seen[runID] {
-			seen[runID] = true
-			ids = append(ids, runID)
-		}
-	}
-	indexData, err := fileStore.ReadFile("deploy/runs.jsonl")
-	if err == nil {
-		for _, line := range splitNonEmptyLines(indexData) {
-			var entry struct {
-				RunID string `json:"run_id"`
-			}
-			if json.Unmarshal(line, &entry) == nil {
-				add(entry.RunID)
-			}
-		}
-	} else if !errors.Is(err, fs.ErrNotExist) {
+	indexIDs, err := deployedIndexRunIDs(fileStore)
+	if err != nil {
 		return nil, err
 	}
+	folderIDs, err := deployedRunFolderIDs(fileStore)
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	ids := []string{}
+	for _, runID := range append(indexIDs, folderIDs...) {
+		if runID == "" || seen[runID] {
+			continue
+		}
+		seen[runID] = true
+		ids = append(ids, runID)
+	}
+	return ids, nil
+}
+
+func deployedIndexRunIDs(fileStore types.FileStore) ([]string, error) {
+	indexData, err := fileStore.ReadFile("deploy/runs.jsonl")
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	ids := []string{}
+	for _, line := range splitNonEmptyLines(indexData) {
+		var entry struct {
+			RunID string `json:"run_id"`
+		}
+		if json.Unmarshal(line, &entry) == nil {
+			ids = append(ids, entry.RunID)
+		}
+	}
+	return ids, nil
+}
+
+func deployedRunFolderIDs(fileStore types.FileStore) ([]string, error) {
 	runIDs, err := listRunFolders(fileStore, RunsDirectory)
 	if err != nil {
 		return nil, err
 	}
+	ids := []string{}
 	for _, runID := range runIDs {
-		if exists, existsErr := fileStore.FileExists(path.Join(RunDirectory(runID), "run.json")); existsErr != nil {
+		exists, existsErr := fileStore.FileExists(path.Join(RunDirectory(runID), "run.json"))
+		if existsErr != nil {
 			return nil, existsErr
-		} else if exists {
-			add(runID)
+		}
+		if exists {
+			ids = append(ids, runID)
 		}
 	}
 	return ids, nil

@@ -49,7 +49,10 @@ func TestSlice28FixToolCallRequiresGateAllowAndUsesRunContext(t *testing.T) {
 	if executions != 1 {
 		t.Errorf("expected only the gate-allowed call to execute, got %d", executions)
 	}
-	encoded, _ := json.Marshal(answers[2].answer)
+	encoded, err := json.Marshal(answers[2].answer)
+	if err != nil {
+		t.Fatalf("could not marshal tool answer: %v", err)
+	}
 	if answers[2].err != nil || !strings.Contains(string(encoded), "1. page text") {
 		t.Errorf("expected allowed call answer text, got %s err=%v", encoded, answers[2].err)
 	}
@@ -123,7 +126,7 @@ func TestSlice28FixToolCallHonoursBudgetAndCancel(t *testing.T) {
 }
 
 func mustJSON(value any) json.RawMessage {
-	data, _ := json.Marshal(value)
+	data, _ := json.Marshal(value) //nolint:errchkjson // marshalling a plain test fixture cannot fail, and this helper has no *testing.T
 	return data
 }
 

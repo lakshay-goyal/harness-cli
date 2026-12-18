@@ -8,12 +8,11 @@ import (
 	"sort"
 	"strings"
 
-	"gopkg.in/yaml.v3"
-
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/repositories/sharedrepositories"
 )
 
 // Template folder and file names.
@@ -146,52 +145,103 @@ func readWorkflowTemplate(files fs.FS, name string, blockCatalogue BlockCatalogu
 		rawFiles[fileName] = content
 		return content, nil
 	}
-	specContent, err := read(templateSpecFile)
+	specContent, tagsContent, sampleContent, err := readTemplateFiles(read)
 	if err != nil {
 		return WorkflowTemplate{}, err
 	}
-	tagsContent, err := read(templateTagsFile)
+	spec, err := decodeTemplateSpec(name, specContent, blockCatalogue)
 	if err != nil {
 		return WorkflowTemplate{}, err
 	}
-	sampleContent, err := read(templateSampleFile)
+	tags, err := decodeTemplateTags(name, tagsContent)
 	if err != nil {
 		return WorkflowTemplate{}, err
 	}
-	spec := &designmodels.WorkflowSpec{}
-	if err := yaml.Unmarshal(specContent, spec); err != nil {
-		return WorkflowTemplate{}, builderrors.NewErrTemplateInvalid(name, "spec.yaml is not valid YAML: "+err.Error())
-	}
-	if err := validateTemplateSpec(name, spec, blockCatalogue); err != nil {
+	sample, err := decodeTemplateSample(name, sampleContent)
+	if err != nil {
 		return WorkflowTemplate{}, err
-	}
-	var tags TemplateTags
-	if err := yaml.Unmarshal(tagsContent, &tags); err != nil {
-		return WorkflowTemplate{}, builderrors.NewErrTemplateInvalid(name, "tags.yaml is not valid YAML: "+err.Error())
-	}
-	if err := validateTemplateTags(name, tags); err != nil {
-		return WorkflowTemplate{}, err
-	}
-	sample := map[string]any{}
-	if err := json.Unmarshal(sampleContent, &sample); err != nil || len(sample) == 0 {
-		return WorkflowTemplate{}, builderrors.NewErrTemplateInvalid(name, "sample.json must be a non-empty JSON object")
 	}
 	supported := supportedFrameworksOfTemplate(spec, blockCatalogue)
 	expected, err := readTemplateExpected(files, name, spec, supported)
 	if err != nil {
 		return WorkflowTemplate{}, err
 	}
-	for _, framework := range supported {
-		problems := BlockProblemsWithCatalogue(spec, framework, blockCatalogue, nil)
-		if len(problems) > 0 {
-			return WorkflowTemplate{}, builderrors.NewErrTemplateInvalid(name, "the "+framework+" product has a problem: "+problems[0].Refusal.Error())
-		}
+	if err := checkTemplateProducts(name, spec, supported, blockCatalogue); err != nil {
+		return WorkflowTemplate{}, err
 	}
 	return WorkflowTemplate{Name: name, Spec: spec, Tags: tags, Sample: sample, Expected: expected, Supported: supported, RawFiles: rawFiles}, nil
 }
 
+func readTemplateFiles(read func(fileName string) ([]byte, error)) ([]byte, []byte, []byte, error) {
+	specContent, err := read(templateSpecFile)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	tagsContent, err := read(templateTagsFile)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	sampleContent, err := read(templateSampleFile)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	return specContent, tagsContent, sampleContent, nil
+}
+
+func decodeTemplateSpec(name string, content []byte, blockCatalogue BlockCatalogue) (*designmodels.WorkflowSpec, error) {
+	spec := &designmodels.WorkflowSpec{}
+	if err := sharedrepositories.DecodeYAMLStrict(content, spec); err != nil {
+		return nil, builderrors.NewErrTemplateInvalid(name, "spec.yaml is not valid YAML: "+err.Error())
+	}
+	if err := validateTemplateSpec(name, spec, blockCatalogue); err != nil {
+		return nil, err
+	}
+	return spec, nil
+}
+
+func decodeTemplateTags(name string, content []byte) (TemplateTags, error) {
+	var tags TemplateTags
+	if err := sharedrepositories.DecodeYAMLStrict(content, &tags); err != nil {
+		return tags, builderrors.NewErrTemplateInvalid(name, "tags.yaml is not valid YAML: "+err.Error())
+	}
+	if err := validateTemplateTags(name, tags); err != nil {
+		return tags, err
+	}
+	return tags, nil
+}
+
+func decodeTemplateSample(name string, content []byte) (map[string]any, error) {
+	sample := map[string]any{}
+	if err := json.Unmarshal(content, &sample); err != nil || len(sample) == 0 {
+		return nil, builderrors.NewErrTemplateInvalid(name, "sample.json must be a non-empty JSON object")
+	}
+	return sample, nil
+}
+
+func checkTemplateProducts(name string, spec *designmodels.WorkflowSpec, supported []string, blockCatalogue BlockCatalogue) error {
+	for _, framework := range supported {
+		problems := BlockProblemsWithCatalogue(spec, framework, blockCatalogue, nil)
+		if len(problems) > 0 {
+			return builderrors.NewErrTemplateInvalid(name, "the "+framework+" product has a problem: "+problems[0].Refusal.Error())
+		}
+	}
+	return nil
+}
+
 // validateTemplateSpec checks that a template spec is blocks only and names a real block on every node.
 func validateTemplateSpec(name string, spec *designmodels.WorkflowSpec, blockCatalogue BlockCatalogue) error {
+	if err := validateTemplateSpecHeader(name, spec); err != nil {
+		return err
+	}
+	for _, node := range spec.Nodes {
+		if err := validateTemplateNode(name, node, blockCatalogue); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateTemplateSpecHeader(name string, spec *designmodels.WorkflowSpec) error {
 	if spec == nil || len(spec.Nodes) == 0 {
 		return builderrors.NewErrTemplateInvalid(name, "spec.yaml has no nodes")
 	}
@@ -204,61 +254,88 @@ func validateTemplateSpec(name string, spec *designmodels.WorkflowSpec, blockCat
 	if strings.TrimSpace(spec.Trigger.Type) == "" {
 		return builderrors.NewErrTemplateInvalid(name, "spec.yaml has no trigger")
 	}
-	for _, node := range spec.Nodes {
-		if strings.TrimSpace(node.Block) == "" {
-			return builderrors.NewErrTemplateInvalid(name, "node "+node.ID+" has no block; templates are blocks only")
-		}
-		definition, found := blockCatalogue.Definition(node.Block)
-		if !found {
-			return builderrors.NewErrTemplateInvalid(name, "node "+node.ID+" names unknown block "+node.Block)
-		}
-		if node.Kind != definition.Kind {
-			return builderrors.NewErrTemplateInvalid(name, "node "+node.ID+" kind "+node.Kind+" does not match block "+node.Block)
-		}
-		if node.Effects != "" && node.Effects != definition.Effects {
-			return builderrors.NewErrTemplateInvalid(name, "node "+node.ID+" effects "+node.Effects+" do not match block "+node.Block)
-		}
-		if len(node.Settings) == 0 {
-			return builderrors.NewErrTemplateInvalid(name, "node "+node.ID+" has empty settings")
-		}
-		if node.Uses != "" || node.Prompt != "" || node.Human != nil || node.Role != "" || node.Goal != "" || node.Backstory != "" || node.Verify.Evals != "" {
-			return builderrors.NewErrTemplateInvalid(name, "node "+node.ID+" carries framework or body parts; templates are blocks only")
-		}
-		if settingPath := templatePlaceholderSetting(node.Settings, ""); settingPath != "" {
-			return builderrors.NewErrTemplateInvalid(name, "node "+node.ID+" setting "+settingPath+" is a placeholder")
-		}
+	return nil
+}
+
+func validateTemplateNode(name string, node designmodels.SpecNode, blockCatalogue BlockCatalogue) error {
+	if strings.TrimSpace(node.Block) == "" {
+		return builderrors.NewErrTemplateInvalid(name, "node "+node.ID+" has no block; templates are blocks only")
+	}
+	definition, found := blockCatalogue.Definition(node.Block)
+	if !found {
+		return builderrors.NewErrTemplateInvalid(name, "node "+node.ID+" names unknown block "+node.Block)
+	}
+	if err := validateTemplateNodeAgainstBlock(name, node, definition); err != nil {
+		return err
+	}
+	if len(node.Settings) == 0 {
+		return builderrors.NewErrTemplateInvalid(name, "node "+node.ID+" has empty settings")
+	}
+	if carriesFrameworkOrBodyParts(node) {
+		return builderrors.NewErrTemplateInvalid(name, "node "+node.ID+" carries framework or body parts; templates are blocks only")
+	}
+	if settingPath := templatePlaceholderSetting(node.Settings, ""); settingPath != "" {
+		return builderrors.NewErrTemplateInvalid(name, "node "+node.ID+" setting "+settingPath+" is a placeholder")
 	}
 	return nil
+}
+
+func validateTemplateNodeAgainstBlock(name string, node designmodels.SpecNode, definition BlockDefinition) error {
+	if node.Kind != definition.Kind {
+		return builderrors.NewErrTemplateInvalid(name, "node "+node.ID+" kind "+node.Kind+" does not match block "+node.Block)
+	}
+	if node.Effects != "" && node.Effects != definition.Effects {
+		return builderrors.NewErrTemplateInvalid(name, "node "+node.ID+" effects "+node.Effects+" do not match block "+node.Block)
+	}
+	return nil
+}
+
+func carriesFrameworkOrBodyParts(node designmodels.SpecNode) bool {
+	return node.Uses != "" || node.Prompt != "" || node.Human != nil || node.Role != "" || node.Goal != "" || node.Backstory != "" || node.Verify.Evals != ""
 }
 
 // templatePlaceholderSetting returns the first settings path whose text is a placeholder, or "".
 func templatePlaceholderSetting(value any, settingPath string) string {
 	switch typed := value.(type) {
 	case string:
-		if IsPlaceholderText(typed) {
-			if settingPath == "" {
-				return "settings"
-			}
-			return settingPath
-		}
+		return placeholderPathOfString(typed, settingPath)
 	case map[string]any:
-		keys := make([]string, 0, len(typed))
-		for key := range typed {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		for _, key := range keys {
-			childPath := joinSettingPath(settingPath, key)
-			if found := templatePlaceholderSetting(typed[key], childPath); found != "" {
-				return found
-			}
-		}
+		return placeholderPathInMap(typed, settingPath)
 	case []any:
-		for index, item := range typed {
-			childPath := fmt.Sprintf("%s[%d]", settingPath, index)
-			if found := templatePlaceholderSetting(item, childPath); found != "" {
-				return found
-			}
+		return placeholderPathInList(typed, settingPath)
+	}
+	return ""
+}
+
+func placeholderPathOfString(value string, settingPath string) string {
+	if !IsPlaceholderText(value) {
+		return ""
+	}
+	if settingPath == "" {
+		return "settings"
+	}
+	return settingPath
+}
+
+func placeholderPathInMap(values map[string]any, settingPath string) string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		if found := templatePlaceholderSetting(values[key], joinSettingPath(settingPath, key)); found != "" {
+			return found
+		}
+	}
+	return ""
+}
+
+func placeholderPathInList(values []any, settingPath string) string {
+	for index, item := range values {
+		childPath := fmt.Sprintf("%s[%d]", settingPath, index)
+		if found := templatePlaceholderSetting(item, childPath); found != "" {
+			return found
 		}
 	}
 	return ""
@@ -312,35 +389,57 @@ func readTemplateExpected(files fs.FS, name string, spec *designmodels.WorkflowS
 	}
 	expected := map[string]TemplateExpected{}
 	for _, entry := range entries {
-		if entry.IsDir() || !strings.HasSuffix(entry.Name(), templateExpectedSuffix) {
+		framework, isProduct := expectedFrameworkOfEntry(entry)
+		if !isProduct {
 			continue
 		}
-		framework := strings.TrimSuffix(entry.Name(), templateExpectedSuffix)
 		if !supportedSet[framework] {
 			return nil, builderrors.NewErrTemplateInvalid(name, "expected product names unsupported framework "+framework)
 		}
 		if _, duplicate := expected[framework]; duplicate {
 			return nil, builderrors.NewErrTemplateInvalid(name, "expected product for "+framework+" is listed twice")
 		}
-		content, err := fs.ReadFile(files, path.Join(expectedFolder, entry.Name()))
+		product, err := readExpectedProduct(files, expectedFolder, name, framework, spec)
 		if err != nil {
-			return nil, builderrors.NewErrTemplateInvalid(name, "cannot read expected product for "+framework)
-		}
-		product := TemplateExpected{}
-		if err := json.Unmarshal(content, &product); err != nil {
-			return nil, builderrors.NewErrTemplateInvalid(name, "expected product for "+framework+" is not valid JSON: "+err.Error())
-		}
-		if err := validateTemplateExpected(name, framework, product, spec); err != nil {
 			return nil, err
 		}
 		expected[framework] = product
 	}
-	for _, framework := range supported {
-		if _, found := expected[framework]; !found {
-			return nil, builderrors.NewErrTemplateInvalid(name, "expected product for "+framework+" is missing")
-		}
+	if err := requireExpectedProducts(name, expected, supported); err != nil {
+		return nil, err
 	}
 	return expected, nil
+}
+
+func expectedFrameworkOfEntry(entry fs.DirEntry) (string, bool) {
+	if entry.IsDir() || !strings.HasSuffix(entry.Name(), templateExpectedSuffix) {
+		return "", false
+	}
+	return strings.TrimSuffix(entry.Name(), templateExpectedSuffix), true
+}
+
+func readExpectedProduct(files fs.FS, expectedFolder string, name string, framework string, spec *designmodels.WorkflowSpec) (TemplateExpected, error) {
+	content, err := fs.ReadFile(files, path.Join(expectedFolder, framework+templateExpectedSuffix))
+	if err != nil {
+		return TemplateExpected{}, builderrors.NewErrTemplateInvalid(name, "cannot read expected product for "+framework)
+	}
+	product := TemplateExpected{}
+	if err := json.Unmarshal(content, &product); err != nil {
+		return TemplateExpected{}, builderrors.NewErrTemplateInvalid(name, "expected product for "+framework+" is not valid JSON: "+err.Error())
+	}
+	if err := validateTemplateExpected(name, framework, product, spec); err != nil {
+		return TemplateExpected{}, err
+	}
+	return product, nil
+}
+
+func requireExpectedProducts(name string, expected map[string]TemplateExpected, supported []string) error {
+	for _, framework := range supported {
+		if _, found := expected[framework]; !found {
+			return builderrors.NewErrTemplateInvalid(name, "expected product for "+framework+" is missing")
+		}
+	}
+	return nil
 }
 
 // validateTemplateExpected checks one expected product file against the spec.
@@ -351,16 +450,27 @@ func validateTemplateExpected(name string, framework string, product TemplateExp
 	if strings.TrimSpace(product.Folder) == "" || strings.TrimSpace(product.StartCommand) == "" || strings.TrimSpace(product.EntryFile) == "" || strings.TrimSpace(product.SwitchOn) == "" {
 		return builderrors.NewErrTemplateInvalid(name, "expected product for "+framework+" misses a folder, start command, entry file or switch-on step")
 	}
-	if len(product.Steps) != len(spec.Nodes) {
+	if err := validateExpectedSteps(name, framework, product.Steps, spec.Nodes); err != nil {
+		return err
+	}
+	return validateExpectedAccounts(name, framework, product.Accounts)
+}
+
+func validateExpectedSteps(name string, framework string, steps []TemplateExpectedStep, nodes []designmodels.SpecNode) error {
+	if len(steps) != len(nodes) {
 		return builderrors.NewErrTemplateInvalid(name, "expected product for "+framework+" lists a different number of steps")
 	}
-	for index, step := range product.Steps {
-		node := spec.Nodes[index]
+	for index, step := range steps {
+		node := nodes[index]
 		if step.ID != node.ID || step.Kind != node.Kind || step.Block != node.Block {
 			return builderrors.NewErrTemplateInvalid(name, "expected product for "+framework+" step "+step.ID+" does not match the spec")
 		}
 	}
-	for _, account := range product.Accounts {
+	return nil
+}
+
+func validateExpectedAccounts(name string, framework string, accounts []string) error {
+	for _, account := range accounts {
 		if IsSecretValue(account) {
 			return builderrors.NewErrTemplateInvalid(name, "expected product for "+framework+" holds a secret value")
 		}

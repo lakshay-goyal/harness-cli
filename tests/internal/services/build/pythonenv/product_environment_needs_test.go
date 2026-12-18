@@ -186,6 +186,7 @@ func TestACrewAILatePackageWithoutRecordIsNotCompleteWhenItsModuleFilesAreMissin
 		{
 			name: "late package missing RECORD and module file",
 			setup: func(t *testing.T, fixture *environmentFixture) {
+				t.Helper()
 				removePackageFile(t, fixture.projectStore, prefix+"openai-2.0.0.dist-info/RECORD")
 				removePackageFile(t, fixture.projectStore, prefix+"openai/__init__.py")
 			},
@@ -194,6 +195,7 @@ func TestACrewAILatePackageWithoutRecordIsNotCompleteWhenItsModuleFilesAreMissin
 		{
 			name: "late package dependency missing RECORD and module file",
 			setup: func(t *testing.T, fixture *environmentFixture) {
+				t.Helper()
 				metadata := "Metadata-Version: 2.1\nName: openai\nVersion: 2.0.0\nRequires-Dist: helperlib\n"
 				if err := fixture.projectStore.WriteFile(prefix+"openai-2.0.0.dist-info/METADATA", []byte(metadata)); err != nil {
 					t.Fatal(err)

@@ -49,6 +49,9 @@ const (
 	BlockRuntimeN8n    = "n8n"
 )
 
+// blockAgentTask is the block name of an agent task step.
+const blockAgentTask = "agent.task"
+
 // The six frameworks, in the order Forge shows them.
 var blockFrameworkOrder = []string{
 	intakemodels.FrameworkTypeScript, intakemodels.FrameworkPython, intakemodels.FrameworkCrewAI,
@@ -70,7 +73,7 @@ func blockFrameworkRuntime(framework string) (string, bool) {
 
 // blockFrameworkOverrides narrows a block to fewer frameworks than its runtime writers would cover.
 var blockFrameworkOverrides = map[string][]string{
-	"agent.task": {intakemodels.FrameworkCrewAI, intakemodels.FrameworkLangGraph, intakemodels.FrameworkAgentSDK},
+	blockAgentTask: {intakemodels.FrameworkCrewAI, intakemodels.FrameworkLangGraph, intakemodels.FrameworkAgentSDK},
 }
 
 // bindingExpressionPattern matches the only binding a setting may hold.
@@ -322,7 +325,7 @@ func (catalogue BlockCatalogue) ValidateSettings(blockName string, settings map[
 	}
 	problems := validateBlockValue(settings, definition.Settings, "")
 	problems = append(problems, validateSettingSafety(settings, "")...)
-	if blockName == "agent.task" {
+	if blockName == blockAgentTask {
 		problems = append(problems, agentTaskToolProblems(settings)...)
 	}
 	return problems
@@ -365,6 +368,17 @@ func validateBlockObject(value any, schema map[string]any, settingPath string) [
 	if !isObject {
 		return nil
 	}
+	problems := validateBlockObjectShape(object, schema, settingPath)
+	properties, _ := schema["properties"].(map[string]any)
+	additionalAllowedRaw := schema["additionalProperties"]
+	additionalClosed := additionalObjectClosed(additionalAllowedRaw)
+	for name, child := range object {
+		problems = append(problems, validateBlockObjectProperty(name, child, properties, additionalAllowedRaw, additionalClosed, settingPath)...)
+	}
+	return problems
+}
+
+func validateBlockObjectShape(object map[string]any, schema map[string]any, settingPath string) []BlockSettingProblem {
 	problems := []BlockSettingProblem{}
 	if minimum, hasMinimum := schema["minProperties"].(float64); hasMinimum && float64(len(object)) < minimum {
 		problems = append(problems, BlockSettingProblem{Setting: settingPath, Reason: fmt.Sprintf("needs at least %d properties", int(minimum))})
@@ -376,28 +390,28 @@ func validateBlockObject(value any, schema map[string]any, settingPath string) [
 			problems = append(problems, BlockSettingProblem{Setting: joinSettingPath(settingPath, name), Reason: "is required"})
 		}
 	}
-	properties, _ := schema["properties"].(map[string]any)
-	additionalAllowedRaw := schema["additionalProperties"]
-	additionalClosed := false
-	if additionalBool, isBool := additionalAllowedRaw.(bool); isBool {
-		additionalClosed = !additionalBool
-	}
-	for name, child := range object {
-		childPath := joinSettingPath(settingPath, name)
-		childSchema, hasSchema := properties[name].(map[string]any)
-		if !hasSchema {
-			if additionalAllowed, _ := additionalAllowedRaw.(map[string]any); additionalAllowed != nil {
-				childSchema = additionalAllowed
-			} else if additionalClosed {
-				problems = append(problems, BlockSettingProblem{Setting: childPath, Reason: "is not a setting of this block"})
-				continue
-			} else {
-				continue
-			}
-		}
-		problems = append(problems, validateBlockValue(child, childSchema, childPath)...)
-	}
 	return problems
+}
+
+func additionalObjectClosed(additionalAllowedRaw any) bool {
+	additionalBool, isBool := additionalAllowedRaw.(bool)
+	return isBool && !additionalBool
+}
+
+func validateBlockObjectProperty(name string, child any, properties map[string]any, additionalAllowedRaw any, additionalClosed bool, settingPath string) []BlockSettingProblem {
+	childPath := joinSettingPath(settingPath, name)
+	childSchema, hasSchema := properties[name].(map[string]any)
+	if !hasSchema {
+		additionalAllowed, _ := additionalAllowedRaw.(map[string]any)
+		if additionalAllowed == nil {
+			if additionalClosed {
+				return []BlockSettingProblem{{Setting: childPath, Reason: "is not a setting of this block"}}
+			}
+			return nil
+		}
+		childSchema = additionalAllowed
+	}
+	return validateBlockValue(child, childSchema, childPath)
 }
 
 // validateBlockArray checks list items and the minimum item count.

@@ -221,7 +221,7 @@ func sampleOutputForNode(spec *designmodels.WorkflowSpec, node designmodels.Spec
 	case designmodels.NodeKindMap:
 		return map[string]any{"items": []any{}}
 	case designmodels.NodeKindStore:
-		return map[string]any{"key": "sample", "seen": false}
+		return map[string]any{"key": sampleValueText, "seen": false}
 	}
 	schema, found := spec.Schemas[node.Out.Schema]
 	if node.Out.Schema == "" || !found {

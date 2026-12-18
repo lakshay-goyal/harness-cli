@@ -52,14 +52,11 @@ func (adapter *coreJudgeAdapter) Judge(ctx context.Context, request types.JudgeR
 	// 3. Run the core once at the request's level, with no tools and no resumed session.
 	runResult, err := adapter.core.Run(ctx, adapter.buildRunRequest(request, prompt, folder), shared.WrapSinkForAssistantText(ctx, adapter.sink))
 	if err != nil {
-		if request.ThinkingLevel == "off" && openrouteradapters.IsThinkingLevelRefusal(err) {
-			return types.JudgeResult{}, verifyerrors.NewErrThinkingLevelRefused(coreJudgeName, err)
-		}
-		return types.JudgeResult{}, err
+		return types.JudgeResult{}, judgeRunError(request, err)
 	}
 
 	// 4. An empty answer cut by the output limit is a thinking error, not a format error.
-	if runResult.StopReason == coreadapters.StopReasonLength && len(runResult.StructuredOutputJSON) == 0 && strings.TrimSpace(runResult.FinalText) == "" {
+	if isEmptyAnswerCutByOutputLimit(runResult) {
 		return types.JudgeResult{}, sharederrors.NewErrThoughtTooLong(request.Role)
 	}
 	// 5. Accept only a completed run that holds a JSON object.
@@ -71,6 +68,19 @@ func (adapter *coreJudgeAdapter) Judge(ctx context.Context, request types.JudgeR
 		ModelFamily: ModelFamilyAnthropic,
 		Usage:       runResult.Usage,
 	}, nil
+}
+
+// judgeRunError maps a refused thinking-off run to the error the service wrapper retries and saves a fallback for.
+func judgeRunError(request types.JudgeRequest, err error) error {
+	if request.ThinkingLevel == "off" && openrouteradapters.IsThinkingLevelRefusal(err) {
+		return verifyerrors.NewErrThinkingLevelRefused(coreJudgeName, err)
+	}
+	return err
+}
+
+// isEmptyAnswerCutByOutputLimit reports whether the run stopped at the output limit with no answer text.
+func isEmptyAnswerCutByOutputLimit(runResult types.AgentRunResult) bool {
+	return runResult.StopReason == coreadapters.StopReasonLength && len(runResult.StructuredOutputJSON) == 0 && strings.TrimSpace(runResult.FinalText) == ""
 }
 
 // buildRunRequest builds the core run request of spec section 4.4.

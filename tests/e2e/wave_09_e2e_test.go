@@ -122,34 +122,6 @@ func waveNineUseXPostingCriteria(coreEntries []any) {
 	}
 }
 
-// waveNineBenchPipelineScript is waveNinePipelineScript with criterion evidence that occurs in every bench request
-// used by the A/B tests ("Email...", "Send follow-up emails...", "Build me...": all contain "il"), so the new
-// evidence rule in slice 24 keeps the scripted criteria as user criteria.
-func waveNineBenchPipelineScript(t *testing.T) string {
-	t.Helper()
-
-	script := map[string]any{}
-	if err := json.Unmarshal([]byte(waveNinePipelineScript()), &script); err != nil {
-		t.Fatal(err)
-	}
-	for _, rawEntry := range script["core"].([]any) {
-		entry := rawEntry.(map[string]any)
-		if entry["prompt_contains"] != "Task: draft_criteria." {
-			continue
-		}
-		result := entry["result"].(map[string]any)
-		structuredOutput := result["structured_output"].(map[string]any)
-		for _, rawCriterion := range structuredOutput["criteria"].([]any) {
-			rawCriterion.(map[string]any)["evidence"] = "il"
-		}
-	}
-	encoded, err := json.Marshal(script)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(encoded)
-}
-
 // waveNineMergedScript puts the design, builder and verify entries of waves 5 to 7 behind the pipeline entries.
 func waveNineMergedScript(t *testing.T) string {
 	t.Helper()

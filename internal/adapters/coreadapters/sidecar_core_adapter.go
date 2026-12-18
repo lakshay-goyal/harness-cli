@@ -770,36 +770,42 @@ func (adapter *sidecarCoreAdapter) handleToolCall(params json.RawMessage) (any, 
 	if isMissingJSON(input) {
 		input = json.RawMessage("{}")
 	}
-	authKey := toolCallAuthKey(toolName, input)
-	adapter.stateMutex.Lock()
-	run := adapter.activeRuns[callParams.RunID]
-	if run == nil || run.sinkError != nil {
-		adapter.stateMutex.Unlock()
-		return nil, sharederrors.NewErrInvalidInput("run_id", "the tool call run is not active")
+	executor, callContext, err := adapter.takeToolAuthorization(callParams, toolName, input)
+	if err != nil {
+		return nil, err
 	}
-	if !slices.Contains(run.allowedTools, toolName) || run.toolExecutor == nil {
-		adapter.stateMutex.Unlock()
-		return nil, sharederrors.NewErrInvalidInput("tool_name", fmt.Sprintf("%s is not available for this run", toolName))
-	}
-	if run.toolAuth[authKey] <= 0 {
-		adapter.stateMutex.Unlock()
-		return nil, sharederrors.NewErrInvalidInput("tool_name", fmt.Sprintf("%s call was not allowed by the gate", toolName))
-	}
-	run.toolAuth[authKey]--
-	executor := run.toolExecutor
-	callContext := run.callContext
-	adapter.stateMutex.Unlock()
 	if callContext == nil {
 		callContext = context.Background()
 	}
 	if err := callContext.Err(); err != nil {
-		return toolCallAnswer{Text: err.Error(), IsError: true}, nil
+		// A failed tool call is a tool result for the model, not a JSON-RPC error.
+		return toolCallAnswer{Text: err.Error(), IsError: true}, nil //nolint:nilerr // tool failures are returned as is_error answers
 	}
 	text, err := executor(callContext, toolName, input)
 	if err != nil {
-		return toolCallAnswer{Text: err.Error(), IsError: true}, nil
+		// A failed tool call is a tool result for the model, not a JSON-RPC error.
+		return toolCallAnswer{Text: err.Error(), IsError: true}, nil //nolint:nilerr // tool failures are returned as is_error answers
 	}
 	return toolCallAnswer{Text: text}, nil
+}
+
+// takeToolAuthorization consumes the gate authorization of one tool call and returns its executor and run context.
+func (adapter *sidecarCoreAdapter) takeToolAuthorization(callParams toolCallParams, toolName string, input json.RawMessage) (types.AgentToolExecutor, context.Context, error) {
+	authKey := toolCallAuthKey(toolName, input)
+	adapter.stateMutex.Lock()
+	defer adapter.stateMutex.Unlock()
+	run := adapter.activeRuns[callParams.RunID]
+	if run == nil || run.sinkError != nil {
+		return nil, nil, sharederrors.NewErrInvalidInput("run_id", "the tool call run is not active")
+	}
+	if !slices.Contains(run.allowedTools, toolName) || run.toolExecutor == nil {
+		return nil, nil, sharederrors.NewErrInvalidInput("tool_name", fmt.Sprintf("%s is not available for this run", toolName))
+	}
+	if run.toolAuth[authKey] <= 0 {
+		return nil, nil, sharederrors.NewErrInvalidInput("tool_name", fmt.Sprintf("%s call was not allowed by the gate", toolName))
+	}
+	run.toolAuth[authKey]--
+	return run.toolExecutor, run.callContext, nil
 }
 
 // toolCallAuthKey identifies one gate-allowed product tool call by tool and canonical input JSON.

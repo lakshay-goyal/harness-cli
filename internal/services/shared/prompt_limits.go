@@ -42,7 +42,7 @@ type PromptFitResult struct {
 
 // EstimatePromptTokens estimates the token count from characters.
 func EstimatePromptTokens(text string) int {
-	if len(text) == 0 {
+	if text == "" {
 		return 0
 	}
 	return (len(text) + promptCharactersPerToken - 1) / promptCharactersPerToken
@@ -78,18 +78,31 @@ func SplitAnswer(text string) []string {
 	if !AnswerNeedsSplit(text) {
 		return []string{text}
 	}
-	trimmed := strings.TrimSpace(text)
-	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") || json.Valid([]byte(trimmed)) {
+	if isJSONAnswer(strings.TrimSpace(text)) {
 		return []string{text}
 	}
-	limitChars := PromptAnswerLimitTokens * promptCharactersPerToken
+	parts := splitAnswerLines(text, PromptAnswerLimitTokens*promptCharactersPerToken)
+	if len(parts) == 0 {
+		return []string{text}
+	}
+	return parts
+}
+
+// isJSONAnswer reports whether a trimmed answer looks like JSON and must not be split.
+func isJSONAnswer(trimmed string) bool {
+	return strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") || json.Valid([]byte(trimmed))
+}
+
+// splitAnswerLines splits plain text into chunks no larger than limitChars, at line or word boundaries.
+func splitAnswerLines(text string, limitChars int) []string {
 	parts := []string{}
 	var current strings.Builder
 	flush := func() {
-		if current.Len() > 0 {
-			parts = append(parts, current.String())
-			current.Reset()
+		if current.Len() == 0 {
+			return
 		}
+		parts = append(parts, current.String())
+		current.Reset()
 	}
 	for _, line := range strings.SplitAfter(text, "\n") {
 		if len(line) > limitChars {
@@ -103,9 +116,6 @@ func SplitAnswer(text string) []string {
 		current.WriteString(line)
 	}
 	flush()
-	if len(parts) == 0 {
-		return []string{text}
-	}
 	return parts
 }
 
@@ -124,7 +134,7 @@ func splitLongPlainLine(line string, limitChars int) []string {
 		parts = append(parts, line[:cut+1])
 		line = line[cut+1:]
 	}
-	if len(line) > 0 {
+	if line != "" {
 		parts = append(parts, line)
 	}
 	return parts

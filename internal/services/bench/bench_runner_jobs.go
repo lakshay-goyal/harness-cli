@@ -135,12 +135,8 @@ func benchCostFromStdout(stdout []byte) (knownUSD float64, unknown bool) {
 	eventKnown := 0.0
 	eventUnknown := false
 	for _, line := range splitBenchLines(stdout) {
-		var decoded struct {
-			Kind   string            `json:"kind"`
-			Result *types.ExecResult `json:"result"`
-			Event  *types.Event      `json:"event"`
-		}
-		if json.Unmarshal(line, &decoded) != nil {
+		decoded, ok := decodeBenchStdoutLine(line)
+		if !ok {
 			continue
 		}
 		if decoded.Result != nil {
@@ -149,25 +145,49 @@ func benchCostFromStdout(stdout []byte) (knownUSD float64, unknown bool) {
 			resultUnknown = decoded.Result.TotalUnknownCostTokens > 0 || decoded.Result.HasUnknownCost
 			continue
 		}
-		if decoded.Event != nil && decoded.Event.Type == "model_call" {
-			var call struct {
-				CostUSD    *float64 `json:"cost_usd"`
-				CostSource string   `json:"cost_source"`
-			}
-			if json.Unmarshal(decoded.Event.Data, &call) != nil {
-				continue
-			}
-			if call.CostUSD == nil || call.CostSource == "unknown" {
+		if callCost, callUnknown, isModelCall := benchModelCallCost(decoded.Event); isModelCall {
+			if callUnknown {
 				eventUnknown = true
 				continue
 			}
-			eventKnown += *call.CostUSD
+			eventKnown += callCost
 		}
 	}
 	if resultFound {
 		return knownUSD, resultUnknown || eventUnknown
 	}
 	return eventKnown, eventUnknown
+}
+
+type benchStdoutLine struct {
+	Kind   string            `json:"kind"`
+	Result *types.ExecResult `json:"result"`
+	Event  *types.Event      `json:"event"`
+}
+
+func decodeBenchStdoutLine(line []byte) (benchStdoutLine, bool) {
+	var decoded benchStdoutLine
+	if json.Unmarshal(line, &decoded) != nil {
+		return benchStdoutLine{}, false
+	}
+	return decoded, true
+}
+
+func benchModelCallCost(event *types.Event) (float64, bool, bool) {
+	if event == nil || event.Type != "model_call" {
+		return 0, false, false
+	}
+	var call struct {
+		CostUSD    *float64 `json:"cost_usd"`
+		CostSource string   `json:"cost_source"`
+	}
+	if json.Unmarshal(event.Data, &call) != nil {
+		return 0, false, false
+	}
+	if call.CostUSD == nil || call.CostSource == "unknown" {
+		return 0, true, true
+	}
+	return *call.CostUSD, false, true
 }
 
 // splitBenchLines trims blank stdout lines so json.Unmarshal sees one object per line.

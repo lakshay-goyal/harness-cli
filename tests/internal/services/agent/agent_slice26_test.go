@@ -67,7 +67,7 @@ func TestSlice26RepairSpecToolSchemaHasNoPathAndStrictOperations(t *testing.T) {
 	if err := json.Unmarshal([]byte(schemaText), &schema); err != nil {
 		t.Fatalf("schema is not JSON: %v", err)
 	}
-	if schema["additionalProperties"] != false {
+	if closed, isBool := schema["additionalProperties"].(bool); !isBool || closed {
 		t.Errorf("expected a closed top-level schema")
 	}
 	properties := schema["properties"].(map[string]any)
@@ -76,7 +76,7 @@ func TestSlice26RepairSpecToolSchemaHasNoPathAndStrictOperations(t *testing.T) {
 	}
 	changes := properties["changes"].(map[string]any)
 	item := changes["items"].(map[string]any)
-	if item["additionalProperties"] != false {
+	if closed, isBool := item["additionalProperties"].(bool); !isBool || closed {
 		t.Errorf("expected closed change items")
 	}
 	ops := item["properties"].(map[string]any)["op"].(map[string]any)["enum"].([]any)

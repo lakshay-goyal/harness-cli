@@ -551,7 +551,10 @@ func TestSlice29SharedCacheUsedBeforeWebAndSavedAfterResearch(t *testing.T) {
 	pageText := "CrewAI returns used tokens in token_usage.\nOther text."
 	saveFixture.fetcher.addPage(pageURL, pageText)
 	saveFixture.core.answer = func(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
-		input, _ := json.Marshal(map[string]any{"url": pageURL, "question": "used tokens"})
+		input, err := json.Marshal(map[string]any{"url": pageURL, "question": "used tokens"})
+		if err != nil {
+			return types.AgentRunResult{}, err
+		}
 		if _, err := request.ToolExecutor(ctx, "read_page", input); err != nil {
 			return types.AgentRunResult{}, err
 		}

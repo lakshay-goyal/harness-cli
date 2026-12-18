@@ -146,23 +146,33 @@ func (service *buildService) buildOnePythonNode(ctx context.Context, run *buildR
 		return err
 	}
 	if marked {
-		failures, testError := service.runPythonNodeCases(ctx, framework, run.productPythonProgram, node, record)
-		if testError != nil {
-			return testError
-		}
-		if len(failures) == 0 {
-			record.Action = buildmodels.NodeBuildReused
-			return nil
-		}
-		if err := service.writePythonBodyFromBuilder(ctx, run, writer, framework, node, nodeHash, currentBody, failures, record); err != nil {
-			return err
-		}
-		if err := service.diagnosePythonProblem(ctx, run, writer, framework, node, record, result); err != nil {
-			return err
-		}
-		record.Action = buildmodels.NodeBuildRebuilt
-		return service.testPythonNode(ctx, run, writer, framework, node, record, result)
+		return service.buildMarkedPythonNode(ctx, run, writer, framework, node, nodeHash, currentBody, record, result)
 	}
+	return service.buildFreshPythonNode(ctx, run, writer, framework, node, nodeHash, currentBody, record, result)
+}
+
+// buildMarkedPythonNode tests a marked body, reuses it when it passes, else rebuilds it with its failures.
+func (service *buildService) buildMarkedPythonNode(ctx context.Context, run *buildRun, writer *pythonBodyWriter, framework string, node designmodels.SpecNode, nodeHash string, currentBody string, record *buildmodels.NodeBuildRecord, result *buildmodels.BuildResult) error {
+	failures, testError := service.runPythonNodeCases(ctx, framework, run.productPythonProgram, node, record)
+	if testError != nil {
+		return testError
+	}
+	if len(failures) == 0 {
+		record.Action = buildmodels.NodeBuildReused
+		return nil
+	}
+	if err := service.writePythonBodyFromBuilder(ctx, run, writer, framework, node, nodeHash, currentBody, failures, record); err != nil {
+		return err
+	}
+	if err := service.diagnosePythonProblem(ctx, run, writer, framework, node, record, result); err != nil {
+		return err
+	}
+	record.Action = buildmodels.NodeBuildRebuilt
+	return service.testPythonNode(ctx, run, writer, framework, node, record, result)
+}
+
+// buildFreshPythonNode writes a new body with the builder and tests it.
+func (service *buildService) buildFreshPythonNode(ctx context.Context, run *buildRun, writer *pythonBodyWriter, framework string, node designmodels.SpecNode, nodeHash string, currentBody string, record *buildmodels.NodeBuildRecord, result *buildmodels.BuildResult) error {
 	if err := service.writePythonBodyFromBuilder(ctx, run, writer, framework, node, nodeHash, currentBody, nil, record); err != nil {
 		return err
 	}
@@ -286,70 +296,109 @@ func (service *buildService) testPythonNode(ctx context.Context, run *buildRun, 
 		if len(failures) == 0 {
 			return nil
 		}
-		failure := failures[0]
-		signature := failure.Assertion + "\x00" + failure.Message
-		if signature == lastSignature && run.repairsByNode[node.ID] > 0 {
-			return service.stopPythonNodeFailure(node, failure)
-		}
-		if !service.repairAllowedForRun(run, node.ID) && !service.canEscalateToStronger(ctx, run, node) {
-			return service.stopPythonNodeFailure(node, failure)
-		}
-		input := service.failureInputForNode(run, node, failures)
-		input.RecordUsage = recordUsageFunc(record)
-		diagnosis := DiagnoseFailure(ctx, input, service.causeChooser)
-		result.Failure = &diagnosis
-		service.logger.Info("diagnosed Python node failure", "node_id", node.ID, "cause", diagnosis.Cause, "evidence", diagnosis.Evidence)
-		switch diagnosis.Cause {
-		case CauseTest:
-			if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
-				return err
-			}
-			if err := service.writePythonSharedCases(run, framework); err != nil {
-				return err
-			}
-			service.emitRepair(run, node.ID, diagnosis, 0)
-		case CauseSpec:
-			if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
-				return err
-			}
-			if err := service.repairSpecForFailure(ctx, node, diagnosis); err != nil {
-				return err
-			}
-			if err := service.reloadSpecAndRegenerateTests(run, node.ID); err != nil {
-				return err
-			}
-			service.emitRepair(run, node.ID, diagnosis, 0)
-		case CauseTemplate:
-			return builderrors.NewErrBuildForgeBug(node.ID, diagnosis.Evidence)
-		case CauseEnvironment:
-			if DiagnosisAllowsEnvironmentRetry(diagnosis) && !run.environmentRetried[node.ID] {
-				if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
-					return err
-				}
-				run.environmentRetried[node.ID] = true
-				service.emitRepair(run, node.ID, diagnosis, 0)
-			} else {
-				return service.stopPythonNodeFailure(node, failure)
-			}
-		case CauseCode:
-			if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
-				return err
-			}
-			costBefore := record.CostUSD
-			nodeHash := NodeSpecHash(run.spec, node)
-			currentBody, _, bodyErr := writer.CurrentBody(node.ID, nodeHash)
-			if bodyErr != nil {
-				return bodyErr
-			}
-			if err := service.writePythonBodyFromBuilder(ctx, run, writer, framework, node, nodeHash, currentBody, failures, record); err != nil {
-				return err
-			}
-			service.emitRepair(run, node.ID, diagnosis, record.CostUSD-costBefore)
-		default:
-			return service.stopPythonNodeFailure(node, failure)
+		signature, stop, stopErr := service.handlePythonNodeFailure(ctx, run, writer, framework, node, record, result, failures, lastSignature)
+		if stop {
+			return stopErr
 		}
 		lastSignature = signature
 	}
+}
+
+// handlePythonNodeFailure diagnoses and repairs one Python node failure, reporting done when the loop stops.
+func (service *buildService) handlePythonNodeFailure(ctx context.Context, run *buildRun, writer *pythonBodyWriter, framework string, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, result *buildmodels.BuildResult, failures []sharedmodels.CheckFailure, lastSignature string) (string, bool, error) {
+	failure := failures[0]
+	signature := failure.Assertion + "\x00" + failure.Message
+	if signature == lastSignature && run.repairsByNode[node.ID] > 0 {
+		return "", true, service.stopPythonNodeFailure(node, failure)
+	}
+	if !service.repairAllowedForRun(run, node.ID) && !service.canEscalateToStronger(ctx, run, node) {
+		return "", true, service.stopPythonNodeFailure(node, failure)
+	}
+	input := service.failureInputForNode(run, node, failures)
+	input.RecordUsage = recordUsageFunc(record)
+	diagnosis := DiagnoseFailure(ctx, input, service.causeChooser)
+	result.Failure = &diagnosis
+	service.logger.Info("diagnosed Python node failure", "node_id", node.ID, "cause", diagnosis.Cause, "evidence", diagnosis.Evidence)
+	if err := service.applyPythonDiagnosis(ctx, run, writer, framework, node, record, failure, failures, diagnosis); err != nil {
+		return "", true, err
+	}
+	return signature, false, nil
+}
+
+// applyPythonDiagnosis performs the repair for one diagnosed Python node failure.
+func (service *buildService) applyPythonDiagnosis(ctx context.Context, run *buildRun, writer *pythonBodyWriter, framework string, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, failure sharedmodels.CheckFailure, failures []sharedmodels.CheckFailure, diagnosis FailureDiagnosis) error {
+	switch diagnosis.Cause {
+	case CauseTest:
+		return service.applyPythonTestDiagnosis(run, node, framework, diagnosis)
+	case CauseSpec:
+		return service.applyPythonSpecDiagnosis(ctx, run, node, diagnosis)
+	case CauseTemplate:
+		return builderrors.NewErrBuildForgeBug(node.ID, diagnosis.Evidence)
+	case CauseEnvironment:
+		return service.applyPythonEnvironmentDiagnosis(run, node, failure, diagnosis)
+	case CauseCode:
+		return service.applyPythonCodeDiagnosis(ctx, run, writer, framework, node, record, failures, diagnosis)
+	default:
+		return service.stopPythonNodeFailure(node, failure)
+	}
+}
+
+// applyPythonTestDiagnosis rewrites the shared cases after a test diagnosis.
+func (service *buildService) applyPythonTestDiagnosis(run *buildRun, node designmodels.SpecNode, framework string, diagnosis FailureDiagnosis) error {
+	if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
+		return err
+	}
+	if err := service.writePythonSharedCases(run, framework); err != nil {
+		return err
+	}
+	service.emitRepair(run, node.ID, diagnosis, 0)
+	return nil
+}
+
+// applyPythonSpecDiagnosis repairs the spec and reloads it after a spec diagnosis.
+func (service *buildService) applyPythonSpecDiagnosis(ctx context.Context, run *buildRun, node designmodels.SpecNode, diagnosis FailureDiagnosis) error {
+	if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
+		return err
+	}
+	if err := service.repairSpecForFailure(ctx, node, diagnosis); err != nil {
+		return err
+	}
+	if err := service.reloadSpecAndRegenerateTests(run, node.ID); err != nil {
+		return err
+	}
+	service.emitRepair(run, node.ID, diagnosis, 0)
+	return nil
+}
+
+// applyPythonEnvironmentDiagnosis retries a transient environment failure once, else stops.
+func (service *buildService) applyPythonEnvironmentDiagnosis(run *buildRun, node designmodels.SpecNode, failure sharedmodels.CheckFailure, diagnosis FailureDiagnosis) error {
+	if !DiagnosisAllowsEnvironmentRetry(diagnosis) || run.environmentRetried[node.ID] {
+		return service.stopPythonNodeFailure(node, failure)
+	}
+	if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
+		return err
+	}
+	run.environmentRetried[node.ID] = true
+	service.emitRepair(run, node.ID, diagnosis, 0)
+	return nil
+}
+
+// applyPythonCodeDiagnosis asks the builder for a repaired Python body.
+func (service *buildService) applyPythonCodeDiagnosis(ctx context.Context, run *buildRun, writer *pythonBodyWriter, framework string, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, failures []sharedmodels.CheckFailure, diagnosis FailureDiagnosis) error {
+	if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
+		return err
+	}
+	costBefore := record.CostUSD
+	nodeHash := NodeSpecHash(run.spec, node)
+	currentBody, _, bodyErr := writer.CurrentBody(node.ID, nodeHash)
+	if bodyErr != nil {
+		return bodyErr
+	}
+	if err := service.writePythonBodyFromBuilder(ctx, run, writer, framework, node, nodeHash, currentBody, failures, record); err != nil {
+		return err
+	}
+	service.emitRepair(run, node.ID, diagnosis, record.CostUSD-costBefore)
+	return nil
 }
 
 // stopPythonNodeFailure blocks the phase and returns the typed node failure of a Python step.
@@ -483,45 +532,61 @@ func (service *buildService) writePythonActionCasesForNode(spec *designmodels.Wo
 		inputs = resolvedInputs
 	}
 	for _, entry := range node.Verify.Fixtures {
-		source := ResolveFixtureEntry(node.ID, "recorded", entry)
-		casePath := PythonActionCasePath(node.ID, entry)
-		if source.Problem != "" || source.Path == "" || casePath == "" {
-			continue
-		}
-		content, err := service.projectFileStore.ReadFile(source.Path)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return builderrors.NewErrLoadingNodeBody(source.Path, err)
-		}
-		var recorded struct {
-			Calls []struct {
-				Result any `json:"result"`
-			} `json:"calls"`
-		}
-		if err := json.Unmarshal(content, &recorded); err != nil {
-			return builderrors.NewErrLoadingNodeBody(source.Path, err)
-		}
-		if len(recorded.Calls) == 0 || recorded.Calls[0].Result == nil {
-			return builderrors.NewErrLoadingNodeBody(source.Path, errors.New("recorded fixture has no result"))
-		}
-		result := recorded.Calls[0].Result
-		caseContent, err := json.MarshalIndent(map[string]any{
-			"schema_version": 1, "node_id": node.ID, "name": source.Name,
-			"inputs":   inputs,
-			"context":  map[string]any{"connector": map[string]any{"result": result}, "outputs": outputs},
-			"expected": result,
-		}, "", "  ")
-		if err != nil {
+		if err := service.writeOnePythonActionCase(node, entry, productPrefix, inputs, outputs); err != nil {
 			return err
-		}
-		targetPath := productPrefix + casePath
-		if err := service.projectFileStore.WriteFile(targetPath, append(caseContent, '\n')); err != nil {
-			return builderrors.NewErrWritingCompiledProject(targetPath, err)
 		}
 	}
 	return nil
+}
+
+// writeOnePythonActionCase writes one action node's recorded connector fixture as a shared case.
+func (service *buildService) writeOnePythonActionCase(node designmodels.SpecNode, entry string, productPrefix string, inputs map[string]any, outputs map[string]any) error {
+	source := ResolveFixtureEntry(node.ID, "recorded", entry)
+	casePath := PythonActionCasePath(node.ID, entry)
+	if source.Problem != "" || source.Path == "" || casePath == "" {
+		return nil
+	}
+	content, err := service.projectFileStore.ReadFile(source.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return builderrors.NewErrLoadingNodeBody(source.Path, err)
+	}
+	result, err := recordedConnectorResult(content, source.Path)
+	if err != nil {
+		return err
+	}
+	caseContent, err := json.MarshalIndent(map[string]any{
+		"schema_version": 1, "node_id": node.ID, "name": source.Name,
+		"inputs":   inputs,
+		"context":  map[string]any{"connector": map[string]any{"result": result}, "outputs": outputs},
+		"expected": result,
+	}, "", "  ")
+	if err != nil {
+		return err
+	}
+	targetPath := productPrefix + casePath
+	if err := service.projectFileStore.WriteFile(targetPath, append(caseContent, '\n')); err != nil {
+		return builderrors.NewErrWritingCompiledProject(targetPath, err)
+	}
+	return nil
+}
+
+// recordedConnectorResult reads the first recorded connector call's result.
+func recordedConnectorResult(content []byte, sourcePath string) (any, error) {
+	var recorded struct {
+		Calls []struct {
+			Result any `json:"result"`
+		} `json:"calls"`
+	}
+	if err := json.Unmarshal(content, &recorded); err != nil {
+		return nil, builderrors.NewErrLoadingNodeBody(sourcePath, err)
+	}
+	if len(recorded.Calls) == 0 || recorded.Calls[0].Result == nil {
+		return nil, builderrors.NewErrLoadingNodeBody(sourcePath, errors.New("recorded fixture has no result"))
+	}
+	return recorded.Calls[0].Result, nil
 }
 
 // sampleOutputsBefore samples the output schema of every node before nodeID in spec order. It gives action cases

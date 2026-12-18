@@ -137,18 +137,6 @@ func (service *deployService) guardProductProgramExists(program shared.ProductPr
 	return nil
 }
 
-// guardCompiledProjectExists needs src/main.ts in the project folder: the scheduler runs it.
-func (service *deployService) guardCompiledProjectExists() error {
-	exists, err := service.projectFileStore.FileExists(verifymodels.CompiledEntryFile)
-	if err != nil {
-		return shared.LoadingDeployFilesError(service.logger, err)
-	}
-	if !exists {
-		return deployerrors.NewErrCompiledWorkflowNotFound(service.settings.ProjectDirectory)
-	}
-	return nil
-}
-
 // guardFrameworkExportExists needs the picked framework's entry file in exports/<framework>/ when a run starts
 // that export: main.py for python, crewai and langgraph, src/main.ts for the Agent SDK. TypeScript runs the
 // verified project, which guardCompiledProjectExists already checked; n8n runs in n8n. This only says that the

@@ -151,7 +151,7 @@ type proofService struct {
 	dependencies types.ProofDependencies
 	settings     types.ProofSettings
 	logger       *slog.Logger
-	runnerFor    func(framework string, program shared.ProductProgram, specHash string) ProductRunner
+	runnerFor    func(ctx context.Context, framework string, program shared.ProductProgram, specHash string) ProductRunner
 }
 
 // NewProofService is the factory for the S06 proof service.
@@ -164,7 +164,7 @@ func NewProofService(dependencies types.ProofDependencies, settings types.ProofS
 // NewProofServiceWithRunners builds a proof service with test product runners by framework.
 func NewProofServiceWithRunners(dependencies types.ProofDependencies, settings types.ProofSettings, runners map[string]ProductRunner, logger *slog.Logger, currentTime func() time.Time) types.ProofService {
 	service := &proofService{dependencies: dependencies, settings: settings, logger: logger}
-	service.runnerFor = func(framework string, _ shared.ProductProgram, _ string) ProductRunner {
+	service.runnerFor = func(_ context.Context, framework string, _ shared.ProductProgram, _ string) ProductRunner {
 		if runner, found := runners[framework]; found {
 			return runner
 		}
@@ -175,15 +175,7 @@ func NewProofServiceWithRunners(dependencies types.ProofDependencies, settings t
 
 // RunProof loads the spec and intent, runs the shared scenarios through the product's runner and builds the sheet.
 func (service *proofService) RunProof(ctx context.Context) (*verifymodels.ProofSheet, error) {
-	spec, err := service.dependencies.SpecService.GetSpec(simulationSpecPathForDefault)
-	if err != nil {
-		return nil, err
-	}
-	intent, err := service.dependencies.IntentService.GetIntent()
-	if err != nil {
-		return nil, err
-	}
-	framework, err := intake.FrameworkOf(intent)
+	spec, intent, framework, err := service.loadProofInputs()
 	if err != nil {
 		return nil, err
 	}
@@ -192,32 +184,66 @@ func (service *proofService) RunProof(ctx context.Context) (*verifymodels.ProofS
 	if err != nil {
 		return nil, err
 	}
-	specHash := ""
-	if framework == intakemodels.FrameworkN8n {
-		specHash, err = service.dependencies.SpecService.SpecHash(spec)
-		if err != nil {
-			return nil, err
-		}
+	specHash, err := service.proofSpecHash(spec, framework)
+	if err != nil {
+		return nil, err
 	}
-	var productCheck *verifymodels.ProductCheckSummary
-	if specUsesBlocks(spec) && framework != intakemodels.FrameworkN8n {
-		productCheck, err = service.productCheckSummary(ctx, spec, framework, program)
-		if err != nil {
-			return nil, err
-		}
+	productCheck, err := service.proofProductCheck(ctx, spec, framework, program)
+	if err != nil {
+		return nil, err
 	}
-	sheet, err := RunProofScenariosWithSpec(ctx, spec, intent, framework, service.runnerFor(framework, program, specHash))
+	sheet, err := RunProofScenariosWithSpec(ctx, spec, intent, framework, service.runnerFor(ctx, framework, program, specHash))
 	if err != nil {
 		return nil, err
 	}
 	if productCheck != nil {
 		sheet.ProductCheck = productCheck
 	}
-	if service.logger != nil {
-		passed, failed, notDone := sheet.Counts()
-		service.logger.Info("proof sheet finished", "framework", framework, "passed", passed, "failed", failed, "not_done", notDone)
-	}
+	service.logProofSummary(framework, sheet)
 	return sheet, nil
+}
+
+// loadProofInputs reads the spec, intent and framework of the project's proof run.
+func (service *proofService) loadProofInputs() (*designmodels.WorkflowSpec, *intakemodels.IntentContract, string, error) {
+	spec, err := service.dependencies.SpecService.GetSpec(simulationSpecPathForDefault)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	intent, err := service.dependencies.IntentService.GetIntent()
+	if err != nil {
+		return nil, nil, "", err
+	}
+	framework, err := intake.FrameworkOf(intent)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return spec, intent, framework, nil
+}
+
+// proofSpecHash returns the spec hash only for n8n, the framework whose proof runner checks product files.
+func (service *proofService) proofSpecHash(spec *designmodels.WorkflowSpec, framework string) (string, error) {
+	if framework != intakemodels.FrameworkN8n {
+		return "", nil
+	}
+	return service.dependencies.SpecService.SpecHash(spec)
+}
+
+// proofProductCheck runs the product check summary when the spec uses blocks and is not n8n.
+func (service *proofService) proofProductCheck(ctx context.Context, spec *designmodels.WorkflowSpec, framework string,
+	program shared.ProductProgram) (*verifymodels.ProductCheckSummary, error) {
+	if !specUsesBlocks(spec) || framework == intakemodels.FrameworkN8n {
+		return nil, nil
+	}
+	return service.productCheckSummary(ctx, spec, framework, program)
+}
+
+// logProofSummary writes the proof sheet counts when a logger is configured.
+func (service *proofService) logProofSummary(framework string, sheet *verifymodels.ProofSheet) {
+	if service.logger == nil {
+		return
+	}
+	passed, failed, notDone := sheet.Counts()
+	service.logger.Info("proof sheet finished", "framework", framework, "passed", passed, "failed", failed, "not_done", notDone)
 }
 
 // productCheckSummary runs the S02 product check levels 1 and 2 and returns them for the proof sheet. Level 3 is
@@ -238,7 +264,7 @@ func (service *proofService) productCheckSummary(ctx context.Context, spec *desi
 	report, err := CheckProduct(ctx, ProductCheckRequest{
 		Framework: framework, Store: store, Folder: folder, Spec: spec, SpecHash: specHash,
 		NodeRunner: service.dependencies.NodeRunner, ProjectDirectory: service.settings.ProjectDirectory,
-		PythonProgram: service.pythonProgramFor(framework), Timeout: service.settings.Timeout, SkipProof: true,
+		PythonProgram: service.pythonProgramFor(ctx, framework), Timeout: service.settings.Timeout, SkipProof: true,
 	})
 	if err != nil {
 		return nil, err
@@ -330,31 +356,16 @@ func prepareProofScenario(spec *designmodels.WorkflowSpec, base ProofScenario) P
 func runOneProofScenario(ctx context.Context, sheet *verifymodels.ProofSheet, intent *intakemodels.IntentContract, framework string, runner ProductRunner, spec *designmodels.WorkflowSpec, scenario ProofScenario, byRow map[string][]proofRowResult, agentProofChecked *bool, agentProofPassed *bool) (string, error) {
 	outcome, err := runner.RunOnce(ctx, scenario)
 	if err != nil {
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		return proofNotDoneText(err.Error()), nil
+		return proofRunError(ctx, err)
 	}
 	if outcome.Unsupported {
 		addProofRowResult(byRow, scenario.RowID, proofRowResult{notDone: true, detail: proofNotDoneText(outcome.Reason)})
 		return "", nil
 	}
-	if outcome.AgentProofChecked {
-		*agentProofChecked = true
-		if !outcome.AgentToolsOnlyAllowed || !outcome.AgentStoppedAtLimit {
-			*agentProofPassed = false
-		}
-	}
-	if outcome.FrameworkSteps > sheet.FrameworkSteps {
-		sheet.FrameworkSteps = outcome.FrameworkSteps
-	}
-	if outcome.NotInstalled || outcome.Status == proofStatusNotDone || strings.HasPrefix(strings.ToLower(outcome.Reason), verifymodels.ProofNotDonePrefix) {
-		reason := outcome.Reason
-		if reason == "" {
-			reason = verifymodels.NotInstalledDetail(framework)
-		}
-		addProofRowResult(byRow, scenario.RowID, proofRowResult{detail: proofNotDoneText(reason)})
-		return proofNotDoneText(reason), nil
+	recordProofOutcomeProgress(sheet, outcome, agentProofChecked, agentProofPassed)
+	if reason, notDone := proofOutcomeNotDone(outcome, framework); notDone {
+		addProofRowResult(byRow, scenario.RowID, proofRowResult{detail: reason})
+		return reason, nil
 	}
 	// The full run proves the framework ran a step. Other scenarios may rightly run no AI step (empty input,
 	// failed source), so their row still checks the printed framework but not a step count.
@@ -365,23 +376,62 @@ func runOneProofScenario(ctx context.Context, sheet *verifymodels.ProofSheet, in
 	}
 	if err := intake.CheckFrameworkRunProof(intent, runProof); err != nil {
 		addProofRowResult(byRow, scenario.RowID, proofRowResult{detail: err.Error()})
+		return "", nil //nolint:nilerr // the framework-run-proof error is recorded as the row detail
+	}
+	if detail, failed := frameworkProofFailure(spec, framework, scenario, outcome); failed {
+		addProofRowResult(byRow, scenario.RowID, proofRowResult{detail: detail})
 		return "", nil
-	}
-	if framework == intakemodels.FrameworkCrewAI {
-		if passed, detail := judgeCrewAIProof(spec, scenario, outcome); !passed {
-			addProofRowResult(byRow, scenario.RowID, proofRowResult{detail: detail})
-			return "", nil
-		}
-	}
-	if framework == intakemodels.FrameworkLangGraph {
-		if passed, detail := judgeLangGraphProof(spec, scenario, outcome); !passed {
-			addProofRowResult(byRow, scenario.RowID, proofRowResult{detail: detail})
-			return "", nil
-		}
 	}
 	passed, detail := judgeProofScenario(framework, spec, scenario, outcome)
 	addProofRowResult(byRow, scenario.RowID, proofRowResult{passed: passed, detail: detail})
 	return "", nil
+}
+
+// proofRunError turns a runner error into a cancellation error or a not-done reason.
+func proofRunError(ctx context.Context, err error) (string, error) {
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	return proofNotDoneText(err.Error()), nil
+}
+
+// recordProofOutcomeProgress records the agent proof flags and the highest framework step count.
+func recordProofOutcomeProgress(sheet *verifymodels.ProofSheet, outcome ProofOutcome, agentProofChecked *bool, agentProofPassed *bool) {
+	if outcome.AgentProofChecked {
+		*agentProofChecked = true
+		if !outcome.AgentToolsOnlyAllowed || !outcome.AgentStoppedAtLimit {
+			*agentProofPassed = false
+		}
+	}
+	if outcome.FrameworkSteps > sheet.FrameworkSteps {
+		sheet.FrameworkSteps = outcome.FrameworkSteps
+	}
+}
+
+// proofOutcomeNotDone reports whether an outcome is not installed or not done, and its formatted reason.
+func proofOutcomeNotDone(outcome ProofOutcome, framework string) (string, bool) {
+	if !outcome.NotInstalled && outcome.Status != proofStatusNotDone &&
+		!strings.HasPrefix(strings.ToLower(outcome.Reason), verifymodels.ProofNotDonePrefix) {
+		return "", false
+	}
+	reason := outcome.Reason
+	if reason == "" {
+		reason = verifymodels.NotInstalledDetail(framework)
+	}
+	return proofNotDoneText(reason), true
+}
+
+// frameworkProofFailure runs the extra CrewAI or LangGraph full-run proof checks.
+func frameworkProofFailure(spec *designmodels.WorkflowSpec, framework string, scenario ProofScenario, outcome ProofOutcome) (string, bool) {
+	switch framework {
+	case intakemodels.FrameworkCrewAI:
+		passed, detail := judgeCrewAIProof(spec, scenario, outcome)
+		return detail, !passed
+	case intakemodels.FrameworkLangGraph:
+		passed, detail := judgeLangGraphProof(spec, scenario, outcome)
+		return detail, !passed
+	}
+	return "", false
 }
 
 // judgeCrewAIProof checks the extra CrewAI full-run row: the expected agents ran and the framework reported used
@@ -500,14 +550,7 @@ func langGraphGraphMismatch(spec *designmodels.WorkflowSpec, outcome ProofOutcom
 
 // langGraphBranchMismatch checks that a design with a branch took one, and every taken step is a direct successor.
 func langGraphBranchMismatch(spec *designmodels.WorkflowSpec, outcome ProofOutcome) string {
-	hasBranch := false
-	branchNodes := map[string]bool{}
-	for _, node := range spec.Nodes {
-		if node.Kind == designmodels.NodeKindBranch || node.Block == "flow.condition" {
-			hasBranch = true
-			branchNodes[node.ID] = true
-		}
-	}
+	hasBranch, branchNodes := langGraphBranchNodes(spec)
 	if hasBranch && len(outcome.Branches) == 0 {
 		return "the graph took no branch"
 	}
@@ -519,19 +562,35 @@ func langGraphBranchMismatch(spec *designmodels.WorkflowSpec, outcome ProofOutco
 			return "branch " + branchID + " took no step"
 		}
 		for _, target := range taken {
-			direct := false
-			for _, edge := range spec.Edges {
-				if edge[0] == branchID && edge[1] == target {
-					direct = true
-					break
-				}
-			}
-			if !direct {
+			if !directGraphSuccessor(spec.Edges, branchID, target) {
 				return fmt.Sprintf("branch %s took %s, which is not a direct successor", branchID, target)
 			}
 		}
 	}
 	return ""
+}
+
+// langGraphBranchNodes reports whether the spec has branches and which nodes are branch steps.
+func langGraphBranchNodes(spec *designmodels.WorkflowSpec) (bool, map[string]bool) {
+	hasBranch := false
+	branchNodes := map[string]bool{}
+	for _, node := range spec.Nodes {
+		if node.Kind == designmodels.NodeKindBranch || node.Block == "flow.condition" {
+			hasBranch = true
+			branchNodes[node.ID] = true
+		}
+	}
+	return hasBranch, branchNodes
+}
+
+// directGraphSuccessor reports whether a direct edge goes from one node to another.
+func directGraphSuccessor(edges [][2]string, from string, to string) bool {
+	for _, edge := range edges {
+		if edge[0] == from && edge[1] == to {
+			return true
+		}
+	}
+	return false
 }
 
 // langGraphRouteMismatch checks every taken conditional route target, branch route consistency and failed-check
@@ -540,6 +599,18 @@ func langGraphRouteMismatch(spec *designmodels.WorkflowSpec, outcome ProofOutcom
 	if len(outcome.ConditionalRoutes) == 0 {
 		return "the run reported no conditional route evidence"
 	}
+	nodes, successors := langGraphGraphIndex(spec)
+	if problem := langGraphRouteTargetsProblem(nodes, successors, outcome); problem != "" {
+		return problem
+	}
+	if problem := langGraphBranchRouteProblem(outcome); problem != "" {
+		return problem
+	}
+	return langGraphCheckRouteProblem(nodes, outcome)
+}
+
+// langGraphGraphIndex maps the spec's nodes and each node's direct successors.
+func langGraphGraphIndex(spec *designmodels.WorkflowSpec) (map[string]designmodels.SpecNode, map[string]map[string]bool) {
 	nodes := map[string]designmodels.SpecNode{}
 	successors := map[string]map[string]bool{}
 	for _, node := range spec.Nodes {
@@ -551,6 +622,11 @@ func langGraphRouteMismatch(spec *designmodels.WorkflowSpec, outcome ProofOutcom
 		}
 		successors[edge[0]][edge[1]] = true
 	}
+	return nodes, successors
+}
+
+// langGraphRouteTargetsProblem checks each conditional route names a design step and a direct successor.
+func langGraphRouteTargetsProblem(nodes map[string]designmodels.SpecNode, successors map[string]map[string]bool, outcome ProofOutcome) string {
 	for nodeID, targets := range outcome.ConditionalRoutes {
 		if _, found := nodes[nodeID]; !found {
 			return "conditional route names " + nodeID + ", which is not a design step"
@@ -561,11 +637,21 @@ func langGraphRouteMismatch(spec *designmodels.WorkflowSpec, outcome ProofOutcom
 			}
 		}
 	}
+	return ""
+}
+
+// langGraphBranchRouteProblem checks each taken branch matches its conditional route.
+func langGraphBranchRouteProblem(outcome ProofOutcome) string {
 	for branchID, taken := range outcome.Branches {
 		if routes, found := outcome.ConditionalRoutes[branchID]; !found || !slices.Equal(routes, taken) {
 			return "conditional route at branch " + branchID + " does not match the branch taken"
 		}
 	}
+	return ""
+}
+
+// langGraphCheckRouteProblem checks a failed check routed to its on_fail target.
+func langGraphCheckRouteProblem(nodes map[string]designmodels.SpecNode, outcome ProofOutcome) string {
 	outputs := proofLastOutputs(outcome)
 	for nodeID, node := range nodes {
 		if node.Kind != designmodels.NodeKindCheck {
@@ -606,36 +692,12 @@ func proofLastOutputs(outcome ProofOutcome) map[string]any {
 
 // langGraphApprovalVisited reports whether the run reached an approval step along the branches it took.
 func langGraphApprovalVisited(spec *designmodels.WorkflowSpec, outcome ProofOutcome) bool {
-	approvals := map[string]bool{}
-	branches := map[string]bool{}
-	nodes := map[string]designmodels.SpecNode{}
-	for _, node := range spec.Nodes {
-		if node.Kind == designmodels.NodeKindHuman || node.Block == "approval.ask" {
-			approvals[node.ID] = true
-		}
-		if node.Kind == designmodels.NodeKindBranch || node.Block == "flow.condition" {
-			branches[node.ID] = true
-		}
-		nodes[node.ID] = node
-	}
+	approvals, branches, nodes := langGraphNodeRoles(spec)
 	if len(approvals) == 0 {
 		return false
 	}
-	successors := map[string][]string{}
-	incoming := map[string]bool{}
-	for _, edge := range spec.Edges {
-		successors[edge[0]] = append(successors[edge[0]], edge[1])
-		incoming[edge[1]] = true
-	}
-	waiting := []string{}
-	for _, node := range spec.Nodes {
-		if !incoming[node.ID] {
-			waiting = append(waiting, node.ID)
-		}
-	}
-	if len(waiting) == 0 && len(spec.Nodes) > 0 {
-		waiting = append(waiting, spec.Nodes[0].ID)
-	}
+	successors, incoming := langGraphSuccessors(spec.Edges)
+	waiting := langGraphStartNodes(spec, incoming)
 	visited := map[string]bool{}
 	for len(waiting) > 0 {
 		nodeID := waiting[0]
@@ -659,6 +721,48 @@ func langGraphApprovalVisited(spec *designmodels.WorkflowSpec, outcome ProofOutc
 		}
 	}
 	return false
+}
+
+// langGraphNodeRoles classifies a spec's nodes as approval, branch and all nodes.
+func langGraphNodeRoles(spec *designmodels.WorkflowSpec) (map[string]bool, map[string]bool, map[string]designmodels.SpecNode) {
+	approvals := map[string]bool{}
+	branches := map[string]bool{}
+	nodes := map[string]designmodels.SpecNode{}
+	for _, node := range spec.Nodes {
+		if node.Kind == designmodels.NodeKindHuman || node.Block == "approval.ask" {
+			approvals[node.ID] = true
+		}
+		if node.Kind == designmodels.NodeKindBranch || node.Block == "flow.condition" {
+			branches[node.ID] = true
+		}
+		nodes[node.ID] = node
+	}
+	return approvals, branches, nodes
+}
+
+// langGraphSuccessors lists the successor nodes of each node and which nodes have an incoming edge.
+func langGraphSuccessors(edges [][2]string) (map[string][]string, map[string]bool) {
+	successors := map[string][]string{}
+	incoming := map[string]bool{}
+	for _, edge := range edges {
+		successors[edge[0]] = append(successors[edge[0]], edge[1])
+		incoming[edge[1]] = true
+	}
+	return successors, incoming
+}
+
+// langGraphStartNodes lists the spec's root nodes, or its first node when every node has an incoming edge.
+func langGraphStartNodes(spec *designmodels.WorkflowSpec, incoming map[string]bool) []string {
+	waiting := []string{}
+	for _, node := range spec.Nodes {
+		if !incoming[node.ID] {
+			waiting = append(waiting, node.ID)
+		}
+	}
+	if len(waiting) == 0 && len(spec.Nodes) > 0 {
+		waiting = append(waiting, spec.Nodes[0].ID)
+	}
+	return waiting
 }
 
 // routeTargetOf returns the node named by on_fail "route(<id>)", or "" when there is none.
@@ -764,7 +868,7 @@ func setProofRowFromResults(row *verifymodels.ProofRow, results []proofRowResult
 
 // judgeProofScenario judges one scenario outcome against its pass rule.
 func judgeProofScenario(framework string, spec *designmodels.WorkflowSpec, scenario ProofScenario, outcome ProofOutcome) (bool, string) {
-	if outcome.ErrorCode == "n8n_import_failed" {
+	if outcome.ErrorCode == n8nImportFailedCode {
 		detail := "the n8n workflow failed its import check"
 		if outcome.Reason != "" {
 			detail = outcome.Reason
@@ -967,7 +1071,7 @@ func judgeProof24Hours(framework string, scenario ProofScenario, runs []ProofRun
 			return false, fmt.Sprintf("%d of %d runs worked", countSucceededRuns(runs), expected)
 		}
 	}
-	if framework == "n8n" {
+	if framework == frameworkN8nName {
 		if scenario.ScheduleRuns <= 0 {
 			return false, "the 24-hour case has no planned schedule fires"
 		}
@@ -1132,25 +1236,36 @@ func proofConnectorAnswers(spec *designmodels.WorkflowSpec, scenarioID string) m
 func proofModelAnswers(spec *designmodels.WorkflowSpec, scenarioID string) []any {
 	answers := []any{}
 	for _, node := range spec.Nodes {
-		isModelBlock := node.Block == "text.write" || node.Block == "agent.task"
-		if node.Kind != designmodels.NodeKindLLM && node.Kind != designmodels.NodeKindAgent && !isModelBlock {
+		if !isProofModelNode(node) {
 			continue
 		}
-		answer := map[string]any{"text": "Summary of " + ProofSampleNewsTitle}
-		if isModelBlock && node.Out.Schema == "" {
-			answer["json"] = map[string]any{"text": answer["text"]}
-		}
-		if node.Out.Schema != "" {
-			if schema, found := spec.Schemas[node.Out.Schema]; found && schema.Type == "object" {
-				answer["json"] = proofSampleValue(schema, node.ID, scenarioID == proofScenarioEmptyInput)
-			}
-		}
-		answers = append(answers, map[string]any{"returns": answer})
+		answers = append(answers, map[string]any{"returns": proofModelAnswer(spec, node, scenarioID)})
 	}
 	if len(answers) == 0 {
 		answers = append(answers, map[string]any{"returns": map[string]any{"text": "Summary of " + ProofSampleNewsTitle}})
 	}
 	return answers
+}
+
+// isProofModelNode reports whether a node calls a model.
+func isProofModelNode(node designmodels.SpecNode) bool {
+	return node.Kind == designmodels.NodeKindLLM || node.Kind == designmodels.NodeKindAgent ||
+		node.Block == "text.write" || node.Block == "agent.task"
+}
+
+// proofModelAnswer builds the canned model answer of one node.
+func proofModelAnswer(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, scenarioID string) map[string]any {
+	answer := map[string]any{"text": "Summary of " + ProofSampleNewsTitle}
+	isModelBlock := node.Block == "text.write" || node.Block == "agent.task"
+	if isModelBlock && node.Out.Schema == "" {
+		answer["json"] = map[string]any{"text": answer["text"]}
+	}
+	if node.Out.Schema != "" {
+		if schema, found := spec.Schemas[node.Out.Schema]; found && schema.Type == "object" {
+			answer["json"] = proofSampleValue(schema, node.ID, scenarioID == proofScenarioEmptyInput)
+		}
+	}
+	return answer
 }
 
 func proofSampleOutputForNode(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, empty bool) any {
@@ -1374,7 +1489,7 @@ func parseProofOutcome(stdout string) (ProofOutcome, bool) {
 }
 
 // productRunnerFor picks the Node or Python proof runner of one product program.
-func (service *proofService) productRunnerFor(framework string, program shared.ProductProgram, specHash string) ProductRunner {
+func (service *proofService) productRunnerFor(ctx context.Context, framework string, program shared.ProductProgram, specHash string) ProductRunner {
 	switch program.Runtime {
 	case shared.RuntimeNode:
 		return &productProofRunner{
@@ -1384,7 +1499,7 @@ func (service *proofService) productRunnerFor(framework string, program shared.P
 	case shared.RuntimePython:
 		return &productProofRunner{
 			nodeRunner: service.dependencies.NodeRunner, program: program,
-			projectDirectory: service.settings.ProjectDirectory, pythonProgram: service.pythonProgramFor(framework),
+			projectDirectory: service.settings.ProjectDirectory, pythonProgram: service.pythonProgramFor(ctx, framework),
 			timeout: service.settings.Timeout,
 		}
 	case shared.RuntimeN8n:
@@ -1396,13 +1511,13 @@ func (service *proofService) productRunnerFor(framework string, program shared.P
 }
 
 // pythonProgramFor resolves the product's own Python: the environment checker's ready Python, else its .venv path.
-func (service *proofService) pythonProgramFor(framework string) string {
+func (service *proofService) pythonProgramFor(ctx context.Context, framework string) string {
 	if service.settings.PythonProgram != "" {
 		return service.settings.PythonProgram
 	}
 	if service.dependencies.ProductEnvironmentChecker != nil {
 		environment, err := service.dependencies.ProductEnvironmentChecker.CheckProductEnvironment(
-			context.Background(), types.ProductEnvironmentRequest{Framework: framework})
+			ctx, types.ProductEnvironmentRequest{Framework: framework})
 		if err == nil && environment.Status == types.ProductEnvironmentReady && environment.PythonPath != "" {
 			return environment.PythonPath
 		}
@@ -1410,13 +1525,13 @@ func (service *proofService) pythonProgramFor(framework string) string {
 	target := sharedmodelsTarget(framework)
 	program, err := shared.ProductProgramFor(&target)
 	if err != nil {
-		return "python3"
+		return pythonProgramName
 	}
 	environmentProgram := program.EnvironmentProgramIn(service.settings.ProjectDirectory)
 	if _, statErr := os.Stat(environmentProgram); statErr == nil {
 		return environmentProgram
 	}
-	return "python3"
+	return pythonProgramName
 }
 
 // unavailableProofRunner marks a framework whose proof runner belongs to a later slice as not done.

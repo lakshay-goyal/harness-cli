@@ -100,52 +100,68 @@ func (service *L1RunnerServiceImpl) RunNodeTests(ctx context.Context, nodeIDs []
 	if err := guardContextIsNotDone(ctx); err != nil {
 		return verifymodels.LayerResult{}, err
 	}
-
 	// 2. Load the spec; its error comes back unchanged.
 	spec, err := service.specService.GetSpec(service.specPath())
 	if err != nil {
 		return verifymodels.LayerResult{}, err
 	}
-
-	// 3. Choose the nodes to run (bad ids are exit-2 errors).
-	selectedNodes, err := selectNodesToRun(spec, nodeIDs)
+	// 3. Choose the nodes to run, or stop with a layer that says why nothing runs.
+	selectedNodes, skippedLayer, err := service.selectNodesForRun(spec, nodeIDs)
 	if err != nil {
 		return verifymodels.LayerResult{}, err
 	}
-	if len(selectedNodes) == 0 {
-		return service.buildLayerWithoutNodes(), nil
+	if skippedLayer != nil {
+		return *skippedLayer, nil
 	}
-	if specTargetsN8n(spec) {
-		return service.buildLayerNotCheckedForN8n(selectedNodes), nil
-	}
-
 	// 3b. A directly built Python product runs its own node tests, never the TypeScript test files.
-	program, programError := shared.ProductProgramFor(spec.Target)
-	if programError == nil && isDirectPythonProduct(program) && service.pythonRunner != nil && service.environmentChecker != nil {
-		layer, err := service.runPythonNodeTests(ctx, program, selectedNodes)
-		if err != nil {
-			return verifymodels.LayerResult{}, err
-		}
-		service.logLayerFinished(layer)
-		return layer, nil
+	if layer, ran, pythonErr := service.runPythonNodeTestsIfDirect(ctx, spec, selectedNodes); ran || pythonErr != nil {
+		return layer, pythonErr
 	}
-
 	// 4. Ask node for its version once. When node is missing, every node is error_infra.
 	nodeVersion, versionError := service.TestFileRunner.CheckVersion(ctx)
 	if versionError != nil {
 		return service.buildLayerWhenNodeIsMissing(ctx, selectedNodes, versionError)
 	}
-
 	// 5. Run every node's test file with a limited number of workers.
 	nodeResults, err := service.runNodeTestFiles(ctx, selectedNodes)
 	if err != nil {
 		return verifymodels.LayerResult{}, err
 	}
-
 	// 6. Build the layer and log what happened.
 	layer := buildL1Layer(nodeResults, nodeVersion)
 	service.logLayerFinished(layer)
 	return layer, nil
+}
+
+// selectNodesForRun picks the nodes to test, or returns a finished layer for an empty or n8n spec.
+func (service *L1RunnerServiceImpl) selectNodesForRun(spec *designmodels.WorkflowSpec, nodeIDs []string) ([]designmodels.SpecNode, *verifymodels.LayerResult, error) {
+	selectedNodes, err := selectNodesToRun(spec, nodeIDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(selectedNodes) == 0 {
+		layer := service.buildLayerWithoutNodes()
+		return nil, &layer, nil
+	}
+	if specTargetsN8n(spec) {
+		layer := service.buildLayerNotCheckedForN8n(selectedNodes)
+		return nil, &layer, nil
+	}
+	return selectedNodes, nil, nil
+}
+
+// runPythonNodeTestsIfDirect runs the Python node tests when the spec targets a directly built Python product.
+func (service *L1RunnerServiceImpl) runPythonNodeTestsIfDirect(ctx context.Context, spec *designmodels.WorkflowSpec, nodes []designmodels.SpecNode) (verifymodels.LayerResult, bool, error) {
+	program, programError := shared.ProductProgramFor(spec.Target)
+	if programError == nil && isDirectPythonProduct(program) && service.pythonRunner != nil && service.environmentChecker != nil {
+		layer, err := service.runPythonNodeTests(ctx, program, nodes)
+		if err != nil {
+			return verifymodels.LayerResult{}, true, err
+		}
+		service.logLayerFinished(layer)
+		return layer, true, nil
+	}
+	return verifymodels.LayerResult{}, false, nil
 }
 
 // specTargetsN8n reports whether the spec's signed target is n8n.

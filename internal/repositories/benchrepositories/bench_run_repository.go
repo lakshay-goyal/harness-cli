@@ -192,12 +192,11 @@ func (repository *benchRunRepository) SaveBenchInputFixtureInFolder(outputDirect
 
 // validateBenchTaskFolder checks that taskFolder is a clean, relative slash path below <outputDirectory>/runs.
 func validateBenchTaskFolder(outputDirectory string, taskFolder string) error {
-	if outputDirectory == "" || path.IsAbs(outputDirectory) || path.Clean(outputDirectory) != outputDirectory ||
-		outputDirectory == "." || outputDirectory == ".." || strings.HasPrefix(outputDirectory, "../") {
+	if !isCleanBenchOutputFolder(outputDirectory) {
 		return sharederrors.NewErrInvalidInput("out", "must be a clean relative output folder")
 	}
 	runsRoot := path.Join(outputDirectory, BenchRunsFolderName)
-	if taskFolder == "" || path.IsAbs(taskFolder) || path.Clean(taskFolder) != taskFolder || taskFolder == "." {
+	if !isCleanBenchTaskFolder(taskFolder) {
 		return sharederrors.NewErrInvalidInput("task_folder", "must be a clean relative path under "+runsRoot)
 	}
 	runsPrefix := runsRoot + "/"
@@ -205,6 +204,15 @@ func validateBenchTaskFolder(outputDirectory string, taskFolder string) error {
 		return sharederrors.NewErrInvalidInput("task_folder", "must be inside "+runsRoot)
 	}
 	return nil
+}
+
+func isCleanBenchOutputFolder(outputDirectory string) bool {
+	return outputDirectory != "" && !path.IsAbs(outputDirectory) && path.Clean(outputDirectory) == outputDirectory &&
+		outputDirectory != "." && outputDirectory != ".." && !strings.HasPrefix(outputDirectory, "../")
+}
+
+func isCleanBenchTaskFolder(taskFolder string) bool {
+	return taskFolder != "" && !path.IsAbs(taskFolder) && path.Clean(taskFolder) == taskFolder && taskFolder != "."
 }
 
 // validateBenchInputFixturePath checks that fixturePath is a clean relative slash path inside the workspace.

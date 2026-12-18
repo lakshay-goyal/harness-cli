@@ -100,22 +100,29 @@ func findNodeEngineUnsupportedParts(spec *designmodels.WorkflowSpec, intent *int
 	for nodeIndex, node := range spec.Nodes {
 		nodePath := definitions.NodePath(nodeIndex)
 		if node.Block == "agent.task" {
-			seenTools := map[string]bool{}
-			for toolIndex, toolName := range agentTaskToolNames(node.Settings["tools"]) {
-				reason := agentStepToolProblem(toolName)
-				if reason == "" && seenTools[toolName] {
-					reason = fmt.Sprintf(agentUnsupportedToolTwiceReason, toolName)
-				}
-				seenTools[toolName] = true
-				if reason == "" {
-					continue
-				}
-				refusal := builderrors.NewErrBlockSettingsInvalid("agent.task", fmt.Sprintf("tools[%d]", toolIndex), reason)
-				part := types.UnsupportedSpecPart{Path: nodePath + fmt.Sprintf(".settings.tools[%d]", toolIndex), Refusal: refusal}
-				parts = replaceOrAppendUnsupportedPart(parts, part)
-			}
+			parts = replaceAgentTaskToolParts(parts, node, nodePath)
 		}
 		parts = append(parts, findUnsupportedToolParts(node, nodePath)...)
+	}
+	return parts
+}
+
+// replaceAgentTaskToolParts adds the Agent SDK tool rule for every listed agent.task tool, replacing the generic
+// read-only block rule at the same path.
+func replaceAgentTaskToolParts(parts []types.UnsupportedSpecPart, node designmodels.SpecNode, nodePath string) []types.UnsupportedSpecPart {
+	seenTools := map[string]bool{}
+	for toolIndex, toolName := range agentTaskToolNames(node.Settings["tools"]) {
+		reason := agentStepToolProblem(toolName)
+		if reason == "" && seenTools[toolName] {
+			reason = fmt.Sprintf(agentUnsupportedToolTwiceReason, toolName)
+		}
+		seenTools[toolName] = true
+		if reason == "" {
+			continue
+		}
+		refusal := builderrors.NewErrBlockSettingsInvalid("agent.task", fmt.Sprintf("tools[%d]", toolIndex), reason)
+		part := types.UnsupportedSpecPart{Path: nodePath + fmt.Sprintf(".settings.tools[%d]", toolIndex), Refusal: refusal}
+		parts = replaceOrAppendUnsupportedPart(parts, part)
 	}
 	return parts
 }
@@ -162,14 +169,10 @@ func agentToolWords(toolName string) []string {
 	var words strings.Builder
 	var previous rune
 	for _, original := range strings.TrimSpace(toolName) {
-		if original >= 'A' && original <= 'Z' && ((previous >= 'a' && previous <= 'z') || (previous >= '0' && previous <= '9')) {
+		if agentToolStartsWord(previous, original) {
 			words.WriteByte(' ')
 		}
-		character := original
-		if (character >= 'A' && character <= 'Z') || (character >= 'a' && character <= 'z') || (character >= '0' && character <= '9') {
-			if character >= 'A' && character <= 'Z' {
-				character = character - 'A' + 'a'
-			}
+		if character, isWord := agentToolWordRune(original); isWord {
 			words.WriteRune(character)
 		} else {
 			words.WriteByte(' ')
@@ -177,6 +180,32 @@ func agentToolWords(toolName string) []string {
 		previous = original
 	}
 	return strings.Fields(words.String())
+}
+
+func agentIsASCIIUpper(character rune) bool {
+	return character >= 'A' && character <= 'Z'
+}
+
+func agentIsASCIILower(character rune) bool {
+	return character >= 'a' && character <= 'z'
+}
+
+func agentIsASCIIDigit(character rune) bool {
+	return character >= '0' && character <= '9'
+}
+
+func agentToolStartsWord(previous rune, current rune) bool {
+	return agentIsASCIIUpper(current) && (agentIsASCIILower(previous) || agentIsASCIIDigit(previous))
+}
+
+func agentToolWordRune(character rune) (rune, bool) {
+	switch {
+	case agentIsASCIIUpper(character):
+		return character - 'A' + 'a', true
+	case agentIsASCIILower(character) || agentIsASCIIDigit(character):
+		return character, true
+	}
+	return 0, false
 }
 
 // agentToolIsForbidden reports whether a tool name is a file write, send or shell tool an agent step may not use.
