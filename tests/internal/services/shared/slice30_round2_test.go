@@ -3,11 +3,14 @@ package shared_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"log/slog"
 	"strings"
 	"testing"
 
 	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/apperrors/sharederrors"
 	shared "harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
@@ -16,16 +19,24 @@ import (
 type slice30Round2Core struct {
 	requests []types.AgentRunRequest
 	results  []types.AgentRunResult
+	errors   []error
 }
 
 func (core *slice30Round2Core) Run(_ context.Context, request types.AgentRunRequest, _ types.EventSink) (types.AgentRunResult, error) {
 	core.requests = append(core.requests, request)
-	if len(core.results) == 0 {
-		return types.AgentRunResult{StopReason: coreadapters.StopReasonCompleted}, nil
+	var result types.AgentRunResult
+	if len(core.results) > 0 {
+		result = core.results[0]
+		core.results = core.results[1:]
+	} else {
+		result = types.AgentRunResult{StopReason: coreadapters.StopReasonCompleted}
 	}
-	result := core.results[0]
-	core.results = core.results[1:]
-	return result, nil
+	var err error
+	if len(core.errors) > 0 {
+		err = core.errors[0]
+		core.errors = core.errors[1:]
+	}
+	return result, err
 }
 
 func (core *slice30Round2Core) Fork(context.Context, string) (string, error) { return "", nil }
@@ -117,5 +128,90 @@ func TestSlice30Round2DropTaskRulesPlainBlock(t *testing.T) {
 	}
 	if strings.Contains(fit.Text, "rule rule") {
 		t.Errorf("task_rules block was not removed whole: %q", fit.Text)
+	}
+}
+
+// Review major: a structured retry sums both paying calls into usage and the model_call event cost.
+func TestSlice30Round2StructuredRetryKeepsBothUsagesAndCost(t *testing.T) {
+	long := `{"text":"` + strings.Repeat("x", 7000) + `"}`
+	short := `{"text":"short"}`
+	core := &slice30Round2Core{results: []types.AgentRunResult{
+		{StructuredOutputJSON: []byte(long), StopReason: coreadapters.StopReasonCompleted,
+			Usage: types.Usage{Model: "m", InputTokens: 100, OutputTokens: 50, CostUSD: 0.25, CostSource: types.CostSourceOpenRouterCost}},
+		{StructuredOutputJSON: []byte(short), StopReason: coreadapters.StopReasonCompleted,
+			Usage: types.Usage{Model: "m", InputTokens: 10, OutputTokens: 5, CostUSD: 0.75, CostSource: types.CostSourceOpenRouterCost}},
+	}}
+	sink := &testutil.RecordingEventSink{}
+	result, err := shared.RunModelCall(context.Background(), core, types.AgentRunRequest{RunID: "run-two-cost", Model: "m", Prompt: "write JSON"}, "build", "", sink, testutil.FixedClock(), nil, testutil.DiscardLogger())
+	if err != nil {
+		t.Fatalf("RunModelCall: %v", err)
+	}
+	if result.Usage.CostUSD != 1.0 || result.Usage.InputTokens != 110 || result.Usage.OutputTokens != 55 {
+		t.Errorf("summed usage = %+v, want cost 1.0 and 110/55 tokens", result.Usage)
+	}
+	modelCalls := 0
+	for _, event := range sink.Events {
+		if event.Type != "model_call" {
+			continue
+		}
+		modelCalls++
+		var data types.ModelCallData
+		if json.Unmarshal(event.Data, &data) == nil {
+			if data.CostUSD == nil || *data.CostUSD != 1.0 || data.InputTokens != 110 {
+				t.Errorf("model_call = %+v, want cost 1.0 and 110 input tokens", data)
+			}
+		}
+	}
+	if modelCalls != 1 {
+		t.Errorf("expected one model_call event with summed usage, got %d", modelCalls)
+	}
+}
+
+// Review major: the structured retry's cancellation error is propagated, not swallowed.
+func TestSlice30Round2StructuredRetryPropagatesCancel(t *testing.T) {
+	long := `{"text":"` + strings.Repeat("x", 7000) + `"}`
+	core := &slice30Round2Core{
+		results: []types.AgentRunResult{
+			{StructuredOutputJSON: []byte(long), StopReason: coreadapters.StopReasonCompleted,
+				Usage: types.Usage{Model: "m", InputTokens: 100, OutputTokens: 50, CostUSD: 0.25, CostSource: types.CostSourceOpenRouterCost}},
+			{},
+		},
+		errors: []error{nil, context.Canceled},
+	}
+	sink := &testutil.RecordingEventSink{}
+	_, err := shared.RunModelCall(context.Background(), core, types.AgentRunRequest{RunID: "run-retry-cancel", Model: "m", Prompt: "write JSON"}, "build", "", sink, testutil.FixedClock(), nil, testutil.DiscardLogger())
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected context.Canceled from the retry, got %T %v", err, err)
+	}
+	if len(core.requests) != 2 {
+		t.Errorf("expected one smaller retry, got %d calls", len(core.requests))
+	}
+	for _, event := range sink.Events {
+		if event.Type != "model_call" {
+			continue
+		}
+		var data types.ModelCallData
+		if json.Unmarshal(event.Data, &data) == nil {
+			if data.Result != "error" {
+				t.Errorf("model_call result = %q, want error", data.Result)
+			}
+			if data.CostUSD == nil || *data.CostUSD != 0.25 {
+				t.Errorf("model_call cost = %v, want first call's 0.25", data.CostUSD)
+			}
+		}
+	}
+}
+
+// Review major: the structured retry's thought-too-long error is propagated.
+func TestSlice30Round2StructuredRetryPropagatesThoughtTooLong(t *testing.T) {
+	long := `{"text":"` + strings.Repeat("x", 7000) + `"}`
+	core := &slice30Round2Core{results: []types.AgentRunResult{
+		{StructuredOutputJSON: []byte(long), StopReason: coreadapters.StopReasonCompleted},
+		{StopReason: coreadapters.StopReasonLength},
+	}}
+	_, err := shared.RunModelCall(context.Background(), core, types.AgentRunRequest{RunID: "run-retry-thought", Model: "m", Prompt: "write JSON"}, "build", "", &testutil.RecordingEventSink{}, testutil.FixedClock(), nil, testutil.DiscardLogger())
+	var limit *sharederrors.ErrThinkingLimitReached
+	if !errors.As(err, &limit) || !limit.ThoughtTooLong {
+		t.Fatalf("expected thought-too-long error from retry, got %T %v", err, err)
 	}
 }

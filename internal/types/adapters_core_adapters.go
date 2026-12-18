@@ -87,6 +87,8 @@ type AgentRunResult struct {
 	// NumTurns is how many turns the agent took. 0 means nobody knows, so it is left out of what Forge saves.
 	NumTurns int `json:"num_turns,omitempty"`
 	// AnswerParts holds a too-long plain-text answer split at line or word boundaries (never structured JSON).
+	// Contract: FinalText keeps the whole answer; callers that consume plain text must use AnswerParts when it is
+	// non-empty. Structured answers never set AnswerParts and are retried once rather than cut.
 	AnswerParts []string `json:"-"`
 }
 
