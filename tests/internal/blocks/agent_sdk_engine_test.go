@@ -110,18 +110,6 @@ func jsonUnmarshalLast(lines []string, target any) error {
 	return json.Unmarshal([]byte(lines[len(lines)-1]), target)
 }
 
-func typeScriptNodeCommandForBlocks(t *testing.T) string {
-	t.Helper()
-	command := os.Getenv("FORGE_NODE_COMMAND")
-	if command == "" {
-		command = "node"
-	}
-	if err := exec.CommandContext(t.Context(), command, "--version").Run(); err != nil {
-		t.Skip("node >= 22.18 not available")
-	}
-	return command
-}
-
 // T2/T3: the Node engine calls the Agent SDK step runner for agent.task with the listed tools mapped, invokes
 // the SDK, and the step span records its model calls with cost_source unknown.
 func TestAgentTaskStepRunsTheAgentSdkAndRecordsSpanModelCalls(t *testing.T) {

@@ -1,4 +1,4 @@
-package design
+package definitions
 
 import (
 	"fmt"
@@ -19,17 +19,17 @@ var specProblemFixes = []specProblemFix{
 	{messagePart: "unsupported spec version", fix: fmt.Sprintf("write version: %d", designmodels.CurrentWorkflowSpecVersion)},
 	{messagePart: "takes no cron or every", fix: "remove cron and every"},
 	{messagePart: "is not in properties", fix: "add it to properties or remove it from required"},
-	{messagePart: ruleMessageItemsOnlyArrays, fix: "remove items or set type to array"},
-	{messagePart: ruleMessageEmptySecret, fix: "write the name or remove it"},
+	{messagePart: "items is only for arrays", fix: "remove items or set type to array"},
+	{messagePart: "secret name is empty", fix: "write the name or remove it"},
 	{messagePart: "is used twice", fix: "give every node its own id"},
 	{messagePart: "binding names unknown node", fix: "bind a node of this design"},
 	{messagePart: "is not defined in schemas", fix: "add it to schemas or name one that is there"},
-	{messagePart: ruleMessageNegativeRetryMax, fix: "use 0 to 10"},
-	{messagePart: ruleMessageEmptyRetryEvent, fix: "use 429, 5xx, timeout or 500-599, or remove it"},
+	{messagePart: "retry max cannot be negative", fix: "use 0 to 10"},
+	{messagePart: "retry event is empty", fix: "use 429, 5xx, timeout or 500-599, or remove it"},
 	{messagePart: "on_fail routes to unknown node", fix: "route to a node of this design or use stop"},
-	{messagePart: ruleMessageNegativeStepCap, fix: "use 0 or more"},
-	{messagePart: ruleMessageNegativeVerifyK, fix: "use 0 or more"},
-	{messagePart: ruleMessageEmptyEntry, fix: "write a text or remove it"},
+	{messagePart: "step_cap cannot be negative", fix: "use 0 or more"},
+	{messagePart: "verify.k cannot be negative", fix: "use 0 or more"},
+	{messagePart: "entry is empty", fix: "write a text or remove it"},
 	{messagePart: "edge names unknown node", fix: "name a node of this design or remove the edge"},
 }
 

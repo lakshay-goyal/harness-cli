@@ -226,17 +226,19 @@ func runEngineScript(t *testing.T, framework string, dir string, mode string, sp
 	t.Helper()
 	var command *exec.Cmd
 	if framework == "typescript" {
+		nodeCommand := typeScriptNodeCommandForBlocks(t)
 		scriptPath := filepath.Join(dir, "engine_test.ts")
 		if err := os.WriteFile(scriptPath, []byte(nodeEngineScript), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		command = exec.CommandContext(t.Context(), "node", scriptPath, mode)
+		command = exec.CommandContext(t.Context(), nodeCommand, scriptPath, mode)
 	} else {
+		pythonCommand := pythonCommandForBlocks(t)
 		scriptPath := filepath.Join(dir, "engine_test.py")
 		if err := os.WriteFile(scriptPath, []byte(pythonEngineScript), 0o644); err != nil {
 			t.Fatal(err)
 		}
-		command = exec.CommandContext(t.Context(), "python3", scriptPath, mode)
+		command = exec.CommandContext(t.Context(), pythonCommand, scriptPath, mode)
 	}
 	command.Dir = dir
 	output, err := command.CombinedOutput()
