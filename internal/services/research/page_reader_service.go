@@ -191,32 +191,43 @@ func (reader *pageReaderService) fetchAndSave(ctx context.Context, pageURL strin
 	if err != nil {
 		return pageReadMaterial{}, err
 	}
+	material, err := cleanAndSavePageMaterial(pageURL, fetchedPage, extracted, reader.pageCache, reader.redactor)
+	if err != nil {
+		return pageReadMaterial{}, researcherrors.NewErrSavingPageCache(pageURL, err)
+	}
+	return material, nil
+}
+
+// cleanAndSavePageMaterial redacts a fetched page, bounds its title and heading links, saves final URL, text and
+// metadata together, and returns the material used by both the page reader and quote verifier cache.
+func cleanAndSavePageMaterial(pageURL string, fetchedPage types.FetchedPage, extracted types.ExtractedText,
+	pageCache types.PageCacheRepository, redactor types.EventRedactor) (pageReadMaterial, error) {
 	finalURL := fetchedPage.FinalURL
 	if finalURL == "" {
 		finalURL = pageURL
 	}
-	cleanedFinalURL := redactPageText(reader.redactor, finalURL)
-	cleanedText := redactPageText(reader.redactor, extracted.Text)
-	cleanedTitle := redactPageText(reader.redactor, extracted.Title)
+	cleanedFinalURL := redactPageText(redactor, finalURL)
+	cleanedText := redactPageText(redactor, extracted.Text)
+	cleanedTitle := redactPageText(redactor, extracted.Title)
 	headingLinks := []types.HeadingLink{}
 	if fetchedPage.MediaType == webadapters.MediaTypeHTML || fetchedPage.MediaType == webadapters.MediaTypeXHTML {
 		headingLinks = webadapters.ExtractHeadingLinks(cleanedFinalURL, fetchedPage.Content)
 	}
 	for index := range headingLinks {
-		headingLinks[index].Title = redactPageText(reader.redactor, headingLinks[index].Title)
-		headingLinks[index].URL = redactPageText(reader.redactor, headingLinks[index].URL)
+		headingLinks[index].Title = redactPageText(redactor, headingLinks[index].Title)
+		headingLinks[index].URL = redactPageText(redactor, headingLinks[index].URL)
 	}
 	cleanedTitle, headingLinks = webadapters.LimitReadPageMetadata(cleanedTitle, headingLinks)
 	metadata := types.PageCacheMetadata{Title: cleanedTitle, Extractor: extracted.Extractor, HeadingLinks: headingLinks}
-	if reader.pageCache != nil {
-		if err := reader.pageCache.SavePageFinalURL(pageURL, cleanedFinalURL); err != nil {
-			return pageReadMaterial{}, researcherrors.NewErrSavingPageCache(pageURL, err)
+	if pageCache != nil {
+		if err := pageCache.SavePageFinalURL(pageURL, cleanedFinalURL); err != nil {
+			return pageReadMaterial{}, err
 		}
-		if err := reader.pageCache.SavePageText(pageURL, cleanedText); err != nil {
-			return pageReadMaterial{}, researcherrors.NewErrSavingPageCache(pageURL, err)
+		if err := pageCache.SavePageText(pageURL, cleanedText); err != nil {
+			return pageReadMaterial{}, err
 		}
-		if err := reader.pageCache.SavePageMetadata(pageURL, metadata); err != nil {
-			return pageReadMaterial{}, researcherrors.NewErrSavingPageCache(pageURL, err)
+		if err := pageCache.SavePageMetadata(pageURL, metadata); err != nil {
+			return pageReadMaterial{}, err
 		}
 	}
 	return pageReadMaterial{requestedURL: pageURL, finalURL: cleanedFinalURL, title: cleanedTitle,

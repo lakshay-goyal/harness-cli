@@ -103,7 +103,8 @@ func (sources LookupSources) answerFromBlocks(plan researchmodels.LookupPlan, qu
 			answerText = block.Name + " uses settings: " + strings.Join(block.Settings, ", ") + ". " + answerText
 		}
 		return researchmodels.ResearchAnswer{
-			QuestionID: plan.QuestionID, Status: researchmodels.ResearchAnswerAnswered,
+			QuestionID: plan.QuestionID, Question: question.Text, Framework: question.Framework,
+			Status:  researchmodels.ResearchAnswerAnswered,
 			Answer:  TruncateAnswerWords(answerText, researchmodels.MaxResearchAnswerWords),
 			Decides: question.Decides, Place: researchmodels.LookupPlaceBlocks,
 		}, true
@@ -167,7 +168,8 @@ func (sources LookupSources) answerFromFrameworkPage(plan researchmodels.LookupP
 		return researchmodels.ResearchAnswer{}, false
 	}
 	return researchmodels.ResearchAnswer{
-		QuestionID: plan.QuestionID, Status: researchmodels.ResearchAnswerAnswered,
+		QuestionID: plan.QuestionID, Question: question.Text, Framework: question.Framework,
+		Status:  researchmodels.ResearchAnswerAnswered,
 		Answer:  TruncateAnswerWords(bestLine, researchmodels.MaxResearchAnswerWords),
 		Decides: question.Decides, Place: researchmodels.LookupPlaceFrameworkPage,
 	}, true
@@ -218,18 +220,35 @@ func sharedWordCount(candidate string, words []string) int {
 	return count
 }
 
-// answerFromCache returns an answer saved earlier for the same question id or the same normalized question.
+// lookupCacheKey names one cached answer by framework, question id and normalized question text.
+func lookupCacheKey(framework string, questionID string, question string) string {
+	return strings.ToLower(strings.TrimSpace(framework)) + "\x00" + strings.TrimSpace(questionID) + "\x00" + normalizeLookupQuestion(question)
+}
+
+// answerFromCache returns an answer saved earlier only when framework, question id and normalized text all match.
+// It accepts the run's composite key and a normalized-question-text key, validating the stored fields either way.
 func (sources LookupSources) answerFromCache(plan researchmodels.LookupPlan, question researchmodels.ResearchQuestion) (researchmodels.ResearchAnswer, bool) {
 	if sources.Cache == nil {
 		return researchmodels.ResearchAnswer{}, false
 	}
 	normalizedQuestion := normalizeLookupQuestion(question.Text)
-	for _, key := range []string{plan.QuestionID, normalizedQuestion} {
+	for _, key := range []string{lookupCacheKey(question.Framework, plan.QuestionID, question.Text), normalizedQuestion} {
 		cached, found := sources.Cache[key]
 		if !found || cached.Status != researchmodels.ResearchAnswerAnswered {
 			continue
 		}
-		cached.QuestionID, cached.Decides = plan.QuestionID, question.Decides
+		if strings.TrimSpace(cached.Question) != "" && normalizeLookupQuestion(cached.Question) != normalizedQuestion {
+			continue
+		}
+		if strings.TrimSpace(cached.QuestionID) != "" && strings.TrimSpace(cached.QuestionID) != strings.TrimSpace(plan.QuestionID) {
+			continue
+		}
+		if strings.TrimSpace(cached.Framework) != "" && strings.TrimSpace(question.Framework) != "" &&
+			!strings.EqualFold(strings.TrimSpace(cached.Framework), strings.TrimSpace(question.Framework)) {
+			continue
+		}
+		cached.Question, cached.QuestionID, cached.Framework = question.Text, plan.QuestionID, question.Framework
+		cached.Decides = question.Decides
 		cached.Place = researchmodels.LookupPlaceCache
 		return cached, true
 	}

@@ -45,6 +45,8 @@ type ResearchQuestion struct {
 // ResearchAnswer is the answer JSON shape of S10 step 5. Go fills Quote from the saved page.
 type ResearchAnswer struct {
 	QuestionID string `json:"question_id"`
+	Question   string `json:"question,omitempty"`
+	Framework  string `json:"framework,omitempty"`
 	Status     string `json:"status"` // answered | unknown
 	Answer     string `json:"answer"`
 	Paragraph  int    `json:"paragraph,omitempty"`

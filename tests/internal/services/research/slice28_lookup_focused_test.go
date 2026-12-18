@@ -54,7 +54,8 @@ func TestSlice28LookupPlanGoAnswersPlacesOneToThreeWithoutModelOrWeb(t *testing.
 			Settings: []string{"to", "subject", "body"}, Defaults: `{"to":"","subject":"","body":""}`}},
 		FrameworkPages: map[string]string{"crewai": assets.FrameworkPage("crewai")},
 		Cache: map[string]researchmodels.ResearchAnswer{
-			"Q3": {QuestionID: "Q3", Status: researchmodels.ResearchAnswerAnswered, Answer: "Cached used-token answer", Place: researchmodels.LookupPlaceCache},
+			"crewai\x00Q3\x00what is the deployment freeze window?": {QuestionID: "Q3", Question: "What is the deployment freeze window?", Framework: "crewai",
+				Status: researchmodels.ResearchAnswerAnswered, Answer: "Cached used-token answer", Place: researchmodels.LookupPlaceCache},
 		},
 	}
 	blockAnswer, found := sources.AnswerFromGo(plans[0], questions[0])

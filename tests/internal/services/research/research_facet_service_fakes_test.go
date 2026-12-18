@@ -547,6 +547,7 @@ func (fixture *researchFacetTestFixture) service() types.ResearchFacetService {
 		CoreAdapter:             coreAdapter,
 		EventSink:               fixture.sink,
 		ResearchRepository:      researchrepositories.NewResearchRepository(fixture.fileStore),
+		AnswerRepository:        researchrepositories.NewResearchAnswerRepository(fixture.fileStore),
 		FacetProgressRepository: researchrepositories.NewFacetProgressRepository(fixture.fileStore),
 		WebSearcher:             facetNoopSearcher{},
 	}

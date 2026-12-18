@@ -73,6 +73,7 @@ class SidecarHost:
         self.output_gone = False
         self.next_request_id = 1
         self.waiting_answers: dict[int, asyncio.Future] = {}
+        self.waiting_run_ids: dict[int, str] = {}
         self.request_tasks: set[asyncio.Task] = set()
         # Called when stdout is gone or a signal comes, so main() stops waiting for stdin (R23); main sets it.
         self.on_stop: Callable[[], None] | None = None
@@ -220,12 +221,16 @@ class SidecarHost:
         self.next_request_id += 1
         answer = asyncio.get_running_loop().create_future()
         self.waiting_answers[request_id] = answer
+        run_id = params.get("run_id")
+        if isinstance(run_id, str) and run_id:
+            self.waiting_run_ids[request_id] = run_id
         try:
             await self.send_frame(request_frame(request_id, method, params))
             return await answer
         finally:
             # Once nobody waits, a late answer with this id is dropped (R28).
             self.waiting_answers.pop(request_id, None)
+            self.waiting_run_ids.pop(request_id, None)
 
     async def send_notification(self, method: str, params: dict) -> None:
         """Sends a notification to Forge."""
@@ -256,6 +261,14 @@ class SidecarHost:
             self.fail_waiting_answers()
             if self.on_stop is not None:
                 self.on_stop()
+
+    def reject_pending_answers_for_run(self, run_id: str, message: str = "run ended before Forge answered") -> None:
+        """Rejects every pending request of a finished run, so a late answer is dropped and no waiter hangs."""
+        for request_id, answer in list(self.waiting_answers.items()):
+            if self.waiting_run_ids.get(request_id) != run_id:
+                continue
+            if not answer.done():
+                answer.set_exception(GateRequestFailed(ERROR_CODE_INTERNAL, message))
 
     def fail_waiting_answers(self) -> None:
         """Ends every wait for a Forge answer: no answer can come once stdout is gone."""

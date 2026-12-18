@@ -93,7 +93,7 @@ func (repository *pageCacheRepository) FindPageMetadata(pageURL string) (types.P
 	}
 	var metadata types.PageCacheMetadata
 	if err := json.Unmarshal(data, &metadata); err != nil {
-		return types.PageCacheMetadata{}, false, err
+		return types.PageCacheMetadata{}, false, nil
 	}
 	return metadata, true, nil
 }
