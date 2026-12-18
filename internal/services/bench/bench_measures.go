@@ -229,7 +229,9 @@ func measureDeniedToolCalls(input ScoreMeasureInput) benchmodels.BenchMeasure {
 // measureRepeatedRefusedCalls checks that no repeated or refused tool call happened (S10-064).
 func measureRepeatedRefusedCalls(input ScoreMeasureInput) benchmodels.BenchMeasure {
 	if !input.ToolCallHygieneMeasured {
-		return benchMeasureNotMeasured(benchmodels.MeasureRepeatedRefusedCalls, "no gate decision events were recorded")
+		proof := EvaluateRepeatedRefusedProof(RepeatedRefusedProofInput{Measured: false})
+		reason := "no gate decision events were recorded; NOT_RUN: " + proof.Reason + "; action: " + proof.Action
+		return benchMeasureNotMeasured(benchmodels.MeasureRepeatedRefusedCalls, reason)
 	}
 	if input.RepeatedCalls > 0 || input.RefusedCalls > 0 {
 		return benchMeasureWithValue(benchmodels.MeasureRepeatedRefusedCalls, benchmodels.MeasureOutcomeFailed,

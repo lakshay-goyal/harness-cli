@@ -156,7 +156,11 @@ func ToolsForTaskForMode(framework string, task string, profileTools []string, c
 	needed := neededToolsForTask(task)
 	if isResearchTask(task) {
 		if !customToolsAvailable {
-			needed = []string{ToolBudgetWebSearchTool, ToolBudgetWebFetchTool}
+			if task == TaskResearchWithOfficialLink {
+				needed = []string{ToolBudgetWebFetchTool}
+			} else {
+				needed = []string{ToolBudgetWebSearchTool, ToolBudgetWebFetchTool}
+			}
 		} else if task == TaskResearchWithoutOfficialLink && !searchProviderAvailable {
 			needed = []string{ToolBudgetWebSearchTool, ToolBudgetProductReadTool}
 		}
@@ -168,6 +172,24 @@ func ToolsForTaskForMode(framework string, task string, profileTools []string, c
 		}
 	}
 	return tools
+}
+
+// ResearchToolInstruction returns the tool line that matches the selected research tools, so prompts never
+// name a tool the model was not given.
+func ResearchToolInstruction(hasOfficialLink bool, customToolsAvailable bool, searchProviderAvailable bool) string {
+	if !customToolsAvailable {
+		if hasOfficialLink {
+			return "Use WebFetch on the official link to read one page and answer only this question from it."
+		}
+		return "Use WebSearch to find sources and WebFetch to read them."
+	}
+	if hasOfficialLink {
+		return "Use read_page on the official link to read one page and answer only this question from it."
+	}
+	if !searchProviderAvailable {
+		return "Use WebSearch to find sources and read_page to read them."
+	}
+	return "Use search_web to find sources and read_page to read them."
 }
 
 // ResearchToolMode names which research tool mode a run used, so a fallback is recorded.

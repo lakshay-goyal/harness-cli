@@ -16,7 +16,7 @@ import (
 	"harness_cli/internal/types"
 )
 
-// pageReadMaterial is the saved text and heading links of one page, shared by all questions of a run.
+// pageReadMaterial is the saved text, title and heading links of one page, shared by all questions of a run.
 type pageReadMaterial struct {
 	requestedURL string
 	finalURL     string
@@ -57,13 +57,32 @@ func (reader *pageReaderService) ReadPage(ctx context.Context, pageURL string, q
 	return buildResultFromMaterial(material, question), nil
 }
 
+// ReadSavedPage returns the best paragraphs only from the in-memory or saved cache. It never fetches a page,
+// so a model cannot cause a download outside the gate and budget.
+func (reader *pageReaderService) ReadSavedPage(ctx context.Context, pageURL string, question string) (types.ReadPageResult, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return types.ReadPageResult{}, false, err
+	}
+	key := researchrepositories.PageCacheFileName(pageURL)
+	if material, found := reader.savedMaterial(key); found {
+		return buildResultFromMaterial(material, question), true, nil
+	}
+	material, found, err := reader.loadSavedMaterial(pageURL)
+	if err != nil || !found {
+		return types.ReadPageResult{}, false, err
+	}
+	reader.mutex.Lock()
+	reader.materials[key] = material
+	reader.mutex.Unlock()
+	return buildResultFromMaterial(material, question), true, nil
+}
+
 // pageMaterial loads a page from memory, the saved cache, or one download, sharing all of them.
 func (reader *pageReaderService) pageMaterial(ctx context.Context, pageURL string) (pageReadMaterial, error) {
 	key := researchrepositories.PageCacheFileName(pageURL)
 	if material, found := reader.savedMaterial(key); found {
 		return material, nil
 	}
-	// Start or wait for one download of the same page.
 	for {
 		reader.mutex.Lock()
 		if material, found := reader.materials[key]; found {
@@ -104,19 +123,33 @@ func (reader *pageReaderService) savedMaterial(key string) (pageReadMaterial, bo
 
 // loadOrFetch reads the saved copy of a page, or fetches, extracts and saves it.
 func (reader *pageReaderService) loadOrFetch(ctx context.Context, pageURL string) (pageReadMaterial, error) {
-	if reader.pageCache != nil {
-		cachedText, err := reader.pageCache.FindPageText(pageURL)
-		if err == nil {
-			return reader.cachedMaterial(pageURL, cachedText)
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			return pageReadMaterial{}, researcherrors.NewErrLoadingPageCache(pageURL, err)
-		}
+	material, found, err := reader.loadSavedMaterial(pageURL)
+	if err != nil || found {
+		return material, err
 	}
 	return reader.fetchAndSave(ctx, pageURL)
 }
 
-// cachedMaterial builds material from a saved plain text page.
+// loadSavedMaterial reads the saved text and optional title/links of a page without any network call.
+func (reader *pageReaderService) loadSavedMaterial(pageURL string) (pageReadMaterial, bool, error) {
+	if reader.pageCache == nil {
+		return pageReadMaterial{}, false, nil
+	}
+	cachedText, err := reader.pageCache.FindPageText(pageURL)
+	if errors.Is(err, fs.ErrNotExist) {
+		return pageReadMaterial{}, false, nil
+	}
+	if err != nil {
+		return pageReadMaterial{}, false, researcherrors.NewErrLoadingPageCache(pageURL, err)
+	}
+	material, err := reader.cachedMaterial(pageURL, cachedText)
+	if err != nil {
+		return pageReadMaterial{}, false, err
+	}
+	return material, true, nil
+}
+
+// cachedMaterial builds material from a saved plain text page and its saved metadata.
 func (reader *pageReaderService) cachedMaterial(pageURL string, cachedText string) (pageReadMaterial, error) {
 	finalURL := pageURL
 	if reader.pageCache != nil {
@@ -127,7 +160,22 @@ func (reader *pageReaderService) cachedMaterial(pageURL string, cachedText strin
 			return pageReadMaterial{}, researcherrors.NewErrLoadingPageCache(pageURL, err)
 		}
 	}
-	return pageReadMaterial{requestedURL: pageURL, finalURL: finalURL, text: cachedText, extractor: QuotePageExtractorCache}, nil
+	material := pageReadMaterial{requestedURL: pageURL, finalURL: finalURL, text: cachedText, extractor: QuotePageExtractorCache}
+	if reader.pageCache != nil {
+		metadata, found, err := reader.pageCache.FindPageMetadata(pageURL)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return pageReadMaterial{}, researcherrors.NewErrLoadingPageCache(pageURL, err)
+		}
+		if found {
+			title, links := webadapters.LimitReadPageMetadata(metadata.Title, metadata.HeadingLinks)
+			material.title = title
+			material.headingLinks = links
+			if metadata.Extractor != "" {
+				material.extractor = metadata.Extractor
+			}
+		}
+	}
+	return material, nil
 }
 
 // fetchAndSave downloads one page with the shared WebFetcher limits, extracts, redacts and caches it.
@@ -149,6 +197,17 @@ func (reader *pageReaderService) fetchAndSave(ctx context.Context, pageURL strin
 	}
 	cleanedFinalURL := redactPageText(reader.redactor, finalURL)
 	cleanedText := redactPageText(reader.redactor, extracted.Text)
+	cleanedTitle := redactPageText(reader.redactor, extracted.Title)
+	headingLinks := []types.HeadingLink{}
+	if fetchedPage.MediaType == webadapters.MediaTypeHTML || fetchedPage.MediaType == webadapters.MediaTypeXHTML {
+		headingLinks = webadapters.ExtractHeadingLinks(cleanedFinalURL, fetchedPage.Content)
+	}
+	for index := range headingLinks {
+		headingLinks[index].Title = redactPageText(reader.redactor, headingLinks[index].Title)
+		headingLinks[index].URL = redactPageText(reader.redactor, headingLinks[index].URL)
+	}
+	cleanedTitle, headingLinks = webadapters.LimitReadPageMetadata(cleanedTitle, headingLinks)
+	metadata := types.PageCacheMetadata{Title: cleanedTitle, Extractor: extracted.Extractor, HeadingLinks: headingLinks}
 	if reader.pageCache != nil {
 		if err := reader.pageCache.SavePageFinalURL(pageURL, cleanedFinalURL); err != nil {
 			return pageReadMaterial{}, researcherrors.NewErrSavingPageCache(pageURL, err)
@@ -156,13 +215,12 @@ func (reader *pageReaderService) fetchAndSave(ctx context.Context, pageURL strin
 		if err := reader.pageCache.SavePageText(pageURL, cleanedText); err != nil {
 			return pageReadMaterial{}, researcherrors.NewErrSavingPageCache(pageURL, err)
 		}
+		if err := reader.pageCache.SavePageMetadata(pageURL, metadata); err != nil {
+			return pageReadMaterial{}, researcherrors.NewErrSavingPageCache(pageURL, err)
+		}
 	}
-	material := pageReadMaterial{requestedURL: pageURL, finalURL: cleanedFinalURL, title: extracted.Title,
-		extractor: extracted.Extractor, text: cleanedText}
-	if fetchedPage.MediaType == webadapters.MediaTypeHTML || fetchedPage.MediaType == webadapters.MediaTypeXHTML {
-		material.headingLinks = webadapters.ExtractHeadingLinks(cleanedFinalURL, fetchedPage.Content)
-	}
-	return material, nil
+	return pageReadMaterial{requestedURL: pageURL, finalURL: cleanedFinalURL, title: cleanedTitle,
+		extractor: extracted.Extractor, text: cleanedText, headingLinks: headingLinks}, nil
 }
 
 // buildResultFromMaterial turns saved material and a question into numbered word-for-word paragraphs.
@@ -172,41 +230,8 @@ func buildResultFromMaterial(material pageReadMaterial, question string) types.R
 	extracted := types.ExtractedText{Text: material.text, Title: material.title, Extractor: material.extractor}
 	result := webadapters.BuildReadPageResult(page, extracted, question)
 	result.HeadingLinks = append([]types.HeadingLink{}, material.headingLinks...)
-	fitReadPageResultWithLinks(&result)
+	webadapters.FitReadPageResult(&result)
 	return result
-}
-
-// fitReadPageResultWithLinks keeps the formatted result within 3000 chars including saved heading links.
-func fitReadPageResultWithLinks(result *types.ReadPageResult) {
-	for len(webadapters.FormatReadPage(*result)) > webadapters.ReadPageMaxChars && len(result.Paragraphs) > 0 {
-		last := len(result.Paragraphs) - 1
-		text := result.Paragraphs[last].Text
-		if len(text) > 20 {
-			result.Paragraphs[last].Text = trimPageText(text, len(webadapters.FormatReadPage(*result))-webadapters.ReadPageMaxChars)
-			continue
-		}
-		result.Paragraphs = result.Paragraphs[:last]
-	}
-}
-
-// trimPageText cuts text by runes at a word boundary so the formatted result fits.
-func trimPageText(text string, excessBytes int) string {
-	if excessBytes <= 0 {
-		return text
-	}
-	runes := []rune(text)
-	target := len(runes) - excessBytes - 1
-	if target < 16 {
-		return text
-	}
-	if target > len(runes) {
-		target = len(runes)
-	}
-	cut := strings.TrimSpace(string(runes[:target]))
-	if space := strings.LastIndex(cut, " "); space > 0 {
-		cut = strings.TrimSpace(cut[:space])
-	}
-	return cut
 }
 
 // ReadPageWithOfficialFallback reads pageURL; when it has no readable text or fails, it tries the next official
@@ -242,6 +267,13 @@ func ReadPageWithOfficialFallback(ctx context.Context, reader types.PageReader, 
 	return types.ReadPageResult{RequestedURL: pageURL, Unreadable: true, Message: webadapters.FormatReadPage(types.ReadPageResult{Unreadable: true})}, nil
 }
 
+// searchCall is one search in progress, so concurrent identical queries wait for one search.
+type searchCall struct {
+	done    chan struct{}
+	results []types.WebSearchResult
+	err     error
+}
+
 // ResearchToolbox runs Forge's own read_page and search_web tools for one research run. It keeps one saved
 // search list and shares the PageReader's page list, so the same search or page is loaded once (S10-026).
 type ResearchToolbox struct {
@@ -250,12 +282,15 @@ type ResearchToolbox struct {
 	officialURLs []string
 	mutex        sync.Mutex
 	searches     map[string][]types.WebSearchResult
+	searchCalls  map[string]*searchCall
+	savedPages   map[string]types.ReadPageResult
 }
 
 // NewResearchToolbox builds the tool executor of one research run.
 func NewResearchToolbox(reader types.PageReader, searcher types.WebSearcher, officialURLs []string) *ResearchToolbox {
 	return &ResearchToolbox{reader: reader, searcher: searcher, officialURLs: append([]string{}, officialURLs...),
-		searches: map[string][]types.WebSearchResult{}}
+		searches: map[string][]types.WebSearchResult{}, searchCalls: map[string]*searchCall{},
+		savedPages: map[string]types.ReadPageResult{}}
 }
 
 // Execute runs one Forge tool call and returns the text the model reads.
@@ -286,10 +321,33 @@ func (toolbox *ResearchToolbox) readPage(ctx context.Context, inputJSON json.Raw
 	if err != nil {
 		return "", err
 	}
+	if !result.Unreadable {
+		toolbox.rememberPage(result)
+	}
 	return webadapters.FormatReadPage(result), nil
 }
 
-// searchWeb parses {query}, reuses an earlier search and ranks at most five results official sites first.
+// rememberPage keeps the read_page result returned to the model, keyed by requested and final URL.
+func (toolbox *ResearchToolbox) rememberPage(result types.ReadPageResult) {
+	toolbox.mutex.Lock()
+	defer toolbox.mutex.Unlock()
+	for _, pageURL := range []string{result.RequestedURL, result.FinalURL} {
+		key := normalizeLookupQuestion(pageURL)
+		if key != "" {
+			toolbox.savedPages[key] = result
+		}
+	}
+}
+
+// SavedPage returns the read_page result already returned to the model for url, without any fetch.
+func (toolbox *ResearchToolbox) SavedPage(pageURL string) (types.ReadPageResult, bool) {
+	toolbox.mutex.Lock()
+	defer toolbox.mutex.Unlock()
+	result, found := toolbox.savedPages[normalizeLookupQuestion(pageURL)]
+	return result, found
+}
+
+// searchWeb parses {query}, reuses an earlier search or waits for one in progress, and ranks official sites first.
 func (toolbox *ResearchToolbox) searchWeb(ctx context.Context, inputJSON json.RawMessage) (string, error) {
 	var input struct {
 		Query string `json:"query"`
@@ -298,21 +356,47 @@ func (toolbox *ResearchToolbox) searchWeb(ctx context.Context, inputJSON json.Ra
 		return "", sharederrors.NewErrInvalidInput("query", "search_web needs a query")
 	}
 	queryKey := normalizeLookupQuestion(input.Query)
-	toolbox.mutex.Lock()
-	saved, found := toolbox.searches[queryKey]
-	toolbox.mutex.Unlock()
-	if !found {
-		if toolbox.searcher == nil {
-			return "", sharederrors.NewErrInvalidInput("search_web", "no search provider is configured; use WebSearch and read_page")
-		}
-		results, err := toolbox.searcher.Search(ctx, input.Query)
-		if err != nil {
-			return "", err
-		}
-		saved = webadapters.RankSearchResults(results, toolbox.officialURLs)
-		toolbox.mutex.Lock()
-		toolbox.searches[queryKey] = saved
-		toolbox.mutex.Unlock()
+	results, err := toolbox.searchSavedOrRun(ctx, queryKey, input.Query)
+	if err != nil {
+		return "", err
 	}
-	return webadapters.FormatSearchResults(saved), nil
+	return webadapters.FormatSearchResults(results), nil
+}
+
+// searchSavedOrRun returns the saved search result, waits for an identical search in progress, or runs it once.
+func (toolbox *ResearchToolbox) searchSavedOrRun(ctx context.Context, queryKey string, query string) ([]types.WebSearchResult, error) {
+	toolbox.mutex.Lock()
+	if saved, found := toolbox.searches[queryKey]; found {
+		toolbox.mutex.Unlock()
+		return saved, nil
+	}
+	if call, busy := toolbox.searchCalls[queryKey]; busy {
+		toolbox.mutex.Unlock()
+		select {
+		case <-call.done:
+			return call.results, call.err
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if toolbox.searcher == nil {
+		toolbox.mutex.Unlock()
+		return nil, sharederrors.NewErrInvalidInput("search_web", "no search provider is configured; use WebSearch and read_page")
+	}
+	call := &searchCall{done: make(chan struct{})}
+	toolbox.searchCalls[queryKey] = call
+	toolbox.mutex.Unlock()
+	rawResults, err := toolbox.searcher.Search(ctx, query)
+	if err == nil {
+		call.results = webadapters.RankSearchResults(rawResults, toolbox.officialURLs)
+	}
+	call.err = err
+	toolbox.mutex.Lock()
+	if err == nil {
+		toolbox.searches[queryKey] = call.results
+	}
+	delete(toolbox.searchCalls, queryKey)
+	close(call.done)
+	toolbox.mutex.Unlock()
+	return call.results, call.err
 }

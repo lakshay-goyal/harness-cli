@@ -202,7 +202,8 @@ func (service *researchFacetService) RunFacets(ctx context.Context, intent *inta
 	// 8. Plan one run per unfinished facet and save them as running before anything starts. Raises apply only
 	//    when a person asked for deep research in this run; a saved intent file or a headless run never raises it.
 	deepResearch := intent.DeepResearch && shared.PersonRequest(ctx)
-	runs, err := service.planUnfinishedFacetRuns(progress, researcher, intent, now, deepResearch)
+	customTools := service.customToolsAvailable(ctx)
+	runs, err := service.planUnfinishedFacetRuns(progress, researcher, intent, now, deepResearch, customTools)
 	if err != nil {
 		return nil, service.logResearchFailure(err)
 	}
@@ -251,11 +252,26 @@ func (service *researchFacetService) loadProgressAndFinishAppend(intent *intakem
 
 // planUnfinishedFacetRuns reuses the staged outputs a crash left behind, then plans one run per unfinished facet.
 func (service *researchFacetService) planUnfinishedFacetRuns(progress *researchmodels.FacetProgress, researcher types.ResearcherRunSettings,
-	intent *intakemodels.IntentContract, now time.Time, deepResearch bool) ([]*FacetRun, error) {
+	intent *intakemodels.IntentContract, now time.Time, deepResearch bool, customTools bool) ([]*FacetRun, error) {
 	if err := service.markStagedFacets(progress); err != nil {
 		return nil, err
 	}
-	return service.planFacetRuns(progress, researcher, intent, now, deepResearch)
+	return service.planFacetRuns(progress, researcher, intent, now, deepResearch, customTools)
+}
+
+// customToolsAvailable asks a capability-reporting core whether Forge custom tools are supported; older cores
+// and fakes are treated as supporting them.
+func (service *researchFacetService) customToolsAvailable(ctx context.Context) bool {
+	if service.settings.CustomToolsUnavailable {
+		return false
+	}
+	reporter, ok := service.coreAdapter.(interface {
+		SupportsCustomTools(context.Context) bool
+	})
+	if !ok {
+		return true
+	}
+	return reporter.SupportsCustomTools(ctx)
 }
 
 // recordFacetResultsAndCheckEvents saves what every facet did, then returns the first event error unchanged.
@@ -440,7 +456,7 @@ func markFacetStaged(record *researchmodels.FacetRecord, claimCount int) {
 // planFacetRuns builds one facetRun per unfinished facet and saves those facets as running, with a new
 // run id and one more attempt, before any of them starts (R07, R22).
 func (service *researchFacetService) planFacetRuns(progress *researchmodels.FacetProgress, researcher types.ResearcherRunSettings,
-	intent *intakemodels.IntentContract, now time.Time, deepResearch bool) ([]*FacetRun, error) {
+	intent *intakemodels.IntentContract, now time.Time, deepResearch bool, customTools bool) ([]*FacetRun, error) {
 	intentDataBlock, err := buildIntentDataBlock(intent)
 	if err != nil {
 		return nil, researcherrors.NewErrResearchInternal("intent_data", err)
@@ -454,6 +470,7 @@ func (service *researchFacetService) planFacetRuns(progress *researchmodels.Face
 		return nil, frameworkErr
 	}
 	toolbox := NewResearchToolbox(service.pageReader, service.webSearcher, OfficialURLsForFramework(framework))
+	toolLine := shared.ResearchToolInstruction(false, customTools, service.webSearcher != nil)
 	for index := range progress.Facets {
 		record := &progress.Facets[index]
 		if !facetNeedsRun(record.Status) {
@@ -470,8 +487,8 @@ func (service *researchFacetService) planFacetRuns(progress *researchmodels.Face
 			shared.FrameworkForTaskCard(intent, framework), intent,
 			"other facets, new requirements and writing files", "a page that supports no claim (return no claim)",
 			"JSON claims that match the schema")
-		prompt := buildFacetPrompt(record.Facet, intentDataBlock, today, framework, card)
-		request := service.buildFacetRequest(runID, prompt, researcher, record.Facet, deepResearch, sharedWeb, priorState, toolbox)
+		prompt := buildFacetPrompt(record.Facet, intentDataBlock, today, framework, card, toolLine)
+		request := service.buildFacetRequest(runID, prompt, researcher, record.Facet, deepResearch, sharedWeb, priorState, toolbox, customTools)
 		budget, _ := request.ToolBudget.(*shared.ToolBudget)
 		runs = append(runs, &FacetRun{service: service, Facet: record.Facet, recordIndex: index, request: request, retrievedDate: today, finished: finished, budget: budget})
 	}
@@ -525,14 +542,17 @@ func buildIntentDataBlock(intent *intakemodels.IntentContract) (string, error) {
 }
 
 // buildFacetPrompt writes the task prompt of one facet (spec S30 §4.6), one instruction per line.
-func buildFacetPrompt(facet string, intentDataBlock string, today string, framework string, card string) string {
+func buildFacetPrompt(facet string, intentDataBlock string, today string, framework string, card string, toolLine string) string {
+	if toolLine == "" {
+		toolLine = facetPromptToolLine
+	}
 	lines := []string{
 		shared.ProductLine(framework),
 		"Research facet: " + facet + ". Objective: " + facetObjective(facet),
 		facetPromptBoundaryLine,
 		facetPromptDataWarningLine,
 		intentDataBlock,
-		facetPromptToolLine,
+		toolLine,
 		facetPromptSourcesLine,
 		facetPromptOneQuestionLine,
 		facetPromptFactMeaningLine,
@@ -656,7 +676,7 @@ func countAllowedToolCalls(events []types.Event) (map[string]int, int, int) {
 // intent or the model, and the write tools are removed so only Go writes claims.
 func (service *researchFacetService) buildFacetRequest(runID string, prompt string, researcher types.ResearcherRunSettings,
 	facet string, deepResearch bool, sharedWeb *shared.WebCallLimiter, priorState shared.ToolBudgetState,
-	toolbox *ResearchToolbox) types.AgentRunRequest {
+	toolbox *ResearchToolbox, customTools bool) types.AgentRunRequest {
 	request := types.AgentRunRequest{
 		RunID:            runID,
 		ProfileName:      sharedmodels.ProfileResearcher,
@@ -673,7 +693,7 @@ func (service *researchFacetService) buildFacetRequest(runID string, prompt stri
 		Task: shared.TaskResearchWithoutOfficialLink, Role: sharedmodels.ProfileResearcher,
 		Question: facetObjective(facet), Profile: *researcher.Profile, DeepResearch: deepResearch,
 		SharedWeb: sharedWeb, InitialState: priorState,
-		FallbackToSDKTools: service.settings.CustomToolsUnavailable,
+		FallbackToSDKTools: !customTools,
 		NoSearchProvider:   service.webSearcher == nil,
 	})
 	return request
