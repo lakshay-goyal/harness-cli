@@ -7,5 +7,5 @@ Keep it under 100 lines. Edit anything outside the Forge block; Forge rewrites o
 {{goal}}
 
 ## Where changes go
-- Ask for changes in the chat. Edit by hand only `framework` in `{{forge_folder}}/config.json` and your keys in `.env`.
+- Ask for changes in the chat. Edit by hand only `framework` in `.forge/config.json` and your keys in `.env`.
 
