@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
@@ -109,6 +110,20 @@ func waveEightAppendCoreEntries(t *testing.T, workingDirectory string, entries .
 			coreEntries = append(coreEntries, entry)
 		}
 		script["core"] = coreEntries
+	})
+}
+
+// waveEightPrependCoreEntries puts entries at the start of the script's "core" list, so they win over catch-all entries.
+func waveEightPrependCoreEntries(t *testing.T, workingDirectory string, entries ...map[string]any) {
+	t.Helper()
+
+	waveEightEditScript(t, workingDirectory, func(script map[string]any) {
+		coreEntries, _ := script["core"].([]any)
+		prepended := []any{}
+		for _, entry := range entries {
+			prepended = append(prepended, entry)
+		}
+		script["core"] = append(prepended, coreEntries...)
 	})
 }
 
@@ -409,9 +424,20 @@ func TestClaimsRecheckConfirmsAStaleClaimWithScriptedCore(t *testing.T) {
 	if !strings.Contains(strings.Join(strings.Fields(standardOutput), " "), "C7 confirmed") {
 		t.Errorf("expected 'C7  confirmed' in:\n%s", standardOutput)
 	}
-	storedClaims, err := researchrepositories.NewResearchRepository(forgeFileStore).FindClaims()
-	if err != nil || len(storedClaims) != 1 {
-		t.Fatalf("could not read the claims back: %v (%d claims)", err, len(storedClaims))
+	claimsText := readForgeFile(t, workingDirectory, "research/claims.jsonl")
+	var storedClaims []researchmodels.Claim
+	for _, line := range strings.Split(strings.TrimSpace(string(claimsText)), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var claim researchmodels.Claim
+		if err := json.Unmarshal([]byte(line), &claim); err != nil {
+			t.Fatalf("could not read the saved claim: %v\n%s", err, line)
+		}
+		storedClaims = append(storedClaims, claim)
+	}
+	if len(storedClaims) != 1 {
+		t.Fatalf("could not read the claims back: %d claims", len(storedClaims))
 	}
 	if storedClaims[0].Stale || storedClaims[0].CheckedAt == nil {
 		t.Errorf("expected C7 not stale and checked, got %+v", storedClaims[0])

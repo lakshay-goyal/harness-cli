@@ -60,7 +60,7 @@ func (service *focusedResearcherService) RunResearch(ctx context.Context, intent
 	if err := service.guardFocusedIntentSigned(intent); err != nil {
 		return nil, err
 	}
-	if err := service.guardResearchFramework(ctx, intake.FrameworkCheckStart); err != nil {
+	if err := service.checkResearchFramework(ctx); err != nil {
 		return nil, err
 	}
 	framework, err := intake.FrameworkOf(intent)
@@ -89,7 +89,7 @@ func (service *focusedResearcherService) RunResearch(ctx context.Context, intent
 	}
 	// 6. Check the framework again before every durable save: the template match and the claims.
 	if match != nil {
-		if err := service.guardResearchFramework(ctx, intake.FrameworkCheckEnd); err != nil {
+		if err := service.checkResearchFramework(ctx); err != nil {
 			return nil, err
 		}
 		if saveErr := service.dependencies.ResearchRepository.SaveTemplateMatch(match); saveErr != nil {
@@ -100,7 +100,7 @@ func (service *focusedResearcherService) RunResearch(ctx context.Context, intent
 	retrievedDate := now.Format(ResearchDateLayout)
 	claims := append(FactsFromTemplateMatch(match, now), ClaimsFromAnswers(answers, retrievedDate)...)
 	if len(claims) > 0 {
-		if err := service.guardResearchFramework(ctx, intake.FrameworkCheckEnd); err != nil {
+		if err := service.checkResearchFramework(ctx); err != nil {
 			return nil, err
 		}
 		savedClaims, err := AppendClaimsWithIDs(service.dependencies.ResearchRepository, claims)
@@ -331,14 +331,14 @@ func (service *focusedResearcherService) RunQuestions(ctx context.Context, inten
 	if err := service.guardFocusedIntentSigned(intent); err != nil {
 		return nil, err
 	}
-	if err := service.guardResearchFramework(ctx, intake.FrameworkCheckStart); err != nil {
+	if err := service.checkResearchFramework(ctx); err != nil {
 		return nil, err
 	}
 	answers, err := service.runQuestionsWithBudget(ctx, intent, questions, service.totalTimeout())
 	if err != nil {
 		return answers, err
 	}
-	if err := service.guardResearchFramework(ctx, intake.FrameworkCheckEnd); err != nil {
+	if err := service.checkResearchFramework(ctx); err != nil {
 		return answers, err
 	}
 	return answers, nil
@@ -827,12 +827,15 @@ func (service *focusedResearcherService) pulseInterval() time.Duration {
 	return defaultFocusedPulseInterval
 }
 
-// guardResearchFramework runs the framework validator at the start or end of research.
-func (service *focusedResearcherService) guardResearchFramework(ctx context.Context, moment string) error {
+// checkResearchFramework checks that the framework of the contract and config.json still agree before questions
+// and before every durable write. The research start and end framework_check events are saved by the phase service
+// and the gap decision step, so a continuation check does not add a second start event; a failed check still stops
+// the stage and is saved.
+func (service *focusedResearcherService) checkResearchFramework(ctx context.Context) error {
 	if service.dependencies.FrameworkChangeService == nil {
 		return nil
 	}
-	return intake.GuardStage(ctx, service.dependencies.FrameworkChangeService, nil, intake.FrameworkStageResearch, moment)
+	return service.dependencies.FrameworkChangeService.ContinueFrameworkStage(ctx, nil, intake.FrameworkStageResearch)
 }
 
 // matchTemplate runs the Go-only template matcher when one is wired or its inputs are present.
@@ -872,9 +875,9 @@ func unknownAnswer(question researchmodels.ResearchQuestion, text string) resear
 		Status: researchmodels.ResearchAnswerUnknown, Answer: text, Decides: question.Decides, Place: "unknown"}
 }
 
-// guardBeforeSave runs the end framework check before any durable answer or unanswered write.
+// guardBeforeSave checks that the framework still agrees before any durable answer or unanswered write.
 func (run *focusedResearcherRun) guardBeforeSave(ctx context.Context) error {
-	return run.service.guardResearchFramework(ctx, intake.FrameworkCheckEnd)
+	return run.service.checkResearchFramework(ctx)
 }
 
 // saveAnswer checks the framework, then appends one answer immediately so a stop never loses finished answers.

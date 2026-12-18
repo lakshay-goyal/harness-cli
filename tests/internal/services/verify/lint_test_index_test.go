@@ -13,6 +13,7 @@ import (
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/verifyrepositories"
@@ -567,5 +568,36 @@ func TestLintNodeHasVerifyBlockSeesEverySupportedField(t *testing.T) {
 	}
 	if verify.LintNodeHasVerifyBlock(designmodels.NodeVerify{}) {
 		t.Errorf("expected an empty block not to count")
+	}
+}
+
+// A directly built Python-family product satisfies L0-07 through the shared case files under its export folder.
+func TestBuildLintTestIndexCountsPythonSharedCases(t *testing.T) {
+	projectStore := storage.NewMemoryFileStore()
+	lintIndexPutFile(t, projectStore, "exports/crewai/tests/fixtures/next_post/cases/calendar.json")
+	spec := lintIndexSpec([]designmodels.SpecNode{
+		lintIndexNode("next_post", designmodels.NodeKindAction, []string{"SC1"}, designmodels.NodeVerify{Fixtures: []string{"calendar"}}),
+		lintIndexNode("publish", designmodels.NodeKindAction, []string{"SC1"}, lintIndexFixtureVerify()),
+	}, nil)
+	spec.Target = &sharedmodels.ProductTarget{Framework: intakemodels.FrameworkCrewAI}
+
+	index, _, err := verify.BuildLintTestIndex(spec, lintIndexEvidence(projectStore, verify.NewNoTrajectorySource()), true)
+
+	if err != nil || !reflect.DeepEqual(index, map[string][]string{"SC1": {"L1:next_post"}}) {
+		t.Fatalf("expected the Python shared case to count next_post, got %v (%v)", index, err)
+	}
+}
+
+// A missing Python shared case is still a missing test, never a pass.
+func TestBuildLintTestIndexRejectsMissingPythonSharedCases(t *testing.T) {
+	spec := lintIndexSpec([]designmodels.SpecNode{
+		lintIndexNode("next_post", designmodels.NodeKindAction, []string{"SC1"}, designmodels.NodeVerify{Fixtures: []string{"calendar"}}),
+	}, nil)
+	spec.Target = &sharedmodels.ProductTarget{Framework: intakemodels.FrameworkCrewAI}
+
+	index, _, err := verify.BuildLintTestIndex(spec, lintIndexEvidence(storage.NewMemoryFileStore(), verify.NewNoTrajectorySource()), true)
+
+	if err != nil || index["SC1"] == nil || len(index["SC1"]) != 0 {
+		t.Fatalf("expected SC1 with no test id, got %v (%v)", index, err)
 	}
 }

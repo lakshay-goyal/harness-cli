@@ -297,3 +297,28 @@ func TestDeleteFacetProgressRemovesProgressAndStagedOutputs(t *testing.T) {
 		}
 	})
 }
+
+// A from-scratch reset also removes fashion progress left in an earlier run work folder.
+func TestDeleteFacetProgressRemovesEarlierRunProgressAndOutputs(t *testing.T) {
+	store := storage.NewMemoryFileStore()
+	earlierRun := "run-20261128T080000-abcdef"
+	earlier := researchrepositories.NewFacetProgressRepository(store, earlierRun)
+	if err := earlier.SaveFacetProgress(facetProgressTestProgress()); err != nil {
+		t.Fatalf("seed earlier progress failed: %v", err)
+	}
+	if err := earlier.SaveFacetOutput(facetProgressTestOutput()); err != nil {
+		t.Fatalf("seed earlier output failed: %v", err)
+	}
+	current := researchrepositories.NewFacetProgressRepository(store, "run-20261128T090000-123456")
+
+	if err := current.DeleteFacetProgress(); err != nil {
+		t.Fatalf("DeleteFacetProgress failed: %v", err)
+	}
+
+	if requireFileExists(t, store, "runs/"+earlierRun+"/work/research/facets.json") {
+		t.Error("expected the earlier run facets.json to be deleted")
+	}
+	if left, err := store.ListFiles("runs/" + earlierRun + "/work/research/facet_outputs"); err != nil || len(left) != 0 {
+		t.Errorf("expected no earlier run staged outputs left, got %v (%v)", left, err)
+	}
+}

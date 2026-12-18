@@ -335,8 +335,13 @@ func TestSlice29FrameworkValidatorRunsBeforeAndAfterResearch(t *testing.T) {
 	if _, err := service.RunResearch(context.Background(), intent); err != nil {
 		t.Fatalf("RunResearch: %v", err)
 	}
-	if len(change.GuardCalls) < 2 || change.GuardCalls[0] != "research start" || change.GuardCalls[len(change.GuardCalls)-1] != "research end" {
-		t.Errorf("expected framework validator before and after research, got %v", change.GuardCalls)
+	if len(change.ContinueCalls) < 2 {
+		t.Fatalf("expected framework validator before questions and before saving, got %v", change.ContinueCalls)
+	}
+	for _, call := range change.ContinueCalls {
+		if call != "research" {
+			t.Errorf("expected every continuation check to be for research, got %v", change.ContinueCalls)
+		}
 	}
 
 	blocked := &testutil.FakeFrameworkChangeService{GuardErrors: map[string]error{"research start": errors.New("wrong framework")}}

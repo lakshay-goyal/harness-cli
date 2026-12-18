@@ -229,29 +229,10 @@ func (repository *eventRepository) readLines(fileName string) ([]string, error) 
 	return lines, nil
 }
 
-// sequenceLogFiles lists the logs whose last lines give the next sequence. A process with an invocation run id reads
-// only its own log (and the legacy top-level log); otherwise it reads every indexed run log.
+// sequenceLogFiles lists the logs whose last lines give the next sequence. Every invocation has its own run log,
+// so the next event must follow the highest sequence of all indexed logs, not only the current invocation's log.
 func (repository *eventRepository) sequenceLogFiles() ([]string, error) {
-	if repository.storageRunID == "" {
-		return repository.eventLogFiles()
-	}
-	paths := []string{}
-	legacyExists, err := repository.baseFileStore.FileExists(eventLogFileName)
-	if err != nil {
-		return nil, err
-	}
-	if legacyExists {
-		paths = append(paths, eventLogFileName)
-	}
-	runPath := runEventLogFile(repository.storageRunID)
-	runExists, err := repository.baseFileStore.FileExists(runPath)
-	if err != nil {
-		return nil, err
-	}
-	if runExists {
-		paths = append(paths, runPath)
-	}
-	return paths, nil
+	return repository.eventLogFiles()
 }
 
 // FindLastSequence returns the highest seq of all event logs. It reads only the last line of each log, unless a
