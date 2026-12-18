@@ -118,8 +118,8 @@ func TestDeepResearchLimitsUseOnlyTheExplicitRequest(t *testing.T) {
 		}
 	}
 	profile := sharedmodels.AgentProfile{Name: sharedmodels.ProfileResearcher, MaxTurns: 5, MaxToolCalls: 3, MaxWebCalls: 3}
-	normal := shared.NewResearchWebLimiter(6, false)
-	deep := shared.NewResearchWebLimiter(6, true)
+	normal := shared.NewResearchWebLimiter(false)
+	deep := shared.NewResearchWebLimiter(true)
 	if normal.Total() != 12 || normal.PerQuestion() != 3 {
 		t.Errorf("expected 12 shared and 3 per question normally, got total %d per %d", normal.Total(), normal.PerQuestion())
 	}
@@ -225,7 +225,7 @@ func TestProfileExplicitZeroAndDeepResearchLowering(t *testing.T) {
 			t.Errorf("expected explicit max_tool_calls 0 with web 3, got %+v", limits)
 		}
 		budget := shared.NewTaskToolBudget(shared.TaskBudgetOptions{Task: shared.TaskResearchWithoutOfficialLink, Role: sharedmodels.ProfileResearcher,
-			Profile: *profile, SharedWeb: shared.NewResearchWebLimiter(6, false)})
+			Profile: *profile, SharedWeb: shared.NewResearchWebLimiter(false)})
 		for _, call := range []struct {
 			tool  string
 			input string
@@ -250,7 +250,7 @@ func TestProfileExplicitZeroAndDeepResearchLowering(t *testing.T) {
 			t.Errorf("expected explicit max_web_calls 0 to lower the web limit, got %+v", limits)
 		}
 		budget := shared.NewTaskToolBudget(shared.TaskBudgetOptions{Task: shared.TaskResearchWithoutOfficialLink, Role: sharedmodels.ProfileResearcher,
-			Profile: *profile, SharedWeb: shared.NewResearchWebLimiter(6, false)})
+			Profile: *profile, SharedWeb: shared.NewResearchWebLimiter(false)})
 		if decision, _ := budget.CheckCall("WebFetch", json.RawMessage(`{"url":"https://example.com"}`)); decision.Allow {
 			t.Errorf("expected explicit max_web_calls 0 to refuse WebFetch, got %+v", decision)
 		}

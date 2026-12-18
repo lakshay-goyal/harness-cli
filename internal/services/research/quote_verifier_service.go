@@ -990,21 +990,12 @@ func (service *quoteVerifierService) fetchAndCachePage(ctx context.Context, run 
 	if err != nil {
 		return quoteSourcePage{}, service.cancelRun(err)
 	}
-	finalURL := fetchedPage.FinalURL
-	if finalURL == "" {
-		finalURL = pageURL
-	}
 	// Secrets are removed before anything reaches the cache (S08: secrets never in cache).
-	cleanedFinalURL := redactPageText(service.settings.Redactor, finalURL)
-	cleanedText := redactPageText(service.settings.Redactor, extracted.Text)
-	// The final URL is saved before the text, so a cached text always has its final URL.
-	if err := service.pageCacheRepository.SavePageFinalURL(pageURL, cleanedFinalURL); err != nil {
+	material, err := cleanAndSavePageMaterial(pageURL, fetchedPage, extracted, service.pageCacheRepository, service.settings.Redactor)
+	if err != nil {
 		return quoteSourcePage{}, service.failRun(researcherrors.NewErrSavingPageCache(pageURL, err))
 	}
-	if err := service.pageCacheRepository.SavePageText(pageURL, cleanedText); err != nil {
-		return quoteSourcePage{}, service.failRun(researcherrors.NewErrSavingPageCache(pageURL, err))
-	}
-	return quoteSourcePage{normalizedText: NormalizeForMatching(cleanedText), finalURL: cleanedFinalURL, extractor: extracted.Extractor}, nil
+	return quoteSourcePage{normalizedText: NormalizeForMatching(material.text), finalURL: material.finalURL, extractor: material.extractor}, nil
 }
 
 // pageForFetchFailure turns a failed fetch into a source outcome. A cancelled run stops; a refusal only fails

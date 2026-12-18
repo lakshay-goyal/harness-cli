@@ -26,26 +26,23 @@ const (
 
 // Short reasons of tool_limit events.
 const (
-	ToolLimitReasonWebAction        = "web_action_limit"
-	ToolLimitReasonToolCall         = "tool_call_limit"
-	ToolLimitReasonNoUsefulText     = "no_new_useful_text"
-	ToolLimitReasonRefusedTwice     = "refused_twice"
-	ToolBudgetSearchFamily          = "search_web"
-	ToolBudgetReadFamily            = "read_page"
-	ToolBudgetWebSearchTool         = "WebSearch"
-	ToolBudgetWebFetchTool          = "WebFetch"
-	ToolBudgetProductSearchTool     = "search_web"
-	ToolBudgetProductReadTool       = "read_page"
-	toolBudgetDefaultSearchCalls    = 2
-	toolBudgetDefaultReadCalls      = 3
-	toolBudgetDefaultWebCalls       = 12
-	toolBudgetDeepWebCalls          = 40
-	toolBudgetDeepPerQuestion       = 8
-	toolBudgetNormalPerQuestion     = 3
-	toolBudgetFewTopicsPerQuestion  = 3
-	toolBudgetManyTopicsPerQuestion = 2
-	toolBudgetFewTopicsLimit        = 4
-	toolBudgetShortWordLength       = 3
+	ToolLimitReasonWebAction     = "web_action_limit"
+	ToolLimitReasonToolCall      = "tool_call_limit"
+	ToolLimitReasonNoUsefulText  = "no_new_useful_text"
+	ToolLimitReasonRefusedTwice  = "refused_twice"
+	ToolBudgetSearchFamily       = "search_web"
+	ToolBudgetReadFamily         = "read_page"
+	ToolBudgetWebSearchTool      = "WebSearch"
+	ToolBudgetWebFetchTool       = "WebFetch"
+	ToolBudgetProductSearchTool  = "search_web"
+	ToolBudgetProductReadTool    = "read_page"
+	toolBudgetDefaultSearchCalls = 2
+	toolBudgetDefaultReadCalls   = 3
+	toolBudgetDefaultWebCalls    = 12
+	toolBudgetDeepWebCalls       = 40
+	toolBudgetDeepPerQuestion    = 8
+	toolBudgetNormalPerQuestion  = 3
+	toolBudgetShortWordLength    = 3
 )
 
 // ToolBudget counts the calls of one task and says when to stop. It is pure Go: no I/O, no globals.
@@ -133,8 +130,7 @@ type WebCallLimiter struct {
 
 // NewResearchWebLimiter makes the shared cap: 12 actions normally and 3 per question, or 40 actions and
 // 8 per question for explicit deep research (S10 step 6; S10 step 1 LookupPlan.MaxWebCalls default 3).
-func NewResearchWebLimiter(totalQuestions int, deepResearch bool) *WebCallLimiter {
-	_ = totalQuestions
+func NewResearchWebLimiter(deepResearch bool) *WebCallLimiter {
 	if deepResearch {
 		return &WebCallLimiter{total: toolBudgetDeepWebCalls, perQuestion: toolBudgetDeepPerQuestion, deepResearch: true}
 	}

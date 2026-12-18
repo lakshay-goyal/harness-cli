@@ -204,6 +204,7 @@ type claimRecheckFakeProfileService struct {
 	profileError      error
 	systemPromptError error
 	profileNames      []string
+	allowedTools      []string
 }
 
 // GetProfile returns the researcher profile with Write, Edit and NotebookEdit among its tools.
@@ -212,8 +213,12 @@ func (profiles *claimRecheckFakeProfileService) GetProfile(name string) (*shared
 	if profiles.profileError != nil {
 		return nil, profiles.profileError
 	}
+	tools := []string{"Read", "Grep", "search_web", "read_page", "WebSearch", "WebFetch", "Write", "Edit", "NotebookEdit"}
+	if profiles.allowedTools != nil {
+		tools = profiles.allowedTools
+	}
 	profile := testutil.TestAgentProfile(name, sharedmodels.ProfileModePlan,
-		[]string{"Read", "Grep", "search_web", "read_page", "WebSearch", "WebFetch", "Write", "Edit", "NotebookEdit"}, []string{".forge/research/**"}, nil)
+		tools, []string{".forge/research/**"}, nil)
 	profile.Model = claimRecheckTestModel
 	profile.MaxTurns = claimRecheckTestMaxTurns
 	profile.TokenBudget = claimRecheckTestProfileBudget

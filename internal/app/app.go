@@ -1147,6 +1147,7 @@ func addResearchHelpers(application *App, builtRepositories RepositorySet, proje
 		PhaseService: application.PhaseService, IntentService: application.IntentService,
 		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, ResearchRepository: builtRepositories.researchRepository,
+		AnswerRepository:        builtRepositories.answerRepository,
 		FacetProgressRepository: builtRepositories.facetProgressRepository,
 		ProductPythonGuard:      application.ProductEnvironmentService,
 		PageReader:              pageReader,
