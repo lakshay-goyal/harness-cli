@@ -601,3 +601,26 @@ func TestBuildLintTestIndexRejectsMissingPythonSharedCases(t *testing.T) {
 		t.Fatalf("expected SC1 with no test id, got %v (%v)", index, err)
 	}
 }
+
+// A safe recorded fixture path for a Python action node is generated under cases/, and only that generated case
+// counts as evidence.
+func TestBuildLintTestIndexCountsPythonActionCaseUnderCasesForSafeFixturePath(t *testing.T) {
+	spec := lintIndexSpec([]designmodels.SpecNode{
+		lintIndexNode("next_post", designmodels.NodeKindAction, []string{"SC1"},
+			designmodels.NodeVerify{Fixtures: []string{"tests/fixtures/next_post/recorded/custom.json"}}),
+	}, nil)
+	spec.Target = &sharedmodels.ProductTarget{Framework: intakemodels.FrameworkCrewAI}
+	recordedOnly := storage.NewMemoryFileStore()
+	lintIndexPutFile(t, recordedOnly, "exports/crewai/tests/fixtures/next_post/recorded/custom.json")
+	index, _, err := verify.BuildLintTestIndex(spec, lintIndexEvidence(recordedOnly, verify.NewNoTrajectorySource()), true)
+	if err != nil || len(index["SC1"]) != 0 {
+		t.Fatalf("recorded fixture without generated case must not count, got %v (%v)", index, err)
+	}
+	withCase := storage.NewMemoryFileStore()
+	lintIndexPutFile(t, withCase, "exports/crewai/tests/fixtures/next_post/recorded/custom.json")
+	lintIndexPutFile(t, withCase, "exports/crewai/tests/fixtures/next_post/cases/custom.json")
+	index, _, err = verify.BuildLintTestIndex(spec, lintIndexEvidence(withCase, verify.NewNoTrajectorySource()), true)
+	if err != nil || !reflect.DeepEqual(index, map[string][]string{"SC1": {"L1:next_post"}}) {
+		t.Fatalf("generated cases path must count, got %v (%v)", index, err)
+	}
+}
