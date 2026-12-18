@@ -16,17 +16,27 @@ var n8nExpressionNodeReference = regexp.MustCompile(`\$\(\s*['"]([^'"]+)['"]\s*\
 // FindSettingProblems validates the emitted node settings, required block settings and expression bindings of an
 // n8n workflow. A finished product must have none.
 func FindSettingProblems(workflow buildmodels.N8nWorkflow) []string {
-	problems := []string{}
-	nodeNames := map[string]bool{}
+	problems := findNodeHeaderProblems(workflow.Nodes)
+	nodeNames := n8nNodeNames(workflow.Nodes)
 	for _, node := range workflow.Nodes {
+		problems = append(problems, findNodeSettingProblems(node)...)
+		problems = append(problems, findNodeExpressionProblems(node, nodeNames)...)
+	}
+	return append(problems, findConnectionTargetProblems(workflow.Connections, nodeNames)...)
+}
+
+func findNodeHeaderProblems(nodes []buildmodels.N8nNode) []string {
+	problems := []string{}
+	seen := map[string]bool{}
+	for _, node := range nodes {
 		if strings.TrimSpace(node.Name) == "" {
 			problems = append(problems, "an n8n node has no name")
 			continue
 		}
-		if nodeNames[node.Name] {
+		if seen[node.Name] {
 			problems = append(problems, fmt.Sprintf("node %q appears more than once", node.Name))
 		}
-		nodeNames[node.Name] = true
+		seen[node.Name] = true
 		if strings.TrimSpace(node.Type) == "" {
 			problems = append(problems, fmt.Sprintf("node %q has no type", node.Name))
 		}
@@ -34,31 +44,53 @@ func FindSettingProblems(workflow buildmodels.N8nWorkflow) []string {
 			problems = append(problems, fmt.Sprintf("node %q has no parameters", node.Name))
 		}
 	}
-	for _, node := range workflow.Nodes {
-		problems = append(problems, findNodeSettingProblems(node)...)
-		for _, parameter := range solutionStrings(node.Parameters, "") {
-			for _, match := range n8nExpressionNodeReference.FindAllStringSubmatch(parameter.value, -1) {
-				if !nodeNames[match[1]] {
-					problems = append(problems, fmt.Sprintf("node %q parameter %s binds unknown node %q", node.Name, parameter.path, match[1]))
-				}
+	return problems
+}
+
+func n8nNodeNames(nodes []buildmodels.N8nNode) map[string]bool {
+	names := map[string]bool{}
+	for _, node := range nodes {
+		if strings.TrimSpace(node.Name) != "" {
+			names[node.Name] = true
+		}
+	}
+	return names
+}
+
+func findNodeExpressionProblems(node buildmodels.N8nNode, nodeNames map[string]bool) []string {
+	problems := []string{}
+	for _, parameter := range solutionStrings(node.Parameters, "") {
+		for _, match := range n8nExpressionNodeReference.FindAllStringSubmatch(parameter.value, -1) {
+			if !nodeNames[match[1]] {
+				problems = append(problems, fmt.Sprintf("node %q parameter %s binds unknown node %q", node.Name, parameter.path, match[1]))
 			}
 		}
 	}
-	sources := make([]string, 0, len(workflow.Connections))
-	for source := range workflow.Connections {
+	return problems
+}
+
+func findConnectionTargetProblems(connections map[string]buildmodels.N8nNodeConnections, nodeNames map[string]bool) []string {
+	sources := make([]string, 0, len(connections))
+	for source := range connections {
 		sources = append(sources, source)
 	}
 	sort.Strings(sources)
+	problems := []string{}
 	for _, source := range sources {
-		connection := workflow.Connections[source]
-		for connectionType, outputs := range connection {
+		for connectionType, outputs := range connections[source] {
 			for _, output := range outputs {
-				for _, target := range output {
-					if !nodeNames[target.Node] {
-						problems = append(problems, fmt.Sprintf("node %q connection %s points to unknown node %q", source, connectionType, target.Node))
-					}
-				}
+				problems = append(problems, connectionOutputProblems(source, connectionType, output, nodeNames)...)
 			}
+		}
+	}
+	return problems
+}
+
+func connectionOutputProblems(source string, connectionType string, output []buildmodels.N8nConnection, nodeNames map[string]bool) []string {
+	problems := []string{}
+	for _, target := range output {
+		if !nodeNames[target.Node] {
+			problems = append(problems, fmt.Sprintf("node %q connection %s points to unknown node %q", source, connectionType, target.Node))
 		}
 	}
 	return problems
@@ -100,60 +132,89 @@ func solutionStrings(value any, path string) []settingString {
 	return nil
 }
 
+// n8nNodeSettingValidators maps each emitted n8n node type to its settings validator.
+var n8nNodeSettingValidators = map[string]func(buildmodels.N8nNode) []string{
+	"n8n-nodes-base.scheduleTrigger":            findScheduleTriggerProblems,
+	"n8n-nodes-base.webhook":                    findWebhookProblems,
+	"n8n-nodes-base.rssFeedRead":                findRSSFeedProblems,
+	"n8n-nodes-base.httpRequest":                findHTTPRequestProblems,
+	"n8n-nodes-base.filter":                     findConditionProblems,
+	"n8n-nodes-base.if":                         findConditionProblems,
+	"n8n-nodes-base.limit":                      findLimitProblems,
+	"n8n-nodes-base.aggregate":                  findAggregateProblems,
+	"n8n-nodes-base.set":                        findSetProblems,
+	"n8n-nodes-base.removeDuplicates":           findRemoveDuplicatesProblems,
+	"n8n-nodes-base.gmail":                      findGmailProblems,
+	"n8n-nodes-base.dataTable":                  findDataTableProblems,
+	"@n8n/n8n-nodes-langchain.chainLlm":         findChainLLMProblems,
+	"@n8n/n8n-nodes-langchain.lmChatOpenRouter": findOpenRouterModelProblems,
+	"n8n-nodes-base.code":                       findCodeProblems,
+	"n8n-nodes-base.wait":                       findWaitProblems,
+}
+
 // findNodeSettingProblems validates one n8n node against the settings Forge's block writer emits for its type.
 func findNodeSettingProblems(node buildmodels.N8nNode) []string {
-	switch node.Type {
-	case "n8n-nodes-base.scheduleTrigger":
-		return findScheduleTriggerProblems(node)
-	case "n8n-nodes-base.webhook":
-		return findRequiredTextProblems(node, "path", "httpMethod")
-	case "n8n-nodes-base.rssFeedRead":
-		return findURLParameterProblems(node, "url")
-	case "n8n-nodes-base.httpRequest":
-		problems := findRequiredTextProblems(node, "method", "url")
-		return append(problems, findURLParameterProblems(node, "url")...)
-	case "n8n-nodes-base.filter", "n8n-nodes-base.if":
-		return findConditionProblems(node)
-	case "n8n-nodes-base.limit":
-		return findLimitProblems(node)
-	case "n8n-nodes-base.aggregate":
-		if text, _ := node.Parameters["aggregate"].(string); text != "aggregateAllItemData" {
-			return []string{fmt.Sprintf("node %q parameter aggregate must be aggregateAllItemData", node.Name)}
-		}
-	case "n8n-nodes-base.set":
-		return findSetProblems(node)
-	case "n8n-nodes-base.removeDuplicates":
-		problems := findRequiredTextProblems(node, "operation", "logic", "dedupeValue")
-		if operation, _ := node.Parameters["operation"].(string); operation != "" && operation != "removeItemsSeenInPreviousExecutions" {
-			problems = append(problems, fmt.Sprintf("node %q parameter operation must be removeItemsSeenInPreviousExecutions", node.Name))
-		}
-		if logic, _ := node.Parameters["logic"].(string); logic != "" && logic != "removeItemsWithAlreadySeenKeyValues" {
-			problems = append(problems, fmt.Sprintf("node %q parameter logic must be removeItemsWithAlreadySeenKeyValues", node.Name))
-		}
-		return problems
-	case "n8n-nodes-base.gmail":
-		return findGmailProblems(node)
-	case "n8n-nodes-base.dataTable":
-		problems := findRequiredTextProblems(node, "resource", "operation", "dataTableId")
-		columns, isMap := node.Parameters["columns"].(map[string]any)
-		if !isMap || len(columns) == 0 {
-			problems = append(problems, fmt.Sprintf("node %q parameter columns is required", node.Name))
-		}
-		return problems
-	case "@n8n/n8n-nodes-langchain.chainLlm":
-		problems := findRequiredTextProblems(node, "text")
-		if promptType, _ := node.Parameters["promptType"].(string); promptType != "define" {
-			problems = append(problems, fmt.Sprintf("node %q parameter promptType must be define", node.Name))
-		}
-		return problems
-	case "@n8n/n8n-nodes-langchain.lmChatOpenRouter":
-		return findRequiredTextProblems(node, "model")
-	case "n8n-nodes-base.code":
-		return findRequiredTextProblems(node, "jsCode")
-	case "n8n-nodes-base.wait":
-		return findWaitProblems(node)
+	validator, found := n8nNodeSettingValidators[node.Type]
+	if !found {
+		return nil
+	}
+	return validator(node)
+}
+
+func findWebhookProblems(node buildmodels.N8nNode) []string {
+	return findRequiredTextProblems(node, "path", "httpMethod")
+}
+
+func findRSSFeedProblems(node buildmodels.N8nNode) []string {
+	return findURLParameterProblems(node, "url")
+}
+
+func findHTTPRequestProblems(node buildmodels.N8nNode) []string {
+	problems := findRequiredTextProblems(node, "method", "url")
+	return append(problems, findURLParameterProblems(node, "url")...)
+}
+
+func findAggregateProblems(node buildmodels.N8nNode) []string {
+	if text, _ := node.Parameters["aggregate"].(string); text != "aggregateAllItemData" {
+		return []string{fmt.Sprintf("node %q parameter aggregate must be aggregateAllItemData", node.Name)}
 	}
 	return nil
+}
+
+func findRemoveDuplicatesProblems(node buildmodels.N8nNode) []string {
+	problems := findRequiredTextProblems(node, "operation", "logic", "dedupeValue")
+	if operation, _ := node.Parameters["operation"].(string); operation != "" && operation != "removeItemsSeenInPreviousExecutions" {
+		problems = append(problems, fmt.Sprintf("node %q parameter operation must be removeItemsSeenInPreviousExecutions", node.Name))
+	}
+	if logic, _ := node.Parameters["logic"].(string); logic != "" && logic != "removeItemsWithAlreadySeenKeyValues" {
+		problems = append(problems, fmt.Sprintf("node %q parameter logic must be removeItemsWithAlreadySeenKeyValues", node.Name))
+	}
+	return problems
+}
+
+func findDataTableProblems(node buildmodels.N8nNode) []string {
+	problems := findRequiredTextProblems(node, "resource", "operation", "dataTableId")
+	columns, isMap := node.Parameters["columns"].(map[string]any)
+	if !isMap || len(columns) == 0 {
+		problems = append(problems, fmt.Sprintf("node %q parameter columns is required", node.Name))
+	}
+	return problems
+}
+
+func findChainLLMProblems(node buildmodels.N8nNode) []string {
+	problems := findRequiredTextProblems(node, "text")
+	if promptType, _ := node.Parameters["promptType"].(string); promptType != "define" {
+		problems = append(problems, fmt.Sprintf("node %q parameter promptType must be define", node.Name))
+	}
+	return problems
+}
+
+func findOpenRouterModelProblems(node buildmodels.N8nNode) []string {
+	return findRequiredTextProblems(node, "model")
+}
+
+func findCodeProblems(node buildmodels.N8nNode) []string {
+	return findRequiredTextProblems(node, "jsCode")
 }
 
 // findRequiredTextProblems requires each named parameter to be a non-blank string.
@@ -218,36 +279,49 @@ func findConditionProblems(node buildmodels.N8nNode) []string {
 	}
 	problems := []string{}
 	for index, entry := range conditions {
-		condition, isMap := entry.(map[string]any)
-		if !isMap {
-			problems = append(problems, fmt.Sprintf("node %q parameter conditions.conditions[%d] must be an object", node.Name, index))
-			continue
-		}
-		leftValue, isText := condition["leftValue"].(string)
-		if !isText || strings.TrimSpace(leftValue) == "" {
-			problems = append(problems, fmt.Sprintf("node %q parameter conditions.conditions[%d].leftValue is required", node.Name, index))
-		}
-		if strings.Contains(leftValue, `$json["items"]`) {
-			problems = append(problems, fmt.Sprintf("node %q parameter conditions.conditions[%d].leftValue reads per-item items, not the n8n item stream", node.Name, index))
-		}
-		operator, isMap := condition["operator"].(map[string]any)
-		if !isMap {
-			problems = append(problems, fmt.Sprintf("node %q parameter conditions.conditions[%d].operator is required", node.Name, index))
-			continue
-		}
-		operation, _ := operator["operation"].(string)
-		if !isKnownConditionOperation(operation) {
-			problems = append(problems, fmt.Sprintf("node %q parameter conditions.conditions[%d].operator.operation is invalid", node.Name, index))
-			continue
-		}
-		singleValue, _ := operator["singleValue"].(bool)
-		if !singleValue && operation != "exists" && operation != "notExists" {
-			if _, hasRight := condition["rightValue"]; !hasRight {
-				problems = append(problems, fmt.Sprintf("node %q parameter conditions.conditions[%d].rightValue is required", node.Name, index))
-			}
-		}
+		problems = append(problems, findOneConditionProblems(node.Name, index, entry)...)
 	}
 	return problems
+}
+
+func findOneConditionProblems(nodeName string, index int, entry any) []string {
+	condition, isMap := entry.(map[string]any)
+	if !isMap {
+		return []string{fmt.Sprintf("node %q parameter conditions.conditions[%d] must be an object", nodeName, index)}
+	}
+	problems := findConditionValueProblems(nodeName, index, condition)
+	operator, isMap := condition["operator"].(map[string]any)
+	if !isMap {
+		return append(problems, fmt.Sprintf("node %q parameter conditions.conditions[%d].operator is required", nodeName, index))
+	}
+	operation, _ := operator["operation"].(string)
+	if !isKnownConditionOperation(operation) {
+		return append(problems, fmt.Sprintf("node %q parameter conditions.conditions[%d].operator.operation is invalid", nodeName, index))
+	}
+	return append(problems, findConditionRightValueProblems(nodeName, index, condition, operator, operation)...)
+}
+
+func findConditionValueProblems(nodeName string, index int, condition map[string]any) []string {
+	leftValue, isText := condition["leftValue"].(string)
+	problems := []string{}
+	if !isText || strings.TrimSpace(leftValue) == "" {
+		problems = append(problems, fmt.Sprintf("node %q parameter conditions.conditions[%d].leftValue is required", nodeName, index))
+	}
+	if strings.Contains(leftValue, `$json["items"]`) {
+		problems = append(problems, fmt.Sprintf("node %q parameter conditions.conditions[%d].leftValue reads per-item items, not the n8n item stream", nodeName, index))
+	}
+	return problems
+}
+
+func findConditionRightValueProblems(nodeName string, index int, condition map[string]any, operator map[string]any, operation string) []string {
+	singleValue, _ := operator["singleValue"].(bool)
+	if singleValue || operation == "exists" || operation == "notExists" {
+		return nil
+	}
+	if _, hasRight := condition["rightValue"]; !hasRight {
+		return []string{fmt.Sprintf("node %q parameter conditions.conditions[%d].rightValue is required", nodeName, index)}
+	}
+	return nil
 }
 
 func isKnownConditionOperation(operation string) bool {
@@ -282,21 +356,26 @@ func findSetProblems(node buildmodels.N8nNode) []string {
 	}
 	problems := []string{}
 	for index, entry := range assignments {
-		assignment, isMap := entry.(map[string]any)
-		if !isMap {
-			problems = append(problems, fmt.Sprintf("node %q parameter assignments.assignments[%d] must be an object", node.Name, index))
-			continue
-		}
-		if name, _ := assignment["name"].(string); strings.TrimSpace(name) == "" {
-			problems = append(problems, fmt.Sprintf("node %q parameter assignments.assignments[%d].name is required", node.Name, index))
-		}
-		valueType, _ := assignment["type"].(string)
-		if valueType != "string" && valueType != "number" && valueType != "boolean" {
-			problems = append(problems, fmt.Sprintf("node %q parameter assignments.assignments[%d].type is invalid", node.Name, index))
-		}
-		if _, hasValue := assignment["value"]; !hasValue {
-			problems = append(problems, fmt.Sprintf("node %q parameter assignments.assignments[%d].value is required", node.Name, index))
-		}
+		problems = append(problems, findSetAssignmentProblems(node.Name, index, entry)...)
+	}
+	return problems
+}
+
+func findSetAssignmentProblems(nodeName string, index int, entry any) []string {
+	assignment, isMap := entry.(map[string]any)
+	if !isMap {
+		return []string{fmt.Sprintf("node %q parameter assignments.assignments[%d] must be an object", nodeName, index)}
+	}
+	problems := []string{}
+	if name, _ := assignment["name"].(string); strings.TrimSpace(name) == "" {
+		problems = append(problems, fmt.Sprintf("node %q parameter assignments.assignments[%d].name is required", nodeName, index))
+	}
+	valueType, _ := assignment["type"].(string)
+	if valueType != "string" && valueType != "number" && valueType != "boolean" {
+		problems = append(problems, fmt.Sprintf("node %q parameter assignments.assignments[%d].type is invalid", nodeName, index))
+	}
+	if _, hasValue := assignment["value"]; !hasValue {
+		problems = append(problems, fmt.Sprintf("node %q parameter assignments.assignments[%d].value is required", nodeName, index))
 	}
 	return problems
 }

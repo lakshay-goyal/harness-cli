@@ -37,7 +37,7 @@ func SetupGuideFor(spec *designmodels.WorkflowSpec, framework string) (string, e
 		guide.WriteString("This workflow needs no external account. Connect nothing before you switch it on.\n\n")
 	}
 	for index, account := range accounts {
-		guide.WriteString(fmt.Sprintf("%d. **%s** — %s\n", index+1, account, reasons[account]))
+		fmt.Fprintf(&guide, "%d. **%s** — %s\n", index+1, account, reasons[account])
 	}
 	if len(accounts) > 0 {
 		guide.WriteString("\nForge never asks for keys or passwords and never stores them in this folder. Connect the accounts as described by your framework and keep credentials in the framework's own credential store or local environment.\n\n")
@@ -77,38 +77,56 @@ func setupDeliveryFor(framework string) (string, string, string, error) {
 // setupAccountsOf returns the accounts a workflow needs, in fixed order, with the block-based reason for each.
 func setupAccountsOf(spec *designmodels.WorkflowSpec, framework string) ([]string, map[string]string) {
 	used := map[string][]string{}
-	add := func(account string, node designmodels.SpecNode) {
-		label := node.Block
-		if label == "" {
-			label = node.Kind
-		}
-		if !containsString(used[account], label) {
-			used[account] = append(used[account], label)
-		}
-	}
 	for _, node := range spec.Nodes {
-		switch node.Block {
-		case "email.send":
-			add("Gmail", node)
-		case "approval.ask":
-			channel, _ := node.Settings["channel"].(string)
-			if channel == "" || strings.HasPrefix(strings.ToLower(strings.TrimSpace(channel)), "email:") || framework == intakemodels.FrameworkN8n {
-				add("Gmail", node)
-			}
-		case "text.write", "agent.task":
-			add("OpenRouter", node)
-		default:
-			if node.Kind == designmodels.NodeKindLLM || node.Kind == designmodels.NodeKindAgent {
-				add("OpenRouter", node)
-			}
-			if strings.Contains(strings.ToLower(node.Uses), "email") || strings.Contains(strings.ToLower(node.Uses), "gmail") {
-				add("Gmail", node)
-			}
-		}
+		addSetupNodeAccounts(used, node, framework)
 	}
 	if framework == intakemodels.FrameworkN8n {
 		used["n8n"] = append(used["n8n"], "n8n")
 	}
+	return setupAccountsFromUsed(used)
+}
+
+func addSetupNodeAccounts(used map[string][]string, node designmodels.SpecNode, framework string) {
+	switch node.Block {
+	case "email.send":
+		addSetupAccountUse(used, "Gmail", node)
+	case "approval.ask":
+		addApprovalAccountUse(used, node, framework)
+	case "text.write", blockAgentTask:
+		addSetupAccountUse(used, "OpenRouter", node)
+	default:
+		addDefaultSetupNodeAccounts(used, node)
+	}
+}
+
+func addApprovalAccountUse(used map[string][]string, node designmodels.SpecNode, framework string) {
+	channel, _ := node.Settings["channel"].(string)
+	if channel == "" || strings.HasPrefix(strings.ToLower(strings.TrimSpace(channel)), "email:") || framework == intakemodels.FrameworkN8n {
+		addSetupAccountUse(used, "Gmail", node)
+	}
+}
+
+func addDefaultSetupNodeAccounts(used map[string][]string, node designmodels.SpecNode) {
+	if node.Kind == designmodels.NodeKindLLM || node.Kind == designmodels.NodeKindAgent {
+		addSetupAccountUse(used, "OpenRouter", node)
+	}
+	uses := strings.ToLower(node.Uses)
+	if strings.Contains(uses, "email") || strings.Contains(uses, "gmail") {
+		addSetupAccountUse(used, "Gmail", node)
+	}
+}
+
+func addSetupAccountUse(used map[string][]string, account string, node designmodels.SpecNode) {
+	label := node.Block
+	if label == "" {
+		label = node.Kind
+	}
+	if !containsString(used[account], label) {
+		used[account] = append(used[account], label)
+	}
+}
+
+func setupAccountsFromUsed(used map[string][]string) ([]string, map[string]string) {
 	reasons := map[string]string{}
 	accounts := []string{}
 	for _, account := range setupAccountsFixedOrder {
@@ -116,14 +134,19 @@ func setupAccountsOf(spec *designmodels.WorkflowSpec, framework string) ([]strin
 			continue
 		}
 		accounts = append(accounts, account)
-		switch account {
-		case "Gmail":
-			reasons[account] = "connect the Gmail account used by the email steps (" + strings.Join(used[account], ", ") + ")."
-		case "OpenRouter":
-			reasons[account] = "connect the OpenRouter account used by the model steps (" + strings.Join(used[account], ", ") + ")."
-		case "n8n":
-			reasons[account] = "create or sign in to your n8n account (cloud or your own instance) where workflow.json runs."
-		}
+		reasons[account] = setupAccountReason(account, used[account])
 	}
 	return accounts, reasons
+}
+
+func setupAccountReason(account string, labels []string) string {
+	switch account {
+	case "Gmail":
+		return "connect the Gmail account used by the email steps (" + strings.Join(labels, ", ") + ")."
+	case "OpenRouter":
+		return "connect the OpenRouter account used by the model steps (" + strings.Join(labels, ", ") + ")."
+	case "n8n":
+		return "create or sign in to your n8n account (cloud or your own instance) where workflow.json runs."
+	}
+	return ""
 }

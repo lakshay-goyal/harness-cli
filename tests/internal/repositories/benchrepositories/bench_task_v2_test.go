@@ -38,6 +38,7 @@ state_oracle:
 
 // benchTaskV2Files returns a valid version 2 task tree.
 func benchTaskV2Files(t *testing.T, taskText string) fstest.MapFS {
+	t.Helper()
 	return fstest.MapFS{
 		benchTaskTestPath("task.yaml"):           &fstest.MapFile{Data: []byte(taskText)},
 		benchTaskTestPath("persona.yaml"):        &fstest.MapFile{Data: []byte(benchTaskTestPersonaText)},

@@ -51,46 +51,67 @@ func (repository *savedAnswersRepository) SaveSavedAnswers(answers *intakemodels
 // FindSavedAnswers reads config.json first, then the old answers.json, and returns every answer once. When
 // config.json holds an answers list, it is authoritative, so a forgotten slot never comes back from answers.json.
 func (repository *savedAnswersRepository) FindSavedAnswers() (*intakemodels.SavedAnswers, error) {
-	answers := &intakemodels.SavedAnswers{SchemaVersion: intakemodels.CurrentSavedAnswersSchemaVersion, Answers: []intakemodels.SavedAnswer{}}
+	answers := newEmptySavedAnswers()
 	config, configErr := repository.readConfig()
 	if configErr != nil && !errors.Is(configErr, fs.ErrNotExist) {
 		return nil, configErr
 	}
 	configHasAnswersList := configErr == nil && config.Answers != nil
-	foundAny := configErr == nil
+	legacyFound := false
 	if !configHasAnswersList {
-		oldData, oldErr := repository.fileStore.ReadFile(savedAnswersFileName)
-		if oldErr == nil {
-			var oldAnswers intakemodels.SavedAnswers
-			if err := json.Unmarshal(oldData, &oldAnswers); err != nil {
-				return nil, err
-			}
-			answers = &oldAnswers
-			if answers.Answers == nil {
-				answers.Answers = []intakemodels.SavedAnswer{}
-			}
-			foundAny = true
-		} else if !errors.Is(oldErr, fs.ErrNotExist) {
-			return nil, oldErr
+		legacyAnswers, found, err := repository.readLegacySavedAnswers()
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			answers = legacyAnswers
+			legacyFound = true
 		}
 	}
 	if configErr == nil {
-		if configHasAnswersList {
-			answers.Answers = []intakemodels.SavedAnswer{}
-		}
-		for _, answer := range config.Answers {
-			replacement := intakemodels.SavedAnswer{
-				Slot: answer.Slot, Goal: answer.Goal, Question: answer.Question,
-				Values: append([]string{}, answer.Values...), Assumed: answer.Assumed, AnsweredAt: answer.AnsweredAt,
-			}
-			answers.Answers = withoutMatchingSavedAnswer(answers.Answers, replacement)
-			answers.Answers = append(answers.Answers, replacement)
-		}
+		answers = applyConfigSavedAnswers(answers, config.Answers, configHasAnswersList)
 	}
-	if !foundAny {
+	if configErr != nil && !legacyFound {
 		return nil, fs.ErrNotExist
 	}
 	return answers, nil
+}
+
+func newEmptySavedAnswers() *intakemodels.SavedAnswers {
+	return &intakemodels.SavedAnswers{SchemaVersion: intakemodels.CurrentSavedAnswersSchemaVersion, Answers: []intakemodels.SavedAnswer{}}
+}
+
+func (repository *savedAnswersRepository) readLegacySavedAnswers() (*intakemodels.SavedAnswers, bool, error) {
+	oldData, oldErr := repository.fileStore.ReadFile(savedAnswersFileName)
+	if errors.Is(oldErr, fs.ErrNotExist) {
+		return nil, false, nil
+	}
+	if oldErr != nil {
+		return nil, false, oldErr
+	}
+	var oldAnswers intakemodels.SavedAnswers
+	if err := json.Unmarshal(oldData, &oldAnswers); err != nil {
+		return nil, false, err
+	}
+	if oldAnswers.Answers == nil {
+		oldAnswers.Answers = []intakemodels.SavedAnswer{}
+	}
+	return &oldAnswers, true, nil
+}
+
+func applyConfigSavedAnswers(answers *intakemodels.SavedAnswers, configAnswers []sharedmodels.ConfigAnswer, replace bool) *intakemodels.SavedAnswers {
+	if replace {
+		answers.Answers = []intakemodels.SavedAnswer{}
+	}
+	for _, answer := range configAnswers {
+		replacement := intakemodels.SavedAnswer{
+			Slot: answer.Slot, Goal: answer.Goal, Question: answer.Question,
+			Values: append([]string{}, answer.Values...), Assumed: answer.Assumed, AnsweredAt: answer.AnsweredAt,
+		}
+		answers.Answers = withoutMatchingSavedAnswer(answers.Answers, replacement)
+		answers.Answers = append(answers.Answers, replacement)
+	}
+	return answers
 }
 
 // readConfig reads and decodes config.json.

@@ -505,26 +505,45 @@ func findN8nRoots(spec *designmodels.WorkflowSpec) []string {
 // its error output (index 1, or 2 for an if node).
 func buildN8nConnections(spec *designmodels.WorkflowSpec, triggerName string, rootNames []string) map[string]buildmodels.N8nNodeConnections {
 	connections := map[string]buildmodels.N8nNodeConnections{}
+	nodeByID := n8nNodesByID(spec.Nodes)
+	addN8nConditionOutputs(connections, spec.Nodes)
+	addN8nEdgeConnections(connections, spec.Edges, nodeByID)
+	for _, rootName := range rootNames {
+		addN8nMainConnection(connections, triggerName, rootName, 0)
+	}
+	addN8nFailureRoutes(connections, spec.Nodes)
+	addN8nModelConnections(connections, spec.Nodes)
+	return connections
+}
+
+func n8nNodesByID(nodes []designmodels.SpecNode) map[string]designmodels.SpecNode {
 	nodeByID := map[string]designmodels.SpecNode{}
-	for _, node := range spec.Nodes {
+	for _, node := range nodes {
 		nodeByID[node.ID] = node
 	}
-	for _, node := range spec.Nodes {
+	return nodeByID
+}
+
+func addN8nConditionOutputs(connections map[string]buildmodels.N8nNodeConnections, nodes []designmodels.SpecNode) {
+	for _, node := range nodes {
 		if n8nIsConditionBlock(node) {
 			ensureN8nMainOutputs(connections, node.ID, 2)
 		}
 	}
-	for _, edge := range spec.Edges {
+}
+
+func addN8nEdgeConnections(connections map[string]buildmodels.N8nNodeConnections, edges [][2]string, nodeByID map[string]designmodels.SpecNode) {
+	for _, edge := range edges {
 		outputIndex := 0
 		if fromNode, found := nodeByID[edge[0]]; found && n8nIsConditionBlock(fromNode) {
 			outputIndex = n8nConditionOutputIndex(fromNode, edge[1])
 		}
 		addN8nMainConnection(connections, edge[0], edge[1], outputIndex)
 	}
-	for _, rootName := range rootNames {
-		addN8nMainConnection(connections, triggerName, rootName, 0)
-	}
-	for _, node := range spec.Nodes {
+}
+
+func addN8nFailureRoutes(connections map[string]buildmodels.N8nNodeConnections, nodes []designmodels.SpecNode) {
+	for _, node := range nodes {
 		routeTarget, isRoute := definitions.OnFailRouteTarget(strings.TrimSpace(node.OnFail))
 		if !isRoute {
 			continue
@@ -536,7 +555,10 @@ func buildN8nConnections(spec *designmodels.WorkflowSpec, triggerName string, ro
 		ensureN8nMainOutputs(connections, node.ID, mainOutputs+1)
 		addN8nMainConnection(connections, node.ID, routeTarget, mainOutputs)
 	}
-	for _, node := range spec.Nodes {
+}
+
+func addN8nModelConnections(connections map[string]buildmodels.N8nNodeConnections, nodes []designmodels.SpecNode) {
+	for _, node := range nodes {
 		if node.Kind != designmodels.NodeKindLLM {
 			continue
 		}
@@ -545,7 +567,6 @@ func buildN8nConnections(spec *designmodels.WorkflowSpec, triggerName string, ro
 			buildmodels.N8nConnectionLanguageModel: {{link}},
 		}
 	}
-	return connections
 }
 
 // n8nIsConditionBlock reports whether the spec node is a block that becomes an n8n if node with two outputs.

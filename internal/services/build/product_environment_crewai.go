@@ -45,45 +45,85 @@ func (service *productEnvironmentService) checkCrewAIEnvironment(run productEnvi
 	if err != nil {
 		return pythonStart{}, err
 	}
-	warning := ""
-	for _, packageLine := range run.packages {
-		packageVersion, err := compiletarget.VersionOfPackage(packageLine)
-		if err != nil {
-			return pythonStart{}, err
-		}
-		if run.isDeployed && compiletarget.IsConnectorPackage(packageVersion) && !run.needs.nodesUseConnectors {
-			if !run.needs.usesConnectors {
-				continue // nothing of this product starts an MCP server
-			}
-			problem, problemErr := service.checkCrewAIPackage(siteRoot, packages, packageLine, packageVersion)
-			if problemErr != nil {
-				return pythonStart{}, problemErr
-			}
-			if problem != "" {
-				warning = problem + pythonNoticeFailsEnd
-			}
-			continue
-		}
-		problem, problemErr := service.checkCrewAIPackage(siteRoot, packages, packageLine, packageVersion)
-		if problemErr != nil {
-			return pythonStart{}, problemErr
-		}
-		if problem != "" {
-			return pythonStart{reason: problem}, nil
-		}
-		if run.needs.callsAModel {
-			for _, latePackage := range packageVersion.LatePackages {
-				lateProblem, lateErr := service.checkCrewAILatePackage(siteRoot, packages, latePackage, map[string]bool{})
-				if lateErr != nil {
-					return pythonStart{}, lateErr
-				}
-				if lateProblem != "" {
-					return pythonStart{reason: lateProblem}, nil
-				}
-			}
-		}
+	warning, reason, err := service.checkCrewAIRequiredPackages(run, siteRoot, packages)
+	if err != nil {
+		return pythonStart{}, err
+	}
+	if reason != "" {
+		return pythonStart{reason: reason}, nil
 	}
 	return pythonStart{version: version, warning: warning}, nil
+}
+
+// checkCrewAIRequiredPackages checks every pinned package and returns the notice warning and first reason.
+func (service *productEnvironmentService) checkCrewAIRequiredPackages(run productEnvironmentRun, siteRoot string, packages map[string]installedCrewAIPackage) (string, string, error) {
+	warning := ""
+	for _, packageLine := range run.packages {
+		lineWarning, reason, err := service.checkCrewAIOnePackageLine(run, siteRoot, packages, packageLine)
+		if err != nil {
+			return "", "", err
+		}
+		if lineWarning != "" {
+			warning = lineWarning
+		}
+		if reason != "" {
+			return warning, reason, nil
+		}
+	}
+	return warning, "", nil
+}
+
+// checkCrewAIOnePackageLine checks one package line, either as a notice-only connector or as a required package.
+func (service *productEnvironmentService) checkCrewAIOnePackageLine(run productEnvironmentRun, siteRoot string, packages map[string]installedCrewAIPackage, packageLine string) (string, string, error) {
+	packageVersion, err := compiletarget.VersionOfPackage(packageLine)
+	if err != nil {
+		return "", "", err
+	}
+	if crewAIPackageIsNoticeOnly(run, packageVersion) {
+		return service.checkCrewAINoticeOnlyPackage(run, siteRoot, packages, packageLine, packageVersion)
+	}
+	reason, problemErr := service.checkCrewAIOnePackage(run, siteRoot, packages, packageLine, packageVersion)
+	return "", reason, problemErr
+}
+
+// crewAIPackageIsNoticeOnly says whether a connector package matters only for a failed run's notice.
+func crewAIPackageIsNoticeOnly(run productEnvironmentRun, packageVersion types.FrameworkVersion) bool {
+	return run.isDeployed && compiletarget.IsConnectorPackage(packageVersion) && !run.needs.nodesUseConnectors
+}
+
+// checkCrewAINoticeOnlyPackage checks a connector package that only the failure notice needs.
+func (service *productEnvironmentService) checkCrewAINoticeOnlyPackage(run productEnvironmentRun, siteRoot string, packages map[string]installedCrewAIPackage, packageLine string, packageVersion types.FrameworkVersion) (string, string, error) {
+	if !run.needs.usesConnectors {
+		return "", "", nil // nothing of this product starts an MCP server
+	}
+	problem, problemErr := service.checkCrewAIPackage(siteRoot, packages, packageLine, packageVersion)
+	if problemErr != nil || problem == "" {
+		return "", "", problemErr
+	}
+	return problem + pythonNoticeFailsEnd, "", nil
+}
+
+// checkCrewAIOnePackage checks one required package and its late-loaded packages.
+func (service *productEnvironmentService) checkCrewAIOnePackage(run productEnvironmentRun, siteRoot string, packages map[string]installedCrewAIPackage, packageLine string, packageVersion types.FrameworkVersion) (string, error) {
+	problem, problemErr := service.checkCrewAIPackage(siteRoot, packages, packageLine, packageVersion)
+	if problemErr != nil || problem != "" {
+		return problem, problemErr
+	}
+	if !run.needs.callsAModel {
+		return "", nil
+	}
+	return service.checkCrewAILatePackages(siteRoot, packages, packageVersion)
+}
+
+// checkCrewAILatePackages checks the packages an AI step loads only at run time.
+func (service *productEnvironmentService) checkCrewAILatePackages(siteRoot string, packages map[string]installedCrewAIPackage, packageVersion types.FrameworkVersion) (string, error) {
+	for _, latePackage := range packageVersion.LatePackages {
+		lateProblem, lateErr := service.checkCrewAILatePackage(siteRoot, packages, latePackage, map[string]bool{})
+		if lateErr != nil || lateProblem != "" {
+			return lateProblem, lateErr
+		}
+	}
+	return "", nil
 }
 
 // checkCrewAIPythonVersion reads the environment's pyvenv.cfg and checks its version against the framework range.
@@ -370,32 +410,40 @@ func (service *productEnvironmentService) moduleExists(siteRoot string, module s
 	for index, part := range parts {
 		fileName := base + "/" + part
 		if index == len(parts)-1 {
-			fileExists, err := service.dependencies.ProjectStore.FileExists(fileName + ".py")
-			if err != nil {
-				return false, err
-			}
-			packageExists, err := service.dependencies.ProjectStore.FileExists(fileName + "/__init__.py")
-			if err != nil {
-				return false, err
-			}
-			return fileExists || packageExists, nil
+			return service.moduleFileOrPackageExists(fileName)
 		}
-		initExists, err := service.dependencies.ProjectStore.FileExists(fileName + "/__init__.py")
-		if err != nil {
+		exists, err := service.modulePackageExists(fileName)
+		if err != nil || !exists {
 			return false, err
-		}
-		if !initExists {
-			namespaceExists, err := service.dependencies.ProjectStore.FileExists(fileName)
-			if err != nil {
-				return false, err
-			}
-			if !namespaceExists {
-				return false, nil
-			}
 		}
 		base = fileName
 	}
 	return false, nil
+}
+
+// moduleFileOrPackageExists reports whether the module is a single .py file or a package folder.
+func (service *productEnvironmentService) moduleFileOrPackageExists(fileName string) (bool, error) {
+	fileExists, err := service.dependencies.ProjectStore.FileExists(fileName + ".py")
+	if err != nil {
+		return false, err
+	}
+	packageExists, err := service.dependencies.ProjectStore.FileExists(fileName + "/__init__.py")
+	if err != nil {
+		return false, err
+	}
+	return fileExists || packageExists, nil
+}
+
+// modulePackageExists reports whether a parent module package or namespace folder exists.
+func (service *productEnvironmentService) modulePackageExists(fileName string) (bool, error) {
+	initExists, err := service.dependencies.ProjectStore.FileExists(fileName + "/__init__.py")
+	if err != nil {
+		return false, err
+	}
+	if initExists {
+		return true, nil
+	}
+	return service.dependencies.ProjectStore.FileExists(fileName)
 }
 
 // readRequiresDist returns the unconditional package names listed in one distribution's METADATA.
@@ -429,15 +477,22 @@ func (service *productEnvironmentService) readRequiresDist(siteRoot string, dist
 func requirementName(requirement string) string {
 	end := len(requirement)
 	for index, character := range requirement {
-		isNameCharacter := character == '-' || character == '_' || character == '.' ||
-			(character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') ||
-			(character >= '0' && character <= '9')
-		if !isNameCharacter {
+		if !isRequirementNameCharacter(character) {
 			end = index
 			break
 		}
 	}
 	return strings.ToLower(requirement[:end])
+}
+
+// isRequirementNameCharacter reports whether a character may appear in a Python package name.
+func isRequirementNameCharacter(character rune) bool {
+	return strings.ContainsRune("-_.", character) || isASCIILetterOrDigit(character)
+}
+
+// isASCIILetterOrDigit reports whether a character is an ASCII letter or digit.
+func isASCIILetterOrDigit(character rune) bool {
+	return (character >= 'a' && character <= 'z') || (character >= 'A' && character <= 'Z') || (character >= '0' && character <= '9')
 }
 
 // distributionFilesExist checks the Python files named in a distribution's RECORD, when it has one.

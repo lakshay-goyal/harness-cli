@@ -2,12 +2,17 @@ package build_test
 
 import (
 	"bytes"
+	"log/slog"
+	"strings"
 	"testing"
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/build"
+	"harness_cli/internal/services/shared"
+	"harness_cli/internal/testutil"
+	"harness_cli/internal/types"
 )
 
 // Final major: the real test-kit message for a missing fixture is a test cause with no builder repair.
@@ -72,8 +77,39 @@ func TestSlice30FinalPythonHidingIgnoresTripleQuotedLiterals(t *testing.T) {
 			t.Errorf("expected no hiding problem in literal/comment, got %+v for %q", problems, body)
 		}
 	}
-	real := "def body(inputs, context):\n    try:\n        return run()\n    except ValueError:\n        pass\n"
-	if problems := build.FindHidingProblems("python", real, nil); len(problems) == 0 {
+	hiddenBody := "def body(inputs, context):\n    try:\n        return run()\n    except ValueError:\n        pass\n"
+	if problems := build.FindHidingProblems("python", hiddenBody, nil); len(problems) == 0 {
 		t.Error("expected a real except: pass to still be found")
 	}
+}
+
+// T5 (S07-071, 072): an over-limit builder prompt drops its least important block and logs it.
+func TestSlice30BuilderPromptOverLimitDropsBlockAndLogs(t *testing.T) {
+	spec := buildPromptSpecForSharedTest()
+	var logBuffer bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logBuffer, nil))
+	prompt := buildPromptFromSharedTest(spec, strings.Repeat("const x = 1;\n", 1800), logger)
+	if shared.EstimatePromptTokens(prompt) > shared.PromptTokenLimitBuilder {
+		t.Fatalf("builder prompt has %d tokens, over the %d limit", shared.EstimatePromptTokens(prompt), shared.PromptTokenLimitBuilder)
+	}
+	if !strings.Contains(logBuffer.String(), "current_body") {
+		t.Errorf("expected the dropped current_body block logged, got %q", logBuffer.String())
+	}
+}
+
+// buildPromptSpecForSharedTest is a minimal spec for the builder prompt size test.
+func buildPromptSpecForSharedTest() *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
+		Version: 1, ID: "x",
+		Schemas: map[string]designmodels.JSONSchemaSubset{"Out": {Type: "object", Required: []string{"text"}, Properties: map[string]designmodels.JSONSchemaSubset{"text": {Type: "string"}}}},
+		Nodes:   []designmodels.SpecNode{{ID: "draft", Kind: designmodels.NodeKindLLM, Prompt: "prompts/draft.md@1", Out: designmodels.NodeOutput{Schema: "Out"}}},
+	}
+}
+
+// buildPromptFromSharedTest calls the builder prompt with a logger.
+func buildPromptFromSharedTest(spec *designmodels.WorkflowSpec, currentBody string, logger *slog.Logger) string {
+	intent := testutil.NewXPostingIntent()
+	return build.BuildNodePromptWithLogger(types.NodePromptInput{
+		Node: spec.Nodes[0], Spec: spec, Intent: intent, CurrentBody: currentBody,
+	}, logger)
 }

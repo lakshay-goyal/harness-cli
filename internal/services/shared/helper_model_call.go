@@ -33,33 +33,14 @@ func RunHelperModel(ctx context.Context, coreAdapter types.CoreAdapter, request 
 func RunModelCall(ctx context.Context, coreAdapter types.CoreAdapter, request types.AgentRunRequest, role string,
 	task string, sink types.EventSink, clock func() time.Time, phaseService types.PhaseService, logger *slog.Logger) (types.AgentRunResult, error) {
 	// 1. Name the task's fixed thinking level and its token limit.
-	callRequest := request
-	if callRequest.ThinkingLevel == "" && task != "" {
-		callRequest.ThinkingLevel = ThinkingLevelForRequest(phaseService, task)
-	}
-	level := NormalizeThinkingLevel(callRequest.ThinkingLevel)
-	if level == "" {
-		level = ThinkingLevelOff
-	}
-	number := thinkingNumberOrDefault(phaseService)
-	if task != "" || callRequest.ThinkingLevel != "" {
-		callRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, level)
-	}
+	callRequest, number := prepareModelCallRequest(request, task, phaseService)
 
 	// 2. Make the call with the shared fallback rule and the per-level time limit.
 	startedAt := clock()
 	result, callRequest, runError := runCoreCallWithLimitAndFallback(ctx, coreAdapter, callRequest, sink, task, phaseService, logger)
 
 	// 3. At the time limit, cancel the call, do not repeat it, and try once with a smaller task at the same level.
-	var limitError *sharederrors.ErrThinkingLimitReached
-	if errors.As(runError, &limitError) && !limitError.ThoughtTooLong {
-		smallerRequest := smallerTaskRequest(callRequest)
-		smallerRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, levelOf(callRequest.ThinkingLevel))
-		result, callRequest, runError = runCoreCallWithLimitAndFallback(ctx, coreAdapter, smallerRequest, sink, task, phaseService, logger)
-		if errors.As(runError, &limitError) && !limitError.ThoughtTooLong {
-			runError = limitError
-		}
-	}
+	result, callRequest, runError = retryModelCallOnTimeLimit(ctx, coreAdapter, callRequest, sink, task, number, phaseService, logger, result, runError)
 
 	// 4. An empty answer with finish_reason length is a thinking error, never a format error.
 	if runError == nil && isThoughtTooLong(result) {
@@ -84,6 +65,37 @@ func RunModelCall(ctx context.Context, coreAdapter types.CoreAdapter, request ty
 		ThinkingLevel:  callRequest.ThinkingLevel,
 	})
 	return result, runError
+}
+
+// prepareModelCallRequest fixes the thinking level and token limit of one model call and returns its number.
+func prepareModelCallRequest(request types.AgentRunRequest, task string, phaseService types.PhaseService) (types.AgentRunRequest, int) {
+	callRequest := request
+	if callRequest.ThinkingLevel == "" && task != "" {
+		callRequest.ThinkingLevel = ThinkingLevelForRequest(phaseService, task)
+	}
+	level := levelOf(callRequest.ThinkingLevel)
+	number := thinkingNumberOrDefault(phaseService)
+	if task != "" || callRequest.ThinkingLevel != "" {
+		callRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, level)
+	}
+	return callRequest, number
+}
+
+// retryModelCallOnTimeLimit retries once with a smaller task at the same level after a thinking time limit.
+func retryModelCallOnTimeLimit(ctx context.Context, coreAdapter types.CoreAdapter, callRequest types.AgentRunRequest,
+	sink types.EventSink, task string, number int, phaseService types.PhaseService, logger *slog.Logger,
+	result types.AgentRunResult, runError error) (types.AgentRunResult, types.AgentRunRequest, error) {
+	var limitError *sharederrors.ErrThinkingLimitReached
+	if !errors.As(runError, &limitError) || limitError.ThoughtTooLong {
+		return result, callRequest, runError
+	}
+	smallerRequest := smallerTaskRequest(callRequest)
+	smallerRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, levelOf(callRequest.ThinkingLevel))
+	result, callRequest, runError = runCoreCallWithLimitAndFallback(ctx, coreAdapter, smallerRequest, sink, task, phaseService, logger)
+	if errors.As(runError, &limitError) && !limitError.ThoughtTooLong {
+		runError = limitError
+	}
+	return result, callRequest, runError
 }
 
 // fullSpecAnswerRole reports roles whose structured JSON is a complete workflow spec, not a small answer; the

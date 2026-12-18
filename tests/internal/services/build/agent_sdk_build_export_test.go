@@ -42,7 +42,7 @@ type agentSDKRealBuildNodeRunner struct {
 func (runner *agentSDKRealBuildNodeRunner) Run(_ context.Context, request types.NodeRunRequest) (types.NodeRunResult, error) {
 	runner.requests = append(runner.requests, request)
 	if slices.Contains(request.Arguments, "--check") {
-		line := fmt.Sprintf(`{"ok":true,"nodes":%d,"spec_hash":"%s"}`, runner.nodeCount, runner.checkHash)
+		line := fmt.Sprintf(`{"ok":true,"nodes":%d,"spec_hash":%q}`, runner.nodeCount, runner.checkHash)
 		return types.NodeRunResult{ExitCode: 0, Stdout: []byte(line + "\n")}, nil
 	}
 	if slices.Contains(request.Arguments, "--test") {

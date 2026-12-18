@@ -21,29 +21,42 @@ func LookupBlocksFromCatalogue() []researchmodels.LookupBlock {
 		if !found {
 			continue
 		}
-		settings := []string{}
-		defaults := map[string]any{}
-		if properties, ok := definition.Settings["properties"].(map[string]any); ok {
-			for key, rawProperty := range properties {
-				settings = append(settings, key)
-				property, isMap := rawProperty.(map[string]any)
-				if !isMap {
-					continue
-				}
-				if defaultValue, hasDefault := property["default"]; hasDefault && defaultValue != nil {
-					defaults[key] = defaultValue
-				}
-			}
-			sort.Strings(settings)
-		}
-		defaultsJSON := ""
-		if len(defaults) > 0 {
-			if data, marshalErr := json.Marshal(defaults); marshalErr == nil {
-				defaultsJSON = string(data)
-			}
-		}
-		blocks = append(blocks, researchmodels.LookupBlock{Name: name, Says: definition.Says,
-			Settings: settings, Defaults: defaultsJSON})
+		blocks = append(blocks, lookupBlockFromDefinition(name, definition))
 	}
 	return blocks
+}
+
+// lookupBlockFromDefinition builds one lookup block fact from a block definition.
+func lookupBlockFromDefinition(name string, definition definitions.BlockDefinition) researchmodels.LookupBlock {
+	settings, defaultsJSON := lookupBlockSettings(definition)
+	return researchmodels.LookupBlock{Name: name, Says: definition.Says,
+		Settings: settings, Defaults: defaultsJSON}
+}
+
+// lookupBlockSettings lists the block's setting names and encodes its real schema defaults.
+func lookupBlockSettings(definition definitions.BlockDefinition) ([]string, string) {
+	properties, ok := definition.Settings["properties"].(map[string]any)
+	if !ok {
+		return []string{}, ""
+	}
+	settings := []string{}
+	defaults := map[string]any{}
+	for key, rawProperty := range properties {
+		settings = append(settings, key)
+		property, isMap := rawProperty.(map[string]any)
+		if !isMap {
+			continue
+		}
+		if defaultValue, hasDefault := property["default"]; hasDefault && defaultValue != nil {
+			defaults[key] = defaultValue
+		}
+	}
+	sort.Strings(settings)
+	defaultsJSON := ""
+	if len(defaults) > 0 {
+		if data, marshalErr := json.Marshal(defaults); marshalErr == nil {
+			defaultsJSON = string(data)
+		}
+	}
+	return settings, defaultsJSON
 }

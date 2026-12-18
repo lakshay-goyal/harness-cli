@@ -351,7 +351,6 @@ func (service *benchRunnerService) runAllBenchJobs(ctx context.Context, run *ben
 		return service.runAllBenchJobsWithCostLimit(ctx, run, tasks, jobs, options, binaryPath, ablation)
 	}
 	taskRuns := make([]benchmodels.BenchTaskRun, len(jobs))
-	jobErrors := make([]error, len(jobs))
 	functions := []func(context.Context) error{}
 	for index := range jobs {
 		jobIndex := index
@@ -361,7 +360,7 @@ func (service *benchRunnerService) runAllBenchJobs(ctx context.Context, run *ben
 			return saveError
 		})
 	}
-	jobErrors = shared.RunBounded(ctx, functions, options.Parallelism)
+	jobErrors := shared.RunBounded(ctx, functions, options.Parallelism)
 	var firstSaveError error
 	for index := range jobs {
 		if taskRuns[index].TaskID == "" {
@@ -383,7 +382,7 @@ func (service *benchRunnerService) runAllBenchJobsWithCostLimit(ctx context.Cont
 	for _, job := range jobs {
 		task := tasks[job.TaskIndex]
 		if ctx.Err() == nil && spentUSD >= *options.MaxCostUSD {
-			taskRun, saveError := service.recordNotRunBenchJob(ctx, run, task, job, options, benchmodels.BenchInfraReasonCostLimit, ablation)
+			taskRun, saveError := service.recordNotRunBenchJob(run, task, job, options, benchmodels.BenchInfraReasonCostLimit, ablation)
 			taskRuns = append(taskRuns, taskRun)
 			if firstSaveError == nil {
 				firstSaveError = saveError
@@ -419,7 +418,7 @@ func (service *benchRunnerService) runOneBenchJob(ctx context.Context, run *benc
 
 	// 3. Write persona.yaml, the workspace marker, tmp/.keep, the user's key and the framework config; when that
 	//    fails the child never starts (R13, R21, ADR 0008).
-	if err := service.prepareBenchWorkspace(options.OutputDirectory, run.RunID, task, job, taskRun.TaskFolder, workspace.ForgeFolder); err != nil {
+	if err := service.prepareBenchWorkspace(options.OutputDirectory, task, job, taskRun.TaskFolder, workspace.ForgeFolder); err != nil {
 		service.logger.Error("preparing a bench task folder failed", "run_id", run.RunID, "task_id", task.ID, "error", err)
 		outcome := newNotStartedBenchTaskOutcome(benchmodels.BenchTaskStatusErrorInfra, benchmodels.BenchInfraReasonWorkspaceFailed)
 		return service.saveBenchTaskResult(options.OutputDirectory, taskRun, startedAt, outcome, environment, ablation)
@@ -433,7 +432,7 @@ func (service *benchRunnerService) runOneBenchJob(ctx context.Context, run *benc
 }
 
 // recordNotRunBenchJob records a job that was stopped before it started (cost limit), without starting a child.
-func (service *benchRunnerService) recordNotRunBenchJob(ctx context.Context, run *benchmodels.BenchRun, task benchmodels.BenchTask, job BenchRunJob, options benchmodels.BenchRunOptions, reason benchmodels.BenchInfraReason, ablation string) (benchmodels.BenchTaskRun, error) {
+func (service *benchRunnerService) recordNotRunBenchJob(run *benchmodels.BenchRun, task benchmodels.BenchTask, job BenchRunJob, options benchmodels.BenchRunOptions, reason benchmodels.BenchInfraReason, ablation string) (benchmodels.BenchTaskRun, error) {
 	workspace := PlanBenchWorkspace(service.settings.ProjectDirectory, options.OutputDirectory, run.RunID, job.FolderName)
 	environment := BuildBenchEnvironment(service.settings.BaseEnvironment, service.settings.ProjectDirectory, workspace)
 	taskRun := newPendingBenchTaskRun(run.RunID, task, job, options.OutputDirectory)
@@ -460,7 +459,7 @@ func newNotStartedBenchTaskOutcome(status benchmodels.BenchTaskStatus, reason be
 
 // prepareBenchWorkspace writes persona.yaml beside the workspace, the workspace marker and tmp/.keep (R13),
 // the job's framework and model config, and copies the user's OpenRouter key into the task's own forge folder.
-func (service *benchRunnerService) prepareBenchWorkspace(outputDirectory string, runID string, task benchmodels.BenchTask, job BenchRunJob, taskFolder string, taskForgeFolder string) error {
+func (service *benchRunnerService) prepareBenchWorkspace(outputDirectory string, task benchmodels.BenchTask, job BenchRunJob, taskFolder string, taskForgeFolder string) error {
 	if err := service.benchRunRepository.SaveBenchPersonaInFolder(outputDirectory, taskFolder, task.Persona); err != nil {
 		return err
 	}

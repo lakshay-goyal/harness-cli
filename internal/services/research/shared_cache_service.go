@@ -27,6 +27,21 @@ var (
 	sharedCacheURLPattern   = regexp.MustCompile(`https?://[^\s"'<>]+`)
 )
 
+// Shared tokens used by the research cache and template matcher.
+const (
+	genericValueEmail = "email"
+	genericValueFeed  = "feed"
+	genericValueSheet = "sheet"
+	tokenHTTP         = "http"
+	tagGroupTrigger   = "trigger"
+	tagGroupSource    = "source"
+	tagGroupOutput    = "output"
+	tagProcessing     = "processing"
+	tagWebhook        = "webhook"
+	tagApproval       = "approval"
+	tagRSS            = "rss"
+)
+
 // CacheVersionForTarget returns the version segment of cache/research/<target>-<version>.
 func CacheVersionForTarget(framework string, target *sharedmodels.ProductTarget) string {
 	if target != nil && strings.TrimSpace(target.Version) != "" {
@@ -76,13 +91,13 @@ func SharedCacheQuestionHash(question string, intent *intakemodels.IntentContrac
 
 // genericProjectValues are generic labels and configuration words that are not identifying project data.
 var genericProjectValues = map[string]bool{
-	"email": true, "slack": true, "telegram": true, "sms": true, "push": true, "webhook": true, "none": true,
+	genericValueEmail: true, "slack": true, "telegram": true, "sms": true, "push": true, tagWebhook: true, "none": true,
 	"forge status": true, "stdout": true, "stderr": true, "this_computer": true, "n8n_self_hosted": true,
 	"n8n_cloud": true, "typescript": true, "python": true, "n8n": true, "crewai": true, "langgraph": true,
-	"agent-sdk": true, "agent sdk": true, "source": true, "destination": true, "digest": true, "feed": true,
-	"recipient": true, "recipients": true, "inputs": true, "outputs": true, "input": true, "output": true,
+	"agent-sdk": true, "agent sdk": true, tagGroupSource: true, "destination": true, "digest": true, genericValueFeed: true,
+	"recipient": true, "recipients": true, "inputs": true, "outputs": true, "input": true, tagGroupOutput: true,
 	"report": true, "tracker": true, "resume": true, "preferences": true, "schedule": true, "framework": true,
-	"trigger": true, "approval": true, "node": true, "block": true, "connector": true, "manual": true,
+	tagGroupTrigger: true, tagApproval: true, "node": true, "block": true, "connector": true, "manual": true,
 	"poll": true, "daily": true, "weekly": true, "monthly": true, "hourly": true, "auth_error": true,
 	"3_consecutive_failures": true, "run_failed": true, "me": true, "owner": true, "myself": true,
 	"on": true, "off": true, "always": true, "never": true, "true": true, "false": true, "summary": true,
@@ -252,26 +267,32 @@ func lookupSharedCachedAnswer(repository types.SharedResearchCacheRepository, fr
 		return researchmodels.ResearchAnswer{}, false
 	}
 	entry, err := repository.FindSharedAnswer(framework, version, questionHash)
-	if err != nil || entry == nil || !SharedCacheEntryFresh(entry, now) {
-		return researchmodels.ResearchAnswer{}, false
-	}
-	if entry.Framework != "" && !strings.EqualFold(entry.Framework, framework) {
-		return researchmodels.ResearchAnswer{}, false
-	}
-	if entry.Version != "" && entry.Version != version {
-		return researchmodels.ResearchAnswer{}, false
-	}
-	if strings.TrimSpace(entry.Answer) == "" {
+	if err != nil || !validSharedCacheEntry(entry, framework, version, now) {
 		return researchmodels.ResearchAnswer{}, false
 	}
 	answer := researchmodels.ResearchAnswer{
 		Question: question, Framework: framework, Status: researchmodels.ResearchAnswerAnswered,
 		Answer: entry.Answer, Quote: entry.Quote, Place: researchmodels.LookupPlaceCache,
 	}
-	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(entry.Source)), "http") {
+	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(entry.Source)), tokenHTTP) {
 		answer.URL = entry.Source
 	}
 	return answer, true
+}
+
+// validSharedCacheEntry checks that a found entry is fresh, matches the key and holds an answer.
+func validSharedCacheEntry(entry *researchmodels.SharedResearchAnswer, framework string, version string,
+	now time.Time) bool {
+	if entry == nil || !SharedCacheEntryFresh(entry, now) {
+		return false
+	}
+	if entry.Framework != "" && !strings.EqualFold(entry.Framework, framework) {
+		return false
+	}
+	if entry.Version != "" && entry.Version != version {
+		return false
+	}
+	return strings.TrimSpace(entry.Answer) != ""
 }
 
 // SaveSharedCachedAnswerForQuestion stores a public platform answer only (S04 step 6).
@@ -315,7 +336,7 @@ func saveSharedCachedAnswer(repository types.SharedResearchCacheRepository, fram
 // sharedCacheAnswerLeaksProjectData rejects an answer, quote or source holding any email, URL in the text, or
 // any project value of the intent (S04 step 6).
 func sharedCacheAnswerLeaksProjectData(answer researchmodels.ResearchAnswer, intent *intakemodels.IntentContract) bool {
-	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(answer.URL)), "http") {
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(answer.URL)), tokenHTTP) {
 		return true
 	}
 	if sharedCacheEmailPattern.MatchString(answer.Answer) || sharedCacheURLPattern.MatchString(answer.Answer) {

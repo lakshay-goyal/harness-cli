@@ -449,10 +449,13 @@ func TestSlice30FixHiddenProblemInPythonDiagnosesBeforeTests(t *testing.T) {
 	fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
 	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "crewai", Hosting: sharedmodels.HostingThisComputer}
 	answerWithProblem := func(nodeID string, body string, prompt string) json.RawMessage {
-		encoded, _ := json.Marshal(map[string]any{
+		encoded, err := json.Marshal(map[string]any{
 			"node_id": nodeID, "body_py": body, "prompt_md": prompt, "notes": "x",
 			"problems": []map[string]string{{"kind": "missing_file", "detail": "nodes/missing.py"}},
 		})
+		if err != nil {
+			t.Fatalf("could not marshal answer with problem: %v", err)
+		}
 		return encoded
 	}
 	fixture.coreAdapter.answersByNode["draft"] = []buildServiceCoreAnswer{buildServiceAnswer(string(directBuildPythonAnswer(t,
@@ -470,11 +473,6 @@ func TestSlice30FixHiddenProblemInPythonDiagnosesBeforeTests(t *testing.T) {
 	if result.Failure == nil || result.Failure.Cause == build.CauseUnknown {
 		t.Errorf("expected Python problem diagnosis before tests, got %+v", result.Failure)
 	}
-}
-
-func _unusedFixImports() {
-	_ = errors.New
-	_ = slog.Default
 }
 
 type slice30FixPrompter struct {

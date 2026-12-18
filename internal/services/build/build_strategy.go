@@ -60,27 +60,3 @@ func (strategy *typeScriptBuildStrategy) Build(ctx context.Context, run *types.B
 	}
 	return result, err
 }
-
-// legacyFrameworkBuildStrategy keeps today's TypeScript-first path for frameworks whose direct build is a later
-// slice (S01-087): Agent SDK. Its result is labelled "converted, not tested".
-type legacyFrameworkBuildStrategy struct {
-	service   *buildService
-	framework string
-}
-
-// Framework returns the unfinished framework of this strategy.
-func (strategy *legacyFrameworkBuildStrategy) Framework() string {
-	return strategy.framework
-}
-
-// Build runs today's path and marks the result converted, not tested.
-func (strategy *legacyFrameworkBuildStrategy) Build(ctx context.Context, run *types.BuildRun) (buildmodels.BuildResult, error) {
-	result, err := strategy.service.buildTypeScript(ctx, strategy.service.buildRunOf(run))
-	result.TestedFolder = shared.ProductProgramForResultFolder(run.Framework)
-	result.TestStatus = shared.TestStatusConverted
-	if result.Export.TestStatus == "" {
-		result.Export.TestedFolder = result.TestedFolder
-		result.Export.TestStatus = shared.TestStatusConverted
-	}
-	return result, err
-}

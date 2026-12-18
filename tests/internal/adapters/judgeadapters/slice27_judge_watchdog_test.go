@@ -24,7 +24,7 @@ func (core *slice27StreamingJudgeCore) Run(ctx context.Context, request types.Ag
 			return types.AgentRunResult{}, ctx.Err()
 		case <-time.After(10 * time.Millisecond):
 		}
-		data, _ := json.Marshal(types.AssistantTextData{Text: "answer text"})
+		data, _ := json.Marshal(types.AssistantTextData{Text: "answer text"}) //nolint:errchkjson // marshalling a plain test fixture cannot fail, and this fake core has no *testing.T
 		if err := sink.Emit(types.Event{RunID: request.RunID, Type: eventadapters.EventTypeAssistantText, Data: data}); err != nil {
 			return types.AgentRunResult{}, err
 		}

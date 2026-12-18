@@ -35,34 +35,55 @@ func (service *L1RunnerServiceImpl) runPythonNodeTests(ctx context.Context, prog
 	if err := ctx.Err(); err != nil {
 		return verifymodels.LayerResult{}, err
 	}
-	environment, err := service.environmentChecker.CheckProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: program.Framework})
-	if ctx.Err() != nil {
-		return verifymodels.LayerResult{}, ctx.Err()
+	pythonPath, reason, err := service.pythonNodeTestEnvironment(ctx, program)
+	if err != nil {
+		return verifymodels.LayerResult{}, err
 	}
-	if err != nil || environment.Status != types.ProductEnvironmentReady || environment.PythonPath == "" {
-		reason := environment.Reason
-		if reason == "" && err != nil {
-			reason = err.Error()
-		}
-		if reason == "" {
-			reason = "the Python environment is not ready"
-		}
+	if pythonPath == "" {
 		return pythonProductUnavailableLayer(nodes, reason), nil
 	}
 	projectDirectory := service.TestFileRunner.projectFileStore.RootDirectory()
 	productDirectory := filepath.Join(projectDirectory, filepath.FromSlash(program.Directory))
+	results, err := service.runPythonNodeTestsForNodes(ctx, pythonPath, productDirectory, nodes)
+	if err != nil {
+		return verifymodels.LayerResult{}, err
+	}
+	return pythonNodeTestsLayer(results), nil
+}
+
+// pythonNodeTestEnvironment returns the Python path when ready, else the reason it cannot run.
+func (service *L1RunnerServiceImpl) pythonNodeTestEnvironment(ctx context.Context, program shared.ProductProgram) (string, string, error) {
+	environment, err := service.environmentChecker.CheckProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: program.Framework})
+	if ctx.Err() != nil {
+		return "", "", ctx.Err()
+	}
+	if err == nil && environment.Status == types.ProductEnvironmentReady && environment.PythonPath != "" {
+		return environment.PythonPath, "", nil
+	}
+	reason := environment.Reason
+	if reason == "" && err != nil {
+		reason = err.Error()
+	}
+	if reason == "" {
+		reason = "the Python environment is not ready"
+	}
+	return "", reason, nil
+}
+
+// runPythonNodeTestsForNodes runs one node test per node and keeps the results in order.
+func (service *L1RunnerServiceImpl) runPythonNodeTestsForNodes(ctx context.Context, pythonPath string, productDirectory string, nodes []designmodels.SpecNode) ([]verifymodels.NodeResult, error) {
 	results := []verifymodels.NodeResult{}
 	for _, node := range nodes {
 		if err := ctx.Err(); err != nil {
-			return verifymodels.LayerResult{}, err
+			return nil, err
 		}
-		result, resultErr := service.runOnePythonNodeTest(ctx, environment.PythonPath, productDirectory, node)
+		result, resultErr := service.runOnePythonNodeTest(ctx, pythonPath, productDirectory, node)
 		if resultErr != nil {
-			return verifymodels.LayerResult{}, resultErr
+			return nil, resultErr
 		}
 		results = append(results, result)
 	}
-	return pythonNodeTestsLayer(results), nil
+	return results, nil
 }
 
 // pythonProductUnavailableLayer gives every node an error_infra result that says why Python cannot run the tests.
@@ -89,7 +110,7 @@ func (service *L1RunnerServiceImpl) runOnePythonNodeTest(ctx context.Context, py
 	}
 	if runErr != nil {
 		result := nodeResultWithFailure(sharedmodels.CheckStatusErrorInfra, "python runs", "python did not finish: "+runErr.Error())
-		return attachNodeIdentity(result, node), nil
+		return attachNodeIdentity(result, node), nil //nolint:nilerr // a failed python node run is recorded as an error_infra result
 	}
 	result := pythonNodeTestResult(node.ID, runResult)
 	return attachNodeIdentity(cutLongFailureMessages(result), node), nil

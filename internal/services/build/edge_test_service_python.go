@@ -40,37 +40,57 @@ func (service *edgeTestService) runPythonEdgeTests(ctx context.Context, program 
 	if err := ctx.Err(); err != nil {
 		return verifymodels.LayerResult{}, err
 	}
-	environment, err := service.environmentChecker.CheckProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: program.Framework})
-	if ctx.Err() != nil {
-		return verifymodels.LayerResult{}, ctx.Err()
+	pythonPath, environmentErr := service.pythonEdgeEnvironment(ctx, program, plans)
+	if environmentErr != nil {
+		return verifymodels.LayerResult{}, environmentErr
 	}
-	if err != nil || environment.Status != types.ProductEnvironmentReady || environment.PythonPath == "" {
-		reason := environment.Reason
-		if reason == "" && err != nil {
-			reason = err.Error()
-		}
-		if reason == "" {
-			reason = "the Python environment is not ready"
-		}
-		edgeMarkTestablePlansAsInfra(plans, pythonEdgeEnvironmentAssertion, "python is not available: "+reason)
+	if pythonPath == "" {
 		return service.buildLayer(plans, notes, ""), nil
 	}
 	if err := service.copyPythonEdgeConnectorFixture(program); err != nil {
 		return verifymodels.LayerResult{}, err
 	}
 	productDirectory := filepath.Join(service.projectFileStore.RootDirectory(), filepath.FromSlash(program.Directory))
+	if err := service.runEveryPythonEdge(ctx, program, pythonPath, productDirectory, spec, plans); err != nil {
+		return verifymodels.LayerResult{}, err
+	}
+	return service.buildLayer(plans, notes, ""), nil
+}
+
+// pythonEdgeEnvironment returns the Python path when the environment is ready, or "" after marking plans infra.
+func (service *edgeTestService) pythonEdgeEnvironment(ctx context.Context, program shared.ProductProgram, plans []*edgePlan) (string, error) {
+	environment, err := service.environmentChecker.CheckProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: program.Framework})
+	if ctx.Err() != nil {
+		return "", ctx.Err()
+	}
+	if err == nil && environment.Status == types.ProductEnvironmentReady && environment.PythonPath != "" {
+		return environment.PythonPath, nil
+	}
+	reason := environment.Reason
+	if reason == "" && err != nil {
+		reason = err.Error()
+	}
+	if reason == "" {
+		reason = "the Python environment is not ready"
+	}
+	edgeMarkTestablePlansAsInfra(plans, pythonEdgeEnvironmentAssertion, "python is not available: "+reason)
+	return "", nil
+}
+
+// runEveryPythonEdge runs the Python edge test of every testable plan in order.
+func (service *edgeTestService) runEveryPythonEdge(ctx context.Context, program shared.ProductProgram, pythonPath string, productDirectory string, spec *designmodels.WorkflowSpec, plans []*edgePlan) error {
 	for _, plan := range plans {
 		if !plan.testable {
 			continue
 		}
 		if err := ctx.Err(); err != nil {
-			return verifymodels.LayerResult{}, err
+			return err
 		}
-		if err := service.runOnePythonEdge(ctx, program, environment.PythonPath, productDirectory, spec, plan); err != nil {
-			return verifymodels.LayerResult{}, err
+		if err := service.runOnePythonEdge(ctx, program, pythonPath, productDirectory, spec, plan); err != nil {
+			return err
 		}
 	}
-	return service.buildLayer(plans, notes, ""), nil
+	return nil
 }
 
 // copyPythonEdgeConnectorFixture copies the project's connector fixture into the product, where --eval-node reads it.
@@ -94,13 +114,13 @@ func (service *edgeTestService) runOnePythonEdge(ctx context.Context, program sh
 	caseJSON, err := json.MarshalIndent(service.buildEdgeCase(spec, plan.compatibility), "", "  ")
 	if err != nil {
 		edgeMarkPlanAsInfra(plan, edgeFileWriteAssertionText, "cannot build the edge case: "+err.Error())
-		return nil
+		return nil //nolint:nilerr // a failed case build is recorded on the plan as an infra result
 	}
 	relativeFilePath := pythonEdgeDirectory + "/" + plan.result.From + "__" + plan.result.To + ".case.json"
 	productFilePath := program.Directory + "/" + relativeFilePath
 	if writeErr := service.projectFileStore.WriteFile(productFilePath, caseJSON); writeErr != nil {
 		edgeMarkPlanAsInfra(plan, edgeFileWriteAssertionText, "cannot write "+productFilePath+": "+writeErr.Error())
-		return nil
+		return nil //nolint:nilerr // a failed case write is recorded on the plan as an infra result
 	}
 	if err := ctx.Err(); err != nil {
 		return err
@@ -118,7 +138,7 @@ func (service *edgeTestService) runOnePythonEdge(ctx context.Context, program sh
 	if runErr != nil {
 		edgeApplyRunResult(plan, nodeResultWithFailure(sharedmodels.CheckStatusErrorInfra, pythonEdgeRunsAssertion,
 			"python did not finish: "+runErr.Error()))
-		return nil
+		return nil //nolint:nilerr // a failed run is recorded on the plan as an infra result
 	}
 	edgeApplyRunResult(plan, pythonEdgeRunResult(runResult))
 	return nil
@@ -128,20 +148,36 @@ func (service *edgeTestService) runOnePythonEdge(ctx context.Context, program sh
 func pythonEdgeRunResult(runResult types.NodeRunResult) verifymodels.NodeResult {
 	report, ok := parsePythonEdgeReport(string(runResult.Stdout))
 	if !ok {
-		if runResult.ExitCode != 0 {
-			message := strings.TrimSpace(string(runResult.Stderr))
-			if message == "" {
-				message = strings.TrimSpace(string(runResult.Stdout))
-			}
-			if message == "" {
-				message = "python exited with code " + strconv.Itoa(runResult.ExitCode)
-			}
-			return nodeResultWithFailure(sharedmodels.CheckStatusErrorInfra, pythonEdgeReportAssertion,
-				"the last line of main.py --edge-test is not a JSON result: "+message)
+		return pythonEdgeMissingReportResult(runResult)
+	}
+	if report.Edge == "ok" && runResult.ExitCode == 0 {
+		return verifymodels.NodeResult{
+			Status:  sharedmodels.CheckStatusPass,
+			Metrics: map[string]string{"samples": strconv.Itoa(report.Samples)},
 		}
+	}
+	return pythonEdgeReportFailure(report, runResult.ExitCode)
+}
+
+// pythonEdgeMissingReportResult reports a run whose stdout has no JSON report line.
+func pythonEdgeMissingReportResult(runResult types.NodeRunResult) verifymodels.NodeResult {
+	if runResult.ExitCode == 0 {
 		return nodeResultWithFailure(sharedmodels.CheckStatusErrorInfra, pythonEdgeReportAssertion,
 			"the last line of main.py --edge-test is not a JSON result")
 	}
+	message := strings.TrimSpace(string(runResult.Stderr))
+	if message == "" {
+		message = strings.TrimSpace(string(runResult.Stdout))
+	}
+	if message == "" {
+		message = "python exited with code " + strconv.Itoa(runResult.ExitCode)
+	}
+	return nodeResultWithFailure(sharedmodels.CheckStatusErrorInfra, pythonEdgeReportAssertion,
+		"the last line of main.py --edge-test is not a JSON result: "+message)
+}
+
+// pythonEdgeReportFailure turns a parsed report that did not pass into a node result.
+func pythonEdgeReportFailure(report pythonEdgeReport, exitCode int) verifymodels.NodeResult {
 	if report.Edge == "failed" {
 		message := report.Failure
 		if message == "" {
@@ -156,17 +192,11 @@ func pythonEdgeRunResult(runResult types.NodeRunResult) verifymodels.NodeResult 
 		}
 		return nodeResultWithFailure(sharedmodels.CheckStatusErrorInfra, pythonEdgeRunsAssertion, message)
 	}
-	if report.Edge != "ok" || runResult.ExitCode != 0 {
-		message := report.Failure
-		if message == "" {
-			message = "python exited with code " + strconv.Itoa(runResult.ExitCode) + " but reported no failing sample"
-		}
-		return nodeResultWithFailure(sharedmodels.CheckStatusErrorInfra, pythonEdgeRunsAssertion, message)
+	message := report.Failure
+	if message == "" {
+		message = "python exited with code " + strconv.Itoa(exitCode) + " but reported no failing sample"
 	}
-	return verifymodels.NodeResult{
-		Status:  sharedmodels.CheckStatusPass,
-		Metrics: map[string]string{"samples": strconv.Itoa(report.Samples)},
-	}
+	return nodeResultWithFailure(sharedmodels.CheckStatusErrorInfra, pythonEdgeRunsAssertion, message)
 }
 
 // parsePythonEdgeReport reads the last non-empty JSON object line main.py printed.

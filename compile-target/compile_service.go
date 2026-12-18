@@ -150,28 +150,35 @@ func (service *compileService) Compile(ctx context.Context, targetName string, o
 // checkProjectLoads runs the target's load check, if it has one, and marks the result checked.
 func (service *compileService) checkProjectLoads(ctx context.Context, target types.CompileTarget, outputStore types.FileStore, result buildmodels.CompileResult, nodeVersion string) (buildmodels.CompileResult, error) {
 	if targetNeedsNode(target) {
-		if target.Name() == FrameworkAgentSDK && !resultHasFile(result, "src/workflow.ts") {
-			// The old single-agent project keeps its simple shape and no node load check.
-			return result, nil
-		}
-		if err := service.checkCompiledProject(ctx, target, outputStore, result); err != nil {
-			return result, err
-		}
-		result.Checked = true
-		result.NodeVersion = nodeVersion
-		if target.Name() == FrameworkAgentSDK {
-			installed, reason := agentSDKPackageInstalled(outputStore)
-			if !installed {
-				result.Checked = false
-				result.BuiltNotRun = true
-				result.NotRunReason = notCheckedReasonPrefix + reason
-			}
-		}
-		return result, nil
+		return service.checkNodeProjectLoads(ctx, target, outputStore, result, nodeVersion)
 	}
 	if intake.IsPythonFamilyFramework(target.Name()) {
 		return service.checkPythonProjectRuns(ctx, outputStore, result)
 	}
+	return result, nil
+}
+
+// checkNodeProjectLoads runs the Node load check and, for Agent SDK, checks that its packages are installed.
+func (service *compileService) checkNodeProjectLoads(ctx context.Context, target types.CompileTarget, outputStore types.FileStore, result buildmodels.CompileResult, nodeVersion string) (buildmodels.CompileResult, error) {
+	if target.Name() == FrameworkAgentSDK && !resultHasFile(result, "src/workflow.ts") {
+		// The old single-agent project keeps its simple shape and no node load check.
+		return result, nil
+	}
+	if err := service.checkCompiledProject(ctx, target, outputStore, result); err != nil {
+		return result, err
+	}
+	result.Checked = true
+	result.NodeVersion = nodeVersion
+	if target.Name() != FrameworkAgentSDK {
+		return result, nil
+	}
+	installed, reason := agentSDKPackageInstalled(outputStore)
+	if installed {
+		return result, nil
+	}
+	result.Checked = false
+	result.BuiltNotRun = true
+	result.NotRunReason = notCheckedReasonPrefix + reason
 	return result, nil
 }
 

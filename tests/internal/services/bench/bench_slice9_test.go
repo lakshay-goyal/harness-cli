@@ -476,7 +476,7 @@ func TestSlice9ComparisonAlwaysRowsPassRateAndNotMeasured(t *testing.T) {
 
 // slice9QuestionEvent builds one question event.
 func slice9QuestionEvent(questionID string, at time.Time) types.Event {
-	data, _ := json.Marshal(types.QuestionData{QuestionID: questionID, Text: "Where do the updates come from?"})
+	data, _ := json.Marshal(types.QuestionData{QuestionID: questionID, Text: "Where do the updates come from?"}) //nolint:errchkjson // marshalling a plain test fixture cannot fail, and this helper has no *testing.T
 	return types.Event{At: at, RunID: "run-1", Type: eventadapters.EventTypeQuestion, Data: data, SchemaVersion: eventadapters.CurrentEventSchemaVersion}
 }
 

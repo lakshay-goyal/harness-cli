@@ -51,7 +51,10 @@ func TestSlice28CustomToolGateAndToolCallUseTheRunsExecutor(t *testing.T) {
 	if decision := sidecarCoreDecisionOf(t, answers[0]); !decision.Allow {
 		t.Errorf("expected the custom tool gate call allowed, got %+v", decision)
 	}
-	encoded, _ := json.Marshal(answers[1].answer)
+	encoded, err := json.Marshal(answers[1].answer)
+	if err != nil {
+		t.Fatalf("could not marshal tool answer: %v", err)
+	}
 	if answers[1].err != nil || !containsText(string(encoded), "CrewAI returns used tokens") {
 		t.Errorf("expected tool.call to return the executor text, got %s err=%v", encoded, answers[1].err)
 	}

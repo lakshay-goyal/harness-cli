@@ -35,6 +35,9 @@ const (
 	n8nBlockFormText = "n8n block form: return node_body JSON with body_ts holding the block settings JSON or prompt text; " +
 		"write code only for a code.custom block. Forge creates the n8n nodes and connections.\n"
 	promptDropOrderBuilder = "current_body,current_prompt,sample_io,criteria,output_example,input_example,allowed_imports,earlier_failures,answer_problem,tests,python_context_api,return_contract,output_schema,node,task_card_requirements"
+
+	jsonNullText    = "null"
+	sampleValueText = "sample"
 )
 
 // BuildNodePrompt returns the builder prompt: a fixed instruction, then every input in its own <forge-data> block.
@@ -149,10 +152,17 @@ func buildCardForInput(input types.NodePromptInput, framework string) string {
 // writeNodeExamples writes the input_example and output_example JSON blocks.
 func writeNodeExamples(prompt *strings.Builder, node designmodels.SpecNode, spec *designmodels.WorkflowSpec) {
 	input, output := sampleInputAndOutput(node, spec)
-	inputJSON, _ := json.Marshal(input)
-	outputJSON, _ := json.Marshal(output)
-	writeForgeDataBlock(prompt, "input_example", string(inputJSON))
-	writeForgeDataBlock(prompt, "output_example", string(outputJSON))
+	writeForgeDataBlock(prompt, "input_example", encodeSampleJSON(input))
+	writeForgeDataBlock(prompt, "output_example", encodeSampleJSON(output))
+}
+
+// encodeSampleJSON encodes one sample value as JSON, falling back to {} when encoding fails.
+func encodeSampleJSON(value map[string]any) string {
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return emptyOutputSchemaText
+	}
+	return string(encoded)
 }
 
 // writeNodeTailBlocks writes the changing data blocks that come last: current body, prompt and retries.
@@ -243,14 +253,6 @@ func writeBuildClosedValues(prompt *strings.Builder, framework string, input typ
 	}
 }
 
-// inputFramework returns the framework of the contract, or typescript when there is no contract in a test.
-func inputFramework(intent *intakemodels.IntentContract) string {
-	if framework, err := intake.FrameworkOf(intent); err == nil {
-		return framework
-	}
-	return "typescript"
-}
-
 // writeForgeDataBlock writes one named data block on its own line, with every closing tag inside escaped.
 func writeForgeDataBlock(prompt *strings.Builder, blockName string, data string) {
 	escapedData := strings.ReplaceAll(data, forgeDataClosingTag, forgeDataEscapedClosingTag)
@@ -300,35 +302,59 @@ func coveredCriteriaText(node designmodels.SpecNode, intent *intakemodels.Intent
 
 // sampleInputAndOutput returns one valid sample input and output map for the node's schemas and bindings.
 func sampleInputAndOutput(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (map[string]any, map[string]any) {
-	output := map[string]any{}
-	if spec != nil && node.Out.Schema != "" {
-		if schema, found := spec.Schemas[node.Out.Schema]; found {
-			if sampled, ok := sampleSchemaValue(schema).(map[string]any); ok {
-				output = sampled
-			}
-		}
-	}
-	input := map[string]any{}
-	boundSchemas := BoundInputSchemas(node, spec)
-	for inputName, binding := range node.In {
-		if raw := boundSchemas[inputName]; len(raw) > 0 && string(raw) != "null" {
-			var schema designmodels.JSONSchemaSubset
-			if json.Unmarshal(raw, &schema) == nil {
-				input[inputName] = sampleSchemaValue(schema)
-				continue
-			}
-		}
-		input[inputName] = sampleValueForBinding(binding)
-	}
+	output := sampledNodeOutput(node, spec)
+	input := sampleInputForNode(node, spec)
 	if len(input) == 0 {
 		for name := range output {
 			input[name] = output[name]
 		}
 	}
 	if len(input) == 0 {
-		input["item"] = "sample"
+		input["item"] = sampleValueText
 	}
 	return input, output
+}
+
+// sampledNodeOutput samples the node's output schema, or an empty map when it has none.
+func sampledNodeOutput(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) map[string]any {
+	if spec == nil || node.Out.Schema == "" {
+		return map[string]any{}
+	}
+	schema, found := spec.Schemas[node.Out.Schema]
+	if !found {
+		return map[string]any{}
+	}
+	if sampled, ok := sampleSchemaValue(schema).(map[string]any); ok {
+		return sampled
+	}
+	return map[string]any{}
+}
+
+// sampleInputForNode samples each bound input from its schema, else from its binding name.
+func sampleInputForNode(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) map[string]any {
+	input := map[string]any{}
+	boundSchemas := BoundInputSchemas(node, spec)
+	for inputName, binding := range node.In {
+		if schema, ok := boundInputSchema(boundSchemas, inputName); ok {
+			input[inputName] = sampleSchemaValue(schema)
+			continue
+		}
+		input[inputName] = sampleValueForBinding(binding)
+	}
+	return input
+}
+
+// boundInputSchema decodes one bound input schema, reporting false when it is absent or null.
+func boundInputSchema(boundSchemas map[string]json.RawMessage, inputName string) (designmodels.JSONSchemaSubset, bool) {
+	raw := boundSchemas[inputName]
+	if len(raw) == 0 || string(raw) == jsonNullText {
+		return designmodels.JSONSchemaSubset{}, false
+	}
+	var schema designmodels.JSONSchemaSubset
+	if json.Unmarshal(raw, &schema) != nil {
+		return designmodels.JSONSchemaSubset{}, false
+	}
+	return schema, true
 }
 
 // sampleInputOutputText is one sample input and one sample output for the node's schema and bindings, as JSON.
@@ -349,26 +375,12 @@ func sampleValueForBinding(binding string) any {
 		lastPart = binding[dot+1:]
 	}
 	if strings.HasSuffix(lastPart, "items") || strings.HasSuffix(lastPart, "list") || strings.HasSuffix(lastPart, "rows") {
-		return []string{"sample"}
+		return []string{sampleValueText}
 	}
 	if strings.HasSuffix(lastPart, "count") || strings.HasSuffix(lastPart, "number") {
 		return 1
 	}
-	return "sample"
-}
-
-// sampleValueForType returns a small sample value for one schema type.
-func sampleValueForType(schemaType string) any {
-	switch schemaType {
-	case "number", "integer":
-		return 1
-	case "boolean":
-		return true
-	case "array":
-		return []string{"sample"}
-	default:
-		return "sample"
-	}
+	return sampleValueText
 }
 
 // earlierFailuresText is "<assertion>: <message>" per line.

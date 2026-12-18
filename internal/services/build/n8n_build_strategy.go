@@ -80,6 +80,17 @@ func (strategy *n8nBuildStrategy) Build(ctx context.Context, publicRun *types.Bu
 
 // moveN8nProductFiles copies the n8n target's four files into exportDirectory and removes the old n8n/ copies.
 func (service *buildService) moveN8nProductFiles(exportDirectory string) error {
+	if err := service.copyN8nProductFiles(exportDirectory); err != nil {
+		return err
+	}
+	if err := service.removeN8nSourceFiles(); err != nil {
+		return err
+	}
+	return service.removeLegacyN8nCopies(exportDirectory)
+}
+
+// copyN8nProductFiles copies each n8n product file to its new export location.
+func (service *buildService) copyN8nProductFiles(exportDirectory string) error {
 	for _, sourcePath := range n8nProductFiles {
 		content, err := service.projectFileStore.ReadFile(sourcePath)
 		if err != nil {
@@ -90,22 +101,33 @@ func (service *buildService) moveN8nProductFiles(exportDirectory string) error {
 			return builderrors.NewErrWritingCompiledProject(targetPath, err)
 		}
 	}
+	return nil
+}
+
+// removeN8nSourceFiles deletes the temporary source copies after they are moved.
+func (service *buildService) removeN8nSourceFiles() error {
 	for _, sourcePath := range n8nProductFiles {
 		if err := service.projectFileStore.DeleteFile(sourcePath); err != nil {
 			return builderrors.NewErrWritingCompiledProject(sourcePath, errors.Join(errors.New("removing the temporary n8n file"), err))
 		}
 	}
-	// Remove the old one-level-deeper copies from a build before slice 19, so the detector cannot prefer them.
+	return nil
+}
+
+// removeLegacyN8nCopies removes the old one-level-deeper copies from a build before slice 19, so the detector
+// cannot prefer them.
+func (service *buildService) removeLegacyN8nCopies(exportDirectory string) error {
 	for _, name := range []string{"workflow.json", "workflow.mock.json", "compile-report.json", "forge_workflow.json"} {
 		legacyPath := exportDirectory + "/n8n/" + name
 		exists, existsErr := service.projectFileStore.FileExists(legacyPath)
 		if existsErr != nil {
 			return builderrors.NewErrWritingCompiledProject(legacyPath, existsErr)
 		}
-		if exists {
-			if deleteErr := service.projectFileStore.DeleteFile(legacyPath); deleteErr != nil {
-				return builderrors.NewErrWritingCompiledProject(legacyPath, deleteErr)
-			}
+		if !exists {
+			continue
+		}
+		if deleteErr := service.projectFileStore.DeleteFile(legacyPath); deleteErr != nil {
+			return builderrors.NewErrWritingCompiledProject(legacyPath, deleteErr)
 		}
 	}
 	return nil

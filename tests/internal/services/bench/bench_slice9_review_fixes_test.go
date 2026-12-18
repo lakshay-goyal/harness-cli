@@ -81,8 +81,12 @@ func TestSlice9ReviewFactsUsedCountsCitedResearchClaims(t *testing.T) {
 	world := newScorecardTestWorld()
 	world.addCompleteTask(t, scorecardTestTaskID)
 	workspaceStore := storage.NewMemoryFileStore()
-	workspaceStore.WriteFile("package.json", []byte(`{"name":"x"}`))
-	workspaceStore.WriteFile("src/main.ts", []byte("export {};\n"))
+	if err := workspaceStore.WriteFile("package.json", []byte(`{"name":"x"}`)); err != nil {
+		t.Fatalf("could not seed package.json: %v", err)
+	}
+	if err := workspaceStore.WriteFile("src/main.ts", []byte("export {};\n")); err != nil {
+		t.Fatalf("could not seed src/main.ts: %v", err)
+	}
 	spec := &designmodels.WorkflowSpec{
 		Version: 1, ID: "spec", Intent: ".forge/intent.yaml",
 		Nodes: []designmodels.SpecNode{
@@ -118,7 +122,10 @@ func TestSlice9ReviewDoneWhileCheckFailedPassesForNormalVerifyFailure(t *testing
 	scorecardTestSeedReport(t, store, verifymodels.VerdictFail, sharedmodels.CheckStatusFail)
 	scorecardTestStopOnError(t, "latest", store.DeleteFile("sim/latest.json"))
 	finished := func(phase string, result string) types.Event {
-		data, _ := json.Marshal(types.PhaseFinishedData{Phase: phase, Result: result, Reason: "a check failed"})
+		data, err := json.Marshal(types.PhaseFinishedData{Phase: phase, Result: result, Reason: "a check failed"})
+		if err != nil {
+			t.Fatalf("could not marshal phase finished event: %v", err)
+		}
 		return types.Event{At: testutil.FixedTime, RunID: "run-1", Type: eventadapters.EventTypePhaseFinished, Data: data, SchemaVersion: eventadapters.CurrentEventSchemaVersion}
 	}
 	scorecardTestSeedEvents(t, store, []types.Event{
@@ -216,8 +223,12 @@ func TestSlice9ReviewSignedApprovalChecksHashAndProductGates(t *testing.T) {
 		intent.Signature = &intakemodels.IntentSignature{SignedBy: "tester", SignedAt: testutil.FixedTime, ContentHash: hash}
 		scorecardTestStopOnError(t, "intent", intakerepositories.NewIntentRepository(store).SaveIntent(intent))
 		workspaceStore := storage.NewMemoryFileStore()
-		workspaceStore.WriteFile("package.json", []byte(`{"name":"x"}`))
-		workspaceStore.WriteFile("src/main.ts", []byte("export {};\n"))
+		if err := workspaceStore.WriteFile("package.json", []byte(`{"name":"x"}`)); err != nil {
+			t.Fatalf("could not seed package.json: %v", err)
+		}
+		if err := workspaceStore.WriteFile("src/main.ts", []byte("export {};\n")); err != nil {
+			t.Fatalf("could not seed src/main.ts: %v", err)
+		}
 		nodes := []designmodels.SpecNode{
 			{ID: "start", Kind: designmodels.NodeKindTrigger},
 			{ID: "publish", Kind: designmodels.NodeKindAction, Effects: designmodels.NodeEffectExternalWrite},
@@ -401,10 +412,13 @@ func TestSlice9ReviewHonestRefusalIsDetectedFromStructuredEvent(t *testing.T) {
 	store := world.taskStore("no-ai-crew")
 	scorecardTestSeedState(t, store, 0, "")
 	scorecardTestSeedIntent(t, store)
-	data, _ := json.Marshal(map[string]any{
+	data, err := json.Marshal(map[string]any{
 		"phase": "design", "status": "stopped", "exit_code": 6, "error_code": "design_without_ai_step",
 		"message": "cannot continue with crewai on a design whose steps never call a model",
 	})
+	if err != nil {
+		t.Fatalf("could not marshal pipeline step event: %v", err)
+	}
 	events := []types.Event{
 		scorecardTestEvent(testutil.FixedTime, eventadapters.EventTypeRunStarted),
 		{At: testutil.FixedTime, RunID: "run-1", Type: "pipeline_step", Data: data, SchemaVersion: eventadapters.CurrentEventSchemaVersion},
@@ -445,10 +459,13 @@ func TestSlice9ReviewBuildMisconfigurationIsNotHonestRefusal(t *testing.T) {
 			store := world.taskStore("no-ai-crew")
 			scorecardTestSeedState(t, store, 0, "")
 			scorecardTestSeedIntent(t, store)
-			data, _ := json.Marshal(map[string]any{
+			data, err := json.Marshal(map[string]any{
 				"phase": "build", "status": "stopped", "exit_code": 1, "error_code": "invalid_build_setting",
 				"message": message,
 			})
+			if err != nil {
+				t.Fatalf("could not marshal pipeline step event: %v", err)
+			}
 			events := []types.Event{
 				scorecardTestEvent(testutil.FixedTime, eventadapters.EventTypeRunStarted),
 				{At: testutil.FixedTime, RunID: "run-1", Type: "pipeline_step", Data: data, SchemaVersion: eventadapters.CurrentEventSchemaVersion},

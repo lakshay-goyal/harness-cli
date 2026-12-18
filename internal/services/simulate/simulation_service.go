@@ -212,12 +212,12 @@ func (service *simulationService) runSimulation(ctx context.Context, request req
 	}
 	// 6. Run the harness once, with the secrets the user filled in .env, and hide those values in what it printed.
 	//    Only a cancel by the caller stops here; other problems are judged below.
-	service.emitSimulationProgress(0, 1)
+	service.emitSimulationProgress(0)
 	harness, err := service.runHarnessWithSecrets(ctx, request, runID, window.Start, faultPlanPath, executionProgram)
 	if err != nil {
 		return nil, err
 	}
-	service.emitSimulationProgress(1, 1)
+	service.emitSimulationProgress(1)
 	harnessResult, runError := harness.result, harness.runError
 	// 7. Judge what the harness did and wrote: layer status, assertions and timeline.
 	run := service.newSimulationRun(request, runID, window, faultPlanPath)
@@ -247,12 +247,12 @@ func (service *simulationService) runN8nSimulation(ctx context.Context, request 
 	if hashErr != nil {
 		return nil, hashErr
 	}
-	service.emitSimulationProgress(0, 1)
+	service.emitSimulationProgress(0)
 	report, checkErr := CheckN8nProduct(ctx, service.projectFileStore, program.TestedFolder, service.n8nContainer, specHash)
 	if ctx.Err() != nil {
 		return nil, simulateerrors.NewErrSimulationCancelled(ctx.Err())
 	}
-	service.emitSimulationProgress(1, 1)
+	service.emitSimulationProgress(1)
 	run := service.newSimulationRun(request, runID, window, "")
 	run.Target = intent.Target
 	// Only a passing container check proves the exported n8n product was tested; unknown or failed leaves it unset.
@@ -284,7 +284,7 @@ func (service *simulationService) judgeN8nCheckRun(run *verifymodels.SimulationR
 		layer.Status = sharedmodels.CheckStatusFail
 		layer.Failures = []sharedmodels.CheckFailure{{Assertion: "n8n_check", Message: message}}
 		layer.Notes = append(layer.Notes, "n8n product check failed: "+cleanSimulationNoteText(message))
-		layer.Simulation.Ledger["n8n_check"] = "failed"
+		layer.Simulation.Ledger["n8n_check"] = N8nCheckFailed
 		assertion.Status = sharedmodels.CheckStatusFail
 		assertion.Message = message
 	case report.Passed():
@@ -395,7 +395,7 @@ func (service *simulationService) recordProductCheckAssertion(run *verifymodels.
 	case sheet.ProductCheck.Failed():
 		status = sharedmodels.CheckStatusFail
 		observed = sheet.ProductCheck.FirstFailure()
-		ledgerValue = "failed"
+		ledgerValue = ProductCheckFailed
 	case sheet.ProductCheck.NotCheckedDetail() != "":
 		status = sharedmodels.CheckStatusUnknown
 		observed = sheet.ProductCheck.NotCheckedDetail()
@@ -501,12 +501,12 @@ func simulationExecutionProgram(intent *intakemodels.IntentContract) (shared.Pro
 }
 
 // emitSimulationProgress reports how much of the one harness run is done.
-func (service *simulationService) emitSimulationProgress(done int, total int) {
+func (service *simulationService) emitSimulationProgress(done int) {
 	runID := ""
 	if service.eventRunID != nil {
 		runID = service.eventRunID()
 	}
-	shared.EmitProgress(service.eventSink, runID, simulationProgressLabel, done, total)
+	shared.EmitProgress(service.eventSink, runID, simulationProgressLabel, done, 1)
 }
 
 // guardSimulationInput checks the request and the settings.

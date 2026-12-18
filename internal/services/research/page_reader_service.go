@@ -151,31 +151,43 @@ func (reader *pageReaderService) loadSavedMaterial(pageURL string) (pageReadMate
 
 // cachedMaterial builds material from a saved plain text page and its saved metadata.
 func (reader *pageReaderService) cachedMaterial(pageURL string, cachedText string) (pageReadMaterial, error) {
-	finalURL := pageURL
-	if reader.pageCache != nil {
-		savedURL, err := reader.pageCache.FindPageFinalURL(pageURL)
-		if err == nil && strings.TrimSpace(savedURL) != "" {
-			finalURL = savedURL
-		} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return pageReadMaterial{}, researcherrors.NewErrLoadingPageCache(pageURL, err)
-		}
+	finalURL, err := reader.cachedFinalURL(pageURL)
+	if err != nil {
+		return pageReadMaterial{}, err
 	}
 	material := pageReadMaterial{requestedURL: pageURL, finalURL: finalURL, text: cachedText, extractor: QuotePageExtractorCache}
-	if reader.pageCache != nil {
-		metadata, found, err := reader.pageCache.FindPageMetadata(pageURL)
-		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return pageReadMaterial{}, researcherrors.NewErrLoadingPageCache(pageURL, err)
-		}
-		if found {
-			title, links := webadapters.LimitReadPageMetadata(metadata.Title, metadata.HeadingLinks)
-			material.title = title
-			material.headingLinks = links
-			if metadata.Extractor != "" {
-				material.extractor = metadata.Extractor
-			}
-		}
+	if reader.pageCache == nil {
+		return material, nil
+	}
+	metadata, found, err := reader.pageCache.FindPageMetadata(pageURL)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return pageReadMaterial{}, researcherrors.NewErrLoadingPageCache(pageURL, err)
+	}
+	if !found {
+		return material, nil
+	}
+	title, links := webadapters.LimitReadPageMetadata(metadata.Title, metadata.HeadingLinks)
+	material.title = title
+	material.headingLinks = links
+	if metadata.Extractor != "" {
+		material.extractor = metadata.Extractor
 	}
 	return material, nil
+}
+
+// cachedFinalURL returns the saved final URL of a page, or the requested URL when none is saved.
+func (reader *pageReaderService) cachedFinalURL(pageURL string) (string, error) {
+	if reader.pageCache == nil {
+		return pageURL, nil
+	}
+	savedURL, err := reader.pageCache.FindPageFinalURL(pageURL)
+	if err == nil && strings.TrimSpace(savedURL) != "" {
+		return savedURL, nil
+	}
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return "", researcherrors.NewErrLoadingPageCache(pageURL, err)
+	}
+	return pageURL, nil
 }
 
 // fetchAndSave downloads one page with the shared WebFetcher limits, extracts, redacts and caches it.

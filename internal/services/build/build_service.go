@@ -374,26 +374,9 @@ func (service *buildService) buildEveryNode(ctx context.Context, run *buildRun, 
 		if ctx.Err() != nil {
 			return builderrors.NewErrBuildCancelled(ctx.Err())
 		}
-		if node.Block != "" {
-			result.Nodes[index].Action = buildmodels.NodeBuildTemplated
-			if afterNode != nil {
-				if sampleError := afterNode(node); sampleError != nil {
-					result.FailedNodeID = node.ID
-					return sampleError
-				}
-			}
-			service.emitBuildProgress(index+1, len(run.spec.Nodes))
-			continue
-		}
-		if nodeError := service.buildOneNode(ctx, run, node, &result.Nodes[index], result); nodeError != nil {
+		if err := service.buildNodeWithWriter(ctx, run, result, &result.Nodes[index], node, afterNode); err != nil {
 			result.FailedNodeID = node.ID
-			return nodeError
-		}
-		if afterNode != nil {
-			if sampleError := afterNode(node); sampleError != nil {
-				result.FailedNodeID = node.ID
-				return sampleError
-			}
+			return err
 		}
 		service.emitBuildProgress(index+1, len(run.spec.Nodes))
 	}
@@ -411,14 +394,8 @@ func (service *buildService) emitBuildProgress(done int, total int) {
 
 // buildOneNode is one node's step: reuse a marked body that still passes, else ask the builder, write and test.
 func (service *buildService) buildOneNode(ctx context.Context, run *buildRun, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, result *buildmodels.BuildResult) error {
-	// A check node's examples come from the earlier step bodies, which are built by now.
-	if node.Kind == designmodels.NodeKindCheck {
-		if refresher, ok := service.testGenerationService.(checkExampleRefresher); ok {
-			if err := refresher.RefreshCheckExamples(ctx, run.spec, run.testFileStore, node.ID); err != nil {
-				service.logger.Error("refreshing check examples failed", "node_id", node.ID, "error", err)
-				return err
-			}
-		}
+	if err := service.refreshCheckExamplesForNode(ctx, run, node); err != nil {
+		return err
 	}
 	// Templated nodes have no body: only their L1 tests run.
 	if !NodeKindHasBody(node.Kind) {
@@ -450,6 +427,22 @@ func (service *buildService) buildOneNode(ctx context.Context, run *buildRun, no
 	}
 	// Test the new body.
 	return service.testNode(ctx, run, node, record, result)
+}
+
+// refreshCheckExamplesForNode regenerates a check node's examples from the earlier step bodies.
+func (service *buildService) refreshCheckExamplesForNode(ctx context.Context, run *buildRun, node designmodels.SpecNode) error {
+	if node.Kind != designmodels.NodeKindCheck {
+		return nil
+	}
+	refresher, ok := service.testGenerationService.(checkExampleRefresher)
+	if !ok {
+		return nil
+	}
+	if err := refresher.RefreshCheckExamples(ctx, run.spec, run.testFileStore, node.ID); err != nil {
+		service.logger.Error("refreshing check examples failed", "node_id", node.ID, "error", err)
+		return err
+	}
+	return nil
 }
 
 // reuseMarkedBody decides whether a marked body is kept. A kind without L1 tests is reused at once; otherwise the
@@ -533,23 +526,31 @@ func (service *buildService) askBuilderForBody(ctx context.Context, run *buildRu
 			problem = promptInput.AnswerProblem
 			continue
 		}
-		if answerProblem == "" {
-			hidingProblem := firstHidingProblemForInput(promptInput, output.BodyTS)
-			if hidingProblem != nil {
-				if attempt == 1 {
-					promptInput.AnswerProblem = HidingProblemText(*hidingProblem)
-					problem = promptInput.AnswerProblem
-					continue
-				}
-				record.Warnings = append(record.Warnings, "hiding error: "+HidingProblemText(*hidingProblem))
-			}
+		done, nextProblem := service.acceptBuilderAnswer(&promptInput, output, answerProblem, attempt, record)
+		if done {
 			return output, nil
 		}
-		problem = answerProblem
+		problem = nextProblem
 		promptInput.AnswerProblem = problem
 	}
 	service.logger.Error("the builder's answer is invalid twice", "node_id", promptInput.Node.ID, "reason", problem)
 	return buildmodels.NodeBodyOutput{}, builderrors.NewErrBuilderOutputInvalid(promptInput.Node.ID, problem)
+}
+
+// acceptBuilderAnswer reports whether the answer is accepted, else the problem text for another try.
+func (service *buildService) acceptBuilderAnswer(promptInput *types.NodePromptInput, output buildmodels.NodeBodyOutput, answerProblem string, attempt int, record *buildmodels.NodeBuildRecord) (bool, string) {
+	if answerProblem != "" {
+		return false, answerProblem
+	}
+	hidingProblem := firstHidingProblemForInput(*promptInput, output.BodyTS)
+	if hidingProblem == nil {
+		return true, ""
+	}
+	if attempt == 1 {
+		return false, HidingProblemText(*hidingProblem)
+	}
+	record.Warnings = append(record.Warnings, "hiding error: "+HidingProblemText(*hidingProblem))
+	return true, ""
 }
 
 // firstHidingProblemForInput checks TypeScript builder answers for code that hides an error.

@@ -85,36 +85,44 @@ func buildSpecSkeleton(run designRun, plan designmodels.DesignBlockPlan) (*desig
 	}
 	seenIDs := map[string]bool{}
 	for _, choice := range plan.Blocks {
-		choice.ID = strings.TrimSpace(choice.ID)
-		choice.Block = strings.TrimSpace(choice.Block)
-		if !NodeIDPattern.MatchString(choice.ID) || seenIDs[choice.ID] {
-			return nil, designerrors.NewErrDesignInternal("block plan", errors.New("node id "+strconv.Quote(choice.ID)+" is not a new valid id"))
+		if err := appendSkeletonNode(spec, catalogue, run.framework, &choice, seenIDs); err != nil {
+			return nil, err
 		}
-		definition, found := catalogue.Definition(choice.Block)
-		if !found {
-			return nil, designerrors.NewErrDesignInternal("block plan", errors.New("unknown block "+strconv.Quote(choice.Block)))
-		}
-		if err := catalogue.SupportProblem(run.framework, choice.Block); err != nil {
-			return nil, designerrors.NewErrDesignInternal("block plan", err)
-		}
-		schemaName := SchemaTypeName(choice.ID) + "Out"
-		schema, schemaErr := definitionSchema(definition)
-		if schemaErr != nil {
-			return nil, designerrors.NewErrDesignInternal("block plan", schemaErr)
-		}
-		spec.Schemas[schemaName] = schema
-		node := designmodels.SpecNode{
-			ID: choice.ID, Kind: definition.Kind, Block: definition.Block,
-			Effects: definition.Effects, Out: designmodels.NodeOutput{Schema: schemaName},
-		}
-		if len(spec.Nodes) > 0 {
-			spec.Edges = append(spec.Edges, [2]string{spec.Nodes[len(spec.Nodes)-1].ID, node.ID})
-		}
-		spec.Nodes = append(spec.Nodes, node)
-		seenIDs[choice.ID] = true
 	}
 	applySkeletonBindings(spec)
 	return spec, nil
+}
+
+// appendSkeletonNode validates one chosen block and adds its node, schema and edge to the sketch.
+func appendSkeletonNode(spec *designmodels.WorkflowSpec, catalogue definitions.BlockCatalogue, framework string, choice *designmodels.DesignBlockChoice, seenIDs map[string]bool) error {
+	choice.ID = strings.TrimSpace(choice.ID)
+	choice.Block = strings.TrimSpace(choice.Block)
+	if !NodeIDPattern.MatchString(choice.ID) || seenIDs[choice.ID] {
+		return designerrors.NewErrDesignInternal("block plan", errors.New("node id "+strconv.Quote(choice.ID)+" is not a new valid id"))
+	}
+	definition, found := catalogue.Definition(choice.Block)
+	if !found {
+		return designerrors.NewErrDesignInternal("block plan", errors.New("unknown block "+strconv.Quote(choice.Block)))
+	}
+	if err := catalogue.SupportProblem(framework, choice.Block); err != nil {
+		return designerrors.NewErrDesignInternal("block plan", err)
+	}
+	schemaName := SchemaTypeName(choice.ID) + "Out"
+	schema, schemaErr := definitionSchema(definition)
+	if schemaErr != nil {
+		return designerrors.NewErrDesignInternal("block plan", schemaErr)
+	}
+	spec.Schemas[schemaName] = schema
+	node := designmodels.SpecNode{
+		ID: choice.ID, Kind: definition.Kind, Block: definition.Block,
+		Effects: definition.Effects, Out: designmodels.NodeOutput{Schema: schemaName},
+	}
+	if len(spec.Nodes) > 0 {
+		spec.Edges = append(spec.Edges, [2]string{spec.Nodes[len(spec.Nodes)-1].ID, node.ID})
+	}
+	spec.Nodes = append(spec.Nodes, node)
+	seenIDs[choice.ID] = true
+	return nil
 }
 
 // definitionSchema turns a block's out schema object into the spec schema subset.
@@ -168,40 +176,72 @@ func applySkeletonBindings(spec *designmodels.WorkflowSpec) {
 		node := spec.Nodes[index]
 		previous := spec.Nodes[index-1]
 		previousFields := schemaFieldNames(spec, previous)
-		bindings := map[string]string{}
-		switch node.Block {
-		case "list.filter", "list.limit", "list.new_only":
-			if previousFields["items"] {
-				bindings["items"] = previous.ID + ".out.items"
-			} else if previousFields["text"] {
-				bindings["items"] = previous.ID + ".out.text"
-			}
-		case "list.combine":
-			if index >= 2 {
-				twoBack := spec.Nodes[index-2]
-				if schemaFieldNames(spec, twoBack)["items"] && previousFields["items"] {
-					bindings["first"] = twoBack.ID + ".out.items"
-					bindings["second"] = previous.ID + ".out.items"
-				}
-			}
-		case "fields.set", "flow.condition", "approval.ask", "code.custom":
-			if previousFields["items"] {
-				bindings["items"] = previous.ID + ".out.items"
-			} else if previousFields["text"] {
-				bindings["item"] = previous.ID + ".out.text"
-			} else if len(previousFields) > 0 {
-				bindings["item"] = previous.ID + ".out"
-			}
-		case "text.write", "agent.task":
-			if previousFields["items"] {
-				bindings["items"] = previous.ID + ".out.items"
-			} else if previousFields["text"] {
-				bindings["text"] = previous.ID + ".out.text"
-			}
-		}
+		bindings := skeletonBindingsForNode(spec, index, node, previous, previousFields)
 		if len(bindings) > 0 {
 			spec.Nodes[index].In = bindings
 		}
+	}
+}
+
+// skeletonBindingsForNode picks the known input bindings of one block from the previous node's schema.
+func skeletonBindingsForNode(spec *designmodels.WorkflowSpec, index int, node designmodels.SpecNode, previous designmodels.SpecNode, previousFields map[string]bool) map[string]string {
+	bindings := map[string]string{}
+	switch node.Block {
+	case "list.filter", "list.limit", "list.new_only":
+		bindPreviousListOrText(bindings, previous, previousFields)
+	case "list.combine":
+		bindPreviousListCombine(spec, index, bindings, previous, previousFields)
+	case "fields.set", "flow.condition", "approval.ask", "code.custom":
+		bindPreviousItem(bindings, previous, previousFields)
+	case "text.write", "agent.task":
+		bindPreviousTextFromListOrText(bindings, previous, previousFields)
+	}
+	return bindings
+}
+
+// bindPreviousListOrText binds items from the previous node's items list, else its text.
+func bindPreviousListOrText(bindings map[string]string, previous designmodels.SpecNode, fields map[string]bool) {
+	if fields["items"] {
+		bindings["items"] = previous.ID + ".out.items"
+		return
+	}
+	if fields["text"] {
+		bindings["items"] = previous.ID + ".out.text"
+	}
+}
+
+// bindPreviousTextFromListOrText binds text or items from the previous node's matching field.
+func bindPreviousTextFromListOrText(bindings map[string]string, previous designmodels.SpecNode, fields map[string]bool) {
+	if fields["items"] {
+		bindings["items"] = previous.ID + ".out.items"
+		return
+	}
+	if fields["text"] {
+		bindings["text"] = previous.ID + ".out.text"
+	}
+}
+
+// bindPreviousItem binds item from the previous node's items, text or full output.
+func bindPreviousItem(bindings map[string]string, previous designmodels.SpecNode, fields map[string]bool) {
+	switch {
+	case fields["items"]:
+		bindings["items"] = previous.ID + ".out.items"
+	case fields["text"]:
+		bindings["item"] = previous.ID + ".out.text"
+	case len(fields) > 0:
+		bindings["item"] = previous.ID + ".out"
+	}
+}
+
+// bindPreviousListCombine binds first and second from the two previous nodes' items lists.
+func bindPreviousListCombine(spec *designmodels.WorkflowSpec, index int, bindings map[string]string, previous designmodels.SpecNode, previousFields map[string]bool) {
+	if index < 2 {
+		return
+	}
+	twoBack := spec.Nodes[index-2]
+	if schemaFieldNames(spec, twoBack)["items"] && previousFields["items"] {
+		bindings["first"] = twoBack.ID + ".out.items"
+		bindings["second"] = previous.ID + ".out.items"
 	}
 }
 
@@ -272,14 +312,7 @@ func buildTemplateBaseDesign(run designRun, template *researchmodels.TemplateMat
 	if err := json.Unmarshal(data, &spec); err != nil {
 		return nil, designmodels.DesignPlan{}, designerrors.NewErrDesignInternal("template base design", err)
 	}
-	spec.Version = designmodels.CurrentWorkflowSpecVersion
-	spec.ID = "design-plan"
-	spec.Intent = ".forge/intent.yaml"
-	spec.Trigger = skeletonTrigger(run.inputs.Intent)
-	if run.inputs.Intent != nil && run.inputs.Intent.Target != nil {
-		target := *run.inputs.Intent.Target
-		spec.Target = &target
-	}
+	initializeTemplateSpec(&spec, run)
 	if spec.Schemas == nil {
 		spec.Schemas = map[string]designmodels.JSONSchemaSubset{}
 	}
@@ -287,33 +320,10 @@ func buildTemplateBaseDesign(run designRun, template *researchmodels.TemplateMat
 	if err != nil {
 		return nil, designmodels.DesignPlan{}, designerrors.NewErrDesignInternal("template base design", err)
 	}
-	for index := range spec.Nodes {
-		node := &spec.Nodes[index]
-		definition, found := catalogue.Definition(node.Block)
-		if !found {
-			return nil, designmodels.DesignPlan{}, designerrors.NewErrDesignInternal("template base design", errors.New("unknown block "+strconv.Quote(node.Block)))
-		}
-		if node.Kind == "" {
-			node.Kind = definition.Kind
-		}
-		if node.Effects == "" {
-			node.Effects = definition.Effects
-		}
-		schemaName := SchemaTypeName(node.ID) + "Out"
-		if node.Out.Schema == "" {
-			node.Out.Schema = schemaName
-		}
-		if _, found := spec.Schemas[node.Out.Schema]; !found {
-			schema, schemaErr := definitionSchema(definition)
-			if schemaErr != nil {
-				return nil, designmodels.DesignPlan{}, designerrors.NewErrDesignInternal("template base design", schemaErr)
-			}
-			spec.Schemas[node.Out.Schema] = schema
-		}
-	}
-	if err := applyTemplateBindings(&spec); err != nil {
+	if err := fillTemplateSpecNodes(&spec, catalogue); err != nil {
 		return nil, designmodels.DesignPlan{}, err
 	}
+	applyTemplateBindings(&spec)
 	requirements := shared.RequestRequirementsForIntent(run.inputs.Intent)
 	serves := []string{}
 	for _, requirement := range requirements {
@@ -327,32 +337,72 @@ func buildTemplateBaseDesign(run designRun, template *researchmodels.TemplateMat
 	return &spec, plan, nil
 }
 
+// initializeTemplateSpec sets the fixed spec identity, trigger and target of a template base design.
+func initializeTemplateSpec(spec *designmodels.WorkflowSpec, run designRun) {
+	spec.Version = designmodels.CurrentWorkflowSpecVersion
+	spec.ID = "design-plan"
+	spec.Intent = ".forge/intent.yaml"
+	spec.Trigger = skeletonTrigger(run.inputs.Intent)
+	if run.inputs.Intent != nil && run.inputs.Intent.Target != nil {
+		target := *run.inputs.Intent.Target
+		spec.Target = &target
+	}
+}
+
+// fillTemplateSpecNodes fills each template node's kind, effects, output schema and schema definition.
+func fillTemplateSpecNodes(spec *designmodels.WorkflowSpec, catalogue definitions.BlockCatalogue) error {
+	for index := range spec.Nodes {
+		if err := fillTemplateSpecNode(&spec.Nodes[index], spec.Schemas, catalogue); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// fillTemplateSpecNode fills one template node from its block definition.
+func fillTemplateSpecNode(node *designmodels.SpecNode, schemas map[string]designmodels.JSONSchemaSubset, catalogue definitions.BlockCatalogue) error {
+	definition, found := catalogue.Definition(node.Block)
+	if !found {
+		return designerrors.NewErrDesignInternal("template base design", errors.New("unknown block "+strconv.Quote(node.Block)))
+	}
+	if node.Kind == "" {
+		node.Kind = definition.Kind
+	}
+	if node.Effects == "" {
+		node.Effects = definition.Effects
+	}
+	schemaName := SchemaTypeName(node.ID) + "Out"
+	if node.Out.Schema == "" {
+		node.Out.Schema = schemaName
+	}
+	if _, found := schemas[node.Out.Schema]; !found {
+		schema, schemaErr := definitionSchema(definition)
+		if schemaErr != nil {
+			return designerrors.NewErrDesignInternal("template base design", schemaErr)
+		}
+		schemas[node.Out.Schema] = schema
+	}
+	return nil
+}
+
 // applyTemplateBindings fills missing bindings from the block catalogue and keeps the template's own bindings.
-func applyTemplateBindings(spec *designmodels.WorkflowSpec) error {
+func applyTemplateBindings(spec *designmodels.WorkflowSpec) {
 	for index := 1; index < len(spec.Nodes); index++ {
-		if len(spec.Nodes[index].In) > 0 {
+		node := &spec.Nodes[index]
+		if len(node.In) > 0 {
 			continue
 		}
 		previous := spec.Nodes[index-1]
 		previousFields := schemaFieldNames(spec, previous)
 		bindings := map[string]string{}
-		switch spec.Nodes[index].Block {
+		switch node.Block {
 		case "list.filter", "list.limit", "list.new_only":
-			if previousFields["items"] {
-				bindings["items"] = previous.ID + ".out.items"
-			} else if previousFields["text"] {
-				bindings["items"] = previous.ID + ".out.text"
-			}
+			bindPreviousListOrText(bindings, previous, previousFields)
 		case "text.write", "agent.task":
-			if previousFields["items"] {
-				bindings["items"] = previous.ID + ".out.items"
-			} else if previousFields["text"] {
-				bindings["text"] = previous.ID + ".out.text"
-			}
+			bindPreviousTextFromListOrText(bindings, previous, previousFields)
 		}
 		if len(bindings) > 0 {
-			spec.Nodes[index].In = bindings
+			node.In = bindings
 		}
 	}
-	return nil
 }

@@ -223,21 +223,7 @@ func (service *productEnvironmentService) RepairProductEnvironment(ctx context.C
 // anything else happens.
 func (service *productEnvironmentService) AllowInstall(ctx context.Context, framework string, prompter types.Prompter) error {
 	if framework == agentSDKFrameworkName {
-		if err := service.guardFolderInstallUsesNoLink(agentSDKFrameworkName, agentSDKInstallDirectory, ""); err != nil {
-			return err
-		}
-		question := service.agentSDKInstallQuestion()
-		if isAllowed, err := service.hasRecordedYes(question.ID); err != nil || isAllowed {
-			return err
-		}
-		isAllowed, err := service.ask(question, prompter)
-		if err != nil {
-			return err
-		}
-		if !isAllowed {
-			return builderrors.NewErrPythonInstallNotAllowed(framework, compiletarget.ExportDirectoryOf(framework), question.ID)
-		}
-		return nil
+		return service.allowAgentSDKInstall(prompter)
 	}
 	if err := service.dependencies.PythonFinder.CheckForcedPython(ctx, framework); err != nil {
 		return err
@@ -256,6 +242,25 @@ func (service *productEnvironmentService) AllowInstall(ctx context.Context, fram
 	if !isAllowed {
 		service.dependencies.Logger.Warn("python packages not allowed: no recorded yes", "framework", framework)
 		return notAllowedError(run)
+	}
+	return nil
+}
+
+// allowAgentSDKInstall asks the Agent SDK install question once and refuses a recorded no.
+func (service *productEnvironmentService) allowAgentSDKInstall(prompter types.Prompter) error {
+	if err := service.guardFolderInstallUsesNoLink(agentSDKFrameworkName, agentSDKInstallDirectory, ""); err != nil {
+		return err
+	}
+	question := service.agentSDKInstallQuestion()
+	if isAllowed, err := service.hasRecordedYes(question.ID); err != nil || isAllowed {
+		return err
+	}
+	isAllowed, err := service.ask(question, prompter)
+	if err != nil {
+		return err
+	}
+	if !isAllowed {
+		return builderrors.NewErrPythonInstallNotAllowed(agentSDKFrameworkName, compiletarget.ExportDirectoryOf(agentSDKFrameworkName), question.ID)
 	}
 	return nil
 }

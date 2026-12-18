@@ -59,55 +59,57 @@ type CauseChooser = types.CauseChooser
 func DiagnoseFailure(ctx context.Context, input FailureInput, chooser CauseChooser) FailureDiagnosis {
 	evidence := shortestEvidenceLine(input)
 	text := loweredFailureText(input)
-	diagnosis := FailureDiagnosis{
-		NodeID: input.NodeID, Evidence: evidence,
-	}
 	if !input.ExampleMissing && input.ExampleRaw != nil && input.ExampleSchema != nil && !exampleMatchesSchema(input.ExampleRaw, *input.ExampleSchema) {
 		input.ExampleMissing = true
 	}
+	if cause, fix, matched := matchedRuleCause(input, text); matched {
+		return FailureDiagnosis{NodeID: input.NodeID, Evidence: evidence, Cause: cause, Fix: fix}
+	}
+	return chooseUnknownCause(ctx, input, evidence, chooser)
+}
+
+// matchedRuleCause returns the first matching rule's cause and fix, or matched=false when no rule applies.
+func matchedRuleCause(input FailureInput, text string) (string, string, bool) {
+	if cause, fix, matched := inputRuleCause(input, text); matched {
+		return cause, fix, true
+	}
+	return textRuleCause(text)
+}
+
+// inputRuleCause matches rules that depend on the collected input evidence.
+func inputRuleCause(input FailureInput, text string) (string, string, bool) {
 	if input.MissingFile != "" {
-		diagnosis.Cause = CauseCode
-		diagnosis.Fix = "create the missing file or fix the code path that names it"
-		return diagnosis
+		return CauseCode, "create the missing file or fix the code path that names it", true
 	}
 	if input.ExampleMissing || isExampleText(text) {
-		diagnosis.Cause = CauseTest
-		diagnosis.Fix = "regenerate the missing or invalid test example; do not call the builder"
-		return diagnosis
+		return CauseTest, "regenerate the missing or invalid test example; do not call the builder", true
 	}
 	if isSpecMissingInput(input, text) {
-		diagnosis.Cause = CauseSpec
-		diagnosis.Fix = "repair_spec: add the missing input or binding after the user's yes"
-		return diagnosis
+		return CauseSpec, "repair_spec: add the missing input or binding after the user's yes", true
 	}
 	if input.StubFailed {
-		diagnosis.Cause = CauseTemplate
-		diagnosis.Fix = "stop: this is a Forge bug in the template"
-		return diagnosis
+		return CauseTemplate, "stop: this is a Forge bug in the template", true
 	}
 	if input.TestInputInvalid || isTestInputText(text) {
-		diagnosis.Cause = CauseTest
-		diagnosis.Fix = "fix the test input generator; the test input breaks the input schema"
-		return diagnosis
+		return CauseTest, "fix the test input generator; the test input breaks the input schema", true
 	}
+	return "", "", false
+}
+
+// textRuleCause matches rules that depend only on the lowered failure text.
+func textRuleCause(text string) (string, string, bool) {
 	// Explicit missing package or wrong version text is environment even when Python prints a traceback;
 	// mixed code+package text still returns false from the environment rule and falls through to code below.
 	if isEnvironmentPackageOrVersionText(text) {
-		diagnosis.Cause = CauseEnvironment
-		diagnosis.Fix = "stop and install what is missing (see the setup check); never change the code"
-		return diagnosis
+		return CauseEnvironment, "stop and install what is missing (see the setup check); never change the code", true
 	}
 	if isCodeText(text) {
-		diagnosis.Cause = CauseCode
-		diagnosis.Fix = "repair the node body code with the builder"
-		return diagnosis
+		return CauseCode, "repair the node body code with the builder", true
 	}
 	if isEnvironmentTransientText(text) {
-		diagnosis.Cause = CauseEnvironment
-		diagnosis.Fix = "retry once, then stop; the process could not start, timed out or had a network error"
-		return diagnosis
+		return CauseEnvironment, "retry once, then stop; the process could not start, timed out or had a network error", true
 	}
-	return chooseUnknownCause(ctx, input, evidence, chooser)
+	return "", "", false
 }
 
 // chooseUnknownCause asks one small model only when a chooser is wired and keeps its answer inside the closed list.
@@ -231,7 +233,7 @@ func isExampleText(text string) bool {
 	if strings.Contains(text, "fixture ") && (strings.Contains(text, " is missing") || strings.Contains(text, " is not valid json")) {
 		return true
 	}
-	return strings.Contains(text, "inputs") && strings.Contains(text, "null") && strings.Contains(text, "fill it in")
+	return strings.Contains(text, "inputs") && strings.Contains(text, jsonNullText) && strings.Contains(text, "fill it in")
 }
 
 // isSpecMissingInput reports a missing_input cause where the source schema does not require the field.

@@ -58,38 +58,51 @@ func findEmptyPaths(value any, path string) []string {
 		if strings.TrimSpace(typed) == "" {
 			return []string{path}
 		}
-		return nil
 	case nil:
 		if path != "" {
 			return []string{path}
 		}
-		return nil
 	case []any:
-		if len(typed) == 0 && path != "" {
-			return []string{path}
-		}
-		problems := []string{}
-		for index, item := range typed {
-			problems = append(problems, findEmptyPaths(item, fmt.Sprintf("%s[%d]", path, index))...)
-		}
-		return problems
+		return findEmptyListPaths(typed, path)
 	case map[string]any:
-		keys := make([]string, 0, len(typed))
-		for key := range typed {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		problems := []string{}
-		for _, key := range keys {
-			childPath := key
-			if path != "" {
-				childPath = path + "." + key
-			}
-			problems = append(problems, findEmptyPaths(typed[key], childPath)...)
-		}
-		return problems
+		return findEmptyMapPaths(typed, path)
 	}
 	return nil
+}
+
+func findEmptyListPaths(items []any, path string) []string {
+	if len(items) == 0 && path != "" {
+		return []string{path}
+	}
+	problems := []string{}
+	for index, item := range items {
+		problems = append(problems, findEmptyPaths(item, fmt.Sprintf("%s[%d]", path, index))...)
+	}
+	return problems
+}
+
+func findEmptyMapPaths(values map[string]any, path string) []string {
+	problems := []string{}
+	for _, key := range sortedN8nKeys(values) {
+		problems = append(problems, findEmptyPaths(values[key], joinN8nPath(path, key))...)
+	}
+	return problems
+}
+
+func sortedN8nKeys(values map[string]any) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+func joinN8nPath(path string, key string) string {
+	if path == "" {
+		return key
+	}
+	return path + "." + key
 }
 
 // FindNeedsSetup returns the node ids whose compile report entry still says needs_setup. A finished product has none.
@@ -121,33 +134,31 @@ func findPlaceholderPaths(value any, path string) []string {
 		if definitions.IsPlaceholderText(typed) {
 			return []string{path}
 		}
-		return nil
 	case map[string]any:
-		keys := make([]string, 0, len(typed))
-		for key := range typed {
-			keys = append(keys, key)
-		}
-		sort.Strings(keys)
-		problems := []string{}
-		for _, key := range keys {
-			childPath := key
-			if path != "" {
-				childPath = path + "." + key
-			}
-			problems = append(problems, findPlaceholderPaths(typed[key], childPath)...)
-		}
-		return problems
+		return findPlaceholderMapPaths(typed, path)
 	case []any:
-		if len(typed) == 0 && path != "" {
-			return []string{path}
-		}
-		problems := []string{}
-		for index, item := range typed {
-			problems = append(problems, findPlaceholderPaths(item, fmt.Sprintf("%s[%d]", path, index))...)
-		}
-		return problems
+		return findPlaceholderListPaths(typed, path)
 	}
 	return nil
+}
+
+func findPlaceholderMapPaths(values map[string]any, path string) []string {
+	problems := []string{}
+	for _, key := range sortedN8nKeys(values) {
+		problems = append(problems, findPlaceholderPaths(values[key], joinN8nPath(path, key))...)
+	}
+	return problems
+}
+
+func findPlaceholderListPaths(items []any, path string) []string {
+	if len(items) == 0 && path != "" {
+		return []string{path}
+	}
+	problems := []string{}
+	for index, item := range items {
+		problems = append(problems, findPlaceholderPaths(item, fmt.Sprintf("%s[%d]", path, index))...)
+	}
+	return problems
 }
 
 // BuildTestCopy starts from workflow.mock.json and replaces the feed, the AI answer, the approval, the send and the
@@ -156,6 +167,19 @@ func findPlaceholderPaths(value any, path string) []string {
 // send to the failure-log stand-in and adds the documented Execute Workflow Trigger stand-in; every other node,
 // connection and setting is kept.
 func BuildTestCopy(mock buildmodels.N8nWorkflow, options N8nTestCopyOptions) (buildmodels.N8nWorkflow, error) {
+	options = testCopyOptionsWithDefaults(options)
+	copyWorkflow, err := copyN8nWorkflow(mock)
+	if err != nil {
+		return buildmodels.N8nWorkflow{}, err
+	}
+	removed, feedNames, sendNames, failureLogName := applyTestCopyNodes(&copyWorkflow, options)
+	removeTestCopyModelNodes(copyWorkflow.Connections, removed)
+	routeTestCopyFailures(copyWorkflow.Connections, failureLogName, options, feedNames, sendNames)
+	copyWorkflow = addN8nTestCopyTrigger(copyWorkflow)
+	return copyWorkflow, nil
+}
+
+func testCopyOptionsWithDefaults(options N8nTestCopyOptions) N8nTestCopyOptions {
 	if options.SampleTitle == "" {
 		options.SampleTitle = N8nTestCopyDefaultSampleTitle
 	}
@@ -171,6 +195,10 @@ func BuildTestCopy(mock buildmodels.N8nWorkflow, options N8nTestCopyOptions) (bu
 	if options.FailureMessage == "" {
 		options.FailureMessage = "test failure"
 	}
+	return options
+}
+
+func copyN8nWorkflow(mock buildmodels.N8nWorkflow) (buildmodels.N8nWorkflow, error) {
 	encoded, err := json.Marshal(mock)
 	if err != nil {
 		return buildmodels.N8nWorkflow{}, builderrors.NewErrN8nImportFailed("the mock workflow cannot be copied: " + err.Error())
@@ -179,75 +207,116 @@ func BuildTestCopy(mock buildmodels.N8nWorkflow, options N8nTestCopyOptions) (bu
 	if err := json.Unmarshal(encoded, &copyWorkflow); err != nil {
 		return buildmodels.N8nWorkflow{}, builderrors.NewErrN8nImportFailed("the mock workflow cannot be copied: " + err.Error())
 	}
-	failureLogName := findN8nFailureLogNodeName(copyWorkflow)
-	feedNames, sendNames := []string{}, []string{}
-	removed := map[string]bool{}
-	kept := make([]buildmodels.N8nNode, 0, len(copyWorkflow.Nodes))
-	for _, node := range copyWorkflow.Nodes {
+	return copyWorkflow, nil
+}
+
+func applyTestCopyNodes(workflow *buildmodels.N8nWorkflow, options N8nTestCopyOptions) (removed map[string]bool, feedNames []string, sendNames []string, failureLogName string) {
+	failureLogName = findN8nFailureLogNodeName(*workflow)
+	removed = map[string]bool{}
+	kept := make([]buildmodels.N8nNode, 0, len(workflow.Nodes))
+	for _, node := range workflow.Nodes {
 		if isN8nChatModelNode(node.Type) {
 			removed[node.Name] = true
 			continue
 		}
-		switch {
-		case node.Type == n8nTypeRssFeedRead:
-			feedNames = append(feedNames, node.Name)
-			node = n8nReplacedByCode(node, n8nFeedTestCode(options))
-			if options.SourceFails && failureLogName != "" {
-				node.OnError = "continueErrorOutput"
-			}
-		case node.Type == n8nTypeHTTPRequest && options.OfflineHTTP:
-			node = n8nReplacedByCode(node, n8nHTTPTestCode())
-		case node.Type == "@n8n/n8n-nodes-langchain.chainLlm":
-			node = n8nReplacedByCode(node, "return [{json: {text: "+jsonStringLiteral(options.AIAnswer)+"}}];")
-		case node.Type == n8nTypeGmail && parameterText(node.Parameters, "operation") == "sendAndWait":
-			node = n8nReplacedByCode(node, n8nApprovalTestCode(options.Approval))
-		case node.Type == n8nTypeGmail && parameterText(node.Parameters, "operation") == "send":
-			sendNames = append(sendNames, node.Name)
-			node = n8nReplacedByCode(node, n8nSendTestCode(options.SendRefused, options.FailureMessage))
-		case node.Type == n8nTypeDataTable:
-			node = n8nReplacedByCode(node, n8nFailureLogTestCode(options.SourceFails))
+		replaced, feedName, sendName := replaceTestCopyNode(node, options, failureLogName)
+		if feedName != "" {
+			feedNames = append(feedNames, feedName)
 		}
-		kept = append(kept, node)
+		if sendName != "" {
+			sendNames = append(sendNames, sendName)
+		}
+		kept = append(kept, replaced)
 	}
-	copyWorkflow.Nodes = kept
+	workflow.Nodes = kept
+	return removed, feedNames, sendNames, failureLogName
+}
+
+func replaceTestCopyNode(node buildmodels.N8nNode, options N8nTestCopyOptions, failureLogName string) (buildmodels.N8nNode, string, string) {
+	switch node.Type {
+	case n8nTypeRssFeedRead:
+		return replaceRssFeedTestCopyNode(node, options, failureLogName), node.Name, ""
+	case n8nTypeHTTPRequest:
+		if !options.OfflineHTTP {
+			return node, "", ""
+		}
+		return n8nReplacedByCode(node, n8nHTTPTestCode()), "", ""
+	case "@n8n/n8n-nodes-langchain.chainLlm":
+		return n8nReplacedByCode(node, "return [{json: {text: "+jsonStringLiteral(options.AIAnswer)+"}}];"), "", ""
+	case n8nTypeGmail:
+		return replaceGmailTestCopyNode(node, options)
+	case n8nTypeDataTable:
+		return n8nReplacedByCode(node, n8nFailureLogTestCode(options.SourceFails)), "", ""
+	}
+	return node, "", ""
+}
+
+func replaceRssFeedTestCopyNode(node buildmodels.N8nNode, options N8nTestCopyOptions, failureLogName string) buildmodels.N8nNode {
+	replaced := n8nReplacedByCode(node, n8nFeedTestCode(options))
+	if options.SourceFails && failureLogName != "" {
+		replaced.OnError = "continueErrorOutput"
+	}
+	return replaced
+}
+
+func replaceGmailTestCopyNode(node buildmodels.N8nNode, options N8nTestCopyOptions) (buildmodels.N8nNode, string, string) {
+	switch parameterText(node.Parameters, "operation") {
+	case "sendAndWait":
+		return n8nReplacedByCode(node, n8nApprovalTestCode(options.Approval)), "", ""
+	case "send":
+		return n8nReplacedByCode(node, n8nSendTestCode(options.SendRefused, options.FailureMessage)), "", node.Name
+	}
+	return node, "", ""
+}
+
+func removeTestCopyModelNodes(connections map[string]buildmodels.N8nNodeConnections, removed map[string]bool) {
 	for name := range removed {
-		delete(copyWorkflow.Connections, name)
+		delete(connections, name)
 	}
-	for sourceName, connection := range copyWorkflow.Connections {
-		if modelOutputs, hasModel := connection[buildmodels.N8nConnectionLanguageModel]; hasModel {
-			keptOutputs := [][]buildmodels.N8nConnection{}
-			for _, output := range modelOutputs {
-				targets := []buildmodels.N8nConnection{}
-				for _, target := range output {
-					if !removed[target.Node] {
-						targets = append(targets, target)
-					}
-				}
-				keptOutputs = append(keptOutputs, targets)
-			}
-			if len(keptOutputs) == 0 {
-				delete(connection, buildmodels.N8nConnectionLanguageModel)
-			} else {
-				connection[buildmodels.N8nConnectionLanguageModel] = keptOutputs
-			}
-			copyWorkflow.Connections[sourceName] = connection
+	for sourceName, connection := range connections {
+		modelOutputs, hasModel := connection[buildmodels.N8nConnectionLanguageModel]
+		if !hasModel {
+			continue
 		}
+		keptOutputs := keptTestCopyModelOutputs(modelOutputs, removed)
+		if len(keptOutputs) == 0 {
+			delete(connection, buildmodels.N8nConnectionLanguageModel)
+		} else {
+			connection[buildmodels.N8nConnectionLanguageModel] = keptOutputs
+		}
+		connections[sourceName] = connection
 	}
-	if failureLogName != "" {
-		if options.SourceFails {
-			for _, feedName := range feedNames {
-				ensureN8nMainOutputs(copyWorkflow.Connections, feedName, 2)
-				addN8nMainConnection(copyWorkflow.Connections, feedName, failureLogName, 1)
+}
+
+func keptTestCopyModelOutputs(outputs [][]buildmodels.N8nConnection, removed map[string]bool) [][]buildmodels.N8nConnection {
+	keptOutputs := [][]buildmodels.N8nConnection{}
+	for _, output := range outputs {
+		targets := []buildmodels.N8nConnection{}
+		for _, target := range output {
+			if !removed[target.Node] {
+				targets = append(targets, target)
 			}
 		}
-		if options.SendRefused {
-			for _, sendName := range sendNames {
-				addN8nMainConnection(copyWorkflow.Connections, sendName, failureLogName, 0)
-			}
+		keptOutputs = append(keptOutputs, targets)
+	}
+	return keptOutputs
+}
+
+func routeTestCopyFailures(connections map[string]buildmodels.N8nNodeConnections, failureLogName string, options N8nTestCopyOptions, feedNames []string, sendNames []string) {
+	if failureLogName == "" {
+		return
+	}
+	if options.SourceFails {
+		for _, feedName := range feedNames {
+			ensureN8nMainOutputs(connections, feedName, 2)
+			addN8nMainConnection(connections, feedName, failureLogName, 1)
 		}
 	}
-	copyWorkflow = addN8nTestCopyTrigger(copyWorkflow)
-	return copyWorkflow, nil
+	if options.SendRefused {
+		for _, sendName := range sendNames {
+			addN8nMainConnection(connections, sendName, failureLogName, 0)
+		}
+	}
 }
 
 // Test-copy values for the Execute Workflow Trigger stand-in. n8n 2.50.14 `execute --id` only starts an Execute

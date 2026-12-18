@@ -28,7 +28,6 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
@@ -119,9 +118,6 @@ const (
 	liveRunRandomSourceProgram    = "random source"
 	liveRunRandomSourceReason     = "cannot read random bytes for a run id"
 )
-
-// liveRunNodeArguments are the arguments of one live run: node src/main.ts --run-once --run-id <id>.
-var liveRunNodeArguments = []string{verifymodels.CompiledEntryFile, "--run-once", "--run-id"}
 
 // pythonExportEntryFile is the entry file of a python, crewai or langgraph export.
 const pythonExportEntryFile = "main.py"

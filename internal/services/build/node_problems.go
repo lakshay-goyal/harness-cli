@@ -31,7 +31,7 @@ func VerifyNodeProblems(problems []buildmodels.NodeProblem, node designmodels.Sp
 				verified = append(verified, VerifiedNodeProblem{Kind: problem.Kind, Detail: problem.Detail})
 			}
 		case "impossible_input":
-			if isReallyImpossibleInput(problem.Detail, node, inputExample) {
+			if isReallyImpossibleInput(node, inputExample) {
 				verified = append(verified, VerifiedNodeProblem{Kind: problem.Kind, Detail: problem.Detail})
 			}
 		}
@@ -53,9 +53,9 @@ func isReallyMissingFile(store types.FileStore, detail string) bool {
 }
 
 // isReallyImpossibleInput reports whether the input example is missing/null, or an input the node binds is absent.
-func isReallyImpossibleInput(detail string, node designmodels.SpecNode, inputExample json.RawMessage) bool {
+func isReallyImpossibleInput(node designmodels.SpecNode, inputExample json.RawMessage) bool {
 	trimmed := bytes.TrimSpace(inputExample)
-	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte(jsonNullText)) {
 		return true
 	}
 	var example map[string]json.RawMessage

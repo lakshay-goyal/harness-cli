@@ -132,37 +132,15 @@ func (target *typeScriptCompileTarget) renderEveryFile(spec *designmodels.Workfl
 		return nil, err
 	}
 	if target.overlayRenderer != nil {
-		overlayFiles, err := target.overlayRenderer.RenderFolder(target.overlayRoot, "", projectData)
+		renderedFiles, err = target.mergeOverlayFiles(renderedFiles, projectData)
 		if err != nil {
 			return nil, err
 		}
-		overlayPaths := map[string]bool{}
-		for _, file := range overlayFiles {
-			overlayPaths[file.Path] = true
-		}
-		keptFiles := []types.RenderedFile{}
-		for _, file := range renderedFiles {
-			if !overlayPaths[file.Path] {
-				keptFiles = append(keptFiles, file)
-			}
-		}
-		renderedFiles = append(keptFiles, overlayFiles...)
 	}
 	renderedFiles = append(renderedFiles, target.extraFiles...)
-	for _, node := range spec.Nodes {
-		if node.Block != "" {
-			blockFiles, err := renderNodeBlockFiles(spec, intent, node, target.Name())
-			if err != nil {
-				return nil, err
-			}
-			renderedFiles = append(renderedFiles, blockFiles...)
-			continue
-		}
-		nodeFiles, err := target.renderer.RenderNode(node.Kind, nodeDataByID[node.ID])
-		if err != nil {
-			return nil, err
-		}
-		renderedFiles = append(renderedFiles, nodeFiles...)
+	renderedFiles, err = target.appendNodeFiles(renderedFiles, spec, intent, nodeDataByID)
+	if err != nil {
+		return nil, err
 	}
 	setupGuide, err := definitions.SetupGuideFor(spec, target.Name())
 	if err != nil {
@@ -170,6 +148,45 @@ func (target *typeScriptCompileTarget) renderEveryFile(spec *designmodels.Workfl
 	}
 	renderedFiles = append(renderedFiles, types.RenderedFile{Path: definitions.SetupGuideFile, Content: []byte(setupGuide), Source: "generated:" + definitions.SetupGuideFile})
 	return append(renderedFiles, target.runtimeFiles...), nil
+}
+
+// mergeOverlayFiles replaces every default template path with its overlay file.
+func (target *typeScriptCompileTarget) mergeOverlayFiles(renderedFiles []types.RenderedFile, projectData types.ProjectTemplateData) ([]types.RenderedFile, error) {
+	overlayFiles, err := target.overlayRenderer.RenderFolder(target.overlayRoot, "", projectData)
+	if err != nil {
+		return nil, err
+	}
+	overlayPaths := map[string]bool{}
+	for _, file := range overlayFiles {
+		overlayPaths[file.Path] = true
+	}
+	keptFiles := []types.RenderedFile{}
+	for _, file := range renderedFiles {
+		if !overlayPaths[file.Path] {
+			keptFiles = append(keptFiles, file)
+		}
+	}
+	keptFiles = append(keptFiles, overlayFiles...)
+	return keptFiles, nil
+}
+
+// appendNodeFiles renders every node's files in spec order and appends them to renderedFiles.
+func (target *typeScriptCompileTarget) appendNodeFiles(renderedFiles []types.RenderedFile, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, nodeDataByID map[string]types.NodeTemplateData) ([]types.RenderedFile, error) {
+	for _, node := range spec.Nodes {
+		nodeFiles, err := target.renderNodeFiles(spec, intent, node, nodeDataByID[node.ID])
+		if err != nil {
+			return nil, err
+		}
+		renderedFiles = append(renderedFiles, nodeFiles...)
+	}
+	return renderedFiles, nil
+}
+
+func (target *typeScriptCompileTarget) renderNodeFiles(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, node designmodels.SpecNode, nodeData types.NodeTemplateData) ([]types.RenderedFile, error) {
+	if node.Block != "" {
+		return renderNodeBlockFiles(spec, intent, node, target.Name())
+	}
+	return target.renderer.RenderNode(node.Kind, nodeData)
 }
 
 // renderNodeBlockFiles asks the node block writer for one node's files and turns them into rendered files.

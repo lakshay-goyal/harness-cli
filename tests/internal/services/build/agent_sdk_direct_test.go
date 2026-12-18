@@ -313,8 +313,11 @@ func TestAgentSDKSimpleProofModeRunsTheAgentAndReportsGuardFacts(t *testing.T) {
 	if line["status"] != "succeeded" || line["framework"] != "agent-sdk" || line["framework_steps"] != float64(1) {
 		t.Errorf("expected a succeeded agent-sdk simple proof with framework_steps 1, got %v", line)
 	}
-	if line["agent_proof_checked"] != true || line["agent_tools_only_allowed"] != true ||
-		line["agent_stopped_at_limit"] != true || line["agent_tool_calls"] != float64(1) {
+	proofChecked, proofCheckedOK := line["agent_proof_checked"].(bool)
+	toolsOnly, toolsOnlyOK := line["agent_tools_only_allowed"].(bool)
+	stoppedAtLimit, stoppedAtLimitOK := line["agent_stopped_at_limit"].(bool)
+	if !proofCheckedOK || !proofChecked || !toolsOnlyOK || !toolsOnly ||
+		!stoppedAtLimitOK || !stoppedAtLimit || line["agent_tool_calls"] != float64(1) {
 		t.Errorf("expected the simple proof guard facts, got %v", line)
 	}
 	runs, _ := line["runs"].([]any)
@@ -413,7 +416,8 @@ func TestAgentSDKSimpleProofFailingProductReportsCheckedFalse(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &line); err != nil {
 		t.Fatalf("proof output is not JSON: %v\n%s", err, output)
 	}
-	if line["status"] != "failed" || line["agent_proof_checked"] != false || line["agent_tool_calls"] != float64(0) {
+	proofChecked, proofCheckedOK := line["agent_proof_checked"].(bool)
+	if line["status"] != "failed" || !proofCheckedOK || proofChecked || line["agent_tool_calls"] != float64(0) {
 		t.Errorf("a failing simple product must report checked false and no tool calls, got %v", line)
 	}
 }
@@ -456,7 +460,8 @@ func TestAgentSDKSimpleProofFailedProbeReportsCheckedFalse(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &line); err != nil {
 		t.Fatalf("proof output is not JSON: %v\n%s", err, output)
 	}
-	if line["agent_proof_checked"] != false {
+	proofChecked, proofCheckedOK := line["agent_proof_checked"].(bool)
+	if !proofCheckedOK || proofChecked {
 		t.Errorf("a failed probe must leave agent_proof_checked false, got %v", line)
 	}
 }

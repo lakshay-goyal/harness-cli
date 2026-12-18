@@ -24,6 +24,7 @@ const (
 	updateHistoryDirectory = "updates/history"
 	// updateCurrentDirectoryPrefix holds both workspaces; DeleteWorkspace deletes nothing outside it.
 	updateCurrentDirectoryPrefix = "updates/current/"
+	updateTraceabilityFileName   = "traceability.json"
 )
 
 // The copy lists of spec S63 §4.3. Paths are relative to the live Forge folder or the live project folder.
@@ -32,12 +33,12 @@ var (
 	updateOptionalForgeFiles = []string{"config.json", "research.md", "acceptance/labels.jsonl",
 		"runs/index.jsonl", "runs/current/work/research/claims.jsonl", "runs/current/work/research/reference.json",
 		"runs/current/work/research/gaps.json", "runs/current/work/traceability.json", "runs/current/work/data_handling.json",
-		"traceability.json", "research/claims.jsonl", "research/reference.json", "research/gaps.json"}
+		updateTraceabilityFileName, "research/claims.jsonl", "research/reference.json", "research/gaps.json"}
 	updateForgeDirectories = []string{"profiles", "judge", "regressions",
 		"runs/current/work/research/facet_outputs", "runs/current/work/variants/a", "runs/current/work/variants/b", "runs/current/work/variants/c"}
 	updateOptionalProjectFiles = []string{"package.json", "tsconfig.json", "forge.lock"}
 	updateProjectDirectories   = []string{"src", "src/forge", "src/runtime", "src/runtime/sim", "prompts", "tests/nodes", "tests/edges", "tests/evals", "tests/fixtures", "rubrics"}
-	updateInstalledForgeFiles  = []string{"spec.yaml", "state.json", "traceability.json",
+	updateInstalledForgeFiles  = []string{"spec.yaml", "state.json", updateTraceabilityFileName,
 		"runs/current/work/traceability.json", "runs/current/work/data_handling.json"}
 	updatePerNodeProjectPrefixes = []string{"src/nodes/", "evals/", "tests/fixtures/"}
 	// updateSweptForgeDirectories are the workspace Forge folders a sweep empties: the folder itself ("") and every
@@ -275,7 +276,7 @@ func runWorkFilePaths(runIDs []string) []string {
 	paths := []string{}
 	for _, runID := range runIDs {
 		for _, relativePath := range []string{"research/claims.jsonl", "research/reference.json", "research/gaps.json",
-			"traceability.json", "data_handling.json"} {
+			updateTraceabilityFileName, "data_handling.json"} {
 			paths = append(paths, path.Join(sharedrepositories.RunWorkDirectory(runID), relativePath))
 		}
 	}
@@ -408,7 +409,7 @@ func (repository *updateWorkspaceRepository) InstallIntoLive(source monitormodel
 		return err
 	}
 	for _, runID := range sourceRunIDs {
-		for _, relativePath := range []string{"traceability.json", "data_handling.json"} {
+		for _, relativePath := range []string{updateTraceabilityFileName, "data_handling.json"} {
 			installedForgeFiles = append(installedForgeFiles, path.Join(sharedrepositories.RunWorkDirectory(runID), relativePath))
 		}
 	}

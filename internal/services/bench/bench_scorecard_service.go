@@ -155,18 +155,25 @@ func (service *benchScorecardService) savedRunEntries(request types.ScoreRunRequ
 	}
 	entries := []scorecardEntry{}
 	for _, taskRun := range run.Tasks {
-		folderName := taskRun.TaskFolderName
-		if folderName == "" && taskRun.CombinationID != "" {
-			folderName = taskRun.CombinationID
-		}
-		runnerReason := ""
-		if taskRun.Status != benchmodels.BenchTaskStatusCompleted && taskRun.Status != benchmodels.BenchTaskStatusPending {
-			runnerReason = string(taskRun.Status) + ":" + string(taskRun.InfraReason)
-		}
-		entries = append(entries, scorecardEntry{TaskID: taskRun.TaskID, FolderName: folderName, Framework: taskRun.Framework,
-			Model: taskRun.Model, Repetition: taskRun.Repetition, RunnerReason: runnerReason})
+		entries = append(entries, savedRunEntry(taskRun))
 	}
 	return entries, true, nil
+}
+
+func savedRunEntry(taskRun benchmodels.BenchTaskRun) scorecardEntry {
+	folderName := taskRun.TaskFolderName
+	if folderName == "" && taskRun.CombinationID != "" {
+		folderName = taskRun.CombinationID
+	}
+	return scorecardEntry{TaskID: taskRun.TaskID, FolderName: folderName, Framework: taskRun.Framework,
+		Model: taskRun.Model, Repetition: taskRun.Repetition, RunnerReason: runnerReasonOfTaskRun(taskRun)}
+}
+
+func runnerReasonOfTaskRun(taskRun benchmodels.BenchTaskRun) string {
+	if taskRun.Status == benchmodels.BenchTaskStatusCompleted || taskRun.Status == benchmodels.BenchTaskStatusPending {
+		return ""
+	}
+	return string(taskRun.Status) + ":" + string(taskRun.InfraReason)
 }
 
 // scoreOneEntry loads one task, reads its artifacts, and returns its row: scored or infra-blocked.
@@ -461,11 +468,6 @@ func loadSimulationEvidence(artifacts types.ScorecardTaskArtifacts, evidence *sc
 	evidence.simulationRun = run
 	evidence.ledger = outputs.Ledger
 	return ""
-}
-
-// scorecardForgeDirectory is the task's FORGE_DIR inside the run directory (§4.4).
-func scorecardForgeDirectory(runDirectory string, taskID string) string {
-	return scorecardForgeDirectoryInFolder(runDirectory, taskID)
 }
 
 // scorecardForgeDirectoryInFolder is the FORGE_DIR of a task folder under the run directory.

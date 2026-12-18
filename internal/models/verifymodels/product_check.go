@@ -1,6 +1,9 @@
 package verifymodels
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // Product check level statuses (S02 step 7). A level that cannot run says not checked and never passes.
 const (
@@ -89,5 +92,5 @@ func levelName(level int) string {
 	if level <= 0 {
 		return "unknown"
 	}
-	return string(rune('0' + level))
+	return strconv.Itoa(level)
 }

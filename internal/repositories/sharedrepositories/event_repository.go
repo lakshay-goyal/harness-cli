@@ -192,31 +192,48 @@ func (repository *eventRepository) listEventsFromPaths(readable bool, paths []st
 	events := []types.Event{}
 	skippedLines := 0
 	for _, eventPath := range paths {
-		lines, readErr := repository.readLines(eventPath)
+		pathEvents, pathSkipped, readErr := repository.decodeEventPath(eventPath, readable)
 		if readErr != nil {
 			return nil, skippedLines, readErr
 		}
-		for lineIndex, line := range lines {
-			event, decodeErr := decodeEventLine(lineIndex+1, line)
-			if decodeErr != nil {
-				if readable {
-					skippedLines++
-					continue
-				}
-				return nil, skippedLines, decodeErr
-			}
-			events = append(events, event)
-		}
+		events = append(events, pathEvents...)
+		skippedLines += pathSkipped
 	}
-	if allEventsNumbered(events) {
-		sort.SliceStable(events, func(first int, second int) bool {
-			if events[first].At.Equal(events[second].At) {
-				return events[first].Seq < events[second].Seq
-			}
-			return events[first].At.Before(events[second].At)
-		})
-	}
+	sortEventsByTime(events)
 	return events, skippedLines, nil
+}
+
+func (repository *eventRepository) decodeEventPath(eventPath string, readable bool) ([]types.Event, int, error) {
+	lines, readErr := repository.readLines(eventPath)
+	if readErr != nil {
+		return nil, 0, readErr
+	}
+	events := []types.Event{}
+	skipped := 0
+	for lineIndex, line := range lines {
+		event, decodeErr := decodeEventLine(lineIndex+1, line)
+		if decodeErr == nil {
+			events = append(events, event)
+			continue
+		}
+		if !readable {
+			return nil, skipped, decodeErr
+		}
+		skipped++
+	}
+	return events, skipped, nil
+}
+
+func sortEventsByTime(events []types.Event) {
+	if !allEventsNumbered(events) {
+		return
+	}
+	sort.SliceStable(events, func(first int, second int) bool {
+		if events[first].At.Equal(events[second].At) {
+			return events[first].Seq < events[second].Seq
+		}
+		return events[first].At.Before(events[second].At)
+	})
 }
 
 // allEventsNumbered reports whether every event has a seq, so the files can be merged by number.
@@ -312,44 +329,78 @@ func (repository *eventRepository) FindLastSequence() (int64, error) {
 	highestSequence := int64(0)
 	mustScan := false
 	for _, eventPath := range paths {
-		var size int64
-		knownSize := false
-		if canSize {
-			fileSize, sizeErr := sizer.FileSize(eventPath)
-			if errors.Is(sizeErr, fs.ErrNotExist) {
-				continue
-			}
-			if sizeErr != nil {
-				return 0, sizeErr
-			}
-			size, knownSize = fileSize, true
-			if cachedSequence, found := repository.cachedLastSequence(eventPath, size); found {
-				highestSequence = max(highestSequence, cachedSequence)
-				continue
-			}
+		sequence, scan, sequenceErr := repository.lastSequenceInLog(eventPath, sizer, canSize)
+		if sequenceErr != nil {
+			return 0, sequenceErr
 		}
-		lastLine, readErr := repository.fileStore.ReadLastLine(eventPath)
-		if errors.Is(readErr, fs.ErrNotExist) {
-			continue
+		highestSequence = max(highestSequence, sequence)
+		if scan {
+			mustScan = true
 		}
-		if readErr != nil {
-			return 0, readErr
-		}
-		var lastEvent types.Event
-		if err := json.Unmarshal(lastLine, &lastEvent); err == nil && lastEvent.Seq > 0 {
-			highestSequence = max(highestSequence, lastEvent.Seq)
-			if knownSize {
-				repository.rememberLastSequence(eventPath, size, lastEvent.Seq)
-			}
-			continue
-		}
-		mustScan = true
 	}
 	if !mustScan {
 		return highestSequence, nil
 	}
 	// The last line has no number: an older Forge wrote it, or a process was stopped while it wrote it. So look through
 	// the whole log once.
+	return repository.highestReadableSequence(highestSequence)
+}
+
+// logSequenceLookup is the cached sequence state of one event log.
+type logSequenceLookup struct {
+	size           int64
+	knownSize      bool
+	cachedSequence int64
+	cached         bool
+	exists         bool
+}
+
+// lastSequenceInLog returns the last sequence of one log and whether the whole log must be scanned.
+func (repository *eventRepository) lastSequenceInLog(eventPath string, sizer fileSizer, canSize bool) (int64, bool, error) {
+	lookup, err := repository.cachedLogSequence(eventPath, sizer, canSize)
+	if err != nil || !lookup.exists {
+		return 0, false, err
+	}
+	if lookup.cached {
+		return lookup.cachedSequence, false, nil
+	}
+	lastLine, readErr := repository.fileStore.ReadLastLine(eventPath)
+	if errors.Is(readErr, fs.ErrNotExist) {
+		return 0, false, nil
+	}
+	if readErr != nil {
+		return 0, false, readErr
+	}
+	return repository.sequenceFromLastLine(eventPath, lookup.size, lookup.knownSize, lastLine)
+}
+
+func (repository *eventRepository) cachedLogSequence(eventPath string, sizer fileSizer, canSize bool) (logSequenceLookup, error) {
+	if !canSize {
+		return logSequenceLookup{exists: true}, nil
+	}
+	fileSize, sizeErr := sizer.FileSize(eventPath)
+	if errors.Is(sizeErr, fs.ErrNotExist) {
+		return logSequenceLookup{}, nil
+	}
+	if sizeErr != nil {
+		return logSequenceLookup{}, sizeErr
+	}
+	cachedSequence, cached := repository.cachedLastSequence(eventPath, fileSize)
+	return logSequenceLookup{size: fileSize, knownSize: true, cachedSequence: cachedSequence, cached: cached, exists: true}, nil
+}
+
+func (repository *eventRepository) sequenceFromLastLine(eventPath string, size int64, knownSize bool, lastLine []byte) (int64, bool, error) {
+	var lastEvent types.Event
+	if err := json.Unmarshal(lastLine, &lastEvent); err == nil && lastEvent.Seq > 0 {
+		if knownSize {
+			repository.rememberLastSequence(eventPath, size, lastEvent.Seq)
+		}
+		return lastEvent.Seq, false, nil
+	}
+	return 0, true, nil
+}
+
+func (repository *eventRepository) highestReadableSequence(highestSequence int64) (int64, error) {
 	events, _, err := repository.ListReadableEvents()
 	if err != nil {
 		return 0, err

@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	compiletarget "harness_cli/compile-target"
-	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
@@ -49,23 +48,8 @@ func (strategy *agentSDKBuildStrategy) Build(ctx context.Context, publicRun *typ
 	result := newBuildResult(run, compileResult)
 	// 3. Install the product's npm packages after a recorded yes, once the package files exist. Without a yes the
 	//    product is still built and its load check says "built, not run" (D71, D77).
-	if service.environmentService != nil {
-		environment, environmentError := service.environmentService.PrepareProductEnvironment(ctx, framework, nil)
-		if environmentError != nil {
-			return result, buildCancelledWhenContextEnded(ctx, environmentError)
-		}
-		if environment.Status == types.ProductEnvironmentReady {
-			// The compile load check ran before node_modules existed; a ready environment clears built-not-run.
-			compileResult.Checked = true
-			compileResult.BuiltNotRun = false
-			compileResult.NotRunReason = ""
-		} else {
-			compileResult.Checked = false
-			compileResult.BuiltNotRun = true
-			if !strings.HasPrefix(compileResult.NotRunReason, "not checked: ") {
-				compileResult.NotRunReason = "not checked: " + environment.Reason
-			}
-		}
+	if err := strategy.applyPreparedEnvironment(ctx, framework, &compileResult); err != nil {
+		return result, err
 	}
 	builtNotRun := compileResult.BuiltNotRun
 	// 4. Run the whole workflow once with sample data before the builder writes any body (S06 part 3).
@@ -79,15 +63,8 @@ func (strategy *agentSDKBuildStrategy) Build(ctx context.Context, publicRun *typ
 		return result, err
 	}
 	result.TestFiles = testFiles
-	writerForBuild := writer
 	finished := map[string]bool{}
-	if err := service.buildEveryNodeWithWriter(ctx, run, &result, writerForBuild, func(node designmodels.SpecNode) error {
-		finished[node.ID] = true
-		if builtNotRun {
-			return nil
-		}
-		return service.runWholeWorkflowSample(ctx, run, framework, "after-"+node.ID, stubNodesNotFinished(run.spec, finished))
-	}); err != nil {
+	if err := service.buildEveryNodeWithWriter(ctx, run, &result, writer, strategy.afterNode(ctx, run, framework, builtNotRun, finished)); err != nil {
 		return result, err
 	}
 	// 6. Compile again for the load check with the bodies the builder wrote.
@@ -95,16 +72,8 @@ func (strategy *agentSDKBuildStrategy) Build(ctx context.Context, publicRun *typ
 	if err != nil {
 		return result, buildCancelledWhenContextEnded(ctx, err)
 	}
-	if service.environmentService != nil && !finalCompile.BuiltNotRun {
-		environment, environmentError := service.environmentService.CheckProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: framework})
-		if environmentError != nil {
-			return result, buildCancelledWhenContextEnded(ctx, environmentError)
-		}
-		if environment.Status != types.ProductEnvironmentReady {
-			finalCompile.Checked = false
-			finalCompile.BuiltNotRun = true
-			finalCompile.NotRunReason = "not checked: " + environment.Reason
-		}
+	if err := strategy.applyFinalEnvironmentCheck(ctx, framework, &finalCompile); err != nil {
+		return result, err
 	}
 	result.Export = buildmodels.FrameworkExport{
 		Framework: framework, Exported: true, Directory: compiletarget.ExportDirectoryOf(framework),
@@ -117,38 +86,78 @@ func (strategy *agentSDKBuildStrategy) Build(ctx context.Context, publicRun *typ
 	return result, nil
 }
 
+// afterNode marks a finished node and runs the whole workflow again with that step real.
+func (strategy *agentSDKBuildStrategy) afterNode(ctx context.Context, run *buildRun, framework string, builtNotRun bool, finished map[string]bool) func(designmodels.SpecNode) error {
+	return func(node designmodels.SpecNode) error {
+		finished[node.ID] = true
+		if builtNotRun {
+			return nil
+		}
+		return strategy.service.runWholeWorkflowSample(ctx, run, framework, "after-"+node.ID, stubNodesNotFinished(run.spec, finished))
+	}
+}
+
+// applyPreparedEnvironment installs the product's packages after a yes and updates the compile load check.
+func (strategy *agentSDKBuildStrategy) applyPreparedEnvironment(ctx context.Context, framework string, compileResult *buildmodels.CompileResult) error {
+	service := strategy.service
+	if service.environmentService == nil {
+		return nil
+	}
+	environment, err := service.environmentService.PrepareProductEnvironment(ctx, framework, nil)
+	if err != nil {
+		return buildCancelledWhenContextEnded(ctx, err)
+	}
+	if environment.Status == types.ProductEnvironmentReady {
+		// The compile load check ran before node_modules existed; a ready environment clears built-not-run.
+		compileResult.Checked = true
+		compileResult.BuiltNotRun = false
+		compileResult.NotRunReason = ""
+		return nil
+	}
+	compileResult.Checked = false
+	compileResult.BuiltNotRun = true
+	if !strings.HasPrefix(compileResult.NotRunReason, "not checked: ") {
+		compileResult.NotRunReason = "not checked: " + environment.Reason
+	}
+	return nil
+}
+
+// applyFinalEnvironmentCheck checks the environment after the final compile and records built-not-run on failure.
+func (strategy *agentSDKBuildStrategy) applyFinalEnvironmentCheck(ctx context.Context, framework string, compileResult *buildmodels.CompileResult) error {
+	service := strategy.service
+	if service.environmentService == nil || compileResult.BuiltNotRun {
+		return nil
+	}
+	environment, err := service.environmentService.CheckProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: framework})
+	if err != nil {
+		return buildCancelledWhenContextEnded(ctx, err)
+	}
+	if environment.Status != types.ProductEnvironmentReady {
+		compileResult.Checked = false
+		compileResult.BuiltNotRun = true
+		compileResult.NotRunReason = "not checked: " + environment.Reason
+	}
+	return nil
+}
+
 // buildEveryNodeWithWriter is buildEveryNode with a writer whose paths live under the export folder. A block node
 // already has its generated node file, so no builder body is written for it.
 func (service *buildService) buildEveryNodeWithWriter(ctx context.Context, run *buildRun, result *buildmodels.BuildResult, writer *NodeBodyWriter, afterNode func(designmodels.SpecNode) error) error {
 	original := run.writer
 	run.writer = writer
 	defer func() { run.writer = original }()
-	for index, node := range run.spec.Nodes {
-		if ctx.Err() != nil {
-			return builderrors.NewErrBuildCancelled(ctx.Err())
-		}
-		if node.Block != "" {
-			result.Nodes[index].Action = buildmodels.NodeBuildTemplated
-			if afterNode != nil {
-				if sampleError := afterNode(node); sampleError != nil {
-					result.FailedNodeID = node.ID
-					return sampleError
-				}
-			}
-			service.emitBuildProgress(index+1, len(run.spec.Nodes))
-			continue
-		}
-		if nodeError := service.buildOneNode(ctx, run, node, &result.Nodes[index], result); nodeError != nil {
-			result.FailedNodeID = node.ID
-			return nodeError
-		}
-		if afterNode != nil {
-			if sampleError := afterNode(node); sampleError != nil {
-				result.FailedNodeID = node.ID
-				return sampleError
-			}
-		}
-		service.emitBuildProgress(index+1, len(run.spec.Nodes))
+	return service.buildEveryNode(ctx, run, result, afterNode)
+}
+
+// buildNodeWithWriter builds one node, templated or with a builder body, then runs the afterNode hook.
+func (service *buildService) buildNodeWithWriter(ctx context.Context, run *buildRun, result *buildmodels.BuildResult, record *buildmodels.NodeBuildRecord, node designmodels.SpecNode, afterNode func(designmodels.SpecNode) error) error {
+	if node.Block != "" {
+		record.Action = buildmodels.NodeBuildTemplated
+	} else if err := service.buildOneNode(ctx, run, node, record, result); err != nil {
+		return err
 	}
-	return nil
+	if afterNode == nil {
+		return nil
+	}
+	return afterNode(node)
 }

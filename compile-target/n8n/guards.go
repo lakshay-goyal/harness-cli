@@ -188,7 +188,7 @@ func findN8nOnFailProblems(spec *designmodels.WorkflowSpec, node designmodels.Sp
 	return []designmodels.SpecValidationProblem{problem}
 }
 
-// n8nDirectSuccessorExists reports whether to names a spec node and an edge goes from from straight to to.
+// n8nDirectSuccessorExists reports whether to names a spec node and an edge goes straight to it from the node named by from.
 func n8nDirectSuccessorExists(spec *designmodels.WorkflowSpec, from string, to string) bool {
 	hasTarget := false
 	for _, node := range spec.Nodes {

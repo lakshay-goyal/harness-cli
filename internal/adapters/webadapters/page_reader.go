@@ -5,6 +5,7 @@ import (
 	"net/url"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -190,32 +191,40 @@ func ExtractHeadingLinks(pageURL string, htmlContent string) []types.HeadingLink
 	links := []types.HeadingLink{}
 	seen := map[string]bool{}
 	for _, match := range htmlHeadingPattern.FindAllStringSubmatch(htmlContent, -1) {
-		attributes, inner := match[2], match[3]
-		title := cleanHTMLText(inner)
-		anchor := ""
-		if idMatch := htmlIDPattern.FindStringSubmatch(attributes); len(idMatch) == 2 {
-			anchor = "#" + idMatch[1]
-		}
-		if anchor == "" && title != "" {
-			anchor = "#" + headingSlug(title)
-		}
-		if anchor != "" && title != "" {
-			addHeadingLink(&links, seen, base, title, anchor)
-		}
-		for _, anchorMatch := range htmlAnchorPattern.FindAllStringSubmatch(inner, -1) {
-			linkTitle := cleanHTMLText(anchorMatch[2])
-			if linkTitle == "" {
-				linkTitle = title
-			}
-			if linkTitle != "" {
-				addHeadingLink(&links, seen, base, linkTitle, anchorMatch[1])
-			}
-		}
+		addHeadingMatchLinks(&links, seen, base, match)
 		if len(links) >= headingLinkLimit {
 			break
 		}
 	}
 	return links
+}
+
+func addHeadingMatchLinks(links *[]types.HeadingLink, seen map[string]bool, base *url.URL, match []string) {
+	attributes, inner := match[2], match[3]
+	title := cleanHTMLText(inner)
+	anchor := headingAnchor(attributes, title)
+	if anchor != "" && title != "" {
+		addHeadingLink(links, seen, base, title, anchor)
+	}
+	for _, anchorMatch := range htmlAnchorPattern.FindAllStringSubmatch(inner, -1) {
+		linkTitle := cleanHTMLText(anchorMatch[2])
+		if linkTitle == "" {
+			linkTitle = title
+		}
+		if linkTitle != "" {
+			addHeadingLink(links, seen, base, linkTitle, anchorMatch[1])
+		}
+	}
+}
+
+func headingAnchor(attributes string, title string) string {
+	if idMatch := htmlIDPattern.FindStringSubmatch(attributes); len(idMatch) == 2 {
+		return "#" + idMatch[1]
+	}
+	if title == "" {
+		return ""
+	}
+	return "#" + headingSlug(title)
 }
 
 // addHeadingLink resolves one heading link and adds it once, up to the limit.
@@ -369,12 +378,26 @@ func renumberParagraphs(paragraphs []types.PageParagraph) {
 // FormatReadPage formats a read_page result: numbered paragraphs word for word plus related heading links.
 func FormatReadPage(result types.ReadPageResult) string {
 	if result.Unreadable {
-		message := result.Message
-		if message == "" {
-			message = noReadableTextMessage
-		}
-		return message
+		return unreadablePageMessage(result.Message)
 	}
+	lines := formatReadPageHeader(result)
+	if len(result.Paragraphs) > 0 {
+		lines = append(lines, "")
+	}
+	for _, paragraph := range result.Paragraphs {
+		lines = append(lines, paragraphNumberLine(paragraph))
+	}
+	return appendReadPageHeadingLines(lines, result.HeadingLinks)
+}
+
+func unreadablePageMessage(message string) string {
+	if message == "" {
+		return noReadableTextMessage
+	}
+	return message
+}
+
+func formatReadPageHeader(result types.ReadPageResult) []string {
 	lines := []string{}
 	finalURL := truncateRunes(result.FinalURL, ReadPageMaxURLRunes)
 	title := truncateRunes(result.Title, ReadPageMaxTitleRunes)
@@ -384,21 +407,20 @@ func FormatReadPage(result types.ReadPageResult) string {
 	if title != "" {
 		lines = append(lines, "Title: "+title)
 	}
-	if len(result.Paragraphs) > 0 {
-		lines = append(lines, "")
+	return lines
+}
+
+func appendReadPageHeadingLines(lines []string, links []types.HeadingLink) string {
+	if len(links) == 0 {
+		return strings.Join(lines, "\n")
 	}
-	for _, paragraph := range result.Paragraphs {
-		lines = append(lines, paragraphNumberLine(paragraph))
-	}
-	if len(result.HeadingLinks) > 0 {
-		lines = append(lines, "", "Related headings:")
-		for _, link := range result.HeadingLinks {
-			if len(lines) > 0 && link.Title != "" && link.URL != "" {
-				lines = append(lines, "- "+truncateRunes(link.Title, HeadingLinkTitleRunes)+": "+truncateRunes(link.URL, ReadPageMaxURLRunes))
-			}
-			if len(result.HeadingLinks) > 0 && len(lines) > 0 && len(strings.Join(lines, "\n")) > ReadPageMaxChars {
-				break
-			}
+	lines = append(lines, "", "Related headings:")
+	for _, link := range links {
+		if link.Title != "" && link.URL != "" {
+			lines = append(lines, "- "+truncateRunes(link.Title, HeadingLinkTitleRunes)+": "+truncateRunes(link.URL, ReadPageMaxURLRunes))
+		}
+		if len(strings.Join(lines, "\n")) > ReadPageMaxChars {
+			break
 		}
 	}
 	return strings.Join(lines, "\n")
@@ -406,7 +428,7 @@ func FormatReadPage(result types.ReadPageResult) string {
 
 // paragraphNumberLine renders one numbered paragraph.
 func paragraphNumberLine(paragraph types.PageParagraph) string {
-	return string(rune('0'+paragraph.Number)) + ". " + paragraph.Text
+	return strconv.Itoa(paragraph.Number) + ". " + paragraph.Text
 }
 
 // QuoteForParagraph returns the exact paragraph text of a read_page result, for Go to copy as the claim quote.
@@ -442,7 +464,8 @@ func RankSearchResults(results []types.WebSearchResult, officialURLs []string) [
 		}
 		other = append(other, result)
 	}
-	ranked := append(official, other...)
+	official = append(official, other...)
+	ranked := official
 	if len(ranked) > SearchWebMaxResults {
 		ranked = ranked[:SearchWebMaxResults]
 	}

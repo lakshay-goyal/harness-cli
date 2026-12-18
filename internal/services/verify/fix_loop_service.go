@@ -148,7 +148,11 @@ func (service *fixLoopService) RunFixLoop(ctx context.Context, request types.Fix
 	if !fixIsFailWithReport(verifyError, loop.latest.Report) || loop.budget.MaxTries == 0 {
 		return loop.outcome(), verifyError
 	}
+	return service.runFixLoopRepairs(ctx, loop)
+}
 
+// runFixLoopRepairs checks the loop may repair this project, loads its inputs and runs repair rounds.
+func (service *fixLoopService) runFixLoopRepairs(ctx context.Context, loop *fixLoopRun) (types.FixLoopOutcome, error) {
 	// 5. Never rewrite the node files of a canary or live deployment; forge update repairs in a workspace.
 	if err := shared.GuardNoActiveDeployment(service.deploymentRepository, service.logger, fixLoopAction); err != nil {
 		return loop.outcome(), err
@@ -205,24 +209,36 @@ func (service *fixLoopService) fixRunRound(ctx context.Context, loop *fixLoopRun
 	}
 
 	// 12. Stop when the original request passed or the builder repeated a body; otherwise go round again.
+	return service.finishFixRound(loop, target, tryEnd)
+}
+
+// finishFixRound ends the loop after a try passed or repeated, and asks for more thinking after two failures.
+func (service *fixLoopService) finishFixRound(loop *fixLoopRun, target types.FixTarget, tryEnd string) (types.FixLoopOutcome, bool, error) {
 	if tryEnd == fixTryEndRepaired {
 		return loop.outcome(), true, nil
 	}
 	if tryEnd == fixTryEndRepeated {
-		outcome, err = service.fixSaveBlocked(loop, verifymodels.BlockedStopRepeatedFix, target, "")
+		outcome, err := service.fixSaveBlocked(loop, verifymodels.BlockedStopRepeatedFix, target, "")
 		return outcome, true, err
 	}
-	if loop.usage.TriesUsed >= fixRaiseAfterFailedTries {
-		if err := service.fixAskStrongerModel(loop); err != nil {
-			return loop.outcome(), true, err
-		}
-		if !loop.raiseAsked {
-			if err := service.fixAskToRaiseThinking(loop); err != nil {
-				return loop.outcome(), true, err
-			}
-		}
+	if err := service.askAfterFailedTries(loop); err != nil {
+		return loop.outcome(), true, err
 	}
 	return types.FixLoopOutcome{}, false, nil
+}
+
+// askAfterFailedTries asks once to raise thinking or use the stronger model after two failed tries.
+func (service *fixLoopService) askAfterFailedTries(loop *fixLoopRun) error {
+	if loop.usage.TriesUsed < fixRaiseAfterFailedTries {
+		return nil
+	}
+	if err := service.fixAskStrongerModel(loop); err != nil {
+		return err
+	}
+	if loop.raiseAsked {
+		return nil
+	}
+	return service.fixAskToRaiseThinking(loop)
 }
 
 // fixAskStrongerModel asks once after two failed repairs to use the stronger model, only when it passed the S08
@@ -232,20 +248,11 @@ func (service *fixLoopService) fixAskStrongerModel(loop *fixLoopRun) error {
 		return nil
 	}
 	loop.strongerAsked = true
-	config, err := service.configService.LoadConfig()
-	if err != nil || config == nil {
+	config, suggestion, ok := service.strongerModelChoice()
+	if !ok {
 		return nil
 	}
-	table, err := shared.LoadBenchPassTable(service.projectFileStore)
-	if err != nil {
-		return nil
-	}
-	suggestion := shared.StrongerModelSuggestion(config, table)
-	if suggestion == "" {
-		return nil
-	}
-	headless := !prompteradapters.AsksPerson(loop.prompter)
-	if headless {
+	if !prompteradapters.AsksPerson(loop.prompter) {
 		if shared.StrongerModelAllowed(config, true, os.Getenv) {
 			loop.strongerModel = suggestion
 		}
@@ -255,14 +262,8 @@ func (service *fixLoopService) fixAskStrongerModel(loop *fixLoopRun) error {
 		loop.strongerModel = suggestion
 		return nil
 	}
-	question := sharedmodels.Question{
-		ID: shared.StrongerModelDecisionID, Kind: sharedmodels.QuestionKindConfirm,
-		Text:    "Two repairs failed. Use the stronger model " + suggestion + " for the next repair?",
-		Why:     "The stronger model passed the bench and is used only after two failed repairs with your yes.",
-		Default: sharedmodels.ConfirmAnswerNo, Recommended: sharedmodels.ConfirmAnswerNo,
-	}
-	answer, err := loop.prompter.Ask(question)
-	if err != nil || !isConfirmRaiseThinkingAnswer(answer) {
+	question := strongerModelQuestion(suggestion)
+	if !askStrongerModel(loop.prompter, question) {
 		return nil
 	}
 	if err := service.configService.RecordDecision(sharedmodels.ConfigDecision{
@@ -272,6 +273,36 @@ func (service *fixLoopService) fixAskStrongerModel(loop *fixLoopRun) error {
 	}
 	loop.strongerModel = suggestion
 	return nil
+}
+
+// strongerModelChoice loads the config and bench table and returns the bench-passing stronger model suggestion.
+func (service *fixLoopService) strongerModelChoice() (*sharedmodels.ProjectConfig, string, bool) {
+	config, err := service.configService.LoadConfig()
+	if err != nil || config == nil {
+		return nil, "", false
+	}
+	table, err := shared.LoadBenchPassTable(service.projectFileStore)
+	if err != nil {
+		return nil, "", false
+	}
+	suggestion := shared.StrongerModelSuggestion(config, table)
+	return config, suggestion, suggestion != ""
+}
+
+// strongerModelQuestion builds the question offering the bench-passing stronger model.
+func strongerModelQuestion(suggestion string) sharedmodels.Question {
+	return sharedmodels.Question{
+		ID: shared.StrongerModelDecisionID, Kind: sharedmodels.QuestionKindConfirm,
+		Text:    "Two repairs failed. Use the stronger model " + suggestion + " for the next repair?",
+		Why:     "The stronger model passed the bench and is used only after two failed repairs with your yes.",
+		Default: sharedmodels.ConfirmAnswerNo, Recommended: sharedmodels.ConfirmAnswerNo,
+	}
+}
+
+// askStrongerModel asks the question and reports whether the person said yes; a prompt error counts as no.
+func askStrongerModel(prompter types.Prompter, question sharedmodels.Question) bool {
+	answer, err := prompter.Ask(question)
+	return err == nil && isConfirmRaiseThinkingAnswer(answer)
 }
 
 // fixAskToRaiseThinking asks the person once after two failed repairs whether to raise thinking one level.

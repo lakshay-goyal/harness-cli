@@ -91,14 +91,9 @@ func (gate *toolGateService) DecideToolCall(request sharedmodels.ToolCallRequest
 	if decided {
 		return gate.finish(request, decision, "")
 	}
-	target, decision, decided := locateToolTarget(gate.settings, request, tool, inputFields.writtenPath)
+	target, targetPath, decision, decided := gate.locateAndCheckTarget(request, tool, inputFields)
 	if decided {
-		return gate.finish(request, decision, inputFields.writtenPath)
-	}
-
-	// 7. The path must not go through a symbolic link, and no glob pattern may climb out of its folder.
-	if decision, decided := gate.checkTargetPaths(request.ToolName, target, inputFields.patterns); decided {
-		return gate.finish(request, decision, target.writtenPath)
+		return gate.finish(request, decision, targetPath)
 	}
 
 	// 8. The read denylist applies to reads and writes alike.
@@ -112,6 +107,17 @@ func (gate *toolGateService) DecideToolCall(request sharedmodels.ToolCallRequest
 
 	// 9. A read is allowed now; a write still has to pass the write rules.
 	return gate.finish(request, decideByEffect(request.ToolName, effect, *profile, target), target.writtenPath)
+}
+
+// locateAndCheckTarget places the tool's path in its folder and checks symbolic links and pattern escapes.
+func (gate *toolGateService) locateAndCheckTarget(request sharedmodels.ToolCallRequest, tool sharedmodels.ToolDefinition,
+	inputFields toolInputFields) (toolTarget, string, sharedmodels.ToolCallDecision, bool) {
+	target, decision, decided := locateToolTarget(gate.settings, request, tool, inputFields.writtenPath)
+	if decided {
+		return target, inputFields.writtenPath, decision, true
+	}
+	decision, decided = gate.checkTargetPaths(request.ToolName, target, inputFields.patterns)
+	return target, target.writtenPath, decision, decided
 }
 
 // loadCatalogAndProfile loads the tool catalog and the agent's profile. Any failure is a deny.

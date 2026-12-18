@@ -336,35 +336,50 @@ func collectSpecEvidence(raw json.RawMessage, candidates map[string]bool) {
 	}
 	switch trimmed[0] {
 	case '{':
-		var fields map[string]json.RawMessage
-		if json.Unmarshal(trimmed, &fields) != nil {
-			return
-		}
-		for key, value := range fields {
-			child := bytes.TrimSpace(value)
-			if text, isScalar := evidenceScalarText(child); isScalar {
-				normalizedValue := normalizeEvidenceText(text)
-				if normalizedValue != "" {
-					candidates[normalizedValue] = true
-					candidates[normalizeEvidenceText(`"`+key+`":`+text)] = true
-				}
-				continue
-			}
-			collectSpecEvidence(child, candidates)
-		}
+		collectSpecObjectEvidence(trimmed, candidates)
 	case '[':
-		var items []json.RawMessage
-		if json.Unmarshal(trimmed, &items) != nil {
-			return
-		}
-		for _, item := range items {
-			collectSpecEvidence(item, candidates)
-		}
+		collectSpecArrayEvidence(trimmed, candidates)
 	default:
-		if text, isScalar := evidenceScalarText(trimmed); isScalar {
-			if normalized := normalizeEvidenceText(text); normalized != "" {
-				candidates[normalized] = true
+		collectSpecScalarEvidence(trimmed, candidates)
+	}
+}
+
+// collectSpecObjectEvidence walks the fields of one JSON object.
+func collectSpecObjectEvidence(trimmed json.RawMessage, candidates map[string]bool) {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(trimmed, &fields) != nil {
+		return
+	}
+	for key, value := range fields {
+		child := bytes.TrimSpace(value)
+		if text, isScalar := evidenceScalarText(child); isScalar {
+			normalizedValue := normalizeEvidenceText(text)
+			if normalizedValue != "" {
+				candidates[normalizedValue] = true
+				candidates[normalizeEvidenceText(`"`+key+`":`+text)] = true
 			}
+			continue
+		}
+		collectSpecEvidence(child, candidates)
+	}
+}
+
+// collectSpecArrayEvidence walks the items of one JSON array.
+func collectSpecArrayEvidence(trimmed json.RawMessage, candidates map[string]bool) {
+	var items []json.RawMessage
+	if json.Unmarshal(trimmed, &items) != nil {
+		return
+	}
+	for _, item := range items {
+		collectSpecEvidence(item, candidates)
+	}
+}
+
+// collectSpecScalarEvidence adds one JSON scalar value.
+func collectSpecScalarEvidence(trimmed json.RawMessage, candidates map[string]bool) {
+	if text, isScalar := evidenceScalarText(trimmed); isScalar {
+		if normalized := normalizeEvidenceText(text); normalized != "" {
+			candidates[normalized] = true
 		}
 	}
 }

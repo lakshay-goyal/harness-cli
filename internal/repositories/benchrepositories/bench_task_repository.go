@@ -112,34 +112,56 @@ func (repository *benchTaskRepository) FindTask(taskID string) (*benchmodels.Ben
 		return nil, bencherrors.NewErrBenchTaskFileInvalid(taskPath, fmt.Sprintf(benchReasonIDNotFolder, task.ID, taskID), nil)
 	}
 	// 4. Load the input fixture the task names, if any, so the runner can copy it into the workspace.
-	if task.InputFixture != "" {
-		fixtureContent, err := repository.readInputFixture(taskPath, folderPath, task.InputFixture)
-		if err != nil {
-			return nil, err
-		}
-		task.InputFixtureContent = fixtureContent
+	if err := repository.loadTaskInputFixture(taskPath, folderPath, task); err != nil {
+		return nil, err
 	}
 	// 5. Load the persona the task names.
+	if err := repository.loadTaskPersona(taskPath, folderPath, task); err != nil {
+		return nil, err
+	}
+	// 6. Load the reference spec the task names.
+	if err := repository.loadTaskReferenceSpec(taskPath, folderPath, task); err != nil {
+		return nil, err
+	}
+	return task, nil
+}
+
+func (repository *benchTaskRepository) loadTaskInputFixture(taskPath string, folderPath string, task *benchmodels.BenchTask) error {
+	if task.InputFixture == "" {
+		return nil
+	}
+	fixtureContent, err := repository.readInputFixture(taskPath, folderPath, task.InputFixture)
+	if err != nil {
+		return err
+	}
+	task.InputFixtureContent = fixtureContent
+	return nil
+}
+
+func (repository *benchTaskRepository) loadTaskPersona(taskPath string, folderPath string, task *benchmodels.BenchTask) error {
 	personaFileName, err := chooseBenchFileName(taskPath, benchPersonaFileKey, task.PersonaFile, benchmodels.DefaultPersonaFileName)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	persona, err := repository.readPersonaFile(path.Join(folderPath, personaFileName))
 	if err != nil {
-		return nil, referencedBenchFileError(taskPath, personaFileName, err)
+		return referencedBenchFileError(taskPath, personaFileName, err)
 	}
 	task.Persona = persona
-	// 6. Load the reference spec the task names.
+	return nil
+}
+
+func (repository *benchTaskRepository) loadTaskReferenceSpec(taskPath string, folderPath string, task *benchmodels.BenchTask) error {
 	referenceFileName, err := chooseBenchFileName(taskPath, benchReferenceSpecFileKey, task.ReferenceSpecFile, benchmodels.DefaultReferenceSpecFileName)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	referenceSpec := &designmodels.WorkflowSpec{}
 	if err := repository.readBenchFile(path.Join(folderPath, referenceFileName), referenceSpec); err != nil {
-		return nil, referencedBenchFileError(taskPath, referenceFileName, err)
+		return referencedBenchFileError(taskPath, referenceFileName, err)
 	}
 	task.ReferenceSpec = referenceSpec
-	return task, nil
+	return nil
 }
 
 // FindPersona reads one persona file at a slash path inside the root, with the same rules as FindTask.
@@ -336,21 +358,25 @@ func checkBenchTaskShape(taskPath string, task *benchmodels.BenchTask) error {
 		return err
 	}
 	if task.SchemaVersion == benchmodels.CurrentBenchTaskSchemaVersion {
-		if err := checkBenchTaskTargets(taskPath, task.Targets); err != nil {
+		if err := checkBenchTaskV2Shape(taskPath, task); err != nil {
 			return err
-		}
-		if task.ExpectedComplexity < 1 || task.ExpectedComplexity > 5 {
-			return benchTaskFieldError(taskPath, "expected_complexity", "must be a number from 1 to 5")
-		}
-		if err := checkBenchTaskAnswers(taskPath, task.Answers); err != nil {
-			return err
-		}
-		if task.ExpectedProofRows < 1 || task.ExpectedProofRows > 100 {
-			return benchTaskFieldError(taskPath, "expected_proof_rows", "must be a number from 1 to 100")
 		}
 	}
-	if err := checkBenchTaskAskLists(taskPath, task.MustAsk, task.MustNotAsk); err != nil {
+	return checkBenchTaskAskLists(taskPath, task.MustAsk, task.MustNotAsk)
+}
+
+func checkBenchTaskV2Shape(taskPath string, task *benchmodels.BenchTask) error {
+	if err := checkBenchTaskTargets(taskPath, task.Targets); err != nil {
 		return err
+	}
+	if task.ExpectedComplexity < 1 || task.ExpectedComplexity > 5 {
+		return benchTaskFieldError(taskPath, "expected_complexity", "must be a number from 1 to 5")
+	}
+	if err := checkBenchTaskAnswers(taskPath, task.Answers); err != nil {
+		return err
+	}
+	if task.ExpectedProofRows < 1 || task.ExpectedProofRows > 100 {
+		return benchTaskFieldError(taskPath, "expected_proof_rows", "must be a number from 1 to 100")
 	}
 	return nil
 }

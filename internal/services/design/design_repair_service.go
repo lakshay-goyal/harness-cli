@@ -44,66 +44,95 @@ const (
 // RepairSpec is the chat repair_spec feature: it changes only the saved design, after checks and the user's yes.
 func (service *DesignServiceImpl) RepairSpec(ctx context.Context, request types.SpecRepairRequest, prompter types.Prompter) (designmodels.SpecRepairOutcome, error) {
 	// 1. Check the reason and the patch shape, and refuse while a live deployment uses the design.
-	if err := service.guardRepairSpecRequest(request); err != nil {
+	patch, err := service.parseRepairRequest(request)
+	if err != nil {
 		return designmodels.SpecRepairOutcome{}, err
-	}
-	if err := service.guardRepairSpecNotDeployed(); err != nil {
-		return designmodels.SpecRepairOutcome{}, err
-	}
-	patch, parseError := ParseSpecPatch(request.PatchJSON)
-	if parseError != nil {
-		return designmodels.SpecRepairOutcome{}, parseError
 	}
 	// 2. Load the signed intent, the current spec and the claims checks read.
-	intent, err := service.intentService.GetIntent()
+	prepared, err := service.prepareRepairCandidate(patch)
 	if err != nil {
 		return designmodels.SpecRepairOutcome{}, err
 	}
-	oldSpec, err := service.specService.GetSpec(designmodels.DefaultSpecPath)
-	if err != nil {
-		return designmodels.SpecRepairOutcome{}, err
-	}
-	oldHash, err := service.specService.SpecHash(oldSpec)
-	if err != nil {
-		return designmodels.SpecRepairOutcome{}, err
-	}
-	// 3. Refuse a patch that names a signed promise; apply it to a copy and compare with the signed intent.
-	if err := guardPatchDoesNotTouchSignedFields(patch); err != nil {
-		return designmodels.SpecRepairOutcome{}, err
-	}
-	candidate, problems, err := service.applyRepairCandidate(oldSpec, patch)
-	if err != nil {
-		return designmodels.SpecRepairOutcome{}, err
-	}
-	if len(problems) > 0 {
-		return designmodels.SpecRepairOutcome{Problems: problems, OldHash: oldHash}, designerrors.NewErrSpecRepairInvalid(problems)
+	if len(prepared.problems) > 0 {
+		return designmodels.SpecRepairOutcome{Problems: prepared.problems, OldHash: prepared.oldHash}, designerrors.NewErrSpecRepairInvalid(prepared.problems)
 	}
 	// 4. Framework, recipient, schedule, approval and spending limit need a new signature.
-	if err := service.guardRepairKeepsSignedPromises(oldSpec, candidate, intent); err != nil {
+	if err := service.guardRepairKeepsSignedPromises(prepared.oldSpec, prepared.candidate, prepared.intent); err != nil {
 		return designmodels.SpecRepairOutcome{}, err
 	}
 	// 5. Run every spec and lint check on the copy, including L0-17.
-	problems, checkErr := service.checkRepairedSpec(candidate, intent)
+	problems, checkErr := service.checkRepairedSpec(prepared.candidate, prepared.intent)
 	if checkErr != nil {
 		return designmodels.SpecRepairOutcome{}, checkErr
 	}
 	if len(problems) > 0 {
 		service.logger.Warn("spec repair failed checks", "letter", "chat", "problems", len(problems))
-		return designmodels.SpecRepairOutcome{Problems: problems, OldHash: oldHash}, designerrors.NewErrSpecRepairInvalid(problems)
+		return designmodels.SpecRepairOutcome{Problems: problems, OldHash: prepared.oldHash}, designerrors.NewErrSpecRepairInvalid(problems)
 	}
-	// 5. Show the difference and ask for a yes. Without a person, stop and print the suggestion.
-	suggestion, err := service.formatSpecChange(oldSpec, candidate)
-	if err != nil {
-		return designmodels.SpecRepairOutcome{}, err
-	}
+	// 6. Show the difference and ask for a yes. Without a person, stop and print the suggestion.
+	suggestion := service.formatSpecChange(prepared.oldSpec, prepared.candidate)
 	confirmed, err := askRepairConfirmation(prompter, suggestion)
 	if err != nil {
 		return designmodels.SpecRepairOutcome{}, err
 	}
 	if !confirmed {
-		return designmodels.SpecRepairOutcome{NeedsConfirmation: !prompteradapters.AsksPerson(prompter), Suggestion: suggestion, OldHash: oldHash}, nil
+		return designmodels.SpecRepairOutcome{NeedsConfirmation: !prompteradapters.AsksPerson(prompter), Suggestion: suggestion, OldHash: prepared.oldHash}, nil
 	}
-	// 6. Keep the old design, then rerun the design phase without a model: StartPhase, save, gate, CompletePhase.
+	return service.completeRepairAfterYes(ctx, request, prepared.oldHash, prepared.oldSpec, prepared.candidate, suggestion)
+}
+
+// parseRepairRequest validates the request, checks no deployment uses the design and parses the patch.
+func (service *DesignServiceImpl) parseRepairRequest(request types.SpecRepairRequest) (designmodels.SpecPatch, error) {
+	if err := service.guardRepairSpecRequest(request); err != nil {
+		return designmodels.SpecPatch{}, err
+	}
+	if err := service.guardRepairSpecNotDeployed(); err != nil {
+		return designmodels.SpecPatch{}, err
+	}
+	return ParseSpecPatch(request.PatchJSON)
+}
+
+// repairCandidate is the loaded repair state after applying the patch to a copy.
+type repairCandidate struct {
+	intent    *intakemodels.IntentContract
+	oldSpec   *designmodels.WorkflowSpec
+	oldHash   string
+	candidate *designmodels.WorkflowSpec
+	problems  []string
+}
+
+// prepareRepairCandidate loads the repair inputs and applies the patch to a copy.
+func (service *DesignServiceImpl) prepareRepairCandidate(patch designmodels.SpecPatch) (repairCandidate, error) {
+	intent, oldSpec, oldHash, err := service.loadRepairInputs()
+	if err != nil {
+		return repairCandidate{}, err
+	}
+	if err := guardPatchDoesNotTouchSignedFields(patch); err != nil {
+		return repairCandidate{}, err
+	}
+	candidate, problems := service.applyRepairCandidate(oldSpec, patch)
+	return repairCandidate{intent: intent, oldSpec: oldSpec, oldHash: oldHash, candidate: candidate, problems: problems}, nil
+}
+
+// loadRepairInputs loads the signed intent, current spec and its hash for a repair.
+func (service *DesignServiceImpl) loadRepairInputs() (*intakemodels.IntentContract, *designmodels.WorkflowSpec, string, error) {
+	intent, err := service.intentService.GetIntent()
+	if err != nil {
+		return nil, nil, "", err
+	}
+	oldSpec, err := service.specService.GetSpec(designmodels.DefaultSpecPath)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	oldHash, err := service.specService.SpecHash(oldSpec)
+	if err != nil {
+		return nil, nil, "", err
+	}
+	return intent, oldSpec, oldHash, nil
+}
+
+// completeRepairAfterYes keeps the old design, saves the repaired one and completes the design phase.
+func (service *DesignServiceImpl) completeRepairAfterYes(ctx context.Context, request types.SpecRepairRequest, oldHash string, oldSpec *designmodels.WorkflowSpec, candidate *designmodels.WorkflowSpec, suggestion string) (designmodels.SpecRepairOutcome, error) {
 	newHash, err := service.specService.SpecHash(candidate)
 	if err != nil {
 		return designmodels.SpecRepairOutcome{}, err
@@ -141,30 +170,43 @@ func (service *DesignServiceImpl) guardRepairSpecNotDeployed() error {
 func guardPatchDoesNotTouchSignedFields(patch designmodels.SpecPatch) error {
 	for _, change := range patch.Changes {
 		field := strings.ToLower(strings.TrimSpace(change.Field))
-		switch {
-		case field == "target" || strings.HasPrefix(field, "target.") || field == "framework":
-			return designerrors.NewErrSpecRepairNeedsNewSignature("framework", "change framework in .forge/config.json, the manual way of S01")
-		case field == "trigger" || strings.HasPrefix(field, "trigger."):
-			return designerrors.NewErrSpecRepairNeedsNewSignature("schedule", "a schedule change needs a new signed intent")
-		case field == "budget" || strings.HasPrefix(field, "budget.") || field == "spending_limit" || field == "spending.limit":
-			return designerrors.NewErrSpecRepairNeedsNewSignature("spending limit", "a spending limit change needs a new signed intent")
+		if err := signedFieldChangeError(field); err != nil {
+			return err
 		}
 	}
 	return nil
 }
 
+// signedFieldChangeError returns the new-signature error for a signed field, or nil.
+func signedFieldChangeError(field string) error {
+	switch {
+	case isFieldOrChild(field, "target") || field == "framework":
+		return designerrors.NewErrSpecRepairNeedsNewSignature("framework", "change framework in .forge/config.json, the manual way of S01")
+	case isFieldOrChild(field, "trigger"):
+		return designerrors.NewErrSpecRepairNeedsNewSignature("schedule", "a schedule change needs a new signed intent")
+	case isFieldOrChild(field, "budget") || field == "spending_limit" || field == "spending.limit":
+		return designerrors.NewErrSpecRepairNeedsNewSignature("spending limit", "a spending limit change needs a new signed intent")
+	}
+	return nil
+}
+
+// isFieldOrChild reports whether field is name or one of its dotted children.
+func isFieldOrChild(field string, name string) bool {
+	return field == name || strings.HasPrefix(field, name+".")
+}
+
 // applyRepairCandidate applies the patch to a copy and normalizes schema names. It keeps the approval fields exactly
 // as patched, without filling defaults, so the signed-promise guard compares the raw change.
-func (service *DesignServiceImpl) applyRepairCandidate(oldSpec *designmodels.WorkflowSpec, patch designmodels.SpecPatch) (*designmodels.WorkflowSpec, []string, error) {
+func (service *DesignServiceImpl) applyRepairCandidate(oldSpec *designmodels.WorkflowSpec, patch designmodels.SpecPatch) (*designmodels.WorkflowSpec, []string) {
 	patched, err := ApplySpecPatch(oldSpec, patch)
 	if err != nil {
-		return nil, []string{err.Error()}, nil
+		return nil, []string{err.Error()}
 	}
 	normalized, _, nameProblems := NormalizeSchemaNames(patched)
 	if len(nameProblems) > 0 {
-		return nil, proposalSpecProblemTexts(nameProblems), nil
+		return nil, proposalSpecProblemTexts(nameProblems)
 	}
-	return normalized, nil, nil
+	return normalized, nil
 }
 
 // checkRepairedSpec runs every spec and lint check on the repaired copy, including L0-17.
@@ -181,13 +223,8 @@ func (service *DesignServiceImpl) checkRepairedSpec(candidate *designmodels.Work
 
 // guardRepairKeepsSignedPromises compares the repaired spec with the old one and the signed intent.
 func (service *DesignServiceImpl) guardRepairKeepsSignedPromises(oldSpec *designmodels.WorkflowSpec, newSpec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) error {
-	if oldSpec.Target != nil || newSpec.Target != nil {
-		if oldTargetFramework(oldSpec) != oldTargetFramework(newSpec) {
-			return designerrors.NewErrSpecRepairNeedsNewSignature("framework", "the framework is fixed by the signed intent")
-		}
-	}
-	if oldTargetFramework(newSpec) != "" && intent.Target != nil && oldTargetFramework(newSpec) != strings.TrimSpace(intent.Target.Framework) {
-		return designerrors.NewErrSpecRepairNeedsNewSignature("framework", "the framework is fixed by the signed intent")
+	if err := guardRepairKeepsFramework(oldSpec, newSpec, intent); err != nil {
+		return err
 	}
 	if !sameRecipients(oldSpec, newSpec) {
 		return designerrors.NewErrSpecRepairNeedsNewSignature("recipient", "the recipient is fixed by the signed intent")
@@ -198,8 +235,16 @@ func (service *DesignServiceImpl) guardRepairKeepsSignedPromises(oldSpec *design
 	if !sameApprovals(oldSpec, newSpec) {
 		return designerrors.NewErrSpecRepairNeedsNewSignature("approval", "the approval rule is fixed by the signed intent")
 	}
-	if err := service.guardRepairSpendingLimit(oldSpec, newSpec, intent); err != nil {
-		return err
+	return service.guardRepairSpendingLimit(oldSpec, newSpec, intent)
+}
+
+// guardRepairKeepsFramework refuses a repair that changes the framework fixed by the signed intent.
+func guardRepairKeepsFramework(oldSpec *designmodels.WorkflowSpec, newSpec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) error {
+	if (oldSpec.Target != nil || newSpec.Target != nil) && oldTargetFramework(oldSpec) != oldTargetFramework(newSpec) {
+		return designerrors.NewErrSpecRepairNeedsNewSignature("framework", "the framework is fixed by the signed intent")
+	}
+	if oldTargetFramework(newSpec) != "" && intent.Target != nil && oldTargetFramework(newSpec) != strings.TrimSpace(intent.Target.Framework) {
+		return designerrors.NewErrSpecRepairNeedsNewSignature("framework", "the framework is fixed by the signed intent")
 	}
 	return nil
 }
@@ -290,7 +335,7 @@ func (service *DesignServiceImpl) guardRepairSpendingLimit(oldSpec *designmodels
 	}
 	newProjection, newErr := service.costService.ProjectMonthlyCost(newSpec, intent)
 	if newErr != nil {
-		return nil
+		return nil //nolint:nilerr // a cost that cannot be projected cannot be shown to pass the signed budget
 	}
 	if newProjection.TotalUSDPerMonth <= intent.Budget.LLMUSDPerMonth {
 		return nil
@@ -303,7 +348,7 @@ func (service *DesignServiceImpl) guardRepairSpendingLimit(oldSpec *designmodels
 }
 
 // formatSpecChange shows the difference between two specs with minus and plus lines and the yes question.
-func (service *DesignServiceImpl) formatSpecChange(oldSpec *designmodels.WorkflowSpec, newSpec *designmodels.WorkflowSpec) (string, error) {
+func (service *DesignServiceImpl) formatSpecChange(oldSpec *designmodels.WorkflowSpec, newSpec *designmodels.WorkflowSpec) string {
 	diffService := service.specDiffService
 	if diffService == nil {
 		diffService = NewSpecDiffService()
@@ -318,13 +363,15 @@ func (service *DesignServiceImpl) formatSpecChange(oldSpec *designmodels.Workflo
 	}
 	for _, nodeChange := range diff.ChangedNodes {
 		for _, field := range nodeChange.Fields {
-			lines = append(lines, repairSpecDiffMinusPrefix+nodeChange.NodeID+"."+field.Path+": "+readableRepairValue(field.Old))
-			lines = append(lines, repairSpecDiffPlusPrefix+nodeChange.NodeID+"."+field.Path+": "+readableRepairValue(field.New))
+			lines = append(lines,
+				repairSpecDiffMinusPrefix+nodeChange.NodeID+"."+field.Path+": "+readableRepairValue(field.Old),
+				repairSpecDiffPlusPrefix+nodeChange.NodeID+"."+field.Path+": "+readableRepairValue(field.New))
 		}
 	}
 	for _, change := range diff.SpecChanges {
-		lines = append(lines, repairSpecDiffMinusPrefix+change.Path+": "+readableRepairValue(change.Old))
-		lines = append(lines, repairSpecDiffPlusPrefix+change.Path+": "+readableRepairValue(change.New))
+		lines = append(lines,
+			repairSpecDiffMinusPrefix+change.Path+": "+readableRepairValue(change.Old),
+			repairSpecDiffPlusPrefix+change.Path+": "+readableRepairValue(change.New))
 	}
 	lines = append(lines, blockAndSettingsDiffLines(oldSpec, newSpec)...)
 	for _, edge := range diff.RemovedEdges {
@@ -337,7 +384,7 @@ func (service *DesignServiceImpl) formatSpecChange(oldSpec *designmodels.Workflo
 		lines = append(lines, repairSpecDiffNoChangeLine)
 	}
 	lines = append(lines, repairSpecSuggestionEnd)
-	return strings.Join(lines, "\n"), nil
+	return strings.Join(lines, "\n")
 }
 
 // blockAndSettingsDiffLines shows block and settings changes, which the older field list of the diff does not cover.
@@ -350,12 +397,14 @@ func blockAndSettingsDiffLines(oldSpec *designmodels.WorkflowSpec, newSpec *desi
 			continue
 		}
 		if oldNode.Block != newNode.Block {
-			lines = append(lines, repairSpecDiffMinusPrefix+oldNode.ID+".block: "+readableRepairValue(oldNode.Block))
-			lines = append(lines, repairSpecDiffPlusPrefix+oldNode.ID+".block: "+readableRepairValue(newNode.Block))
+			lines = append(lines,
+				repairSpecDiffMinusPrefix+oldNode.ID+".block: "+readableRepairValue(oldNode.Block),
+				repairSpecDiffPlusPrefix+oldNode.ID+".block: "+readableRepairValue(newNode.Block))
 		}
 		if jsonTextOfValue(oldNode.Settings) != jsonTextOfValue(newNode.Settings) {
-			lines = append(lines, repairSpecDiffMinusPrefix+oldNode.ID+".settings: "+readableRepairValue(jsonTextOfValue(oldNode.Settings)))
-			lines = append(lines, repairSpecDiffPlusPrefix+oldNode.ID+".settings: "+readableRepairValue(jsonTextOfValue(newNode.Settings)))
+			lines = append(lines,
+				repairSpecDiffMinusPrefix+oldNode.ID+".settings: "+readableRepairValue(jsonTextOfValue(oldNode.Settings)),
+				repairSpecDiffPlusPrefix+oldNode.ID+".settings: "+readableRepairValue(jsonTextOfValue(newNode.Settings)))
 		}
 	}
 	return lines
@@ -441,22 +490,11 @@ func (service *DesignServiceImpl) ConfirmHandEditedSpec(ctx context.Context, pro
 		return designmodels.SpecEditOutcome{}, err
 	}
 	gatedHash := lastGatedSpecHash(state)
-	currentSpec, err := service.specService.GetSpec(designmodels.DefaultSpecPath)
+	currentSpec, currentHash, skip, err := service.handEditedSpecSnapshot(gatedHash)
 	if err != nil {
 		return designmodels.SpecEditOutcome{}, err
 	}
-	currentHash, err := service.specService.SpecHash(currentSpec)
-	if err != nil {
-		return designmodels.SpecEditOutcome{}, err
-	}
-	if gatedHash == "" || hashesMatch(currentHash, gatedHash) {
-		return designmodels.SpecEditOutcome{Changed: false}, nil
-	}
-	alreadyConfirmed, err := service.specEditAlreadyConfirmed(currentHash)
-	if err != nil {
-		return designmodels.SpecEditOutcome{}, err
-	}
-	if alreadyConfirmed {
+	if skip {
 		return designmodels.SpecEditOutcome{Changed: false}, nil
 	}
 	// 2. Load the old design for the difference and run the same checks as a repair.
@@ -464,39 +502,76 @@ func (service *DesignServiceImpl) ConfirmHandEditedSpec(ctx context.Context, pro
 	if err != nil {
 		return designmodels.SpecEditOutcome{}, err
 	}
-	diffText := ""
-	if oldSpec != nil {
-		diffText, err = service.formatSpecChange(oldSpec, currentSpec)
-		if err != nil {
-			return designmodels.SpecEditOutcome{}, err
-		}
-	} else {
-		diffText = repairSpecSuggestionStart + "\n" + repairSpecDiffMinusPrefix + "spec changed since the last gate (" + shortHash(gatedHash) + " -> " + shortHash(currentHash) + ")\n" + repairSpecSuggestionEnd
-	}
-	intent, err := service.intentService.GetIntent()
+	diffText := service.handEditDiffText(oldSpec, gatedHash, currentHash, currentSpec)
+	problems, err := service.checkHandEditedSpec(currentSpec)
 	if err != nil {
 		return designmodels.SpecEditOutcome{}, err
 	}
-	claims, err := service.researchRepository.FindClaims()
-	if err != nil {
-		return designmodels.SpecEditOutcome{}, err
-	}
-	run := designRun{inputs: types.DesignInputs{Intent: intent, Claims: claims}}
-	problems := proposalSpecProblemTexts(service.specService.CheckSpec(currentSpec))
-	problems = append(problems, service.patchLintProblems(run, currentSpec)...)
 	if len(problems) > 0 {
 		service.logger.Warn("hand-edited spec failed checks", "problems", len(problems))
 		return designmodels.SpecEditOutcome{Changed: true, Diff: diffText, Problems: problems, OldHash: oldHash, CurrentHash: currentHash}, designerrors.NewErrSpecEditedInvalid(problems)
 	}
 	// 3. Ask once; a person's yes records the edited spec as accepted for later stages. Without a person, stop.
 	outcome := designmodels.SpecEditOutcome{Changed: true, Diff: diffText, OldHash: oldHash, CurrentHash: currentHash}
+	return service.confirmHandEditedOutcome(currentSpec, currentHash, outcome, prompter)
+}
+
+// handEditedSpecSnapshot loads the current spec and hash, reporting skip when there is no unseen edit.
+func (service *DesignServiceImpl) handEditedSpecSnapshot(gatedHash string) (*designmodels.WorkflowSpec, string, bool, error) {
+	currentSpec, err := service.specService.GetSpec(designmodels.DefaultSpecPath)
+	if err != nil {
+		return nil, "", false, err
+	}
+	currentHash, err := service.specService.SpecHash(currentSpec)
+	if err != nil {
+		return nil, "", false, err
+	}
+	if gatedHash == "" || hashesMatch(currentHash, gatedHash) {
+		return nil, "", true, nil
+	}
+	alreadyConfirmed, err := service.specEditAlreadyConfirmed(currentHash)
+	if err != nil {
+		return nil, "", false, err
+	}
+	if alreadyConfirmed {
+		return nil, "", true, nil
+	}
+	return currentSpec, currentHash, false, nil
+}
+
+// handEditDiffText shows the diff against the previous design, or a short hash notice when it is gone.
+func (service *DesignServiceImpl) handEditDiffText(oldSpec *designmodels.WorkflowSpec, gatedHash string, currentHash string, currentSpec *designmodels.WorkflowSpec) string {
+	if oldSpec != nil {
+		return service.formatSpecChange(oldSpec, currentSpec)
+	}
+	return repairSpecSuggestionStart + "\n" + repairSpecDiffMinusPrefix + "spec changed since the last gate (" + shortHash(gatedHash) + " -> " + shortHash(currentHash) + ")\n" + repairSpecSuggestionEnd
+}
+
+// checkHandEditedSpec runs the spec and lint checks on a hand-edited spec.
+func (service *DesignServiceImpl) checkHandEditedSpec(currentSpec *designmodels.WorkflowSpec) ([]string, error) {
+	intent, err := service.intentService.GetIntent()
+	if err != nil {
+		return nil, err
+	}
+	claims, err := service.researchRepository.FindClaims()
+	if err != nil {
+		return nil, err
+	}
+	run := designRun{inputs: types.DesignInputs{Intent: intent, Claims: claims}}
+	problems := proposalSpecProblemTexts(service.specService.CheckSpec(currentSpec))
+	problems = append(problems, service.patchLintProblems(run, currentSpec)...)
+	return problems, nil
+}
+
+// confirmHandEditedOutcome asks the person and records the accepted hand edit.
+func (service *DesignServiceImpl) confirmHandEditedOutcome(currentSpec *designmodels.WorkflowSpec, currentHash string, outcome designmodels.SpecEditOutcome, prompter types.Prompter) (designmodels.SpecEditOutcome, error) {
 	if !prompteradapters.AsksPerson(prompter) {
 		outcome.NeedsConfirmation = true
 		return outcome, nil
 	}
 	question := sharedmodels.Question{
 		ID: handEditQuestionID, Slot: repairSpecQuestionSlot, Kind: sharedmodels.QuestionKindConfirm,
-		Text: handEditQuestionText, Why: diffText, Default: sharedmodels.ConfirmAnswerNo, Recommended: sharedmodels.ConfirmAnswerYes,
+		Text: handEditQuestionText, Why: outcome.Diff, Default: sharedmodels.ConfirmAnswerNo, Recommended: sharedmodels.ConfirmAnswerYes,
 	}
 	answer, err := prompter.Ask(question)
 	if err != nil {
@@ -539,6 +614,10 @@ func lastGatedSpecHash(state *sharedmodels.ProjectState) string {
 			if position := strings.LastIndex(gate.Note, label); position >= 0 {
 				return strings.TrimSpace(gate.Note[position+len(label):])
 			}
+		case sharedmodels.GateIntentSigned, sharedmodels.GateGapsAcknowledged, sharedmodels.GateBuildCompiled,
+			sharedmodels.GateVerifyThresholds, sharedmodels.GateSimulationAccepted, sharedmodels.GateCanarySLO,
+			sharedmodels.GateReviewBlockOverride:
+			// other gates carry no spec hash
 		}
 	}
 	return ""
@@ -560,32 +639,57 @@ func (service *DesignServiceImpl) previousSpecForHash(gatedHash string) (*design
 	if gatedHash == "" {
 		return nil, "", nil
 	}
-	directPath := previousDesignFolderPrefix + gatedHash + ".yaml"
-	if len(gatedHash) >= 64 {
-		spec, err := service.specRepository.FindSpec(directPath)
-		if err == nil {
-			return spec, gatedHash, nil
-		}
-		if !errors.Is(err, fs.ErrNotExist) {
-			return nil, "", designerrors.NewErrLoadingSpec(err)
-		}
+	spec, hash, found, err := service.directPreviousSpec(gatedHash)
+	if err != nil || found {
+		return spec, hash, err
 	}
+	spec, hash, found, err = service.previousSpecFromFolder(gatedHash)
+	if err != nil || found {
+		return spec, hash, err
+	}
+	return service.previousSpecFromVariants(gatedHash)
+}
+
+// directPreviousSpec reads the previous design saved under the exact gated hash.
+func (service *DesignServiceImpl) directPreviousSpec(gatedHash string) (*designmodels.WorkflowSpec, string, bool, error) {
+	if len(gatedHash) < 64 {
+		return nil, "", false, nil
+	}
+	directPath := previousDesignFolderPrefix + gatedHash + ".yaml"
+	spec, err := service.specRepository.FindSpec(directPath)
+	if err == nil {
+		return spec, gatedHash, true, nil
+	}
+	if !errors.Is(err, fs.ErrNotExist) {
+		return nil, "", false, designerrors.NewErrLoadingSpec(err)
+	}
+	return nil, "", false, nil
+}
+
+// previousSpecFromFolder scans saved previous designs for a matching file name prefix.
+func (service *DesignServiceImpl) previousSpecFromFolder(gatedHash string) (*designmodels.WorkflowSpec, string, bool, error) {
 	files, err := service.specRepository.ListSpecFiles(previousDesignFolder)
 	if err != nil {
-		return nil, "", designerrors.NewErrLoadingSpec(err)
+		return nil, "", false, designerrors.NewErrLoadingSpec(err)
 	}
 	for _, file := range files {
 		base := strings.TrimSuffix(lastPathPart(file), ".yaml")
-		if strings.HasPrefix(base, gatedHash) || strings.HasPrefix(gatedHash, base) {
-			spec, findErr := service.specRepository.FindSpec(file)
-			if findErr == nil {
-				return spec, base, nil
-			}
-			if !errors.Is(findErr, fs.ErrNotExist) {
-				return nil, "", designerrors.NewErrLoadingSpec(findErr)
-			}
+		if !strings.HasPrefix(base, gatedHash) && !strings.HasPrefix(gatedHash, base) {
+			continue
+		}
+		spec, findErr := service.specRepository.FindSpec(file)
+		if findErr == nil {
+			return spec, base, true, nil
+		}
+		if !errors.Is(findErr, fs.ErrNotExist) {
+			return nil, "", false, designerrors.NewErrLoadingSpec(findErr)
 		}
 	}
+	return nil, "", false, nil
+}
+
+// previousSpecFromVariants scans variant specs for a matching hash.
+func (service *DesignServiceImpl) previousSpecFromVariants(gatedHash string) (*designmodels.WorkflowSpec, string, error) {
 	for _, letter := range allVariantLetters() {
 		specPath := service.variantRepository.VariantSpecPath(letter)
 		spec, findErr := service.specRepository.FindSpec(specPath)

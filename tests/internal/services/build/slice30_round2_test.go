@@ -38,7 +38,7 @@ func (client *slice30Round2ChooserClient) Call(_ context.Context, method string,
 	if method != "agent.run" {
 		return sharederrors.NewErrCapabilityNotSupported("typescript", method)
 	}
-	encoded, _ := json.Marshal(params)
+	encoded, _ := json.Marshal(params) //nolint:errchkjson // marshalling a plain test fixture cannot fail, and this fake client has no *testing.T
 	var decoded map[string]any
 	_ = json.Unmarshal(encoded, &decoded)
 	if runID, ok := decoded["run_id"].(string); ok {
@@ -205,7 +205,8 @@ func TestSlice30Round2PythonTracebackModuleNotFoundIsEnvironmentZeroBuilder(t *t
 
 // Round 2 review major: real WorkflowError missing_input text parses the bound field and picks the right cause.
 func TestSlice30Round2RealMissingInputTextUsesBoundField(t *testing.T) {
-	runCase := func(t *testing.T, required bool) (int, error, *buildmodels.BuildResult) {
+	runCase := func(t *testing.T, required bool) (int, *buildmodels.BuildResult, error) {
+		t.Helper()
 		spec := buildServiceXPostingSpec()
 		spec.Schemas["DraftPost"] = designmodels.JSONSchemaSubset{
 			Type: "object", Required: []string{"text"}, Properties: map[string]designmodels.JSONSchemaSubset{
@@ -229,13 +230,13 @@ func TestSlice30Round2RealMissingInputTextUsesBoundField(t *testing.T) {
 		repair := &slice30FakeSpecRepair{}
 		prompter := &slice30AskingPrompter{answer: sharedmodels.ConfirmAnswerYes}
 		result, err := slice30RunWithRepair(t, fixture, repair, prompter)
-		return repair.calls, err, &result
+		return repair.calls, &result, err
 	}
-	specCalls, err, _ := runCase(t, false)
+	specCalls, _, err := runCase(t, false)
 	if err != nil || specCalls != 1 {
 		t.Errorf("optional source field: expected spec repair, calls=%d err=%v", specCalls, err)
 	}
-	codeCalls, err, _ := runCase(t, true)
+	codeCalls, _, err := runCase(t, true)
 	if err != nil || codeCalls != 0 {
 		t.Errorf("required source field: expected code repair, spec calls=%d err=%v", codeCalls, err)
 	}
@@ -355,6 +356,7 @@ func (runner *slice30Round2PythonRunner) CheckVersion(context.Context) (string, 
 // Round 2 review major: direct Python repair loop applies caps and stronger escalation after two failed repairs.
 func TestSlice30Round2PythonStrongerEscalationAndCap(t *testing.T) {
 	runCase := func(t *testing.T, answer string, failCount int) (*buildServiceFixture, error) {
+		t.Helper()
 		fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
 		fixture.settings.RandomSource = bytes.NewReader(bytes.Repeat(buildServiceTestRandomBytes, 30))
 		configStore := storage.NewMemoryFileStore()

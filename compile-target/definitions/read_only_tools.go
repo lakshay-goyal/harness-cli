@@ -100,30 +100,35 @@ func agentTaskToolProblems(settings map[string]any) []BlockSettingProblem {
 func toolWords(text string) []string {
 	words := []string{}
 	for _, part := range toolWordPattern.FindAllString(text, -1) {
-		runes := []rune(part)
-		current := []rune{}
-		flush := func() {
-			if len(current) == 0 {
-				return
-			}
+		words = append(words, toolPartWords(part)...)
+	}
+	return words
+}
+
+func toolPartWords(part string) []string {
+	runes := []rune(part)
+	words := []string{}
+	current := []rune{}
+	for index, character := range runes {
+		if len(current) > 0 && toolWordBreaks(current[len(current)-1], character, runes, index) {
 			words = append(words, strings.ToLower(string(current)))
 			current = current[:0]
 		}
-		for index, character := range runes {
-			if len(current) > 0 {
-				last := current[len(current)-1]
-				if unicode.IsDigit(last) != unicode.IsDigit(character) {
-					flush()
-				} else if unicode.IsUpper(character) {
-					nextIsLower := index+1 < len(runes) && unicode.IsLower(runes[index+1])
-					if unicode.IsLower(last) || (unicode.IsUpper(last) && nextIsLower) {
-						flush()
-					}
-				}
-			}
-			current = append(current, character)
-		}
-		flush()
+		current = append(current, character)
+	}
+	if len(current) > 0 {
+		words = append(words, strings.ToLower(string(current)))
 	}
 	return words
+}
+
+func toolWordBreaks(last rune, character rune, runes []rune, index int) bool {
+	if unicode.IsDigit(last) != unicode.IsDigit(character) {
+		return true
+	}
+	if !unicode.IsUpper(character) {
+		return false
+	}
+	nextIsLower := index+1 < len(runes) && unicode.IsLower(runes[index+1])
+	return unicode.IsLower(last) || (unicode.IsUpper(last) && nextIsLower)
 }

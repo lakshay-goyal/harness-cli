@@ -173,7 +173,7 @@ func TestSlice9ModelTableIsSavedAsAFile(t *testing.T) {
 	if err := repository.SaveModelTable(".forge-bench/runs/r1", table); err != nil {
 		t.Fatalf("expected the model table saved, got %v", err)
 	}
-	content, err := store.ReadFile(filepath.Join(".forge-bench/runs/r1", benchmodels.BenchModelTableFileName))
+	content, err := store.ReadFile(filepath.Join(".forge-bench", "runs", "r1", benchmodels.BenchModelTableFileName))
 	if err != nil || !strings.Contains(string(content), `"model": "model-a"`) || !strings.Contains(string(content), `"pass_rate": 0.5`) {
 		t.Errorf("expected saved model table with model-a pass rate 0.5, got %q (%v)", content, err)
 	}

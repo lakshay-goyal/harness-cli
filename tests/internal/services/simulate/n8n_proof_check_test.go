@@ -1,6 +1,7 @@
 package simulate_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -304,7 +305,7 @@ func n8nFakeExecuteOutput(workflow buildmodels.N8nWorkflow) []byte {
 		"status": "success", "finished": true,
 		"data": map[string]any{"resultData": map[string]any{"runData": runData}},
 	}
-	encoded, _ := json.Marshal(payload)
+	encoded, _ := json.Marshal(payload) //nolint:errchkjson // marshalling a plain test fixture cannot fail, and this helper has no *testing.T
 	return encoded
 }
 
@@ -1077,9 +1078,9 @@ func TestN8nRulesLevelRefusesNeedsSetupAndTestCopyReplacesOnlyTheFourControls(t 
 }
 
 func jsonEqual(first any, second any) bool {
-	firstJSON, _ := json.Marshal(first)
-	secondJSON, _ := json.Marshal(second)
-	return string(firstJSON) == string(secondJSON)
+	firstJSON, _ := json.Marshal(first)   //nolint:errchkjson // marshalling a plain test fixture cannot fail, and this helper has no *testing.T
+	secondJSON, _ := json.Marshal(second) //nolint:errchkjson // marshalling a plain test fixture cannot fail, and this helper has no *testing.T
+	return bytes.Equal(firstJSON, secondJSON)
 }
 
 // T3/S02-037: the scenario test copies are genuinely different workflows, not one workflow with URL fragments.
@@ -1115,7 +1116,10 @@ func TestN8nTestCopyScenariosChangeRealNodeSettings(t *testing.T) {
 		if !strings.Contains(feedCode, "return [{json:") && !strings.Contains(feedCode, "return [];") && !strings.Contains(feedCode, `throw new Error("forge_source_failed`) {
 			t.Errorf("%s feed stand-in has no executable code: %q", name, feedCode)
 		}
-		raw, _ := json.Marshal(copied)
+		raw, err := json.Marshal(copied)
+		if err != nil {
+			t.Fatalf("%s: could not marshal test copy: %v", name, err)
+		}
 		encoded[name] = string(raw)
 	}
 	if encoded["full_run"] == encoded["empty_input"] || encoded["empty_input"] == encoded["source_fails"] || encoded["source_fails"] == encoded["output_refused"] {
@@ -1148,11 +1152,12 @@ func TestN8nPinnedContainerImportCheck(t *testing.T) {
 	if report.Levels[1].Status != simulate.N8nCheckPassed {
 		t.Fatalf("expected the pinned container import to pass when available, got %+v", report)
 	}
-	if report.Levels[2].Status == simulate.N8nCheckPassed {
+	switch report.Levels[2].Status {
+	case simulate.N8nCheckPassed:
 		t.Logf("real container run check: %+v", report.Levels[2])
-	} else if report.Levels[2].Status == simulate.N8nCheckNotChecked {
+	case simulate.N8nCheckNotChecked:
 		t.Skip(report.Levels[2].Detail)
-	} else {
+	default:
 		t.Fatalf("expected the pinned container run check result, got %+v", report.Levels[2])
 	}
 }

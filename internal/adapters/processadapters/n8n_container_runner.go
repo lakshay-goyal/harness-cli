@@ -75,40 +75,57 @@ func (runner *dockerN8nContainerRunner) ExecuteWorkflow(ctx context.Context, wor
 	}
 	output := types.N8nContainerRun{Available: true}
 	if importResult.ExitCode != 0 {
-		output.RunExitCodes = []int{importResult.ExitCode}
-		output.ExitCode = importResult.ExitCode
-		output.Stdout = append(output.Stdout, importResult.Stdout...)
-		output.Stderr = append(output.Stderr, importResult.Stderr...)
-		return output, nil
+		return n8nImportFailedOutput(importResult), nil
 	}
-	for index := 0; index < runs; index++ {
-		result, err := runner.runDocker(ctx, directory, "execute", "--id="+workflowID, "--rawOutput")
-		if err != nil {
-			return types.N8nContainerRun{}, err
-		}
-		outputs, succeeded := parseN8nExecutionOutput(result.Stdout)
-		exitCode := result.ExitCode
-		if exitCode == 0 && !succeeded {
-			// n8n 2.50.14 catches execute errors and exits 0; an error status, missing JSON or missing run
-			// output is a failed run, never a pass.
-			exitCode = 1
-		}
-		output.RunExitCodes = append(output.RunExitCodes, exitCode)
-		output.Stdout = append(output.Stdout, result.Stdout...)
-		output.Stderr = append(output.Stderr, result.Stderr...)
-		if succeeded {
-			output.Runs = append(output.Runs, outputs)
-		} else {
-			output.Runs = append(output.Runs, nil)
-		}
-		if exitCode != 0 {
-			break
-		}
+	if err := runner.runExecutions(ctx, directory, workflowID, runs, &output); err != nil {
+		return types.N8nContainerRun{}, err
 	}
 	if len(output.RunExitCodes) > 0 {
 		output.ExitCode = output.RunExitCodes[len(output.RunExitCodes)-1]
 	}
 	return output, nil
+}
+
+func n8nImportFailedOutput(importResult types.ProcessResult) types.N8nContainerRun {
+	return types.N8nContainerRun{
+		Available:    true,
+		RunExitCodes: []int{importResult.ExitCode},
+		ExitCode:     importResult.ExitCode,
+		Stdout:       append([]byte{}, importResult.Stdout...),
+		Stderr:       append([]byte{}, importResult.Stderr...),
+	}
+}
+
+func (runner *dockerN8nContainerRunner) runExecutions(ctx context.Context, directory string, workflowID string, runs int, output *types.N8nContainerRun) error {
+	for index := 0; index < runs; index++ {
+		result, err := runner.runDocker(ctx, directory, "execute", "--id="+workflowID, "--rawOutput")
+		if err != nil {
+			return err
+		}
+		if appendN8nExecutionResult(output, result) != 0 {
+			break
+		}
+	}
+	return nil
+}
+
+func appendN8nExecutionResult(output *types.N8nContainerRun, result types.ProcessResult) int {
+	outputs, succeeded := parseN8nExecutionOutput(result.Stdout)
+	exitCode := result.ExitCode
+	if exitCode == 0 && !succeeded {
+		// n8n 2.50.14 catches execute errors and exits 0; an error status, missing JSON or missing run
+		// output is a failed run, never a pass.
+		exitCode = 1
+	}
+	output.RunExitCodes = append(output.RunExitCodes, exitCode)
+	output.Stdout = append(output.Stdout, result.Stdout...)
+	output.Stderr = append(output.Stderr, result.Stderr...)
+	if succeeded {
+		output.Runs = append(output.Runs, outputs)
+	} else {
+		output.Runs = append(output.Runs, nil)
+	}
+	return exitCode
 }
 
 // writeRunnableWorkflow returns the workflow file to import and its workflow id. A workflow without a top-level
@@ -226,22 +243,7 @@ func parseN8nExecutionOutput(stdout []byte) (map[string]any, bool) {
 func extractN8nRunOutputs(runData map[string]any) map[string]any {
 	outputs := map[string]any{}
 	for nodeName, rawRuns := range runData {
-		runs, _ := rawRuns.([]any)
-		items := []any{}
-		for _, rawRun := range runs {
-			run, _ := rawRun.(map[string]any)
-			data, _ := run["data"].(map[string]any)
-			mainOutputs, _ := data["main"].([]any)
-			for _, rawOutput := range mainOutputs {
-				outputItems, _ := rawOutput.([]any)
-				for _, rawItem := range outputItems {
-					item, _ := rawItem.(map[string]any)
-					if jsonItem, hasJSON := item["json"]; hasJSON {
-						items = append(items, jsonItem)
-					}
-				}
-			}
-		}
+		items := extractN8nRunItems(rawRuns)
 		if len(items) == 1 {
 			outputs[nodeName] = items[0]
 		} else if len(items) > 1 {
@@ -249,6 +251,38 @@ func extractN8nRunOutputs(runData map[string]any) map[string]any {
 		}
 	}
 	return outputs
+}
+
+func extractN8nRunItems(rawRuns any) []any {
+	runs, _ := rawRuns.([]any)
+	items := []any{}
+	for _, rawRun := range runs {
+		items = append(items, extractN8nRunDataItems(rawRun)...)
+	}
+	return items
+}
+
+func extractN8nRunDataItems(rawRun any) []any {
+	run, _ := rawRun.(map[string]any)
+	data, _ := run["data"].(map[string]any)
+	mainOutputs, _ := data["main"].([]any)
+	items := []any{}
+	for _, rawOutput := range mainOutputs {
+		outputItems, _ := rawOutput.([]any)
+		items = append(items, extractN8nItemJSON(outputItems)...)
+	}
+	return items
+}
+
+func extractN8nItemJSON(outputItems []any) []any {
+	items := []any{}
+	for _, rawItem := range outputItems {
+		item, _ := rawItem.(map[string]any)
+		if jsonItem, hasJSON := item["json"]; hasJSON {
+			items = append(items, jsonItem)
+		}
+	}
+	return items
 }
 
 // parseN8nJSONOutput reads the last JSON object of stdout, or returns nil when there is none. It accepts one
