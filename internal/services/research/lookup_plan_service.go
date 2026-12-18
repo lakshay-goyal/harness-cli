@@ -4,10 +4,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 
 	"harness_cli/internal/assets"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/types"
 )
 
 // notFoundAnswer is the honest answer when no place yields a fact (S10 step 1).
@@ -23,6 +26,34 @@ type LookupSources struct {
 	Blocks         []researchmodels.LookupBlock
 	FrameworkPages map[string]string
 	Cache          map[string]researchmodels.ResearchAnswer
+	// Optional shared cache lookup used by question classification (S04 step 6).
+	SharedCache          types.SharedResearchCacheRepository
+	SharedCacheFramework string
+	SharedCacheVersion   string
+	SharedCacheIntent    *intakemodels.IntentContract
+	SharedCacheNow       time.Time
+}
+
+// SharedCacheAnswer reports whether the shared research cache has a fresh answer for this question.
+func (sources LookupSources) SharedCacheAnswer(question researchmodels.ResearchQuestion, framework string) bool {
+	if sources.SharedCache == nil || !IsPublicPlatformQuestion(question) {
+		return false
+	}
+	cacheFramework := sources.SharedCacheFramework
+	if cacheFramework == "" {
+		cacheFramework = framework
+	}
+	version := sources.SharedCacheVersion
+	if version == "" {
+		version = CacheVersionForTarget(cacheFramework, nil)
+	}
+	now := sources.SharedCacheNow
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	_, found := LookupSharedCachedAnswerForQuestion(sources.SharedCache, cacheFramework, version, question,
+		sources.SharedCacheIntent, now)
+	return found
 }
 
 // BuildLookupPlans fills a search plan per question in Go, drops questions without a decision, and keeps at most 5.
@@ -144,7 +175,7 @@ func settingFromDecision(decides string) (string, string, bool) {
 	return strings.TrimSpace(blockName), strings.TrimSpace(settingName), true
 }
 
-// blockDefaultValue reads one non-blank default value from a block's example settings JSON.
+// blockDefaultValue reads one non-blank real schema default from the block defaults JSON.
 func blockDefaultValue(defaultsJSON string, settingName string) string {
 	if strings.TrimSpace(defaultsJSON) == "" {
 		return ""

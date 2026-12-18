@@ -45,19 +45,6 @@ func IsPublicPlatformQuestion(question researchmodels.ResearchQuestion) bool {
 	return strings.HasPrefix(decides, "framework:") || strings.HasPrefix(decides, "block:")
 }
 
-// looksLikePublicPlatformQuestionText is the text-only platform gate of the direct question-string cache calls.
-func looksLikePublicPlatformQuestionText(question string) bool {
-	lowered := strings.ToLower(question)
-	for _, marker := range []string{"typescript", "python", "n8n", "crewai", "langgraph", "agent sdk", "agent-sdk",
-		"framework", "block", "node", "connector", "approval", "trigger", "schedule", "email.send", "feed.read",
-		"http.read", "text.write", "list.", "flow."} {
-		if strings.Contains(lowered, marker) {
-			return true
-		}
-	}
-	return false
-}
-
 // SanitizeQuestionForCache returns the normalized question key and whether the question is safe to cache.
 // A question holding any email, URL or project value from the intent is never cached (S04 step 6).
 func SanitizeQuestionForCache(question string, intent *intakemodels.IntentContract) (string, bool) {
@@ -87,32 +74,73 @@ func SharedCacheQuestionHash(question string, intent *intakemodels.IntentContrac
 	return researchrepositories.QuestionHash(key), true
 }
 
-// projectCacheValues collects every project value of the intent, including source names and policy/rubric text.
+// genericProjectValues are generic labels and configuration words that are not identifying project data.
+var genericProjectValues = map[string]bool{
+	"email": true, "slack": true, "telegram": true, "sms": true, "push": true, "webhook": true, "none": true,
+	"forge status": true, "stdout": true, "stderr": true, "this_computer": true, "n8n_self_hosted": true,
+	"n8n_cloud": true, "typescript": true, "python": true, "n8n": true, "crewai": true, "langgraph": true,
+	"agent-sdk": true, "agent sdk": true, "source": true, "destination": true, "digest": true, "feed": true,
+	"recipient": true, "recipients": true, "inputs": true, "outputs": true, "input": true, "output": true,
+	"report": true, "tracker": true, "resume": true, "preferences": true, "schedule": true, "framework": true,
+	"trigger": true, "approval": true, "node": true, "block": true, "connector": true, "manual": true,
+	"poll": true, "daily": true, "weekly": true, "monthly": true, "hourly": true, "auth_error": true,
+	"3_consecutive_failures": true, "run_failed": true, "me": true, "owner": true, "myself": true,
+	"on": true, "off": true, "always": true, "never": true, "true": true, "false": true, "summary": true,
+	"message": true, "results": true, "result": true, "data": true, "content": true, "drafts": true,
+}
+
+// projectCacheValues collects identifying project values of the intent, omitting generic slot metadata,
+// fixed source/destination labels, generic config words and single-character or two-character values.
 func projectCacheValues(intent *intakemodels.IntentContract) []string {
 	if intent == nil {
 		return nil
 	}
-	values := []string{intent.Goal, intent.OwnerTimezone, intent.RegulatedDomain, intent.RecipeID}
-	values = append(values, intent.Constraints...)
+	values := []string{}
+	appendIdentifyingValue(&values, intent.Goal)
+	appendIdentifyingValue(&values, intent.OwnerTimezone)
+	appendIdentifyingValue(&values, intent.RegulatedDomain)
+	appendIdentifyingValue(&values, intent.RecipeID)
+	for _, constraint := range intent.Constraints {
+		appendIdentifyingValue(&values, constraint)
+	}
 	for _, criterion := range intent.SuccessCriteria {
-		values = append(values, criterion.ID, criterion.Text, criterion.Evidence, criterion.Rubric)
+		appendIdentifyingValue(&values, criterion.ID)
+		appendIdentifyingValue(&values, criterion.Text)
+		appendIdentifyingValue(&values, criterion.Evidence)
+		appendIdentifyingValue(&values, criterion.Rubric)
 	}
 	for _, source := range append(append([]intakemodels.NamedSource{}, intent.Inputs...), intent.Outputs...) {
-		values = append(values, source.Name, source.Value)
+		appendIdentifyingValue(&values, source.Name)
+		appendIdentifyingValue(&values, source.Value)
 		appendProjectSettings(&values, source.Settings)
 	}
+	// Assumption slots are generic checklist labels; only their identifying values are project data.
 	for _, assumption := range intent.Assumptions {
-		values = append(values, assumption.Slot, assumption.Value)
+		appendIdentifyingValue(&values, assumption.Value)
 	}
-	values = append(values, intent.FailurePolicy.Notify)
-	values = append(values, intent.FailurePolicy.On...)
+	appendIdentifyingValue(&values, intent.FailurePolicy.Notify)
+	for _, event := range intent.FailurePolicy.On {
+		appendIdentifyingValue(&values, event)
+	}
 	for _, action := range intent.IrreversibleActions {
-		values = append(values, action.Action)
+		appendIdentifyingValue(&values, action.Action)
 	}
 	if intent.Target != nil {
-		values = append(values, intent.Target.Hosting)
+		appendIdentifyingValue(&values, intent.Target.Hosting)
 	}
 	return uniqueNonEmptyProjectValues(values)
+}
+
+// appendIdentifyingValue adds a trimmed value only when it is long enough and not a generic config word.
+func appendIdentifyingValue(values *[]string, value string) {
+	trimmed := strings.TrimSpace(value)
+	if len([]rune(trimmed)) < 3 {
+		return
+	}
+	if genericProjectValues[strings.ToLower(trimmed)] {
+		return
+	}
+	*values = append(*values, trimmed)
 }
 
 // appendProjectSettings adds every string or nested value of a settings map, not its generic keys.
@@ -129,7 +157,7 @@ func appendProjectSettings(values *[]string, settings map[string]any) {
 func appendProjectSettingValue(values *[]string, value any) {
 	switch typed := value.(type) {
 	case string:
-		*values = append(*values, typed)
+		appendIdentifyingValue(values, typed)
 	case []any:
 		for _, item := range typed {
 			appendProjectSettingValue(values, item)
@@ -206,13 +234,11 @@ func LookupSharedCachedAnswerForQuestion(repository types.SharedResearchCacheRep
 	return lookupSharedCachedAnswer(repository, framework, version, question.Text, intent, now)
 }
 
-// LookupSharedCachedAnswer is the question-text entry point; it accepts only public platform question text.
-func LookupSharedCachedAnswer(repository types.SharedResearchCacheRepository, framework string, version string,
-	question string, intent *intakemodels.IntentContract, now time.Time) (researchmodels.ResearchAnswer, bool) {
-	if !looksLikePublicPlatformQuestionText(question) {
-		return researchmodels.ResearchAnswer{}, false
-	}
-	return lookupSharedCachedAnswer(repository, framework, version, question, intent, now)
+// LookupSharedCachedAnswer fails closed for string-only callers; use LookupSharedCachedAnswerForQuestion with
+// a public framework:/block: decision so non-platform questions can never reach the shared cache.
+func LookupSharedCachedAnswer(types.SharedResearchCacheRepository, string, string, string,
+	*intakemodels.IntentContract, time.Time) (researchmodels.ResearchAnswer, bool) {
+	return researchmodels.ResearchAnswer{}, false
 }
 
 // lookupSharedCachedAnswer reads and validates one cache entry.
@@ -257,13 +283,11 @@ func SaveSharedCachedAnswerForQuestion(repository types.SharedResearchCacheRepos
 	return saveSharedCachedAnswer(repository, framework, version, question.Text, intent, answer, now)
 }
 
-// SaveSharedCachedAnswer is the question-text entry point; it stores only public platform answers.
-func SaveSharedCachedAnswer(repository types.SharedResearchCacheRepository, framework string, version string,
-	question string, intent *intakemodels.IntentContract, answer researchmodels.ResearchAnswer, now time.Time) error {
-	if !looksLikePublicPlatformQuestionText(question) {
-		return nil
-	}
-	return saveSharedCachedAnswer(repository, framework, version, question, intent, answer, now)
+// SaveSharedCachedAnswer fails closed for string-only callers; use SaveSharedCachedAnswerForQuestion with
+// a public framework:/block: decision.
+func SaveSharedCachedAnswer(types.SharedResearchCacheRepository, string, string, string,
+	*intakemodels.IntentContract, researchmodels.ResearchAnswer, time.Time) error {
+	return nil
 }
 
 // saveSharedCachedAnswer writes one answer after the question and answer pass every privacy gate.

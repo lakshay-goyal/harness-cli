@@ -55,7 +55,8 @@ func TestSlice29FixSharedCacheRejectsProjectValuesEmailsURLsAndNonPlatformQuesti
 	version := research.CacheVersionForTarget(intakemodels.FrameworkCrewAI, intent.Target)
 
 	publicQuestion := "How does CrewAI return used tokens in its result?"
-	if err := research.SaveSharedCachedAnswer(repository, intakemodels.FrameworkCrewAI, version, publicQuestion, intent, answer, now); err != nil {
+	if err := research.SaveSharedCachedAnswerForQuestion(repository, intakemodels.FrameworkCrewAI, version,
+		researchmodels.ResearchQuestion{ID: "Q1", Text: publicQuestion, Decides: "block:agent.task.cost"}, intent, answer, now); err != nil {
 		t.Fatalf("public save: %v", err)
 	}
 	files, err := slice29ListAllFiles(store)
@@ -73,7 +74,8 @@ func TestSlice29FixSharedCacheRejectsProjectValuesEmailsURLsAndNonPlatformQuesti
 		if _, cacheable := research.SanitizeQuestionForCache(rejected, intent); cacheable {
 			t.Errorf("expected project data question rejected: %s", rejected)
 		}
-		if err := research.SaveSharedCachedAnswer(repository, intakemodels.FrameworkCrewAI, version, rejected, intent, answer, now); err != nil {
+		if err := research.SaveSharedCachedAnswerForQuestion(repository, intakemodels.FrameworkCrewAI, version,
+			researchmodels.ResearchQuestion{ID: "Q1", Text: rejected, Decides: "block:agent.task.cost"}, intent, answer, now); err != nil {
 			t.Fatalf("rejected save %q: %v", rejected, err)
 		}
 	}
@@ -84,8 +86,8 @@ func TestSlice29FixSharedCacheRejectsProjectValuesEmailsURLsAndNonPlatformQuesti
 		"email in quote":          withAnswer(answer, answer.Answer, "Mail owner@example.com for tokens.", answer.URL),
 		"non-intent URL in quote": withAnswer(answer, answer.Answer, "See https://elsewhere.example/x for tokens.", answer.URL),
 	} {
-		if err := research.SaveSharedCachedAnswer(repository, intakemodels.FrameworkCrewAI, version,
-			"How does CrewAI return tokens in this version?", intent, badAnswer, now); err != nil {
+		if err := research.SaveSharedCachedAnswerForQuestion(repository, intakemodels.FrameworkCrewAI, version,
+			researchmodels.ResearchQuestion{ID: "Q1", Text: "How does CrewAI return tokens in this version?", Decides: "block:agent.task.cost"}, intent, badAnswer, now); err != nil {
 			t.Fatalf("bad answer save %s: %v", name, err)
 		}
 	}
@@ -355,5 +357,298 @@ func TestSlice29FixLegalGatingNonOwnerRecipients(t *testing.T) {
 	dropped := research.FilterResearchQuestions([]researchmodels.ResearchQuestion{legal}, "typescript", ownerOnly)
 	if len(dropped) != 0 {
 		t.Errorf("expected legal question dropped for owner-only output, got %+v", dropped)
+	}
+}
+
+// TestSlice29FixRound2SettingsNeverAnsweredFromExampleSettings covers missing required settings never using
+// example settings as defaults (Major 1).
+func TestSlice29FixRound2SettingsNeverAnsweredFromExampleSettings(t *testing.T) {
+	plan := research.BuildLookupPlan(researchmodels.ResearchQuestion{ID: "Q1", Framework: "n8n",
+		Text: "What to should send_email use?", Decides: "block:email.send.settings.to"}, "n8n")
+	question := researchmodels.ResearchQuestion{ID: "Q1", Framework: "n8n",
+		Text: "What to should send_email use?", Decides: "block:email.send.settings.to"}
+	emptyDefaults := research.LookupSources{Blocks: []researchmodels.LookupBlock{{
+		Name: "email.send", Says: "Send one email through the configured mailbox.", Settings: []string{"to"}}}}
+	if answer, found := emptyDefaults.AnswerFromGo(plan, question); found {
+		t.Errorf("expected no .settings. answer without a real schema default, got %+v", answer)
+	}
+	withDefault := research.LookupSources{Blocks: []researchmodels.LookupBlock{{
+		Name: "email.send", Says: "Send check.", Settings: []string{"to"}, Defaults: `{"to":"default@example.com"}`}}}
+	answer, found := withDefault.AnswerFromGo(plan, question)
+	if !found || !strings.Contains(answer.Answer, "default@example.com") || strings.Contains(answer.Answer, "Send one email") {
+		t.Errorf("expected a real schema default answer, got %+v found=%v", answer, found)
+	}
+}
+
+// TestSlice29FixRound2StringCacheEntryPointsFailClosed covers Major 2: string entry points never cache.
+func TestSlice29FixRound2StringCacheEntryPointsFailClosed(t *testing.T) {
+	store := storage.NewMemoryFileStore()
+	repository := researchrepositories.NewSharedResearchCacheRepository(store)
+	now := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	intent := slice29NewsIntent(intakemodels.FrameworkCrewAI)
+	intent.Goal = "Run our sales pipeline"
+	answer := researchmodels.ResearchAnswer{QuestionID: "Q1", Status: researchmodels.ResearchAnswerAnswered,
+		Answer: "CrewAI returns used tokens in token_usage.", URL: "https://docs.crewai.com/tokens",
+		Quote: "Used tokens come from the token_usage field.", Decides: "block:agent.task.cost"}
+	version := research.CacheVersionForTarget(intakemodels.FrameworkCrewAI, intent.Target)
+	if err := research.SaveSharedCachedAnswer(repository, intakemodels.FrameworkCrewAI, version,
+		"What does our sales node need?", intent, answer, now); err != nil {
+		t.Fatalf("string save: %v", err)
+	}
+	files, _ := slice29ListAllFiles(store)
+	if len(files) != 0 {
+		t.Errorf("expected string cache entry point to fail closed, got files %v", files)
+	}
+	if _, found := research.LookupSharedCachedAnswer(repository, intakemodels.FrameworkCrewAI, version,
+		"What does our sales node need?", intent, now); found {
+		t.Errorf("expected string lookup entry point to fail closed")
+	}
+	structured := researchmodels.ResearchQuestion{ID: "Q1", Text: "What does our sales node need?", Decides: "success_criterion:SC1"}
+	if err := research.SaveSharedCachedAnswerForQuestion(repository, intakemodels.FrameworkCrewAI, version,
+		structured, intent, answer, now); err != nil {
+		t.Fatalf("structured non-platform save: %v", err)
+	}
+	if _, found := research.LookupSharedCachedAnswerForQuestion(repository, intakemodels.FrameworkCrewAI, version,
+		structured, intent, now); found {
+		t.Errorf("expected non-platform structured question not cached or found")
+	}
+	if files, _ := slice29ListAllFiles(store); len(files) != 0 {
+		t.Errorf("expected no cache file for non-platform question, got %v", files)
+	}
+}
+
+// TestSlice29FixRound2PublicReuseSurvivesGenericSlotAndSourceNames covers Major 3.
+func TestSlice29FixRound2PublicReuseSurvivesGenericSlotAndSourceNames(t *testing.T) {
+	now := time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name      string
+		framework string
+		question  string
+		decides   string
+	}{
+		{name: "schedule slot", framework: "n8n", question: "How does the n8n schedule trigger node work?", decides: "framework:n8n.node_setting"},
+		{name: "framework slot", framework: "langgraph", question: "How does the LangGraph framework continue after approval?", decides: "framework:langgraph.resume"},
+		{name: "source name", framework: "n8n", question: "How does the source field work in n8n?", decides: "block:list.new_only.settings.key"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			intent := slice29NewsIntent(testCase.framework)
+			intent.Goal = "Email me a daily digest"
+			intent.Assumptions = []intakemodels.Assumption{
+				{Slot: "schedule", Value: "daily 09:00"}, {Slot: "framework", Value: testCase.framework},
+				{Slot: "source", Value: "email job alerts"}, {Slot: "destination", Value: "me"},
+			}
+			intent.Inputs = []intakemodels.NamedSource{{Name: "source", Value: "job alerts"}}
+			intent.Outputs = []intakemodels.NamedSource{{Name: "destination", Value: "me"}}
+			if key, cacheable := research.SanitizeQuestionForCache(testCase.question, intent); !cacheable {
+				t.Fatalf("expected public question accepted despite generic slot/source names, got key=%q", key)
+			}
+			store := storage.NewMemoryFileStore()
+			repository := researchrepositories.NewSharedResearchCacheRepository(store)
+			version := research.CacheVersionForTarget(testCase.framework, intent.Target)
+			answer := researchmodels.ResearchAnswer{QuestionID: "Q1", Status: researchmodels.ResearchAnswerAnswered,
+				Answer: "The trigger starts the workflow.", URL: "https://docs.n8n.io/",
+				Quote: "The trigger starts the workflow.", Decides: testCase.decides}
+			question := researchmodels.ResearchQuestion{ID: "Q1", Text: testCase.question, Decides: testCase.decides}
+			if err := research.SaveSharedCachedAnswerForQuestion(repository, testCase.framework, version,
+				question, intent, answer, now); err != nil {
+				t.Fatalf("save public question: %v", err)
+			}
+			if _, found := research.LookupSharedCachedAnswerForQuestion(repository, testCase.framework, version,
+				question, intent, now.AddDate(0, 0, 30)); !found {
+				t.Errorf("expected public question reused for 30 days")
+			}
+		})
+	}
+}
+
+// TestSlice29FixRound2ProductionCatalogueNeverAnswersSettingsFromExamples covers catalogue-built LookupBlocks.
+func TestSlice29FixRound2ProductionCatalogueNeverAnswersSettingsFromExamples(t *testing.T) {
+	blocks := research.LookupBlocksFromCatalogue()
+	if len(blocks) == 0 {
+		t.Fatal("expected production catalogue lookup blocks")
+	}
+	for _, block := range blocks {
+		if block.Name == "email.send" && strings.Contains(block.Defaults, "news@example.com") {
+			t.Errorf("expected email.send defaults not built from ExampleSettings, got %q", block.Defaults)
+		}
+	}
+	plan := research.BuildLookupPlan(researchmodels.ResearchQuestion{ID: "Q1", Framework: "n8n",
+		Text: "What to should send_email use?", Decides: "block:email.send.settings.to"}, "n8n")
+	question := researchmodels.ResearchQuestion{ID: "Q1", Framework: "n8n",
+		Text: "What to should send_email use?", Decides: "block:email.send.settings.to"}
+	sources := research.LookupSources{Blocks: blocks}
+	if answer, found := sources.AnswerFromGo(plan, question); found {
+		t.Errorf("expected missing required setting not answered from catalogue examples, got %+v", answer)
+	}
+	classification := research.ClassifyQuestionAnsweredBy(question, "n8n", sources)
+	if classification != researchmodels.AnsweredByWeb {
+		t.Errorf("expected missing required setting to go to web/researcher, got answered_by=%q", classification)
+	}
+}
+
+// TestSlice29FixRound2StalePageWithProductionBlocksStartsResearcher covers Major 2 with catalogue blocks.
+func TestSlice29FixRound2StalePageWithProductionBlocksStartsResearcher(t *testing.T) {
+	fixture := newFocusedResearcherTestFixture(t)
+	fixture.baseTime = time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)
+	fixture.blocks = research.LookupBlocksFromCatalogue()
+	fixture.core.answer = func(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
+		questionID := questionIDFromFocusedPrompt(request.Prompt)
+		return types.AgentRunResult{SessionID: "s", StopReason: coreadapters.StopReasonCompleted,
+			StructuredOutputJSON: json.RawMessage(structuredAnswer(questionID, researchmodels.ResearchAnswerUnknown, "not found", 0, "", "framework:crewai.result_shape"))}, nil
+	}
+	service := slice29FixtureService(fixture, nil, nil)
+	intent := slice29NewsIntent(intakemodels.FrameworkCrewAI)
+	if _, err := service.RunResearch(context.Background(), intent); err != nil {
+		t.Fatalf("RunResearch: %v", err)
+	}
+	if fixture.core.totalCalls() == 0 {
+		t.Errorf("expected stale framework page question to call researcher even with production blocks")
+	}
+}
+
+// failingSharedCache is a shared cache whose write fails.
+type failingSharedCache struct{}
+
+func (failingSharedCache) FindSharedAnswer(string, string, string) (*researchmodels.SharedResearchAnswer, error) {
+	return nil, errors.New("cache read missing")
+}
+func (failingSharedCache) SaveSharedAnswer(string, string, string, *researchmodels.SharedResearchAnswer) error {
+	return errors.New("cache disk full")
+}
+
+// TestSlice29FixRound2SharedCacheWriteFailureDoesNotAbortResearch covers optional cache write errors.
+func TestSlice29FixRound2SharedCacheWriteFailureDoesNotAbortResearch(t *testing.T) {
+	fixture := newFocusedResearcherTestFixture(t)
+	pageURL := "https://docs.crewai.com/tokens"
+	fixture.fetcher.addPage(pageURL, "CrewAI returns used tokens in token_usage.")
+	fixture.core.answer = func(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
+		input, _ := json.Marshal(map[string]any{"url": pageURL, "question": "used tokens"})
+		if _, err := request.ToolExecutor(ctx, "read_page", input); err != nil {
+			return types.AgentRunResult{}, err
+		}
+		return types.AgentRunResult{SessionID: "s", StopReason: coreadapters.StopReasonCompleted,
+			StructuredOutputJSON: json.RawMessage(structuredAnswer("Q1", researchmodels.ResearchAnswerAnswered, "Used tokens are in token_usage.", 1, pageURL, "block:agent.task.cost"))}, nil
+	}
+	service := slice29FixtureService(fixture, failingSharedCache{}, nil)
+	intent := slice29NewsIntent(intakemodels.FrameworkCrewAI)
+	question := researchmodels.ResearchQuestion{ID: "Q1", Framework: "crewai", Text: "Where is consumption accounting stored for CrewAI?",
+		Decides: "block:agent.task.cost", AnsweredBy: researchmodels.AnsweredByWeb}
+	answers, err := service.RunQuestions(context.Background(), intent, []researchmodels.ResearchQuestion{question})
+	if err != nil {
+		t.Fatalf("expected cache write failure not to abort research, got %v", err)
+	}
+	if len(answers) != 1 || answers[0].Status != researchmodels.ResearchAnswerAnswered {
+		t.Errorf("expected research answer kept despite cache write failure, got %+v", answers)
+	}
+	if !strings.Contains(fixture.base.logBuffer.String(), "saving a shared cache answer failed") {
+		t.Errorf("expected cache write failure logged as a warning, got %q", fixture.base.logBuffer.String())
+	}
+}
+
+// TestSlice29FixRound2EndGuardErrorBlocksCacheWrite covers end-guard failure before shared cache save.
+func TestSlice29FixRound2EndGuardErrorBlocksCacheWrite(t *testing.T) {
+	endErr := errors.New("framework changed during research")
+	fixture := newFocusedResearcherTestFixture(t)
+	pageURL := "https://docs.crewai.com/tokens"
+	fixture.fetcher.addPage(pageURL, "CrewAI returns used tokens in token_usage.")
+	fixture.core.answer = func(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
+		input, _ := json.Marshal(map[string]any{"url": pageURL, "question": "used tokens"})
+		if _, err := request.ToolExecutor(ctx, "read_page", input); err != nil {
+			return types.AgentRunResult{}, err
+		}
+		return types.AgentRunResult{SessionID: "s", StopReason: coreadapters.StopReasonCompleted,
+			StructuredOutputJSON: json.RawMessage(structuredAnswer("Q1", researchmodels.ResearchAnswerAnswered, "Used tokens are in token_usage.", 1, pageURL, "block:agent.task.cost"))}, nil
+	}
+	cacheStore := storage.NewMemoryFileStore()
+	cacheRepo := researchrepositories.NewSharedResearchCacheRepository(cacheStore)
+	change := &testutil.FakeFrameworkChangeService{GuardErrors: map[string]error{"research end": endErr}}
+	service := slice29FixtureService(fixture, cacheRepo, change)
+	intent := slice29NewsIntent(intakemodels.FrameworkCrewAI)
+	question := researchmodels.ResearchQuestion{ID: "Q1", Framework: "crewai", Text: "Where is consumption accounting stored for CrewAI?",
+		Decides: "block:agent.task.cost", AnsweredBy: researchmodels.AnsweredByWeb}
+	_, err := service.RunQuestions(context.Background(), intent, []researchmodels.ResearchQuestion{question})
+	if err == nil || !errors.Is(err, endErr) {
+		t.Fatalf("expected end guard error, got %v", err)
+	}
+	if files, _ := slice29ListAllFiles(cacheStore); len(files) != 0 {
+		t.Errorf("expected no shared cache write after end guard error, got %v", files)
+	}
+	if saved, _ := fixture.answersRepository.FindAnswers(); len(saved) != 0 {
+		t.Errorf("expected no answers written after end guard error, got %+v", saved)
+	}
+}
+
+// TestSlice29FixRound2GenericValuesDoNotBlockPublicReuse covers generic notify/source/short values.
+func TestSlice29FixRound2GenericValuesDoNotBlockPublicReuse(t *testing.T) {
+	intent := slice29NewsIntent(intakemodels.FrameworkCrewAI)
+	intent.FailurePolicy = intakemodels.FailurePolicy{Notify: "email", On: []string{"auth_error"}}
+	intent.Outputs = []intakemodels.NamedSource{{Name: "digest", Value: "me"}}
+	intent.Assumptions = []intakemodels.Assumption{{Slot: "schedule", Value: "x"}}
+	for _, question := range []string{
+		"How does email.send work in CrewAI?",
+		"How does the digest template work in CrewAI?",
+		"How does a CrewAI result work?",
+	} {
+		if key, cacheable := research.SanitizeQuestionForCache(question, intent); !cacheable {
+			t.Errorf("expected public question accepted despite generic values %q, got key=%q", question, key)
+		}
+	}
+}
+
+// TestSlice29FixRound2ModelCachePresetKeptWithSharedCache covers model answered_by cache classification.
+func TestSlice29FixRound2ModelCachePresetKeptWithSharedCache(t *testing.T) {
+	fixture := newFocusedResearcherTestFixture(t)
+	cacheStore := storage.NewMemoryFileStore()
+	cacheRepo := researchrepositories.NewSharedResearchCacheRepository(cacheStore)
+	intent := slice29NewsIntent(intakemodels.FrameworkAgentSDK)
+	intent.SuccessCriteria = intent.SuccessCriteria[:1]
+	version := research.CacheVersionForTarget(intakemodels.FrameworkAgentSDK, intent.Target)
+	cacheQuestionText := "How does the Agent SDK result limit tools?"
+	cacheAnswer := researchmodels.ResearchAnswer{QuestionID: "M1", Status: researchmodels.ResearchAnswerAnswered,
+		Answer: "Agent SDK limits tools per step.", URL: "https://docs.claude.com/en/api/agent-sdk/overview",
+		Quote: "Limits tools per step.", Decides: "block:agent.task.tools"}
+	if err := research.SaveSharedCachedAnswerForQuestion(cacheRepo, intakemodels.FrameworkAgentSDK, version,
+		researchmodels.ResearchQuestion{ID: "M1", Text: cacheQuestionText, Decides: "block:agent.task.tools"},
+		intent, cacheAnswer, fixture.baseTime); err != nil {
+		t.Fatalf("seed cache: %v", err)
+	}
+	fixture.core.answer = func(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
+		if strings.Contains(request.Prompt, "research_questions:") {
+			payload := `{"questions":[{"id":"M1","framework":"agent-sdk","text":"How does the Agent SDK result limit tools?","decides":"block:agent.task.tools","answered_by":"cache"}]}`
+			return types.AgentRunResult{SessionID: "questions", StopReason: coreadapters.StopReasonCompleted, StructuredOutputJSON: json.RawMessage(payload)}, nil
+		}
+		questionID := questionIDFromFocusedPrompt(request.Prompt)
+		return types.AgentRunResult{SessionID: "research", StopReason: coreadapters.StopReasonCompleted,
+			StructuredOutputJSON: json.RawMessage(structuredAnswer(questionID, researchmodels.ResearchAnswerUnknown, "not found", 0, "", "success_criterion:SC1"))}, nil
+	}
+	deps := types.FocusedResearcherDependencies{
+		PhaseService: fixture.base.phase, IntentService: fixture.base.intentService,
+		ProfileService: fixture.base.profiles, CoreAdapter: fixture.core, EventSink: fixture.base.sink,
+		ResearchRepository: researchrepositories.NewResearchRepository(fixture.base.fileStore),
+		AnswerRepository:   fixture.answersRepository, PageReader: fixture.pageReader(), SharedCache: cacheRepo,
+	}
+	service := research.NewFocusedResearcherService(deps, types.FocusedResearcherSettings{
+		WorkingDirectory: researchFacetTestWorkingDirectory, CallTimeout: 2 * time.Second,
+	}, fixture.base.logger, fixture.advancingClock())
+	if _, err := service.RunResearch(context.Background(), intent); err != nil {
+		t.Fatalf("RunResearch: %v", err)
+	}
+	// One question-list call and one success-criterion research call; the cache-preset question must not call research.
+	if fixture.core.totalCalls() != 2 {
+		t.Errorf("expected cached model question not to start researcher, got %d model calls", fixture.core.totalCalls())
+	}
+	answers, err := fixture.answersRepository.FindAnswers()
+	if err != nil {
+		t.Fatalf("FindAnswers: %v", err)
+	}
+	foundCache := false
+	for _, answer := range answers {
+		if answer.Question == cacheQuestionText && answer.Place == researchmodels.LookupPlaceCache {
+			foundCache = true
+		}
+	}
+	if !foundCache {
+		t.Errorf("expected cached model-preset answer served from shared cache, got %+v", answers)
 	}
 }
