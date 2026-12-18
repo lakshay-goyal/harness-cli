@@ -88,3 +88,21 @@ func (e *ErrCostNotProjectable) Error() string {
 func (e *ErrCostNotProjectable) ExitCode() int     { return ExitCodeInvalidInput }
 func (e *ErrCostNotProjectable) ErrorCode() string { return "cost_not_projectable" }
 func (e *ErrCostNotProjectable) Unwrap() error     { return e.Cause }
+
+// ErrRefreshingModelPrices means the price list could not be downloaded or saved. The old list stays in use.
+type ErrRefreshingModelPrices struct {
+	Cause error
+}
+
+// NewErrRefreshingModelPrices creates an ErrRefreshingModelPrices around the failure.
+func NewErrRefreshingModelPrices(cause error) error {
+	return &ErrRefreshingModelPrices{Cause: cause}
+}
+
+func (e *ErrRefreshingModelPrices) Error() string {
+	return fmt.Sprintf("the model price list could not be refreshed: %v", e.Cause)
+}
+
+func (e *ErrRefreshingModelPrices) ExitCode() int     { return ExitCodeInternalError }
+func (e *ErrRefreshingModelPrices) ErrorCode() string { return "model_prices_not_refreshed" }
+func (e *ErrRefreshingModelPrices) Unwrap() error     { return e.Cause }

@@ -27,6 +27,8 @@ import (
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -107,8 +109,8 @@ func (service *gapService) LoadOrAnalyzeGaps(ctx context.Context, refresh bool) 
 	if refresh {
 		return service.runGapAnalysis(ctx)
 	}
-	// 2. Without a saved gaps.json nothing was analysed yet, so analyse now.
-	savedGaps, found, err := service.findSavedGaps()
+	// 2. Without a saved gaps.json for this framework nothing was analysed yet, so analyse now.
+	savedGaps, found, err := service.findGapsForSignedTarget()
 	if err != nil {
 		return types.GapAnalysis{}, err
 	}
@@ -133,8 +135,9 @@ func (service *gapService) LoadOrAnalyzeGaps(ctx context.Context, refresh bool) 
 
 // runGapAnalysis is the story of one gap analysis: from the verified claims to the three saved files.
 func (service *gapService) runGapAnalysis(ctx context.Context) (types.GapAnalysis, error) {
-	// 1. Start the research phase unless it is already running (the pipeline started it); intake must have passed.
-	if err := service.startResearchForGapAnalysis(); err != nil {
+	// 1. Check the framework and start the research phase unless it is already running (the pipeline started it);
+	//    intake must have passed.
+	if err := service.startResearchForGapAnalysis(ctx); err != nil {
 		return types.GapAnalysis{}, service.logGapFailure("starting research for the gap analysis failed", err)
 	}
 	// 2. Keep only the claims research verified and that are still fresh; with none, block research (naming the
@@ -170,6 +173,7 @@ func (service *gapService) runGapAnalysis(ctx context.Context) (types.GapAnalysi
 	}
 	// 7. Number the steps and gaps; every gap starts pending.
 	reference, gapList := toGapModels(filteredProposal)
+	reference.Target, gapList.Target = intent.Target, intent.Target
 	citedClaims := selectCitedGapClaims(verifiedClaims, reference, gapList)
 	// 8. Keep the saved analysis, then say so in the audit log first when a refresh throws decisions away.
 	previousAnalysis, err := service.loadPreviousAndAuditRefresh()
@@ -202,7 +206,11 @@ func (service *gapService) prepareGapRequest(verifiedClaims []researchmodels.Cla
 	if err != nil {
 		return nil, types.AgentRunRequest{}, service.logGapFailure("loading the intent for the gap analysis failed", err)
 	}
-	prompt, err := buildGapAnalysisPrompt(intent, verifiedClaims)
+	card := shared.BuildTaskCardForIntent("plan_design: write the reference workflow and the gaps from the verified claims",
+		shared.FrameworkForTaskCard(intent, ""), intent,
+		"searching the web, adding facts and changing the request", "a part of the request the verified claims cannot support",
+		"JSON with the reference workflow and gaps that match the schema")
+	prompt, err := buildGapAnalysisPrompt(intent, verifiedClaims, card)
 	if err != nil {
 		return nil, types.AgentRunRequest{}, service.logGapFailure("building the gap prompt failed", err)
 	}
@@ -244,7 +252,25 @@ func (service *gapService) findSavedGaps() (*researchmodels.GapList, bool, error
 		return nil, false, nil
 	}
 	if err != nil {
-		return nil, false, service.logGapFailure("loading gaps.json failed", researcherrors.NewErrLoadingResearch(researchrepositories.ResearchGapsFile, err))
+		return nil, false, service.logGapFailure("loading gaps.json failed", researcherrors.NewErrLoadingResearch(researchrepositories.GapsLocation(service.dependencies.ResearchRepository), err))
+	}
+	return gapList, true, nil
+}
+
+// findGapsForSignedTarget loads gaps.json, like findSavedGaps, but a list made for another framework than the signed
+// intent names counts as not found, so it is never used.
+func (service *gapService) findGapsForSignedTarget() (*researchmodels.GapList, bool, error) {
+	gapList, found, err := service.findSavedGaps()
+	if err != nil || !found {
+		return nil, false, err
+	}
+	intent, err := service.dependencies.IntentService.GetIntent()
+	if err != nil {
+		return nil, false, service.logGapFailure("loading the intent for the saved gaps failed", err)
+	}
+	if !shared.IsMadeForTarget(gapList.Target, intent.Target) {
+		service.logger.Warn("the saved gaps are for another framework and are not used")
+		return nil, false, nil
 	}
 	return gapList, true, nil
 }
@@ -253,10 +279,10 @@ func (service *gapService) findSavedGaps() (*researchmodels.GapList, bool, error
 func (service *gapService) loadGapReference() (*researchmodels.ReferenceWorkflow, error) {
 	reference, err := service.dependencies.ResearchRepository.FindReference()
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, service.logGapFailure("reference.json is missing", researcherrors.NewErrResearchArtifactNotFound(researchrepositories.ResearchReferenceFile))
+		return nil, service.logGapFailure("reference.json is missing", researcherrors.NewErrResearchArtifactNotFound(researchrepositories.ReferenceLocation(service.dependencies.ResearchRepository)))
 	}
 	if err != nil {
-		return nil, service.logGapFailure("loading reference.json failed", researcherrors.NewErrLoadingResearch(researchrepositories.ResearchReferenceFile, err))
+		return nil, service.logGapFailure("loading reference.json failed", researcherrors.NewErrLoadingResearch(researchrepositories.ReferenceLocation(service.dependencies.ResearchRepository), err))
 	}
 	return reference, nil
 }
@@ -265,7 +291,7 @@ func (service *gapService) loadGapReference() (*researchmodels.ReferenceWorkflow
 func (service *gapService) loadGapClaims() ([]researchmodels.Claim, error) {
 	claims, err := service.dependencies.ResearchRepository.FindClaims()
 	if err != nil {
-		return nil, service.logGapFailure("loading claims.jsonl failed", researcherrors.NewErrLoadingResearch(researchrepositories.ResearchClaimsFile, err))
+		return nil, service.logGapFailure("loading claims.jsonl failed", researcherrors.NewErrLoadingResearch(researchrepositories.ClaimsLocation(service.dependencies.ResearchRepository), err))
 	}
 	return claims, nil
 }
@@ -288,16 +314,29 @@ func (service *gapService) researchHasPassed() (bool, error) {
 	return state.Phases[sharedmodels.PhaseResearch].Status == sharedmodels.PhaseStatusPassed, nil
 }
 
-// selectVerifiedGapClaims keeps the verified, fresh claims, in claim-number order (D01).
+// selectVerifiedGapClaims keeps the fresh claims that are gap evidence, in claim-number order (D01, slice 13):
+// verified claims, and non-load-bearing quote_checked claims. A quote_checked claim is never verified or must-pass.
 func selectVerifiedGapClaims(claims []researchmodels.Claim) []researchmodels.Claim {
-	verifiedClaims := []researchmodels.Claim{}
+	evidenceClaims := []researchmodels.Claim{}
 	for _, claim := range claims {
-		if claim.Status == researchmodels.ClaimStatusVerified && !claim.Stale {
-			verifiedClaims = append(verifiedClaims, claim)
+		if !claimIsGapEvidence(claim) {
+			continue
 		}
+		evidenceClaims = append(evidenceClaims, claim)
 	}
-	sortGapClaimsByNumber(verifiedClaims)
-	return verifiedClaims
+	sortGapClaimsByNumber(evidenceClaims)
+	return evidenceClaims
+}
+
+// claimIsGapEvidence reports whether a claim may shape the reference workflow and gaps.
+func claimIsGapEvidence(claim researchmodels.Claim) bool {
+	if claim.Stale {
+		return false
+	}
+	if claim.Status == researchmodels.ClaimStatusVerified {
+		return true
+	}
+	return claim.Status == researchmodels.ClaimStatusQuoteChecked && !IsLoadBearingClaim(claim)
 }
 
 // selectCitedGapClaims keeps each claim the reference or a gap cites, once, in claim-number order.
@@ -361,14 +400,15 @@ type gapPromptUserRequest struct {
 type gapPromptClaim struct {
 	ID        string   `json:"id"`
 	Facet     string   `json:"facet"`
-	Claim     string   `json:"claim"`
+	Fact      string   `json:"fact"`
+	Meaning   string   `json:"meaning,omitempty"`
 	Level     string   `json:"level"`
 	AppliesTo []string `json:"applies_to"`
 }
 
 // buildGapAnalysisPrompt lays out the analysis prompt (§4.4). Untrusted text goes in only as json.Marshal
 // output, which escapes < and >, so a claim can never close its block (D04).
-func buildGapAnalysisPrompt(intent *intakemodels.IntentContract, verifiedClaims []researchmodels.Claim) (string, error) {
+func buildGapAnalysisPrompt(intent *intakemodels.IntentContract, verifiedClaims []researchmodels.Claim, card string) (string, error) {
 	userRequestJSON, err := json.Marshal(gapPromptUserRequest{
 		Goal: intent.Goal, Trigger: intent.Trigger, Inputs: intent.Inputs, Outputs: intent.Outputs,
 		Constraints: intent.Constraints, SuccessCriteria: intent.SuccessCriteria,
@@ -378,19 +418,24 @@ func buildGapAnalysisPrompt(intent *intakemodels.IntentContract, verifiedClaims 
 	}
 	promptClaims := []gapPromptClaim{}
 	for _, claim := range verifiedClaims {
-		promptClaims = append(promptClaims, gapPromptClaim{ID: claim.ID, Facet: claim.Facet, Claim: claim.Claim, Level: claim.Level, AppliesTo: claim.AppliesTo})
+		promptClaims = append(promptClaims, gapPromptClaim{ID: claim.ID, Facet: claim.Facet, Fact: claim.Fact, Meaning: claim.Meaning, Level: claim.Level, AppliesTo: claim.AppliesTo})
 	}
 	claimsJSON, err := json.Marshal(promptClaims)
 	if err != nil {
 		return "", researcherrors.NewErrGapAnalysisFailed("cannot write the claims into the prompt", err)
 	}
+	framework, err := intake.FrameworkOf(intent)
+	if err != nil {
+		return "", err
+	}
 	lines := []string{
+		shared.ProductLine(framework),
 		gapPromptTaskLine, gapPromptDataWarning, gapPromptWorkflowRule, gapPromptGapRule,
 		"<user_request>", string(userRequestJSON), "</user_request>",
 		"<verified_claims>", string(claimsJSON), "</verified_claims>",
 		gapPromptLastLine,
 	}
-	return strings.Join(lines, "\n") + "\n", nil
+	return shared.PrependTaskCard(card, strings.Join(lines, "\n")+"\n"), nil
 }
 
 // buildGapRunRequest fills the agent run request from the researcher profile, with no tools and no
@@ -408,7 +453,7 @@ func (service *gapService) buildGapRunRequest(prompt string) (types.AgentRunRequ
 	if err != nil {
 		return types.AgentRunRequest{}, service.logGapFailure("making a gap run id failed", researcherrors.NewErrGapAnalysisFailed("cannot make a run id", err))
 	}
-	return types.AgentRunRequest{
+	request := types.AgentRunRequest{
 		RunID:            runID,
 		ProfileName:      sharedmodels.ProfileResearcher,
 		SystemPrompt:     systemPrompt,
@@ -420,7 +465,11 @@ func (service *gapService) buildGapRunRequest(prompt string) (types.AgentRunRequ
 		TokenBudget:      profile.TokenBudget,
 		OutputSchemaJSON: assets.ReferenceAndGapsSchemaJSON,
 		WorkingDirectory: service.settings.WorkingDirectory,
-	}, nil
+	}
+	shared.ApplyTaskPolicy(&request, shared.TaskPolicyOptions{
+		Task: shared.TaskGapAnalysis, Role: sharedmodels.ProfileResearcher, Profile: *profile,
+	})
+	return request, nil
 }
 
 // newGapRunID builds a run id like run-20261128T090000-a1b2c3 from the UTC time and 3 random bytes (D14).
@@ -437,7 +486,9 @@ func newGapRunID(now time.Time) (string, error) {
 func (service *gapService) runGapAnalysisCall(ctx context.Context, request types.AgentRunRequest) (json.RawMessage, error) {
 	callContext, cancelCall := context.WithTimeout(ctx, service.gapCallTimeout())
 	defer cancelCall()
-	result, err := service.dependencies.CoreAdapter.Run(callContext, request, service.dependencies.EventSink)
+	result, err := shared.RunModelCall(callContext, service.dependencies.CoreAdapter, request, types.ModelRoleGapAnalysis,
+		shared.ThinkingTaskPlanDesign, service.dependencies.EventSink, service.currentTime,
+		service.dependencies.PhaseService, service.logger)
 	if err != nil {
 		return nil, service.logGapFailure("the gap analysis call failed", researcherrors.NewErrGapAnalysisFailed("", err))
 	}
@@ -679,7 +730,7 @@ func (service *gapService) loadPreviousGapAnalysis() (types.GapAnalysis, error) 
 		return types.GapAnalysis{Gaps: previousGaps}, nil
 	}
 	if err != nil {
-		return types.GapAnalysis{}, service.logGapFailure("loading reference.json failed", researcherrors.NewErrLoadingResearch(researchrepositories.ResearchReferenceFile, err))
+		return types.GapAnalysis{}, service.logGapFailure("loading reference.json failed", researcherrors.NewErrLoadingResearch(researchrepositories.ReferenceLocation(service.dependencies.ResearchRepository), err))
 	}
 	return types.GapAnalysis{Reference: previousReference, Gaps: previousGaps}, nil
 }
@@ -701,7 +752,7 @@ func (service *gapService) auditGapRefresh(previousGaps *researchmodels.GapList)
 	}
 	entry := sharedmodels.AuditEntry{
 		Kind:    gapAuditKindRefreshed,
-		Subject: researchrepositories.ResearchGapsFile,
+		Subject: researchrepositories.GapsLocation(service.dependencies.ResearchRepository),
 		Detail:  fmt.Sprintf("refresh discarded %d gap decisions", decidedCount),
 		By:      sharedmodels.GateDeciderUser,
 	}
@@ -714,7 +765,7 @@ func (service *gapService) auditGapRefresh(previousGaps *researchmodels.GapList)
 // saveGapAnalysis saves reference.json, then brief.md, then gaps.json (D09).
 func (service *gapService) saveGapAnalysis(goal string, reference *researchmodels.ReferenceWorkflow, gapList *researchmodels.GapList, citedClaims []researchmodels.Claim) error {
 	if err := service.dependencies.ResearchRepository.SaveReference(reference); err != nil {
-		return service.logGapFailure("saving reference.json failed", researcherrors.NewErrSavingResearch(researchrepositories.ResearchReferenceFile, err))
+		return service.logGapFailure("saving reference.json failed", researcherrors.NewErrSavingResearch(researchrepositories.ReferenceLocation(service.dependencies.ResearchRepository), err))
 	}
 	if err := service.dependencies.ResearchRepository.SaveBrief(RenderGapBrief(goal, reference, gapList, citedClaims)); err != nil {
 		return service.logGapFailure("saving brief.md failed", researcherrors.NewErrSavingResearch(researchrepositories.ResearchBriefFile, err))
@@ -753,13 +804,52 @@ func (service *gapService) logGapAnalysisSaved(runID string, reference *research
 		"must", mustCount, "should", shouldCount, "could", couldCount)
 }
 
-// startResearchForGapAnalysis reads the state and starts research unless it is already running.
-func (service *gapService) startResearchForGapAnalysis() error {
+// startResearchForGapAnalysis reads the state and starts research unless it is already running. A phase that was
+// already started was checked when it started, so only a fresh start saves a new start check.
+func (service *gapService) startResearchForGapAnalysis(ctx context.Context) error {
 	state, err := service.dependencies.PhaseService.CurrentState()
 	if err != nil {
+		// Another framework in config.json stops the analysis before the missing state is reported.
+		if guardErr := service.guardResearchStart(ctx, nil); guardErr != nil {
+			return guardErr
+		}
+		return err
+	}
+	if err := service.guardResearchUnlessRunning(ctx, state, nil); err != nil {
 		return err
 	}
 	return startResearchUnlessRunning(service.dependencies.PhaseService, state)
+}
+
+// guardResearchStart checks the framework before a gap step and saves one check.
+func (service *gapService) guardResearchStart(ctx context.Context, prompter types.Prompter) error {
+	return intake.GuardStage(ctx, service.dependencies.FrameworkChangeService, prompter, intake.FrameworkStageResearch, intake.FrameworkCheckStart)
+}
+
+// guardResearchUnlessRunning checks the framework when a gap step starts research; a phase that goes on was already
+// checked when it started.
+func (service *gapService) guardResearchUnlessRunning(ctx context.Context, state *sharedmodels.ProjectState, prompter types.Prompter) error {
+	if state.Phases[sharedmodels.PhaseResearch].Status == sharedmodels.PhaseStatusRunning {
+		changeService := service.dependencies.FrameworkChangeService
+		if err := changeService.ContinueFrameworkStage(ctx, prompter, intake.FrameworkStageResearch); err != nil {
+			return err
+		}
+		changeService.AnnounceFramework()
+		return nil
+	}
+	return service.guardResearchStart(ctx, prompter)
+}
+
+// stateForGapDecision reads the project state, letting another framework in config.json stop the step first.
+func (service *gapService) stateForGapDecision(ctx context.Context, prompter types.Prompter) (*sharedmodels.ProjectState, error) {
+	state, err := service.dependencies.PhaseService.CurrentState()
+	if err != nil {
+		if guardErr := service.guardResearchStart(ctx, prompter); guardErr != nil {
+			return nil, guardErr
+		}
+		return nil, service.logGapFailure("reading the project state failed", err)
+	}
+	return state, nil
 }
 
 // startResearchUnlessRunning starts research, or leaves it alone when it is already running. One `forge new` or
@@ -767,7 +857,7 @@ func (service *gapService) startResearchForGapAnalysis() error {
 // crash resume (one more attempt and a "resuming" warning) on a healthy run (branch review B13).
 func startResearchUnlessRunning(phaseService types.PhaseService, state *sharedmodels.ProjectState) error {
 	if state != nil && state.Phases[sharedmodels.PhaseResearch].Status == sharedmodels.PhaseStatusRunning {
-		return nil
+		return phaseService.ContinuePhase(sharedmodels.PhaseResearch)
 	}
 	return phaseService.StartPhase(sharedmodels.PhaseResearch)
 }
@@ -792,20 +882,23 @@ func (service *gapService) logGapFailure(message string, err error) error {
 
 // DecideGaps asks the user about every open gap and records the gaps_acknowledged gate.
 func (service *gapService) DecideGaps(prompter types.Prompter) error {
-	// 1. Load the saved gaps; without gaps.json there is nothing to decide.
+	// 1. Read the state, check the framework, then load the saved gaps; without gaps.json there is nothing to decide.
+	state, err := service.stateForGapDecision(context.Background(), prompter)
+	if err != nil {
+		return err
+	}
+	if err := service.guardResearchUnlessRunning(context.Background(), state, prompter); err != nil {
+		return err
+	}
 	gapList, err := service.loadGapsToDecide()
 	if err != nil {
 		return err
 	}
 	// 2. Refuse, changing nothing, when research has passed and nothing is left to ask.
-	state, err := service.dependencies.PhaseService.CurrentState()
-	if err != nil {
-		return service.logGapFailure("reading the project state failed", err)
-	}
 	if err := guardGapsLeftToDecide(state, gapList); err != nil {
 		return service.logGapFailure("every gap is already decided", err)
 	}
-	// 3. Start research unless it is already running (restarting a passed research marks later phases stale).
+	// 3. Start research when it is not running.
 	if err := startResearchUnlessRunning(service.dependencies.PhaseService, state); err != nil {
 		return service.logGapFailure("starting research for the gap decisions failed", err)
 	}
@@ -833,14 +926,14 @@ func (service *gapService) LoadSavedGaps() (*researchmodels.GapList, error) {
 	return service.loadGapsToDecide()
 }
 
-// loadGapsToDecide loads gaps.json; a missing file is ErrResearchArtifactNotFound.
+// loadGapsToDecide loads gaps.json; a missing file, or one for another framework, is ErrResearchArtifactNotFound.
 func (service *gapService) loadGapsToDecide() (*researchmodels.GapList, error) {
-	gapList, found, err := service.findSavedGaps()
+	gapList, found, err := service.findGapsForSignedTarget()
 	if err != nil {
 		return nil, err
 	}
 	if !found {
-		return nil, service.logGapFailure("gaps.json is missing", researcherrors.NewErrResearchArtifactNotFound(researchrepositories.ResearchGapsFile))
+		return nil, service.logGapFailure("gaps.json is missing", researcherrors.NewErrResearchArtifactNotFound(researchrepositories.GapsLocation(service.dependencies.ResearchRepository)))
 	}
 	return gapList, nil
 }
@@ -872,19 +965,38 @@ func isMustGapRejectedWithoutOverride(gap researchmodels.Gap) bool {
 	return gap.Severity == researchmodels.GapSeverityMust && gap.Decision == researchmodels.GapDecisionRejected && !gap.Override
 }
 
-// askAdoptAll asks "Adopt all <n> gaps?" when two or more gaps are open; on yes it adopts them and saves.
+// askAdoptAll shows all open gaps with their effect in one screen: "looks right" adopts them all, and the user can
+// refuse one by its number in the list; the others stay adopted.
 func (service *gapService) askAdoptAll(prompter types.Prompter, gapList *researchmodels.GapList, openGapIndexes []int) (bool, error) {
 	if len(openGapIndexes) < 2 {
 		return false, nil
 	}
 	question := sharedmodels.Question{
-		ID:   adoptAllQuestionID,
-		Text: fmt.Sprintf("Adopt all %d gaps?", len(openGapIndexes)),
-		Kind: sharedmodels.QuestionKindConfirm,
+		ID: adoptAllQuestionID, Text: gapAssumptionScreenText(gapList, openGapIndexes),
+		Kind: sharedmodels.QuestionKindFreeText, Default: gapScreenLooksRight, Recommended: gapScreenLooksRight,
 	}
-	answer, err := service.askGapChoice(prompter, question)
-	if err != nil || answer != sharedmodels.ConfirmAnswerYes {
+	answer, err := prompter.Ask(question)
+	if err != nil {
+		return false, service.logGapFailure("asking the gap assumption screen failed", err)
+	}
+	value := strings.ToLower(strings.TrimSpace(firstGapAnswerValue(answer)))
+	if answer.UsedDefault || value == "" {
+		value = gapScreenLooksRight
+	}
+	refusedNumber := refusedGapNumber(value)
+	if refusedNumber < 1 || refusedNumber > len(openGapIndexes) {
+		return service.adoptAllAccepted(gapList, openGapIndexes, value)
+	}
+	if err := service.refuseOneGap(prompter, gapList, openGapIndexes, refusedNumber); err != nil {
 		return false, err
+	}
+	return true, service.saveDecidedGaps(gapList)
+}
+
+// adoptAllAccepted adopts every gap when the value is an accept-all answer.
+func (service *gapService) adoptAllAccepted(gapList *researchmodels.GapList, openGapIndexes []int, value string) (bool, error) {
+	if !isAdoptAllAnswer(value) {
+		return false, nil
 	}
 	for _, gapIndex := range openGapIndexes {
 		gapList.Gaps[gapIndex].Decision = researchmodels.GapDecisionAdopted
@@ -892,6 +1004,68 @@ func (service *gapService) askAdoptAll(prompter types.Prompter, gapList *researc
 		gapList.Gaps[gapIndex].Override = false
 	}
 	return true, service.saveDecidedGaps(gapList)
+}
+
+// isAdoptAllAnswer reports whether the answer accepts every gap on the screen.
+func isAdoptAllAnswer(value string) bool {
+	return value == gapScreenLooksRight || value == "yes" || value == "adopt all" || value == "adopt" || value == "ok" || value == "keep"
+}
+
+// refuseOneGap rejects the gap at refusedNumber and adopts the others.
+func (service *gapService) refuseOneGap(prompter types.Prompter, gapList *researchmodels.GapList, openGapIndexes []int, refusedNumber int) error {
+	for position, gapIndex := range openGapIndexes {
+		gap := gapList.Gaps[gapIndex]
+		if position+1 == refusedNumber {
+			gap.Decision = researchmodels.GapDecisionRejected
+			gap.Reason = "refused on the assumption screen"
+			gap.Override = false
+			if gap.Severity == researchmodels.GapSeverityMust {
+				reason, override, err := service.askGapRejection(prompter, gap)
+				if err != nil {
+					return err
+				}
+				gap.Reason = reason
+				gap.Override = override
+			}
+			gapList.Gaps[gapIndex] = gap
+			continue
+		}
+		gap.Decision = researchmodels.GapDecisionAdopted
+		gap.Reason = ""
+		gap.Override = false
+		gapList.Gaps[gapIndex] = gap
+	}
+	return nil
+}
+
+// gapScreenLooksRight is the default answer of the gap assumption screen.
+const gapScreenLooksRight = "looks right"
+
+// gapAssumptionScreenText lists each open gap by number with its effect.
+func gapAssumptionScreenText(gapList *researchmodels.GapList, openGapIndexes []int) string {
+	lines := []string{}
+	for position, gapIndex := range openGapIndexes {
+		gap := gapList.Gaps[gapIndex]
+		lines = append(lines, fmt.Sprintf("%d. %s (%s): do %q instead of %q",
+			position+1, gap.ID, gap.Severity, researchmappers.ToPlainGapText(gap.PracticeSays), researchmappers.ToPlainGapText(gap.RequestSays)))
+	}
+	return "I will adopt these research gaps: " + strings.Join(lines, "; ") + ". Type looks right, or refuse <number> to refuse one by its number."
+}
+
+// refusedGapNumber reads "refuse 2", "reject 2" or a bare number; 0 when the answer names no gap.
+func refusedGapNumber(value string) int {
+	cleaned := strings.TrimSpace(value)
+	for _, prefix := range []string{"refuse ", "reject ", "drop "} {
+		if strings.HasPrefix(cleaned, prefix) {
+			cleaned = strings.TrimSpace(strings.TrimPrefix(cleaned, prefix))
+			break
+		}
+	}
+	number, err := strconv.Atoi(strings.Trim(cleaned, ".,#"))
+	if err != nil {
+		return 0
+	}
+	return number
 }
 
 // askGapDecision asks about one gap, asks the reason (and the override) on a reject, and saves the list.
@@ -1033,7 +1207,7 @@ func (service *gapService) recordGapOverride(gapID string, reason string) error 
 // saveDecidedGaps saves gaps.json.
 func (service *gapService) saveDecidedGaps(gapList *researchmodels.GapList) error {
 	if err := service.dependencies.ResearchRepository.SaveGaps(gapList); err != nil {
-		return service.logGapFailure("saving gaps.json failed", researcherrors.NewErrSavingResearch(researchrepositories.ResearchGapsFile, err))
+		return service.logGapFailure("saving gaps.json failed", researcherrors.NewErrSavingResearch(researchrepositories.GapsLocation(service.dependencies.ResearchRepository), err))
 	}
 	return nil
 }
@@ -1047,6 +1221,10 @@ func (service *gapService) finishGapDecisions(gapList *researchmodels.GapList) e
 	blockingGapIDs := mustGapsRejectedWithoutOverride(gapList)
 	if len(blockingGapIDs) > 0 {
 		return service.blockResearchForRejectedMustGaps(blockingGapIDs)
+	}
+	if err := intake.GuardStage(context.Background(), service.dependencies.FrameworkChangeService, nil,
+		intake.FrameworkStageResearch, intake.FrameworkCheckEnd); err != nil {
+		return service.logGapFailure("the framework check at the end of research stopped the stage", err)
 	}
 	counts := countGapDecisions(gapList)
 	gate := sharedmodels.GateRecord{

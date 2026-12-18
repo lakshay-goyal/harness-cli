@@ -11,7 +11,17 @@ export type WorkflowErrorCode =
   | "not_built"
   | "fan_out_too_large"
   | "bad_branch_result"
-  | "bad_check_result";
+  | "bad_check_result"
+  | "bad_output_shape"
+  | "output_file_edited"
+  | "approval_mismatch"
+  | "approval_hash_missing"
+  | "send_failed"
+  | "fetch_failed"
+  | "llm_failed"
+  | "step_cap"
+  | "timeout"
+  | "retry_exhausted";
 
 // WorkflowError is thrown by the harness when a node cannot go on. Its code becomes the span's error_code.
 export class WorkflowError extends Error {

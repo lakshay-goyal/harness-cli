@@ -8,6 +8,20 @@
   "properties": {
     "node_id": { "type": "string", "description": "The id of the node you were asked to port, exactly." },
     "body_py": { "type": "string", "description": "The complete contents of nodes/<node_id>_body.py, at most 65536 bytes. Standard library only. Define the function the return contract names." },
-    "notes": { "type": "string", "description": "One short paragraph for the user, at most 2000 bytes." }
+    "prompt_md": { "type": "string", "description": "For llm nodes: the complete prompts/<node_id>.md, at most 32768 bytes. Omit or leave empty for other kinds." },
+    "notes": { "type": "string", "description": "One short paragraph for the user, at most 2000 bytes." },
+    "problems": {
+      "type": "array",
+      "description": "Optional short hints about files or inputs that look wrong. Forge verifies each before acting.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "detail"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["missing_file", "unclear_rule", "impossible_input", "other"]},
+          "detail": {"type": "string"}
+        }
+      }
+    }
   }
 }

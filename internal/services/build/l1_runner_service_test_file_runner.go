@@ -64,6 +64,13 @@ func NewNodeTestFileRunner(nodeRunner types.NodeRunner, projectFileStore types.F
 	}
 }
 
+// WithProjectFolder returns a copy of the runner whose tests live in one folder of the project.
+func (runner *NodeTestFileRunner) WithProjectFolder(folder string) *NodeTestFileRunner {
+	scoped := *runner
+	scoped.projectFileStore = newPrefixedFileStore(runner.projectFileStore, folder)
+	return &scoped
+}
+
 // CheckVersion returns node's version text.
 func (runner *NodeTestFileRunner) CheckVersion(ctx context.Context) (string, error) {
 	return runner.nodeRunner.CheckVersion(ctx)

@@ -18,7 +18,9 @@ import (
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
+	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/models/deploymodels"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/monitormodels"
 	"harness_cli/internal/services/shared"
@@ -33,6 +35,7 @@ const (
 	monitorDriftRunIDHexLength = 12
 	monitorAlertKeyDateLayout  = "2006-01-02"
 	monitorFixturePathFormat   = "regressions/%s.json" // the path RegressionFixtureRepository saves to
+	monitorRefusedRunsNote     = "runs refused before they started: %d; the last one is %s: %s"
 	monitorMoreFailuresNote    = "%d more failed runs will be captured on the next check"
 	monitorUnreadableTrace     = "could not read the trace of run %s: %v" // llm_cost (E15) and judge_drift
 )
@@ -45,6 +48,22 @@ const (
 	monitorAlertsArtifact     = "alerts.jsonl"
 	monitorRunRecordFormat    = "runs/%s/run.json"
 	monitorRunTraceFormat     = "runs/%s/trace.jsonl"
+)
+
+// monitorSpanSkipped is the status of a span of a node that did not run.
+const monitorSpanSkipped = "skipped"
+
+// The words llm_cost uses for the model whose price limits tokens without one (D40).
+const (
+	monitorWorkflowModelNote = ", the dearest model of the workflow"
+	monitorLoginModelNote    = ", the model of your login"
+	monitorDearestModelText  = "the dearest known model"
+)
+
+// The words llm_cost uses when a run of a product with AI steps wrote no span with a cost (D73).
+const (
+	monitorRunWithoutPricedSpanValue   = " + unknown (the cost of a run is not known)"
+	monitorRunWithoutPricedSpanMessage = "the cost of a run of this month cannot be told, so this month's LLM spend is not known"
 )
 
 // The reasons a judge_drift check is unknown before any judge call (R11, R12).
@@ -78,8 +97,11 @@ type monitorService struct {
 	alertRepository             types.AlertRepository
 	regressionFixtureRepository types.RegressionFixtureRepository
 	judgeAdapter                types.JudgeAdapter
+	promptContext               types.JudgePromptContext
 	secretScanner               types.SecretScanner
 	clock                       func() time.Time
+	specRepository              types.SpecRepository
+	costService                 types.CostService
 	logger                      *slog.Logger
 	settings                    types.MonitorSettings
 	thresholds                  types.MonitorThresholds
@@ -102,8 +124,11 @@ func NewMonitorService(dependencies types.MonitorDependencies, settings types.Mo
 		alertRepository:             dependencies.AlertRepository,
 		regressionFixtureRepository: dependencies.RegressionFixtureRepository,
 		judgeAdapter:                dependencies.JudgeAdapter,
+		promptContext:               dependencies.PromptContext,
 		secretScanner:               dependencies.SecretScanner,
 		clock:                       dependencies.Clock,
+		specRepository:              dependencies.SpecRepository,
+		costService:                 dependencies.CostService,
 		logger:                      dependencies.Logger,
 		settings:                    settings,
 		thresholds:                  thresholds,
@@ -172,10 +197,27 @@ func (service *monitorService) CheckMonitors(ctx context.Context) (monitormodels
 		Checks:                checks,
 		NewRegressionFixtures: capture.newFixturePaths,
 		AlertsWritten:         alertsWritten,
-		Notes:                 capture.notes,
+		Notes:                 append(capture.notes, refusedRunNotes(runs)...),
 	}
 	service.logReport(report)
 	return report, monitorTrippedError(checks)
+}
+
+// refusedRunNotes is one note when runs were refused before they started, with the reason of the last one. No check
+// counts them: the workflow itself did not fail.
+func refusedRunNotes(runs []deploymodels.RunIndexEntry) []string {
+	refusedCount := 0
+	lastRefused := deploymodels.RunIndexEntry{}
+	for _, run := range runs {
+		if run.Status == deploymodels.RunStatusRefused {
+			refusedCount++
+			lastRefused = run
+		}
+	}
+	if refusedCount == 0 {
+		return []string{}
+	}
+	return []string{fmt.Sprintf(monitorRefusedRunsNote, refusedCount, lastRefused.RunID, lastRefused.Reason)}
 }
 
 // loadDeployment loads deploy/deployment.json and allows only a canary or live deployment (R01).
@@ -431,7 +473,7 @@ func monitorFinishedRuns(runs []deploymodels.RunIndexEntry) []deploymodels.RunIn
 // read makes the check unknown, naming the run, and the other checks go on.
 func (service *monitorService) checkLLMCost(runs []deploymodels.RunIndexEntry, intent *intakemodels.IntentContract, now time.Time,
 	spansByRunID map[string][]deploymodels.TraceSpan) monitormodels.MonitorCheck {
-	monthToDateUSD, unreadableRunID, err := service.monthToDateCost(runs, now, spansByRunID)
+	monthCost, unreadableRunID, err := service.monthToDateCost(runs, now, spansByRunID)
 	if err != nil {
 		// Start from the budget check so the threshold text is the same, then say why there is no value.
 		check := CheckLLMCost(0, intent.Budget.LLMUSDPerMonth, now, service.thresholds)
@@ -440,29 +482,166 @@ func (service *monitorService) checkLLMCost(runs []deploymodels.RunIndexEntry, i
 		check.Message = fmt.Sprintf(monitorUnreadableTrace, unreadableRunID, err)
 		return check
 	}
-	return CheckLLMCost(monthToDateUSD, intent.Budget.LLMUSDPerMonth, now, service.thresholds)
+	check := CheckLLMCost(monthCost.knownUSD, intent.Budget.LLMUSDPerMonth, now, service.thresholds)
+	if monthCost.isEstimate && check.Value != "" {
+		check.Value += sharedmappers.EstimateSuffix
+	}
+	if monthCost.unknownTokens > 0 || monthCost.hasCallsWithoutTokens {
+		check = checkUnknownLLMCost(check, monthCost, intent.Budget.LLMUSDPerMonth, service.limitPriceOfUnpricedTokens(), service.thresholds.CostWarningFraction)
+	}
+	return markUnknownRuns(check, monthCost)
 }
 
-// monthToDateCost sums cost_usd of every span of every run started in now's UTC month. The runs are already
-// the runs since the deployment. A cost that is negative, NaN or infinite is ignored (E14).
-func (service *monitorService) monthToDateCost(runs []deploymodels.RunIndexEntry, now time.Time, spansByRunID map[string][]deploymodels.TraceSpan) (float64, string, error) {
+// markUnknownRuns makes an ok check unknown when the cost of some run cannot be told (D73). A tripped or warning
+// check stays as it is, and the known dollars stay in its value.
+func markUnknownRuns(check monitormodels.MonitorCheck, monthCost monitorMonthCost) monitormodels.MonitorCheck {
+	if !monthCost.hasUnknownRun || check.Status != monitormodels.MonitorStatusOK {
+		return check
+	}
+	check.Value += monitorRunWithoutPricedSpanValue
+	check.Status = monitormodels.MonitorStatusUnknown
+	check.Message = monitorRunWithoutPricedSpanMessage
+	return check
+}
+
+// monitorMonthCost is this month's LLM spend: the known dollars, and the model calls nobody knows the price of.
+type monitorMonthCost struct {
+	knownUSD      float64
+	unknownTokens int
+	// hasCallsWithoutTokens is set when a framework reported neither a price nor a token count.
+	hasCallsWithoutTokens bool
+	// isEstimate is set when a part of knownUSD comes from a price list.
+	isEstimate bool
+	// hasUnknownRun is set when the cost of a run of this month cannot be told (answerRunCost).
+	hasUnknownRun bool
+}
+
+// monitorLimitPrice is the price that limits tokens without a price of their own, and the words for its model.
+type monitorLimitPrice struct {
+	modelText     string
+	perMillionUSD float64
+}
+
+// limitPriceOfUnpricedTokens picks the price that limits tokens without one (D40): the dearest model the workflow
+// names, else the model of the login, else the dearest model of the whole list.
+func (service *monitorService) limitPriceOfUnpricedTokens() monitorLimitPrice {
+	dearest := monitorLimitPrice{}
+	for _, model := range service.workflowModels() {
+		price, isPriced := service.costService.FindModelPrice(model)
+		if isPriced && shared.HighestPriceOf(price) > dearest.perMillionUSD {
+			dearest = monitorLimitPrice{modelText: model + monitorWorkflowModelNote, perMillionUSD: shared.HighestPriceOf(price)}
+		}
+	}
+	if dearest.perMillionUSD > 0 {
+		return dearest
+	}
+	loginPrice, isPriced := service.costService.FindModelPrice(service.settings.LoginModel)
+	if isPriced && shared.HighestPriceOf(loginPrice) > 0 {
+		return monitorLimitPrice{modelText: service.settings.LoginModel + monitorLoginModelNote, perMillionUSD: shared.HighestPriceOf(loginPrice)}
+	}
+	return monitorLimitPrice{modelText: monitorDearestModelText, perMillionUSD: service.settings.HighestPricePerMillionUSD}
+}
+
+// workflowModels returns the models the nodes of the project's spec name. Without a readable spec there are none,
+// and the limit falls back to the model of the login.
+func (service *monitorService) workflowModels() []string {
+	spec, err := service.specRepository.FindSpec(designmodels.DefaultSpecPath)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			service.logger.Warn("the spec cannot be read; the token limit uses the model of the login", "error", err)
+		}
+		return nil
+	}
+	models := []string{}
+	for _, node := range spec.Nodes {
+		if node.Model != "" {
+			models = append(models, node.Model)
+		}
+	}
+	return models
+}
+
+// monthToDateCost adds up the cost of every span of every run started in now's UTC month. The runs are already
+// the runs since the deployment. A cost that is negative, NaN or infinite is ignored (E14). A span whose price is
+// unknown adds its tokens, never $0. A run whose cost cannot be told sets hasUnknownRun (D73).
+func (service *monitorService) monthToDateCost(runs []deploymodels.RunIndexEntry, now time.Time, spansByRunID map[string][]deploymodels.TraceSpan) (monitorMonthCost, string, error) {
 	monthStart := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, time.UTC)
-	totalUSD := 0.0
+	monthCost := monitorMonthCost{}
+	aiSteps := service.aiSteps()
 	for _, run := range runs {
 		if run.StartedAt.Before(monthStart) {
 			continue
 		}
 		spans, err := service.traceSpans(spansByRunID, run.RunID)
 		if err != nil {
-			return 0, run.RunID, err
+			return monitorMonthCost{}, run.RunID, err
 		}
+		pricedSpans := []deploymodels.TraceSpan{}
 		for _, span := range spans {
-			if span.CostUSD >= 0 && !math.IsInf(span.CostUSD, 1) {
-				totalUSD += span.CostUSD
-			}
+			pricedSpan := shared.PriceSpan(span, service.costService)
+			pricedSpans = append(pricedSpans, pricedSpan)
+			monthCost = addSpanCost(monthCost, pricedSpan)
+		}
+		if answerRunCost(run, aiSteps, pricedSpans) == runCostUnknown {
+			monthCost.hasUnknownRun = true
 		}
 	}
-	return totalUSD, "", nil
+	return monthCost, "", nil
+}
+
+// monitorAISteps says which nodes of the spec call a model. isKnown is false when the spec is missing or unreadable.
+type monitorAISteps struct {
+	isKnown bool
+	nodeIDs map[string]bool
+}
+
+// aiSteps reads the spec and lists the nodes of kind llm or agent, whatever their model field says.
+func (service *monitorService) aiSteps() monitorAISteps {
+	spec, err := service.specRepository.FindSpec(designmodels.DefaultSpecPath)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			service.logger.Warn("the spec cannot be read; the cost of the runs is unknown", "error", err)
+		}
+		return monitorAISteps{}
+	}
+	steps := monitorAISteps{isKnown: true, nodeIDs: map[string]bool{}}
+	for _, node := range spec.Nodes {
+		if node.Kind == designmodels.NodeKindLLM || node.Kind == designmodels.NodeKindAgent {
+			steps.nodeIDs[node.ID] = true
+		}
+	}
+	return steps
+}
+
+// spanHasAnyCost reports whether a span says anything about cost: dollars, a cost source, model calls or tokens.
+func spanHasAnyCost(span deploymodels.TraceSpan) bool {
+	return span.CostUSD > 0 || span.CostSource != "" || len(span.ModelCalls) > 0 || span.Tokens > 0
+}
+
+// spanHasCallWithoutTokens reports whether the span has no tokens at all, or a model call without a token count.
+func spanHasCallWithoutTokens(span deploymodels.TraceSpan) bool {
+	if span.Tokens <= 0 {
+		return true
+	}
+	for _, modelCall := range span.ModelCalls {
+		if modelCall.InputTokens+modelCall.OutputTokens <= 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// addSpanCost adds one priced span to the month's cost. A span with an unknown part can also have known dollars.
+func addSpanCost(monthCost monitorMonthCost, span deploymodels.TraceSpan) monitorMonthCost {
+	if span.CostSource == types.CostSourceUnknown {
+		monthCost.unknownTokens += max(0, span.Tokens)
+		monthCost.hasCallsWithoutTokens = monthCost.hasCallsWithoutTokens || spanHasCallWithoutTokens(span)
+	}
+	if span.CostUSD >= 0 && !math.IsInf(span.CostUSD, 1) {
+		monthCost.knownUSD += span.CostUSD
+		monthCost.isEstimate = monthCost.isEstimate || (len(span.ModelCalls) > 0 && span.CostUSD > 0)
+	}
+	return monthCost
 }
 
 // monitorDriftSample is one sampled production output sent to the judge.
@@ -606,12 +785,18 @@ func (service *monitorService) callDriftJudge(ctx context.Context, materials mon
 	if err != nil {
 		return types.JudgeResult{}, err
 	}
+	card, level := shared.JudgeCallPrompt(service.promptContext, shared.ThinkingTaskReviewDesign,
+		"review_design: judge the monitor drift samples against the request", "Judge monitor drift.",
+		"changing the request or the workflow", "too few samples to judge", "JSON with the drift verdict")
 	request := types.JudgeRequest{
 		RunID:            MonitorDriftRunID(monitorSampleRunIDs(materials.Samples)),
 		RubricText:       assets.MonitorDriftRubricMarkdown,
 		MaterialsJSON:    materialsJSON,
 		OutputSchemaJSON: json.RawMessage(assets.MonitorDriftVerdictSchemaJSON),
 		Model:            service.settings.JudgeModel,
+		Role:             types.ModelRoleMonitor,
+		TaskCard:         card,
+		ThinkingLevel:    level,
 	}
 	return service.judgeAdapter.Judge(ctx, request)
 }

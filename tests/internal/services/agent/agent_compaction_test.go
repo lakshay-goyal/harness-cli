@@ -222,8 +222,10 @@ func TestCompactSessionSummarizesOlderMessagesWithTheFocusAndKeepsTheLatestReque
 	if err != nil || outcome.SummarizedMessages == 0 || session.CompactionCount != 1 || outcome.TokensAfter >= outcome.TokensBefore {
 		t.Fatalf("error = %v, outcome = %+v, compactions = %d", err, outcome, session.CompactionCount)
 	}
-	if !strings.HasSuffix(chatClient.Requests[0].Messages[1].Content, agent.SummaryFocusStart+"keep the deploy details") {
-		t.Fatal("the summary request does not carry the focus")
+	summaryPrompt := chatClient.Requests[0].Messages[1].Content
+	if !strings.Contains(summaryPrompt, agent.SummaryFocusStart+"keep the deploy details\n\nTASK: ") ||
+		!strings.HasSuffix(summaryPrompt, "TASK: form: summarize the older conversation accurately in a few words\n") {
+		t.Fatal("the summary request does not carry the focus before the closing task line")
 	}
 	if !strings.HasPrefix(session.Messages[1].Content, agent.SummaryMessageStart) || session.Messages[len(session.Messages)-1].Content != "the latest request" {
 		t.Fatalf("session after compaction: %q … %q", session.Messages[1].Content, session.Messages[len(session.Messages)-1].Content)

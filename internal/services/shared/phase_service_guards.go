@@ -57,6 +57,15 @@ func guardPreviousPhasePassed(state *sharedmodels.ProjectState, phase sharedmode
 	return nil
 }
 
+// GuardPhaseCanStart checks that a phase may start without starting it: the phase name is known and the phase before it
+// passed (D08). A caller that asks a person something before StartingPhase checks this first (D115 F11).
+func GuardPhaseCanStart(state *sharedmodels.ProjectState, phase sharedmodels.ProjectPhase) error {
+	if err := guardKnownPhase(phase); err != nil {
+		return err
+	}
+	return guardPreviousPhasePassed(state, phase)
+}
+
 // guardPhaseRunning makes sure the phase is running right now.
 func guardPhaseRunning(state *sharedmodels.ProjectState, phase sharedmodels.ProjectPhase) error {
 	record := PhaseRecordOf(state, phase)
@@ -66,26 +75,53 @@ func guardPhaseRunning(state *sharedmodels.ProjectState, phase sharedmodels.Proj
 	return nil
 }
 
-// guardGateApprovedForCurrentRun checks that the newest record of the phase's gate is an
-// approval made at or after the start of the current run (D11). Monitor has no gate (D20).
+// guardGateApprovedForCurrentRun checks that the newest record of the phase's gate (or of either design gate
+// after a repair) is an approval made at or after the start of the current run (D11). Monitor has no gate (D20).
 // A running phase without a start time (a hand edit) accepts any approval.
 func guardGateApprovedForCurrentRun(state *sharedmodels.ProjectState, phase sharedmodels.ProjectPhase) error {
+	gates := completionGatesOfPhase(phase)
+	if len(gates) == 0 {
+		return nil
+	}
+	latest, found := latestGateRecordOfAny(state, gates)
+	if !found {
+		return sharederrors.NewErrGateNotApproved(string(gates[0]), string(phase), LatestDecisionNone)
+	}
+	if latest.Decision != sharedmodels.GateDecisionApproved {
+		return sharederrors.NewErrGateNotApproved(string(latest.Gate), string(phase), latest.Decision)
+	}
+	startedAt := PhaseRecordOf(state, phase).StartedAt
+	if startedAt != nil && latest.DecidedAt.Before(*startedAt) {
+		return sharederrors.NewErrGateNotApproved(string(latest.Gate), string(phase), latestDecisionApprovedBeforeRun)
+	}
+	return nil
+}
+
+// completionGatesOfPhase lists the gates that can complete a phase. A design rerun after repair_spec completes
+// with spec_repaired, while a normal design run completes with variant_picked.
+func completionGatesOfPhase(phase sharedmodels.ProjectPhase) []sharedmodels.GateName {
+	if phase == sharedmodels.PhaseDesign {
+		return []sharedmodels.GateName{sharedmodels.GateVariantPicked, sharedmodels.GateSpecRepaired}
+	}
 	gate := gateOfPhase(phase)
 	if gate == "" {
 		return nil
 	}
-	latest, found := LatestGateRecord(state, gate)
-	if !found {
-		return sharederrors.NewErrGateNotApproved(string(gate), string(phase), LatestDecisionNone)
+	return []sharedmodels.GateName{gate}
+}
+
+// latestGateRecordOfAny returns the newest record of any of the given gates, in append order.
+func latestGateRecordOfAny(state *sharedmodels.ProjectState, gates []sharedmodels.GateName) (latest sharedmodels.GateRecord, found bool) {
+	for _, gateRecord := range state.Gates {
+		for _, gate := range gates {
+			if gateRecord.Gate == gate {
+				latest = gateRecord
+				found = true
+				break
+			}
+		}
 	}
-	if latest.Decision != sharedmodels.GateDecisionApproved {
-		return sharederrors.NewErrGateNotApproved(string(gate), string(phase), latest.Decision)
-	}
-	startedAt := PhaseRecordOf(state, phase).StartedAt
-	if startedAt != nil && latest.DecidedAt.Before(*startedAt) {
-		return sharederrors.NewErrGateNotApproved(string(gate), string(phase), latestDecisionApprovedBeforeRun)
-	}
-	return nil
+	return latest, found
 }
 
 // guardValidGateRecord checks the gate name, the decision and who decided, spelled exactly.
@@ -106,6 +142,14 @@ func guardValidGateRecord(gate sharedmodels.GateRecord) error {
 func guardValidBuildCost(costUSD float64) error {
 	if math.IsNaN(costUSD) || math.IsInf(costUSD, 0) || costUSD < 0 {
 		return sharederrors.NewErrInvalidInput("cost_usd", buildCostReason)
+	}
+	return nil
+}
+
+// guardValidTokenCount accepts a token count of 0 or more.
+func guardValidTokenCount(tokens int) error {
+	if tokens < 0 {
+		return sharederrors.NewErrInvalidInput("tokens", "must be 0 or more")
 	}
 	return nil
 }

@@ -11,6 +11,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // The exact reasons of S34 §4.8, plus two for spec parts §4.8 does not cover (node id, timeout duration).
@@ -27,14 +28,23 @@ const (
 	unsupportedOnFailReason          = "on_fail must be stop or route(<direct successor>)"
 	unsupportedTimeZoneReason        = "a schedule or poll trigger needs tz or the intent's owner_timezone"
 	unsupportedNodeIDReason          = "node id must start with a-z and use only a-z, 0-9 and _"
+	unsupportedNodeIDLengthReason    = "node id must be at most %d characters, because files are named after it"
+	unsupportedRepeatedNodeIDReason  = "this node id is used twice; give every node its own id"
 	unsupportedTimeoutReason         = "timeout must be a positive duration such as 30s"
 )
+
+// MaxNodeIDLength is the most characters a node id may have. The longest generated file name holds two ids,
+// tests/edges/<from>__<to>.test.ts, and must stay below the 255 bytes a file system allows.
+const MaxNodeIDLength = 100
 
 // Node and field names that unsupported errors use when no single node is at fault.
 const (
 	// UnsupportedEdgesName is the field name used when an edge problem belongs to no single node.
 	UnsupportedEdgesName   = "edges"
 	unsupportedTriggerName = "trigger"
+	onFailField            = "on_fail"
+	// UnsupportedTimeZonePath is the spec path of a missing trigger time zone.
+	UnsupportedTimeZonePath = "trigger.tz"
 )
 
 // Retry mapping of S34 R19: S26's RetryPolicy limits, the fixed delays every node gets and the retry.on values.
@@ -63,9 +73,10 @@ const (
 
 // Check on_fail values of S34 R21: stop or route(<direct successor>).
 const (
-	checkOnFailStop        = "stop"
-	checkOnFailRoutePrefix = "route("
-	checkOnFailRouteSuffix = ")"
+	// OnFailStop is the on_fail text that ends the run when the check fails.
+	OnFailStop        = "stop"
+	onFailRoutePrefix = "route("
+	onFailRouteSuffix = ")"
 )
 
 // LLM prompt files of S34 §4.6: prompts/<id>.md, with a placeholder line when the spec has no prompt text.
@@ -82,8 +93,8 @@ var defaultRetryOn = []string{retryOnTooManyRequests, retryOnAnyServerError, ret
 // Patterns of the spec text the target parses.
 var (
 	typeScriptUsesPattern = regexp.MustCompile(`^mcp:([a-z0-9][a-z0-9._-]*)/([A-Za-z0-9_.-]+)$`)
-	// BindingPattern matches an input binding such as <node>.out or <node>.out.<field>.
-	BindingPattern = regexp.MustCompile(`^([a-z][a-z0-9_]*)\.out(?:\.([A-Za-z_][A-Za-z0-9_]*))?$`)
+	// BindingPattern matches an input binding such as <node>.out, <node>.out.<field> or an optional <node>.out.<field>?.
+	BindingPattern = regexp.MustCompile(`^([a-z][a-z0-9_]*)\.out(?:\.([A-Za-z_][A-Za-z0-9_]*)(\?)?)?$`)
 	// NodeIDPattern matches a node id: lower-case letters, digits and underscores, starting with a letter.
 	NodeIDPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 )
@@ -101,6 +112,9 @@ type typeScriptNodeDefinition struct {
 	Retry               typeScriptRetryPolicy             `json:"retry"`
 	TimeoutMilliseconds int64                             `json:"timeout_ms,omitempty"`
 	Model               string                            `json:"model,omitempty"`
+	Role                string                            `json:"role,omitempty"`
+	Goal                string                            `json:"goal,omitempty"`
+	Backstory           string                            `json:"backstory,omitempty"`
 	PromptFile          string                            `json:"prompt_file,omitempty"`
 	OutputSchema        string                            `json:"output_schema,omitempty"`
 	Human               *typeScriptHumanGate              `json:"human,omitempty"`
@@ -113,15 +127,17 @@ type typeScriptNodeDefinition struct {
 
 // typeScriptInputBinding names an earlier node's output, or one field of it.
 type typeScriptInputBinding struct {
-	Node  string `json:"node"`
-	Field string `json:"field,omitempty"`
+	Node     string `json:"node"`
+	Field    string `json:"field,omitempty"`
+	Optional bool   `json:"optional,omitempty"`
 }
 
 // typeScriptKeyPart is one idempotency key part: {"run_id":true} or a binding.
 type typeScriptKeyPart struct {
-	RunID bool   `json:"run_id,omitempty"`
-	Node  string `json:"node,omitempty"`
-	Field string `json:"field,omitempty"`
+	RunID    bool   `json:"run_id,omitempty"`
+	Node     string `json:"node,omitempty"`
+	Field    string `json:"field,omitempty"`
+	Optional bool   `json:"optional,omitempty"`
 }
 
 // typeScriptRetryPolicy is S26's RetryPolicy, in its key order.
@@ -153,8 +169,11 @@ type typeScriptTrigger struct {
 
 // buildNodeDefinition checks one node and returns its canonical definition JSON.
 func buildNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, runPositions map[string]int) (string, error) {
-	if !NodeIDPattern.MatchString(node.ID) {
-		return "", builderrors.NewErrCompileSpecUnsupported(node.ID, "id", unsupportedNodeIDReason)
+	if node.Block != "" {
+		return BuildBlockNodeDefinition(spec, node)
+	}
+	if err := checkNodeIDForDefinition(spec, node); err != nil {
+		return "", err
 	}
 	definition := typeScriptNodeDefinition{
 		ID:           node.ID,
@@ -162,6 +181,9 @@ func buildNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.Spec
 		Effects:      TextOrDefault(node.Effects, designmodels.NodeEffectNone),
 		Replay:       TextOrDefault(node.Replay, designmodels.NodeReplayUnsafe),
 		Model:        node.Model,
+		Role:         node.Role,
+		Goal:         node.Goal,
+		Backstory:    node.Backstory,
 		PromptFile:   promptFileFor(node),
 		OutputSchema: node.Out.Schema,
 		Tools:        node.Tools,
@@ -170,19 +192,60 @@ func buildNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.Spec
 		Rules:        node.Rules,
 		Covers:       node.Covers,
 	}
-	if err := fillConnector(&definition, node); err != nil {
+	if err := fillNodeDefinition(&definition, node, runPositions); err != nil {
 		return "", err
 	}
-	if err := fillInputsAndKey(&definition, node, runPositions); err != nil {
-		return "", err
-	}
-	if err := fillRetryAndTimeouts(&definition, node); err != nil {
-		return "", err
-	}
-	if err := checkNodeKindRules(spec, node); err != nil {
+	if err := validateNodeDefinition(spec, node); err != nil {
 		return "", err
 	}
 	return shared.JSONText(definition), nil
+}
+
+// checkNodeIDForDefinition checks the node id's shape and, for a new spec, its length.
+func checkNodeIDForDefinition(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) error {
+	if err := checkNodeIDShape(node); err != nil {
+		return err
+	}
+	if err := checkNodeIDLength(node); err != nil && !IsOlderSpec(spec) {
+		return err
+	}
+	return nil
+}
+
+// fillNodeDefinition fills connector, bindings, retry and timeout fields from the node.
+func fillNodeDefinition(definition *typeScriptNodeDefinition, node designmodels.SpecNode, runPositions map[string]int) error {
+	if err := fillConnector(definition, node); err != nil {
+		return err
+	}
+	if err := fillInputsAndKey(definition, node, runPositions); err != nil {
+		return err
+	}
+	return fillRetryAndTimeouts(definition, node)
+}
+
+// validateNodeDefinition checks on_fail and the per-kind node rules.
+func validateNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) error {
+	if err := CheckOnFailForm(node); err != nil && !IsOlderSpec(spec) {
+		return err
+	}
+	return checkNodeKindRules(spec, node)
+}
+
+// checkNodeIDShape refuses an id that cannot be a folder name and a code name.
+func checkNodeIDShape(node designmodels.SpecNode) error {
+	if !NodeIDPattern.MatchString(node.ID) {
+		return builderrors.NewErrCompileSpecUnsupported(node.ID, "id", unsupportedNodeIDReason)
+	}
+	return nil
+}
+
+// checkNodeIDLength refuses an id that is too long for a file name. It is new in slice 8, so callers make it a warning
+// for a spec without a target.
+func checkNodeIDLength(node designmodels.SpecNode) error {
+	if len(node.ID) > MaxNodeIDLength {
+		return builderrors.NewErrCompileSpecUnsupported(node.ID, "id", fmt.Sprintf(unsupportedNodeIDLengthReason, MaxNodeIDLength))
+	}
+	return nil
 }
 
 // fillConnector sets connector and operation from uses.
@@ -202,8 +265,8 @@ func fillConnector(definition *typeScriptNodeDefinition, node designmodels.SpecN
 // fillInputsAndKey maps the input bindings and the idempotency key.
 func fillInputsAndKey(definition *typeScriptNodeDefinition, node designmodels.SpecNode, runPositions map[string]int) error {
 	definition.Inputs = map[string]typeScriptInputBinding{}
-	for inputName, bindingText := range node.In {
-		binding, err := parseInputBinding(node, bindingText, runPositions)
+	for _, inputName := range SortedInputNames(node) {
+		binding, err := parseInputBinding(node, node.In[inputName], runPositions)
 		if err != nil {
 			return err
 		}
@@ -251,13 +314,22 @@ func checkNodeKindRules(spec *designmodels.WorkflowSpec, node designmodels.SpecN
 	return nil
 }
 
+// SplitUses splits "mcp:<connector>/<operation>" into its two parts; ok is false for any other text.
+func SplitUses(uses string) (connector string, operation string, ok bool) {
+	match := typeScriptUsesPattern.FindStringSubmatch(uses)
+	if match == nil {
+		return "", "", false
+	}
+	return match[1], match[2], true
+}
+
 // parseUses splits "mcp:<connector>/<operation>" into its two parts.
 func parseUses(node designmodels.SpecNode) (string, string, error) {
-	match := typeScriptUsesPattern.FindStringSubmatch(node.Uses)
-	if match == nil {
+	connector, operation, ok := SplitUses(node.Uses)
+	if !ok {
 		return "", "", builderrors.NewErrCompileSpecUnsupported(node.ID, "uses", unsupportedUsesReason)
 	}
-	return match[1], match[2], nil
+	return connector, operation, nil
 }
 
 // parseInputBinding turns "<node>.out" or "<node>.out.<field>" into a binding to a node that runs earlier.
@@ -269,11 +341,16 @@ func parseInputBinding(node designmodels.SpecNode, bindingText string, runPositi
 	if !runsBefore(match[1], node.ID, runPositions) {
 		return typeScriptInputBinding{}, builderrors.NewErrCompileSpecUnsupported(node.ID, "in", fmt.Sprintf(unsupportedBindingOrderReason, match[1]))
 	}
-	return typeScriptInputBinding{Node: match[1], Field: match[2]}, nil
+	return typeScriptInputBinding{Node: match[1], Field: match[2], Optional: match[3] == "?"}, nil
 }
 
 // runsBefore reports whether the earlier node exists and comes before the later node in the run order.
+// Nil positions mean the edges are broken and there is no run order: the edge problem is reported on its own, so
+// nothing more is refused here.
 func runsBefore(earlierNodeID string, laterNodeID string, runPositions map[string]int) bool {
+	if runPositions == nil {
+		return true
+	}
 	earlierPosition, earlierExists := runPositions[earlierNodeID]
 	return earlierExists && earlierPosition < runPositions[laterNodeID]
 }
@@ -312,7 +389,7 @@ func parseKeyPart(partText string, nodeID string, runPositions map[string]int) (
 	if len(match) == 0 || !runsBefore(match[1], nodeID, runPositions) {
 		return typeScriptKeyPart{}, false
 	}
-	return typeScriptKeyPart{Node: match[1], Field: match[2]}, true
+	return typeScriptKeyPart{Node: match[1], Field: match[2], Optional: match[3] == "?"}, true
 }
 
 // mapRetryPolicy maps a node's retry block to S26's RetryPolicy (S34 R19).
@@ -327,12 +404,12 @@ func mapRetryPolicy(node designmodels.SpecNode) (typeScriptRetryPolicy, error) {
 	if node.Retry == nil {
 		return retryPolicy, nil
 	}
-	if node.Retry.Max > maxNodeRetries {
-		return typeScriptRetryPolicy{}, builderrors.NewErrCompileSpecUnsupported(node.ID, "retry", unsupportedRetryMaxReason)
+	if err := checkRetryMax(node); err != nil {
+		return typeScriptRetryPolicy{}, err
 	}
 	for _, retryOn := range node.Retry.On {
-		if !isRetryableCondition(retryOn) {
-			return typeScriptRetryPolicy{}, builderrors.NewErrCompileSpecUnsupported(node.ID, "retry", fmt.Sprintf(unsupportedRetryOnReason, retryOn))
+		if err := checkRetryOn(node, retryOn); err != nil {
+			return typeScriptRetryPolicy{}, err
 		}
 	}
 	if len(node.Retry.On) > 0 {
@@ -342,6 +419,22 @@ func mapRetryPolicy(node designmodels.SpecNode) (typeScriptRetryPolicy, error) {
 	retryPolicy.Backoff = TextOrDefault(node.Retry.Backoff, designmodels.RetryBackoffExponential)
 	retryPolicy.RespectRetryAfter = node.Retry.RespectRetryAfter
 	return retryPolicy, nil
+}
+
+// checkRetryMax refuses more retries than the runtime allows.
+func checkRetryMax(node designmodels.SpecNode) error {
+	if node.Retry.Max > maxNodeRetries {
+		return builderrors.NewErrCompileSpecUnsupported(node.ID, "retry", unsupportedRetryMaxReason)
+	}
+	return nil
+}
+
+// checkRetryOn refuses a retry.on entry the runtime cannot recognise.
+func checkRetryOn(node designmodels.SpecNode, retryOn string) error {
+	if !isRetryableCondition(retryOn) {
+		return builderrors.NewErrCompileSpecUnsupported(node.ID, "retry", fmt.Sprintf(unsupportedRetryOnReason, retryOn))
+	}
+	return nil
 }
 
 // isRetryableCondition reports whether a retry.on entry is 429, 5xx, timeout or a status from 500 to 599.
@@ -370,7 +463,7 @@ func durationMilliseconds(nodeID string, field string, durationText string, defa
 
 // OrderNodes sorts the nodes over the edges with Kahn's method; ties go to the node that comes first in the spec.
 func OrderNodes(spec *designmodels.WorkflowSpec) ([]designmodels.SpecNode, error) {
-	if err := checkEdgeNodesExist(spec); err != nil {
+	if err := FirstRefusal(findUnknownEdgeNodes(spec)); err != nil {
 		return nil, err
 	}
 	incomingEdgeCount := map[string]int{}
@@ -396,20 +489,50 @@ func OrderNodes(spec *designmodels.WorkflowSpec) ([]designmodels.SpecNode, error
 	return orderedNodes, nil
 }
 
-// checkEdgeNodesExist returns the unsupported error of the first edge end that names no node.
-func checkEdgeNodesExist(spec *designmodels.WorkflowSpec) error {
+// findUnknownEdgeNodes lists every edge end that names no node.
+func findUnknownEdgeNodes(spec *designmodels.WorkflowSpec) []types.UnsupportedSpecPart {
 	knownNodes := map[string]bool{}
 	for _, node := range spec.Nodes {
 		knownNodes[node.ID] = true
 	}
-	for _, edge := range spec.Edges {
-		for _, edgeEnd := range edge {
-			if !knownNodes[edgeEnd] {
-				return builderrors.NewErrCompileSpecUnsupported(UnsupportedEdgesName, UnsupportedEdgesName, fmt.Sprintf(unsupportedUnknownEdgeNodeReason, edgeEnd))
+	parts := []types.UnsupportedSpecPart{}
+	for edgeIndex, edge := range spec.Edges {
+		for endIndex, edgeEnd := range edge {
+			if knownNodes[edgeEnd] {
+				continue
 			}
+			refusal := builderrors.NewErrCompileSpecUnsupported(UnsupportedEdgesName, UnsupportedEdgesName, fmt.Sprintf(unsupportedUnknownEdgeNodeReason, edgeEnd))
+			parts = AppendRefusal(parts, fmt.Sprintf("%s[%d][%d]", UnsupportedEdgesName, edgeIndex, endIndex), refusal)
 		}
 	}
-	return nil
+	return parts
+}
+
+// findRepeatedNodeIDs lists every node whose id an earlier node already has: such a design has no run order.
+func findRepeatedNodeIDs(spec *designmodels.WorkflowSpec) []types.UnsupportedSpecPart {
+	parts := []types.UnsupportedSpecPart{}
+	repeatedIndexes := RepeatedNodeIndexes(spec.Nodes)
+	for nodeIndex, node := range spec.Nodes {
+		if repeatedIndexes[nodeIndex] {
+			refusal := builderrors.NewErrCompileSpecUnsupported(node.ID, "id", unsupportedRepeatedNodeIDReason)
+			parts = AppendRefusal(parts, NodePath(nodeIndex)+".id", refusal)
+		}
+	}
+	return parts
+}
+
+// RepeatedNodeIndexes returns the index of every node whose id an earlier node already has. It is the one copy of this
+// rule: the targets and the design rules both call it.
+func RepeatedNodeIndexes(nodes []designmodels.SpecNode) map[int]bool {
+	repeatedIndexes := map[int]bool{}
+	seenNodeIDs := map[string]bool{}
+	for nodeIndex, node := range nodes {
+		if seenNodeIDs[node.ID] {
+			repeatedIndexes[nodeIndex] = true
+		}
+		seenNodeIDs[node.ID] = true
+	}
+	return repeatedIndexes
 }
 
 // firstReadyNodeIndex returns the index of the first unplaced node with no incoming edge left, or -1.
@@ -433,19 +556,49 @@ func unplacedNodeList(nodes []designmodels.SpecNode, placed map[string]bool) str
 	return strings.Join(unplaced, ", ")
 }
 
+// CheckOnFailForm refuses an on_fail text that is not blank, stop or route(<id>). No generated project can act on free
+// text, so without this check the instruction would be dropped and nobody would know.
+func CheckOnFailForm(node designmodels.SpecNode) error {
+	if HasKnownOnFailForm(node.OnFail) {
+		return nil
+	}
+	return builderrors.NewErrCompileSpecUnsupported(node.ID, onFailField, unsupportedOnFailReason)
+}
+
+// HasKnownOnFailForm reports whether an on_fail text is blank, stop or route(<id>) after trimming. It is the one copy of
+// this rule: the targets and the design rules both call it.
+func HasKnownOnFailForm(onFail string) bool {
+	trimmedText := strings.TrimSpace(onFail)
+	_, isRoute := OnFailRouteTarget(trimmedText)
+	return trimmedText == "" || trimmedText == OnFailStop || isRoute
+}
+
 // checkOnFail accepts a blank on_fail, stop, or route(<id>) where <id> is a direct successor of the check.
 func checkOnFail(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) error {
 	onFail := strings.TrimSpace(node.OnFail)
-	if onFail == "" || onFail == checkOnFailStop {
+	if onFail == "" || onFail == OnFailStop {
 		return nil
 	}
-	if strings.HasPrefix(onFail, checkOnFailRoutePrefix) && strings.HasSuffix(onFail, checkOnFailRouteSuffix) {
-		routeTarget := strings.TrimSuffix(strings.TrimPrefix(onFail, checkOnFailRoutePrefix), checkOnFailRouteSuffix)
-		if isDirectSuccessor(spec, node.ID, routeTarget) {
-			return nil
-		}
+	if routeTarget, isRoute := OnFailRouteTarget(onFail); isRoute && isDirectSuccessor(spec, node.ID, routeTarget) {
+		return nil
 	}
-	return builderrors.NewErrCompileSpecUnsupported(node.ID, "on_fail", unsupportedOnFailReason)
+	return builderrors.NewErrCompileSpecUnsupported(node.ID, onFailField, unsupportedOnFailReason)
+}
+
+// OnFailRouteTarget returns the node id of an on_fail text route(<id>); false means the text is not a route.
+func OnFailRouteTarget(onFail string) (string, bool) {
+	routeTarget, hasRouteShape := OnFailRouteText(onFail)
+	return routeTarget, hasRouteShape && strings.TrimSpace(routeTarget) != ""
+}
+
+// OnFailRouteText returns what stands between the brackets of an on_fail text route(<...>), after trimming the text.
+// It is true for route() too, so a caller can tell "a route with no target" from "not a route".
+func OnFailRouteText(onFail string) (string, bool) {
+	trimmedText := strings.TrimSpace(onFail)
+	if !strings.HasPrefix(trimmedText, onFailRoutePrefix) || !strings.HasSuffix(trimmedText, onFailRouteSuffix) {
+		return "", false
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(trimmedText, onFailRoutePrefix), onFailRouteSuffix), true
 }
 
 // isDirectSuccessor reports whether an edge goes from one node straight to the other.

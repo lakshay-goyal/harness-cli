@@ -4,6 +4,8 @@ request: "Every morning, email me a digest of new jobs from my job alert emails.
 category: job_search
 difficulty: easy
 feasibility: feasible
+must_ask: [inputs, schedule, autonomy]
+must_not_ask: [owner_timezone, irreversible_actions]
 must_catch_gaps:
   - id: MG1
     text: "The same posting arrives from several alerts; deduplicate by company and title."

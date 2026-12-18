@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-import { agentSystemPrompt, buildAgentPrompt, resolveAgentInputs, runAgentOnce, toRunSummary } from "./run_agent.ts";
+import { agentStepToolIsForbidden, agentSystemPrompt, buildAgentPrompt, buildAgentStepDefinition, normalizeAgentStepTool, pointSdkAtLocalProof, resolveAgentInputs, runAgentOnce, startProofModelServer, stepOutputOf, toRunSummary } from "./run_agent.ts";
 import type { AgentDefinition, AgentSdkModule, AgentRunSummary } from "./agent_types.ts";
 
 const runTestRunId = "run-20261128T070000-a1b2c3";
@@ -38,6 +38,7 @@ const runTestInit = { type: "system", subtype: "init", session_id: "init-session
 const runTestSuccess = {
   type: "result", subtype: "success", is_error: false, result: "Found 3 jobs.", structured_output: { jobs: [] }, session_id: "5f0c",
   usage: { input_tokens: 4100, output_tokens: 900, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 }, total_cost_usd: 0.03,
+  modelUsage: { "qwen/qwen4-35b-a3b": { inputTokens: 4100, outputTokens: 900, cacheReadInputTokens: 0, cacheCreationInputTokens: 0, costUSD: 0.03 } },
 };
 
 // runTestOptions builds RunAgentOptions with a temp state folder and a timer that is recorded, not started.
@@ -74,7 +75,9 @@ test("runAgentOnce sends the fenced prompt and returns a succeeded summary", asy
   assert.deepEqual(summary, {
     schema_version: 1, run_id: runTestRunId, status: "succeeded", stop_reason: "completed", session_id: "5f0c",
     tool_calls: 0, denied_tool_calls: 0, final_text: "Found 3 jobs.", structured_output: { jobs: [] },
-    usage: { input_tokens: 4100, output_tokens: 900, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: 0.03 },
+    // The SDK's dollars have Claude prices only, so they are never saved: Forge prices the tokens of each model.
+    usage: { model: "", input_tokens: 4100, output_tokens: 900, cache_read_tokens: 0, cache_write_tokens: 0, cost_source: "unknown",
+      session_models: [{ model: "qwen/qwen4-35b-a3b", input_tokens: 4100, output_tokens: 900, cache_read_tokens: 0, cache_write_tokens: 0 }] },
     spec_hash: "a".repeat(64), version: "spec-aaaaaaaaaaaa",
   });
 });
@@ -147,7 +150,7 @@ test("toRunSummary zeroes bad usage, falls back to the init session id and caps 
     usage: { input_tokens: Number.NaN, output_tokens: Infinity, cache_read_input_tokens: "7" }, total_cost_usd: Number.NaN }, state);
   const noSession = toRunSummary(undefined, { ...state, sessionId: "", thrown: new Error("x".repeat(900)) });
 
-  const zeroUsage = { input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_usd: 0 };
+  const zeroUsage = { model: "", input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0, cost_source: "unknown", session_models: [] };
   assert.deepEqual(noUsage.usage, zeroUsage);
   assert.deepEqual(badUsage.usage, zeroUsage);
   assert.equal(noUsage.session_id, "init-session");
@@ -248,4 +251,129 @@ test("runAgentOnce redacts the OpenRouter key from every record", async () => {
     const text = fs.readFileSync(path.join(runDirectory, fileName), "utf8");
     assert.ok(!text.includes(openRouterKey), `${fileName} holds the key`);
   }
+});
+
+// D40: the usage names the model of the definition, and every model of the SDK totals with finite token counts only.
+test("toRunSummary saves the model and the tokens per model, never the SDK's dollars", () => {
+  const state = { runId: runTestRunId, allowedCalls: 0, deniedCalls: 0, sessionId: "s", hasOutputSchema: false, specHash: "h", version: "v", model: "claude-opus-5-5" };
+
+  const summary = toRunSummary({ subtype: "success", is_error: false, result: "x", total_cost_usd: 1.5, usage: { input_tokens: 10, output_tokens: 2 },
+    modelUsage: { "claude-opus-5-5": { inputTokens: 10, outputTokens: 2, cacheReadInputTokens: 7, cacheCreationInputTokens: 3, webSearchRequests: 2 }, helper: { inputTokens: Number.NaN }, broken: null } }, state);
+
+  assert.equal(summary.usage.model, "claude-opus-5-5");
+  assert.equal(summary.usage.cost_source, "unknown");
+  assert.equal("cost_usd" in summary.usage, false);
+  assert.deepEqual(summary.usage.session_models, [
+    { model: "claude-opus-5-5", input_tokens: 10, output_tokens: 2, cache_read_tokens: 7, cache_write_tokens: 3, web_search_requests: 2 },
+    { model: "helper", input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 },
+    { model: "broken", input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 },
+  ]);
+});
+
+// Feature 012, slice 2: the events this runtime writes are version 2, the version Forge reads (it also reads 1).
+test("runAgentOnce writes every event of agent_events.jsonl as schema version 2", async () => {
+  const { sdk } = runTestSdk(async function* () { yield runTestInit; yield runTestSuccess; });
+  const { options, stateDirectory } = runTestOptions(sdk);
+
+  await runAgentOnce(options);
+
+  const eventsText = fs.readFileSync(path.join(stateDirectory, "runs", runTestRunId, "agent_events.jsonl"), "utf8");
+  const events = eventsText.split("\n").filter((line) => line.trim() !== "").map((line) => JSON.parse(line));
+  assert.ok(events.length >= 2, "expected run_started and run_finished at least");
+  for (const event of events) {
+    assert.equal(event.schema_version, 2, `${event.type} has the wrong version`);
+  }
+});
+
+// Slice 22 M1: send and write tools never reach an agent step allowlist, under any common name or MCP spelling.
+test("normalizeAgentStepTool refuses send and write names and keeps safe read tools", () => {
+  const forbidden = [
+    "mcp__gmail__send_email", "mcp__filesystem__write_file", "mcp:gmail/send_email", "SendEmail", "send_email",
+    "slack_post_message", "gmail_send", "CreateIssue", "UpdateRow", "DeleteFile", "WriteFile", "Bash", "Shell",
+    "ExecuteCommand", "PostTweet", "PublishPage",
+    "WRITE", "EDIT", "NOTEBOOKEDIT", "BASH", "SEND", "mcp:gmail/SEND_EMAIL", "mcp:gmail/SEND",
+  ];
+  for (const toolName of forbidden) {
+    assert.equal(normalizeAgentStepTool(toolName), "", `${toolName} must be refused`);
+    assert.equal(agentStepToolIsForbidden(toolName), true, `${toolName} must be forbidden`);
+  }
+  assert.equal(normalizeAgentStepTool("web_search"), "WebSearch");
+  assert.equal(normalizeAgentStepTool("mcp:job-feed/list_postings"), "mcp__job-feed__list_postings");
+  assert.equal(normalizeAgentStepTool("mcp__job-feed__list_postings"), "mcp__job-feed__list_postings");
+  assert.equal(normalizeAgentStepTool("mcp__gmail__send"), "");
+  assert.equal(normalizeAgentStepTool("mcp__broken"), "");
+});
+
+// Slice 22 re-review F4/F5: concatenated lowercase send/write stems are refused, and mcp grammar and unknown builtins match Go.
+test("normalizeAgentStepTool refuses concatenated forbidden stems and enforces the shared grammar", () => {
+  for (const toolName of [
+    "mcp:gmail/sendmail", "mcp:filesystem/writefile", "mcp__gmail__sendmail", "mcp__filesystem__writefile",
+    "sendmail", "writefile", "resend", "powershell",
+  ]) {
+    assert.equal(normalizeAgentStepTool(toolName), "", `${toolName} must be refused`);
+    assert.equal(agentStepToolIsForbidden(toolName), true, `${toolName} must be forbidden`);
+  }
+  for (const toolName of ["mcp:Jobs/list", "mcp:jobs/list__all", "mcp:jobs/", "mcp__broken", "totally_unknown_tool"]) {
+    assert.equal(normalizeAgentStepTool(toolName), "", `${toolName} must be refused`);
+  }
+  assert.equal(agentStepToolIsForbidden("credit_card"), false);
+  assert.equal(agentStepToolIsForbidden("mcp:job-feed/list_postings"), false);
+  assert.equal(normalizeAgentStepTool("mcp:job-feed/list_postings"), "mcp__job-feed__list_postings");
+});
+
+// Slice 22 re-review F6: engine step definitions keep the workflow secrets so records redact them.
+test("buildAgentStepDefinition threads workflow secrets into the definition", () => {
+  const definition = buildAgentStepDefinition({
+    nodeId: "write", runId: runTestRunId, projectDirectory: "/tmp/project", stateDirectory: "/tmp/state",
+    prompt: "Write.", tools: ["read"], inputs: {}, environment: {}, now: () => new Date(),
+    loadSdk: async () => ({ query: async function* () {} }), secrets: ["JOB_FEED_TOKEN"],
+  });
+
+  assert.deepEqual(definition.secrets, ["JOB_FEED_TOKEN"]);
+});
+
+// Slice 22 re-review F7: a closed structured schema without text never gets an extra text field.
+test("stepOutputOf adds text only when the output schema declares or permits it", () => {
+  const summary = { structured_output: { summary: "Found news" }, final_text: "fallback" } as unknown as AgentRunSummary;
+  const closedWithoutText = { type: "object", additionalProperties: false, properties: { summary: { type: "string" } }, required: ["summary"] };
+  const closedWithText = { type: "object", additionalProperties: false, properties: { text: { type: "string" } }, required: ["text"] };
+
+  assert.deepEqual(stepOutputOf(summary, closedWithoutText), { summary: "Found news" });
+  assert.deepEqual(stepOutputOf(summary, closedWithText), { summary: "Found news", text: "fallback" });
+  assert.deepEqual(stepOutputOf(summary), { summary: "Found news", text: "fallback" });
+});
+
+// Slice 22 B1: the local proof model server answers text and structured requests with the recorded answer.
+test("startProofModelServer answers Messages API requests with the recorded text or structured output", async () => {
+  const server = await startProofModelServer({ returns: { text: "Summary of the news", json: { jobs: [] } } });
+  try {
+    const textResponse = await fetch(`${server.url}/v1/messages?beta=true`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: "m", stream: true, tools: [], messages: [{ role: "user", content: "hi" }] }),
+    });
+    const textBody = await textResponse.text();
+    assert.equal(textResponse.status, 200);
+    assert.ok(textBody.includes("Summary of the news"));
+
+    const structuredResponse = await fetch(`${server.url}/v1/messages?beta=true`, {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ model: "m", stream: true, tools: [{ name: "StructuredOutput" }], messages: [{ role: "user", content: "hi" }] }),
+    });
+    const structuredBody = await structuredResponse.text();
+    assert.ok(structuredBody.includes("StructuredOutput"));
+    assert.ok(structuredBody.includes('jobs'));
+    assert.equal(server.requests(), 2);
+  } finally {
+    await server.close();
+  }
+});
+
+test("pointSdkAtLocalProof points at the local server and restores every variable", () => {
+  const saved = process.env.ANTHROPIC_BASE_URL;
+  const restore = pointSdkAtLocalProof(process.env, "http://127.0.0.1:12345");
+  assert.equal(process.env.ANTHROPIC_BASE_URL, "http://127.0.0.1:12345");
+  assert.equal(process.env.ANTHROPIC_AUTH_TOKEN, "proof-key");
+  assert.equal(process.env.CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC, "1");
+  restore();
+  assert.equal(process.env.ANTHROPIC_BASE_URL, saved);
 });

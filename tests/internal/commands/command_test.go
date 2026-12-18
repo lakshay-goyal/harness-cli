@@ -9,7 +9,7 @@ import (
 
 func TestRegistryListsEverySlashCommandInHelp(t *testing.T) {
 	allCommands := commands.All()
-	wantNames := []string{"/help", "/login", "/model", "/effort", "/tools", "/cost", "/memory", "/compact", "/clear", "/exit"}
+	wantNames := []string{"/help", "/login", "/setup", "/model", "/models", "/effort", "/difficulty", "/tools", "/cost", "/memory", "/compact", "/clear", "/exit"}
 	if len(allCommands) != len(wantNames) {
 		t.Fatalf("All() has %d commands, want %d", len(allCommands), len(wantNames))
 	}
@@ -38,6 +38,7 @@ func TestLookupFindsNamesAndAliases(t *testing.T) {
 		{name: "/help", wantName: "/help"},
 		{name: "/?", wantName: "/help"},
 		{name: "/cost", wantName: "/cost"},
+		{name: "/setup", wantName: "/setup"},
 		{name: "/status", wantName: "/cost"},
 		{name: "/quit", wantName: "/exit"},
 	}

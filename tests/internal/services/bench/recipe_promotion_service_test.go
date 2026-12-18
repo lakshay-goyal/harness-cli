@@ -206,7 +206,7 @@ func (harness *recipePromotionHarness) detect(request types.PromoteRecipesReques
 // recipePromotionClaim returns a verified, fresh claim with the given text and facet.
 func recipePromotionClaim(text string, facet string) researchmodels.Claim {
 	claim := testutil.NewTestClaim("C1", facet, researchmodels.ClaimLevelMust)
-	claim.Claim = text
+	claim.Fact = text
 	return claim
 }
 
@@ -440,7 +440,7 @@ func TestDetectProposalsWrapsEvidenceErrorsAndWritesNothing(t *testing.T) {
 			harness := newRecipePromotionHarness(t)
 			harness.seedRecurringClaim(recipePromotionRecurringText, researchmodels.ClaimFacetPlatform, recipePromotionSecondDirectory)
 			harness.saveProposal(recipePromotionProposal(recipePromotionRecipeID, "v1.1.0", benchmodels.ProposalStatusPending, strings.Repeat("b", 64)))
-			if err := harness.store(corruptDirectory+"/.forge").MemoryFileStore.WriteFile("research/claims.jsonl", []byte("{broken\n")); err != nil {
+			if err := harness.store(corruptDirectory+"/.forge").MemoryFileStore.WriteFile("runs/current/work/research/claims.jsonl", []byte("{broken\n")); err != nil {
 				t.Fatalf("seeding failed: %v", err)
 			}
 

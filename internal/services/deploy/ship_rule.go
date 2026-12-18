@@ -25,8 +25,8 @@ func HeadlineMetrics(headline benchmodels.ScorecardHeadline) []types.ShipRuleMet
 		shipRuleRateMetric("verified_rate", benchmodels.MetricDirectionHigherIsBetter, headline.VerifiedRate),
 		shipRuleRateMetric("oracle_success_rate", benchmodels.MetricDirectionHigherIsBetter, headline.OracleSuccessRate),
 		shipRuleRateMetric("latency_target_met_rate", benchmodels.MetricDirectionHigherIsBetter, headline.LatencyTargetMetRate),
-		shipRuleNumberMetric("total_cost_usd", headline.TotalCostUSD),
-		shipRuleNumberMetric("mean_cost_usd", headline.MeanCostUSD),
+		shipRuleCostMetric("total_cost_usd", headline.TotalCostUSD, headline),
+		shipRuleCostMetric("mean_cost_usd", headline.MeanCostUSD, headline),
 		shipRuleNumberMetric("mean_wall_minutes", headline.MeanWallMinutes),
 		shipRuleNumberMetric("max_wall_minutes", headline.MaxWallMinutes),
 	}
@@ -58,9 +58,17 @@ func shipRuleRateMetric(name string, direction string, rate benchmodels.Scorecar
 	return types.ShipRuleMetric{Name: name, Direction: direction, Available: true, Value: *rate.Value}
 }
 
-// shipRuleNumberMetric turns a plain S66 number (cost, wall time) into a lower-is-better metric; it is always available.
+// shipRuleNumberMetric turns a plain S66 number (wall time, a fully known cost) into a lower-is-better metric; it is always available.
 func shipRuleNumberMetric(name string, value float64) types.ShipRuleMetric {
 	return types.ShipRuleMetric{Name: name, Direction: benchmodels.MetricDirectionLowerIsBetter, Available: true, Value: value}
+}
+
+// shipRuleCostMetric is a lower-is-better cost. It is unavailable when part of the spend has no known price or was
+// recorded by an older Forge: the known part alone would look cheaper than the run was.
+func shipRuleCostMetric(name string, value float64, headline benchmodels.ScorecardHeadline) types.ShipRuleMetric {
+	metric := shipRuleNumberMetric(name, value)
+	metric.Available = headline.UnknownCostTokens == 0 && !headline.HasUnknownCost && headline.LegacyCostUSD == 0
+	return metric
 }
 
 // compareShipRuleMetric applies the case table to one metric; the first matching case wins.

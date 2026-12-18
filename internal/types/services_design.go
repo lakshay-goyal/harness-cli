@@ -181,7 +181,7 @@ type TraceabilityOutcome struct {
 
 // DesignService runs the design phase: propose variants, let the user pick one, compare two.
 type DesignService interface {
-	// ProposeVariants proposes, checks and saves 2 or 3 spec variants. The design phase stays running.
+	// ProposeVariants proposes, checks and saves 1 to 3 spec variants. The design phase stays running.
 	ProposeVariants(ctx context.Context, count int) ([]designmodels.DesignVariant, error)
 	// RunDesign proposes the variants and, when prompter is not nil, asks which one to pick and picks it.
 	RunDesign(ctx context.Context, count int, prompter Prompter) (designmodels.DesignOutcome, error)
@@ -189,6 +189,16 @@ type DesignService interface {
 	PickVariant(letter string) error
 	// DiffVariants compares two saved variants without changing anything.
 	DiffVariants(leftLetter string, rightLetter string) (designmodels.VariantDiff, error)
+	// RepairSpec applies a small patch to the saved design after checks, a shown difference and a person's yes.
+	RepairSpec(ctx context.Context, request SpecRepairRequest, prompter Prompter) (designmodels.SpecRepairOutcome, error)
+	// ConfirmHandEditedSpec checks a hand-edited spec.yaml, shows the difference, runs the checks and asks once.
+	ConfirmHandEditedSpec(ctx context.Context, prompter Prompter) (designmodels.SpecEditOutcome, error)
+}
+
+// SpecRepairRequest is the chat repair_spec input: a reason and the step-5 patch JSON. It has no path.
+type SpecRepairRequest struct {
+	Reason    string
+	PatchJSON []byte
 }
 
 // FieldValue is one compared field of a node or a spec: its contract path and its JSON text ("" when absent).
@@ -209,7 +219,8 @@ type DesignServiceDependencies struct {
 	CoreAdapter          CoreAdapter
 	EventSink            EventSink
 	SpecLintService      SpecLintService
-	LintRules            []Rule // the same rules the lint service runs; used for the prompt list
+	LintRules            []Rule           // the same rules the lint service runs; used for the prompt list
+	SpecBuildChecker     SpecBuildChecker // L0-17 check used when a patch is rechecked
 	SpecReviewService    SpecReviewService
 	CostService          CostService
 	DesignScoringService DesignScoringService
@@ -217,6 +228,13 @@ type DesignServiceDependencies struct {
 	Logger               *slog.Logger
 	Clock                func() time.Time
 	RandomSource         io.Reader // crypto/rand.Reader in production
+	// FrameworkChangeService refuses a pick when config.json names another framework than the signed contract; nil
+	// skips the check.
+	FrameworkChangeService FrameworkChangeService
+	// DeploymentRepository refuses repair_spec while a live deployment uses the design; nil skips the check.
+	DeploymentRepository DeploymentRepository
+	// SpecDiffService shows the difference of a repair or hand edit; nil builds the default service.
+	SpecDiffService SpecDiffService
 }
 
 // DesignInputs are the files the architect reads. A nil reference or gap list means "none recorded".
@@ -225,6 +243,7 @@ type DesignInputs struct {
 	Claims    []researchmodels.Claim
 	Reference *researchmodels.ReferenceWorkflow
 	Gaps      *researchmodels.GapList
+	Template  *researchmodels.TemplateMatch // strong template match from research (S04 step 1, S05-001)
 }
 
 // SemanticVersionParts are the three numbers of a vMAJOR.MINOR.PATCH version.

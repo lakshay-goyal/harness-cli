@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"harness_cli/compile-target/blocks"
+	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/buildmodels"
@@ -17,9 +19,10 @@ import (
 	"harness_cli/internal/types"
 )
 
-// The three files an n8n compile writes, and the names and limits its workflow uses.
+// The files an n8n compile writes, and the names and limits its workflow uses.
 const (
 	N8nReportPath       = "n8n/compile-report.json"
+	N8nLabelPath        = "n8n/forge_workflow.json"
 	N8nWorkflowPath     = "n8n/workflow.json"
 	N8nMockWorkflowPath = "n8n/workflow.mock.json"
 	n8nTriggerName      = "Trigger"
@@ -60,7 +63,7 @@ const (
 const (
 	n8nNoteWebhookActive = "n8n serves this path only while the workflow is active"
 	n8nNoteNoTimezone    = "no time zone in the spec or intent; n8n will use its instance time zone"
-	n8nNoteNotVerified   = "Forge verification (L1-L4) covers the TypeScript target only; this n8n workflow is not verified by Forge"
+	n8nNoteNotVerified   = "Forge builds this n8n workflow directly; forge simulate checks its import and test copy in the pinned n8n container; Node L1-L4 verification does not run on n8n"
 	n8nNoteWaitSetup     = "set how long to wait in n8n"
 	n8nNoteChooseModel   = "choose a model in the model node"
 	n8nNoteStoreSetup    = "choose the data table and the operation in n8n"
@@ -97,15 +100,20 @@ func (target *n8nTarget) Name() string {
 	return buildmodels.CompileTargetN8n
 }
 
-// Compile writes n8n/compile-report.json, n8n/workflow.json and n8n/workflow.mock.json into out.
+// CheckSpec lists every part of the spec this target cannot build, in a fixed order.
+func (target *n8nTarget) CheckSpec(spec *designmodels.WorkflowSpec, _ *intakemodels.IntentContract) []designmodels.SpecValidationProblem {
+	return findN8nUnsupported(spec)
+}
+
+// Compile writes n8n/compile-report.json, n8n/workflow.json, n8n/workflow.mock.json and n8n/forge_workflow.json into out.
 func (target *n8nTarget) Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out types.FileStore) (buildmodels.CompileResult, error) {
 	// 1. A missing spec is a bug in the caller.
 	if spec == nil {
 		return buildmodels.CompileResult{}, sharederrors.NewErrInvalidInput("spec", "there is no spec to compile")
 	}
-	// 2. Refuse constructs n8n cannot express, listing every reason; nothing is written.
-	if problems := findN8nUnsupported(spec); len(problems) > 0 {
-		return buildmodels.CompileResult{}, builderrors.NewErrN8nConstructsUnsupported(problems)
+	// 2. Refuse what CheckSpec reports, listing every reason; nothing is written.
+	if problemTexts := n8nProblemTexts(findN8nUnsupported(spec)); len(problemTexts) > 0 {
+		return buildmodels.CompileResult{}, builderrors.NewErrN8nConstructsUnsupported(problemTexts)
 	}
 	// 3. Hash the spec: the hash goes into the report and the result.
 	specHash, err := target.hashSpec(spec)
@@ -114,13 +122,17 @@ func (target *n8nTarget) Compile(spec *designmodels.WorkflowSpec, intent *intake
 	}
 	// 4. Map every spec node to its n8n node, then connect and place them.
 	triggerNode := findN8nTriggerNode(spec)
-	mappedNodes := target.mapEveryNode(spec, triggerNode)
+	mappedNodes, err := target.mapEveryNode(spec, triggerNode)
+	if err != nil {
+		return buildmodels.CompileResult{}, err
+	}
 	workflow := target.assembleWorkflow(spec, intent, triggerNode.ID, mappedNodes)
-	// 5. Build the three files in memory: report, import file, mock file with pinned data.
+	// 5. Build the files in memory: report, import file, mock file with pinned data, and the label of the product.
 	report := target.buildReport(spec, intent, specHash, mappedNodes, workflow)
 	mockWorkflow := addN8nPinData(workflow, spec, mappedNodes)
-	// 6. Write them in byte order of path.
-	if err := writeN8nFiles(out, report, workflow, mockWorkflow); err != nil {
+	label := n8nProductLabel{SchemaVersion: currentN8nLabelVersion, Framework: target.Name(), SpecID: spec.ID, SpecHash: specHash}
+	// 6. Write them.
+	if err := writeN8nFiles(out, label, report, workflow, mockWorkflow, spec); err != nil {
 		return buildmodels.CompileResult{}, err
 	}
 	// 7. Say what was written.
@@ -138,19 +150,30 @@ func findN8nTriggerNode(spec *designmodels.WorkflowSpec) designmodels.SpecNode {
 }
 
 // mapEveryNode maps the trigger first, then every other spec node in spec order.
-func (target *n8nTarget) mapEveryNode(spec *designmodels.WorkflowSpec, triggerNode designmodels.SpecNode) []n8nMappedNode {
-	mappedNodes := []n8nMappedNode{target.mapN8nTrigger(spec, triggerNode)}
+func (target *n8nTarget) mapEveryNode(spec *designmodels.WorkflowSpec, triggerNode designmodels.SpecNode) ([]n8nMappedNode, error) {
+	triggerMapped, err := target.mapN8nTrigger(spec, triggerNode)
+	if err != nil {
+		return nil, err
+	}
+	mappedNodes := []n8nMappedNode{triggerMapped}
 	for _, node := range spec.Nodes {
 		if node.Kind == designmodels.NodeKindTrigger {
 			continue
 		}
-		mappedNodes = append(mappedNodes, target.mapN8nSpecNode(spec, node))
+		mapped, err := target.mapN8nSpecNode(spec, node)
+		if err != nil {
+			return nil, err
+		}
+		mappedNodes = append(mappedNodes, mapped)
 	}
-	return mappedNodes
+	return mappedNodes, nil
 }
 
 // mapN8nTrigger maps the top-level trigger (rows 1 to 3 of the mapping table).
-func (target *n8nTarget) mapN8nTrigger(spec *designmodels.WorkflowSpec, triggerNode designmodels.SpecNode) n8nMappedNode {
+func (target *n8nTarget) mapN8nTrigger(spec *designmodels.WorkflowSpec, triggerNode designmodels.SpecNode) (n8nMappedNode, error) {
+	if triggerNode.Block != "" {
+		return target.mapN8nBlockNode(spec, triggerNode, "Trigger")
+	}
 	entry := target.catalog.Nodes[N8nCatalogKeyManualTrigger]
 	parameters := map[string]any{}
 	notes := []string{}
@@ -170,27 +193,30 @@ func (target *n8nTarget) mapN8nTrigger(spec *designmodels.WorkflowSpec, triggerN
 	node := newN8nNode(spec.ID, triggerNode.ID, entry, parameters)
 	node.WebhookID = webhookID
 	reportKind := designmodels.NodeKindTrigger
-	return finishN8nNode(n8nMappedNode{mainNode: node}, triggerNode, reportKind, buildmodels.N8nNodeStatusMapped, notes)
+	return finishN8nNode(n8nMappedNode{mainNode: node}, triggerNode, reportKind, buildmodels.N8nNodeStatusMapped, notes), nil
 }
 
 // mapN8nSpecNode maps one non-trigger spec node by its kind (rows 4 to 10 of the mapping table).
-func (target *n8nTarget) mapN8nSpecNode(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) n8nMappedNode {
+func (target *n8nTarget) mapN8nSpecNode(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) (n8nMappedNode, error) {
+	if node.Block != "" {
+		return target.mapN8nBlockNode(spec, node, node.ID)
+	}
 	switch node.Kind {
 	case designmodels.NodeKindAction:
-		return target.mapN8nAction(spec, node)
+		return target.mapN8nAction(spec, node), nil
 	case designmodels.NodeKindLLM:
-		return target.mapN8nLLM(spec, node)
+		return target.mapN8nLLM(spec, node), nil
 	case designmodels.NodeKindWait:
-		return target.mapN8nWait(spec, node)
+		return target.mapN8nWait(spec, node), nil
 	case designmodels.NodeKindHuman:
-		return target.mapN8nHuman(spec, node)
+		return target.mapN8nHuman(spec, node), nil
 	case designmodels.NodeKindStore:
-		return target.mapN8nStore(spec, node)
+		return target.mapN8nStore(spec, node), nil
 	case designmodels.NodeKindCheck, designmodels.NodeKindTransform:
-		return target.mapN8nCodeStub(spec, node)
+		return target.mapN8nCodeStub(spec, node), nil
 	}
 	// S05 already rejects unknown kinds (D02), so this is only a safe fallback.
-	return target.mapN8nCodeStub(spec, node)
+	return target.mapN8nCodeStub(spec, node), nil
 }
 
 // mapN8nAction maps an action to the connector's own n8n node, or to an HTTP Request node.
@@ -206,7 +232,7 @@ func (target *n8nTarget) mapN8nAction(spec *designmodels.WorkflowSpec, node desi
 		note := "set the URL and authentication for " + connectorName + "/" + operation + " in n8n"
 		return finishN8nNode(n8nMappedNode{mainNode: httpNode}, node, node.Kind, buildmodels.N8nNodeStatusNeedsSetup, []string{note})
 	}
-	connectorEntry := buildmodels.N8nNodeType(connector)
+	connectorEntry := buildmodels.N8nNodeType{Type: connector.Type, TypeVersion: connector.TypeVersion, CredentialType: connector.CredentialType, Docs: connector.Docs}
 	connectorNode := newN8nNode(spec.ID, node.ID, connectorEntry, map[string]any{})
 	connectorNode.Credentials = newN8nCredential(connector.CredentialType, connectorName)
 	note := "choose the " + operation + " operation of " + connectorName + " in n8n"
@@ -297,6 +323,43 @@ func (target *n8nTarget) mapN8nStore(spec *designmodels.WorkflowSpec, node desig
 	return finishN8nNode(n8nMappedNode{mainNode: tableNode}, node, node.Kind, buildmodels.N8nNodeStatusNeedsSetup, []string{n8nNoteStoreSetup})
 }
 
+// mapN8nBlockNode maps one block node through the n8n block writer.
+func (target *n8nTarget) mapN8nBlockNode(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, reportNodeID string) (n8nMappedNode, error) {
+	writer, err := blocks.NewWriter("n8n")
+	if err != nil {
+		return n8nMappedNode{}, err
+	}
+	output := blocks.NewProductOutput("n8n")
+	step := blocks.BlockStep{Spec: spec, Node: node, Framework: "n8n"}
+	if err := writer.Write(step, output); err != nil {
+		return n8nMappedNode{}, err
+	}
+	if len(output.N8nNodes) == 0 {
+		return n8nMappedNode{}, builderrors.NewErrN8nConstructsUnsupported([]string{"node " + node.ID + " has no n8n mapping"})
+	}
+	produced := output.N8nNodes[0]
+	produced.Main.Name = reportNodeName(reportNodeID, node.ID, produced.Main.Name)
+	produced.Report.NodeID = reportNodeID
+	if produced.Report.N8nName == node.ID {
+		produced.Report.N8nName = produced.Main.Name
+	}
+	applyN8nFailureSettings(&produced.Main, node)
+	mapped := n8nMappedNode{mainNode: produced.Main, report: produced.Report}
+	if produced.Model != nil {
+		model := *produced.Model
+		mapped.modelNode = &model
+	}
+	return mapped, nil
+}
+
+// reportNodeName keeps the synthesized Trigger name for the trigger report.
+func reportNodeName(reportNodeID string, nodeID string, producedName string) string {
+	if reportNodeID == "Trigger" && nodeID != "Trigger" {
+		return nodeID
+	}
+	return producedName
+}
+
 // newN8nNode builds an n8n node with a stable id; the position is set later.
 func newN8nNode(specID string, name string, entry buildmodels.N8nNodeType, parameters map[string]any) buildmodels.N8nNode {
 	return buildmodels.N8nNode{
@@ -319,6 +382,7 @@ func newN8nCredential(credentialType string, connectorName string) map[string]bu
 func finishN8nNode(mapped n8nMappedNode, specNode designmodels.SpecNode, kind string, status string, notes []string) n8nMappedNode {
 	allNotes := append([]string{}, notes...)
 	allNotes = append(allNotes, findN8nGuaranteeNotes(specNode)...)
+	applyN8nFailureSettings(&mapped.mainNode, specNode)
 	mapped.mainNode.Notes = strings.Join(allNotes, "\n")
 	mapped.report = buildmodels.N8nNodeReport{
 		NodeID:  specNode.ID,
@@ -331,6 +395,21 @@ func finishN8nNode(mapped n8nMappedNode, specNode designmodels.SpecNode, kind st
 	return mapped
 }
 
+// applyN8nFailureSettings writes the n8n node settings that carry a failure route and retry policy: a route uses
+// the node's error output (onError: continueErrorOutput), and a retry policy sets retryOnFail and maxTries.
+func applyN8nFailureSettings(node *buildmodels.N8nNode, specNode designmodels.SpecNode) {
+	if _, isRoute := definitions.OnFailRouteTarget(strings.TrimSpace(specNode.OnFail)); isRoute {
+		node.OnError = "continueErrorOutput"
+	}
+	if specNode.Retry != nil {
+		node.RetryOnFail = true
+		node.MaxTries = specNode.Retry.Max
+		if node.MaxTries < 1 {
+			node.MaxTries = 1
+		}
+	}
+}
+
 // findN8nGuaranteeNotes lists the Forge guarantees n8n does not keep for one node (spec section 4.7).
 func findN8nGuaranteeNotes(node designmodels.SpecNode) []string {
 	notes := []string{}
@@ -338,7 +417,7 @@ func findN8nGuaranteeNotes(node designmodels.SpecNode) []string {
 		notes = append(notes, "idempotency key not enforced: n8n does not de-duplicate, so a retried execution can repeat this write")
 	}
 	if node.Retry != nil {
-		notes = append(notes, "retry policy not carried over: set Retry On Fail in the node settings")
+		notes = append(notes, "retry policy carried over: retryOnFail and maxTries are set on the node")
 	}
 	if strings.TrimSpace(node.RateLimit) != "" {
 		notes = append(notes, "rate limit "+node.RateLimit+" not enforced by n8n")
@@ -376,10 +455,20 @@ func (target *n8nTarget) assembleWorkflow(spec *designmodels.WorkflowSpec, inten
 			nodes = append(nodes, modelNode)
 		}
 	}
+	connections := buildN8nConnections(spec, triggerName, rootNames)
+	for _, mapped := range mappedNodes {
+		if mapped.modelNode == nil {
+			continue
+		}
+		link := buildmodels.N8nConnection{Node: mapped.mainNode.Name, Type: buildmodels.N8nConnectionLanguageModel, Index: 0}
+		connections[mapped.modelNode.Name] = buildmodels.N8nNodeConnections{
+			buildmodels.N8nConnectionLanguageModel: {{link}},
+		}
+	}
 	return buildmodels.N8nWorkflow{
 		Name:        spec.ID,
 		Nodes:       nodes,
-		Connections: buildN8nConnections(spec, triggerName, rootNames),
+		Connections: connections,
 		Settings:    buildmodels.N8nSettings{Timezone: findN8nTimezone(spec, intent)},
 	}
 }
@@ -410,17 +499,66 @@ func findN8nRoots(spec *designmodels.WorkflowSpec) []string {
 	return roots
 }
 
-// buildN8nConnections keys connections by source node name: spec edges, the trigger to every root,
-// and each chat-model sub-node to its llm node.
+// buildN8nConnections keys connections by source node name: spec edges, failure routes on the error output,
+// the trigger to every root, and each chat-model sub-node to its llm node. A flow.condition block (n8n if node)
+// has two main outputs: true at index 0 and false at index 1. A node with a failure route has one more output for
+// its error output (index 1, or 2 for an if node).
 func buildN8nConnections(spec *designmodels.WorkflowSpec, triggerName string, rootNames []string) map[string]buildmodels.N8nNodeConnections {
 	connections := map[string]buildmodels.N8nNodeConnections{}
-	for _, edge := range spec.Edges {
-		addN8nMainConnection(connections, edge[0], edge[1])
-	}
+	nodeByID := n8nNodesByID(spec.Nodes)
+	addN8nConditionOutputs(connections, spec.Nodes)
+	addN8nEdgeConnections(connections, spec.Edges, nodeByID)
 	for _, rootName := range rootNames {
-		addN8nMainConnection(connections, triggerName, rootName)
+		addN8nMainConnection(connections, triggerName, rootName, 0)
 	}
-	for _, node := range spec.Nodes {
+	addN8nFailureRoutes(connections, spec.Nodes)
+	addN8nModelConnections(connections, spec.Nodes)
+	return connections
+}
+
+func n8nNodesByID(nodes []designmodels.SpecNode) map[string]designmodels.SpecNode {
+	nodeByID := map[string]designmodels.SpecNode{}
+	for _, node := range nodes {
+		nodeByID[node.ID] = node
+	}
+	return nodeByID
+}
+
+func addN8nConditionOutputs(connections map[string]buildmodels.N8nNodeConnections, nodes []designmodels.SpecNode) {
+	for _, node := range nodes {
+		if n8nIsConditionBlock(node) {
+			ensureN8nMainOutputs(connections, node.ID, 2)
+		}
+	}
+}
+
+func addN8nEdgeConnections(connections map[string]buildmodels.N8nNodeConnections, edges [][2]string, nodeByID map[string]designmodels.SpecNode) {
+	for _, edge := range edges {
+		outputIndex := 0
+		if fromNode, found := nodeByID[edge[0]]; found && n8nIsConditionBlock(fromNode) {
+			outputIndex = n8nConditionOutputIndex(fromNode, edge[1])
+		}
+		addN8nMainConnection(connections, edge[0], edge[1], outputIndex)
+	}
+}
+
+func addN8nFailureRoutes(connections map[string]buildmodels.N8nNodeConnections, nodes []designmodels.SpecNode) {
+	for _, node := range nodes {
+		routeTarget, isRoute := definitions.OnFailRouteTarget(strings.TrimSpace(node.OnFail))
+		if !isRoute {
+			continue
+		}
+		mainOutputs := 1
+		if n8nIsConditionBlock(node) {
+			mainOutputs = 2
+		}
+		ensureN8nMainOutputs(connections, node.ID, mainOutputs+1)
+		addN8nMainConnection(connections, node.ID, routeTarget, mainOutputs)
+	}
+}
+
+func addN8nModelConnections(connections map[string]buildmodels.N8nNodeConnections, nodes []designmodels.SpecNode) {
+	for _, node := range nodes {
 		if node.Kind != designmodels.NodeKindLLM {
 			continue
 		}
@@ -429,21 +567,45 @@ func buildN8nConnections(spec *designmodels.WorkflowSpec, triggerName string, ro
 			buildmodels.N8nConnectionLanguageModel: {{link}},
 		}
 	}
-	return connections
 }
 
-// addN8nMainConnection adds "from to" to output 0 of from, unless it is already there.
-func addN8nMainConnection(connections map[string]buildmodels.N8nNodeConnections, from string, to string) {
-	if connections[from] == nil {
-		connections[from] = buildmodels.N8nNodeConnections{buildmodels.N8nConnectionMain: {{}}}
+// n8nIsConditionBlock reports whether the spec node is a block that becomes an n8n if node with two outputs.
+func n8nIsConditionBlock(node designmodels.SpecNode) bool {
+	return node.Block == "flow.condition"
+}
+
+// n8nConditionOutputIndex returns 0 for the true branch and 1 for the false branch of an if block.
+func n8nConditionOutputIndex(node designmodels.SpecNode, target string) int {
+	falseNode, _ := node.Settings["false_node"].(string)
+	if falseNode != "" && target == falseNode {
+		return 1
 	}
-	targets := connections[from][buildmodels.N8nConnectionMain][0]
-	for _, existing := range targets {
+	return 0
+}
+
+// ensureN8nMainOutputs makes sure the main connection list of from holds count output slots.
+func ensureN8nMainOutputs(connections map[string]buildmodels.N8nNodeConnections, from string, count int) {
+	if connections[from] == nil {
+		connections[from] = buildmodels.N8nNodeConnections{}
+	}
+	outputs := connections[from][buildmodels.N8nConnectionMain]
+	for len(outputs) < count {
+		outputs = append(outputs, []buildmodels.N8nConnection{})
+	}
+	connections[from][buildmodels.N8nConnectionMain] = outputs
+}
+
+// addN8nMainConnection adds "from to" to the chosen main output of from, unless it is already there.
+func addN8nMainConnection(connections map[string]buildmodels.N8nNodeConnections, from string, to string, outputIndex int) {
+	ensureN8nMainOutputs(connections, from, outputIndex+1)
+	outputs := connections[from][buildmodels.N8nConnectionMain]
+	for _, existing := range outputs[outputIndex] {
 		if existing.Node == to {
 			return
 		}
 	}
-	connections[from][buildmodels.N8nConnectionMain][0] = append(targets, buildmodels.N8nConnection{Node: to, Type: buildmodels.N8nConnectionMain, Index: 0})
+	outputs[outputIndex] = append(outputs[outputIndex], buildmodels.N8nConnection{Node: to, Type: buildmodels.N8nConnectionMain, Index: 0})
+	connections[from][buildmodels.N8nConnectionMain] = outputs
 }
 
 // assignN8nPositions places each node at [250 + 250*depth, 300 + 300*row]; depth is the longest path from the trigger.
@@ -544,10 +706,26 @@ func buildN8nSpecNotes(spec *designmodels.WorkflowSpec, intent *intakemodels.Int
 		alreadyNoted[secretName] = true
 		notes = append(notes, "secret "+secretName+": create an n8n credential for it; Forge writes no secret values")
 	}
+	if n8nSpecUsesBlock(spec, "approval.ask") {
+		notes = append(notes, blocks.N8nApprovalDifferenceNote)
+	}
+	if n8nSpecUsesBlock(spec, "list.new_only") {
+		notes = append(notes, blocks.N8nNewOnlyDifferenceNote)
+	}
 	if findN8nTimezone(spec, intent) == "" {
 		notes = append(notes, n8nNoteNoTimezone)
 	}
 	return notes
+}
+
+// n8nSpecUsesBlock reports whether any spec node names the block.
+func n8nSpecUsesBlock(spec *designmodels.WorkflowSpec, blockName string) bool {
+	for _, node := range spec.Nodes {
+		if node.Block == blockName {
+			return true
+		}
+	}
+	return false
 }
 
 // addN8nPinData copies the workflow and pins one sample item on every step except triggers and chat-model sub-nodes.
@@ -632,8 +810,22 @@ func sampleOfString(schema designmodels.JSONSchemaSubset) string {
 	return "sample text"
 }
 
-// writeN8nFiles encodes the three files and writes them in byte order of path; a failed write names its path.
-func writeN8nFiles(out types.FileStore, report buildmodels.N8nCompileReport, workflow buildmodels.N8nWorkflow, mockWorkflow buildmodels.N8nWorkflow) error {
+// currentN8nLabelVersion is the format version of n8n/forge_workflow.json.
+const currentN8nLabelVersion = 1
+
+// n8nProductLabel is n8n/forge_workflow.json: which framework and which spec the workflow was made for. It is a file of
+// its own, so workflow.json stays exactly what n8n imports.
+type n8nProductLabel struct {
+	SchemaVersion int    `json:"schema_version"`
+	Framework     string `json:"framework"`
+	SpecID        string `json:"spec_id"`
+	SpecHash      string `json:"spec_hash"`
+}
+
+// writeN8nFiles encodes the files and writes them one by one, the label last: a product that was only half
+// written then carries no new label. A failed write names its path.
+func writeN8nFiles(out types.FileStore, label n8nProductLabel, report buildmodels.N8nCompileReport,
+	workflow buildmodels.N8nWorkflow, mockWorkflow buildmodels.N8nWorkflow, spec *designmodels.WorkflowSpec) error {
 	files := []struct {
 		path  string
 		value any
@@ -647,6 +839,20 @@ func writeN8nFiles(out types.FileStore, report buildmodels.N8nCompileReport, wor
 			return builderrors.NewErrWritingCompiledProject(file.path, err)
 		}
 	}
+	setupGuide, err := definitions.SetupGuideFor(spec, buildmodels.CompileTargetN8n)
+	if err != nil {
+		return err
+	}
+	if err := out.WriteFile(definitions.SetupGuideFile, []byte(setupGuide)); err != nil {
+		return builderrors.NewErrWritingCompiledProject(definitions.SetupGuideFile, err)
+	}
+	labelContent, err := json.MarshalIndent(label, "", "  ")
+	if err != nil {
+		return builderrors.NewErrWritingCompiledProject(N8nLabelPath, err)
+	}
+	if err := out.WriteFile(N8nLabelPath, append(labelContent, '\n')); err != nil {
+		return builderrors.NewErrWritingCompiledProject(N8nLabelPath, err)
+	}
 	return nil
 }
 
@@ -655,8 +861,8 @@ func buildN8nCompileResult(spec *designmodels.WorkflowSpec, specHash string, out
 	return buildmodels.CompileResult{
 		Target:         buildmodels.CompileTargetN8n,
 		OutDirectory:   outDirectory,
-		Files:          []string{N8nReportPath, N8nWorkflowPath, N8nMockWorkflowPath},
-		TemplatedFiles: 3,
+		Files:          []string{definitions.SetupGuideFile, N8nReportPath, N8nLabelPath, N8nWorkflowPath, N8nMockWorkflowPath},
+		TemplatedFiles: 5,
 		LLMFiles:       0,
 		LLMOwnedFiles:  []string{},
 		KeptFiles:      []string{},

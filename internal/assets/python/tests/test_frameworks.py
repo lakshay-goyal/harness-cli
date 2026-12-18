@@ -1,7 +1,10 @@
 """The crewai and langgraph orchestrators, with small fakes of each framework, and their missing-framework failure."""
 
+import importlib.metadata
+import os
 import sys
 import types
+from pathlib import Path
 
 import pytest
 
@@ -47,14 +50,19 @@ class FakeStateGraph:
 
     def invoke(self, state, config):
         self.invocations.append(config)
-        current = self.edges["__start__"]
+        waiting = [self.edges["__start__"]]
         steps = 0
-        while current != "__end__":
+        while waiting:
+            current = waiting.pop(0)
+            if current == "__end__":
+                continue
             steps += 1
             assert steps <= config["recursion_limit"]
             state = dict(state, **self.nodes[current](state))
             path, path_map = self.conditional_edges[current]
-            current = path_map[path(state)]
+            route = path(state)
+            for target in (route if isinstance(route, list) else [route]):
+                waiting.append(path_map[target])
         return state
 
 
@@ -88,8 +96,8 @@ def test_langgraph_walks_one_graph_node_per_workflow_node_and_stops_at_an_approv
     graph = graphs[0]
     assert list(graph.nodes) == ["workflow_node_tick", "workflow_node_draft", "workflow_node_review", "workflow_node_send"]
     assert graph.edges == {"__start__": "workflow_node_tick"}
-    assert graph.conditional_edges["workflow_node_review"][1] == {"continue": "workflow_node_send", "stop": "__end__"}
-    assert graph.conditional_edges["workflow_node_send"][1] == {"continue": "__end__", "stop": "__end__"}
+    assert graph.conditional_edges["workflow_node_review"][1] == {"send": "workflow_node_send", "__end__": "__end__"}
+    assert graph.conditional_edges["workflow_node_send"][1] == {"__end__": "__end__"}
     assert graph.invocations == [{"recursion_limit": 14}]
     assert fakes["gmail"].calls == []
 
@@ -140,9 +148,10 @@ def test_a_missing_framework_fails_the_run_with_framework_not_installed(tmp_path
 class FakeCrewAi:
     """Enough of the crewai package to see what the orchestrator builds."""
 
-    def __init__(self, raw_output="", error=None):
+    def __init__(self, raw_output="", error=None, token_usage=None):
         self.raw_output = raw_output
         self.error = error
+        self.token_usage = token_usage
         self.built = {}
 
     def LLM(self, **settings):
@@ -164,7 +173,7 @@ class FakeCrewAi:
     def kickoff(self):
         if self.error is not None:
             raise self.error
-        return types.SimpleNamespace(raw=self.raw_output)
+        return types.SimpleNamespace(raw=self.raw_output, token_usage=self.token_usage)
 
 
 def test_crewai_runs_a_model_call_as_a_one_agent_crew_on_openrouter():
@@ -219,3 +228,30 @@ def test_crewai_llm_nodes_use_the_crew_client_built_from_the_saved_key(tmp_path,
     assert summary["status"] == "succeeded"
     assert crewai.built["llm"]["model"] == "openrouter/anthropic/claude-haiku-5.5"
     assert crewai.built["task"]["description"] == "Write it."
+
+
+def test_crewai_keeps_its_own_files_inside_the_export(monkeypatch):
+    """D87: every run Forge starts puts CrewAI's own files inside the project, even when an old variable is set."""
+    orchestrator = load_orchestrator("crewai")
+    monkeypatch.setattr(orchestrator.importlib, "import_module", lambda name: types.ModuleType(name))
+    monkeypatch.setenv("CREWAI_STORAGE_DIR", "/somewhere/else")
+
+    orchestrator._import_crewai()
+    assert Path(os.environ["CREWAI_STORAGE_DIR"]) == Path(orchestrator.__file__).resolve().parent / ".crewai"
+
+    monkeypatch.delenv("CREWAI_STORAGE_DIR")
+    orchestrator._import_crewai()
+    assert Path(os.environ["CREWAI_STORAGE_DIR"]) == Path(orchestrator.__file__).resolve().parent / ".crewai"
+
+
+@pytest.mark.parametrize("framework", ["crewai", "langgraph"])
+def test_framework_version_is_the_installed_version_or_empty(monkeypatch, framework):
+    orchestrator = load_orchestrator(framework)
+    monkeypatch.setattr(importlib.metadata, "version", lambda package: "9.9.9" if package == framework else "")
+    assert orchestrator.framework_version() == "9.9.9"
+
+    def not_installed(package):
+        raise importlib.metadata.PackageNotFoundError(package)
+
+    monkeypatch.setattr(importlib.metadata, "version", not_installed)
+    assert orchestrator.framework_version() == ""

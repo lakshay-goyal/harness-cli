@@ -8,10 +8,13 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/commands"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -36,7 +39,7 @@ func (model *SessionModel) handleKey(key tea.KeyMsg) tea.Cmd {
 		return nil
 	case "enter":
 		return model.submitPrompt()
-	case "up", "down":
+	case "up", keyDown:
 		if model.Input.LineCount() <= 1 {
 			model.recallHistory(key.String())
 			return nil
@@ -59,9 +62,23 @@ func (model *SessionModel) handleQuestionKey(key tea.KeyMsg) tea.Cmd {
 		return nextCommand
 	}
 	model.Print(model.styles.dim.Render(resultIndent + model.Question.summary(reply.Answer)))
-	model.Question.reply <- *reply
+	question := model.Question.question
+	replyChannel := model.Question.reply
 	model.Question = nil
+	if question.ID == setupRepairQuestionID {
+		if isConfirmYes(reply.Answer) {
+			return model.startSetupRepair()
+		}
+		model.Print(renderNotice(model.styles, "No changes made."))
+		return nil
+	}
+	replyChannel <- *reply
 	return nil
+}
+
+// isConfirmYes reports whether the answer to a confirm question is yes.
+func isConfirmYes(answer sharedmodels.Answer) bool {
+	return len(answer.Values) == 1 && answer.Values[0] == sharedmodels.ConfirmAnswerYes
 }
 
 // handleControlC interrupts a running turn, clears typed text, or leaves when pressed twice.
@@ -103,6 +120,19 @@ func (model *SessionModel) interruptTurn() {
 	}
 }
 
+// WaitForInterruptedTurn cancels a turn that still runs after the screen closed and waits until it ended, at most for
+// the limit. A tool then has the time to write how its phase ended to the event log.
+func (model *SessionModel) WaitForInterruptedTurn(limit time.Duration) {
+	if !model.Busy || model.turnEnded == nil {
+		return
+	}
+	model.interruptTurn()
+	select {
+	case <-model.turnEnded:
+	case <-time.After(limit):
+	}
+}
+
 // recallHistory puts an earlier prompt in the box.
 func (model *SessionModel) recallHistory(direction string) {
 	if len(model.History) == 0 {
@@ -111,7 +141,7 @@ func (model *SessionModel) recallHistory(direction string) {
 	if direction == "up" && model.historyIndex > 0 {
 		model.historyIndex--
 	}
-	if direction == "down" && model.historyIndex < len(model.History) {
+	if direction == keyDown && model.historyIndex < len(model.History) {
 		model.historyIndex++
 	}
 	if model.historyIndex == len(model.History) {
@@ -138,6 +168,10 @@ func (model *SessionModel) submitPrompt() tea.Cmd {
 		return model.runSlashCommand(prompt)
 	}
 	model.Print(renderUserPrompt(model.styles, prompt, model.width))
+	if model.Dependencies.SetupCheckService != nil && !model.SetupReady {
+		model.Print(renderNotice(model.styles, sharedcommands.FormatSetupCheck(model.SetupItems)))
+		return nil
+	}
 	if !model.LoggedIn {
 		model.Print(renderErrorLine(model.styles, "Not logged in. Type /login to save your OpenRouter API key."))
 		return nil
@@ -148,14 +182,16 @@ func (model *SessionModel) submitPrompt() tea.Cmd {
 // startTurn runs one agent turn on its own goroutine (a Bubble Tea command) and starts the spinner.
 func (model *SessionModel) startTurn(prompt string) tea.Cmd {
 	turnContext, cancel := model.Dependencies.NewTurnContext()
-	model.Busy = true
-	model.turnStartedAt = time.Now()
+	model.beginWork()
 	model.CancelTurn = cancel
 	agentService := model.Dependencies.AgentService
 	session := model.Session
 	prompter := NewScreenPrompter(turnContext, model.Sender)
 	observer := ScreenObserver{Sender: model.Sender}
+	turnEnded := make(chan struct{})
+	model.turnEnded = turnEnded
 	runTurn := func() tea.Msg {
+		defer close(turnEnded)
 		err := agentService.RunTurn(turnContext, session, prompt, prompter, observer)
 		return types.TurnFinishedMessage{Err: err}
 	}
@@ -199,8 +235,13 @@ func (model *SessionModel) PrintError(message string) {
 // SessionState returns the conversation the screen is showing.
 func (model *SessionModel) SessionState() *types.Session { return model.Session }
 
-// SessionUsage returns what the session used so far.
-func (model *SessionModel) SessionUsage() types.SessionUsage { return model.Usage }
+// SessionUsage returns what the session used so far, with the Codex calls of its phases.
+func (model *SessionModel) SessionUsage() types.SessionUsage {
+	usage := model.Usage
+	usage.CodexCalls = model.codexCalls
+	usage.CodexTokens = model.codexTokens
+	return usage
+}
 
 // IsLoggedIn reports whether the project has an OpenRouter key.
 func (model *SessionModel) IsLoggedIn() bool { return model.LoggedIn }
@@ -228,8 +269,7 @@ func (model *SessionModel) OpenLogin() { model.openLoginInput() }
 // BeginCompaction starts the compaction the /compact command validated.
 func (model *SessionModel) BeginCompaction(request requests.CompactConversationRequest) tea.Cmd {
 	compactionContext, cancel := model.Dependencies.NewTurnContext()
-	model.Busy = true
-	model.turnStartedAt = time.Now()
+	model.beginWork()
 	model.CancelTurn = cancel
 	model.Print(renderNotice(model.styles, "Compacting the conversation… (esc to stop)"))
 	agentService := model.Dependencies.AgentService
@@ -245,6 +285,8 @@ func (model *SessionModel) BeginCompaction(request requests.CompactConversationR
 func (model *SessionModel) clearConversation() {
 	model.Session = model.Dependencies.AgentService.NewSession(model.Session.Model)
 	model.Usage = types.SessionUsage{}
+	model.usageKnown = false
+	model.codexCalls, model.codexTokens = 0, 0
 	model.Print(renderNotice(model.styles, "Started a new conversation. The project's files are unchanged."))
 }
 
@@ -282,8 +324,8 @@ func (model *SessionModel) openLoginModelInput(apiKey string) {
 	model.LoginInput = &modelInput
 }
 
-// openLoginFrameworkInput shows the third login box: the framework Forge builds workflows with, filled with the
-// saved one so Enter keeps it. The answer is saved in .forge/config.json and reused by intake without asking.
+// openLoginFrameworkInput shows the third login box of a project's first login: the framework Forge builds workflows
+// with, filled with the default. The answer is saved in .forge/config.json and is fixed from then on.
 func (model *SessionModel) openLoginFrameworkInput(modelID string) {
 	frameworkInput := textinput.New()
 	frameworkInput.Prompt = "Framework: "
@@ -291,13 +333,14 @@ func (model *SessionModel) openLoginFrameworkInput(modelID string) {
 	frameworkInput.SetValue(model.Dependencies.LoginService.SavedFramework())
 	frameworkInput.CursorEnd()
 	frameworkInput.Focus()
+	model.Print(renderNotice(model.styles, shared.FrameworkBecomesFixedLine))
 	model.LoginStep = loginStepFramework
 	model.LoginModel = modelID
 	model.LoginInput = &frameworkInput
 }
 
 // handleLoginKey types into the login box. Enter on the key asks for the model, Enter on the model asks for the
-// framework, and Enter on the framework checks the key and saves all three. Esc cancels any step.
+// framework when the project has none yet, and the last Enter checks the key and saves. Esc cancels any step.
 func (model *SessionModel) handleLoginKey(key tea.KeyMsg) tea.Cmd {
 	switch key.String() {
 	case "esc", "ctrl+c":
@@ -312,20 +355,27 @@ func (model *SessionModel) handleLoginKey(key tea.KeyMsg) tea.Cmd {
 	return nextCommand
 }
 
-// advanceLogin takes the typed value of the current step and opens the next box, or saves after the last one.
+// advanceLogin takes the typed value of the current step and opens the next box, or saves after the last one. The
+// model is the last step when the project's framework is already fixed.
 func (model *SessionModel) advanceLogin(typedValue string) tea.Cmd {
 	if model.LoginStep == LoginStepKey {
 		model.openLoginModelInput(typedValue)
 		return nil
 	}
-	if model.LoginStep == loginStepModel {
-		model.openLoginFrameworkInput(typedValue)
-		return nil
+	if model.LoginStep == loginStepFramework {
+		return model.finishLoginInput(model.LoginKey, model.LoginModel, strings.ToLower(typedValue))
 	}
-	apiKey := model.LoginKey
-	modelID := model.LoginModel
+	if _, isFrameworkFixed := model.Dependencies.LoginService.FixedFramework(); isFrameworkFixed || model.Dependencies.LoginService.FrameworkSettledAtSigning() {
+		return model.finishLoginInput(model.LoginKey, typedValue, "")
+	}
+	model.openLoginFrameworkInput(typedValue)
+	return nil
+}
+
+// finishLoginInput closes the login box and saves what was typed.
+func (model *SessionModel) finishLoginInput(apiKey string, modelID string, framework string) tea.Cmd {
 	model.closeLoginInput()
-	return model.saveLogin(apiKey, modelID, strings.ToLower(typedValue))
+	return model.saveLogin(apiKey, modelID, framework)
 }
 
 // closeLoginInput hides the login box and forgets the typed key and model.
@@ -346,19 +396,26 @@ func (model *SessionModel) saveLogin(apiKey string, modelID string, framework st
 	}
 	model.Print(renderNotice(model.styles, "Checking the key with OpenRouter…"))
 	loginService := model.Dependencies.LoginService
+	_, wasFrameworkFixed := loginService.FixedFramework()
 	turnContext, cancel := model.Dependencies.NewTurnContext()
 	return func() tea.Msg {
 		defer cancel()
 		credentials, err := loginService.Login(turnContext, request)
-		return types.LoginFinishedMessage{MaskedKey: maskAPIKey(apiKey), Model: credentials.Model, Framework: credentials.Framework, Err: err}
+		return types.LoginFinishedMessage{MaskedKey: maskAPIKey(apiKey), Model: credentials.Model, Framework: credentials.Framework,
+			WasFrameworkFixed: wasFrameworkFixed, Err: err}
 	}
 }
 
+// loginKeyPurposeLine explains what the saved OpenRouter key is for.
+const keyDown = "down"
+
+const loginKeyPurposeLine = "Forge uses this key for its own work and for the AI steps of your workflow."
+
 // handleLoginFinished reports the login, with the saved framework, and switches the session to the saved model.
-func (model *SessionModel) handleLoginFinished(message types.LoginFinishedMessage) tea.Cmd {
+func (model *SessionModel) handleLoginFinished(message types.LoginFinishedMessage) {
 	if message.Err != nil {
 		model.Print(renderErrorLine(model.styles, message.Err.Error()))
-		return nil
+		return
 	}
 	model.LoggedIn = true
 	if message.Model != "" && model.Busy {
@@ -372,9 +429,20 @@ func (model *SessionModel) handleLoginFinished(message types.LoginFinishedMessag
 	if message.Model != "" {
 		loggedInModel = message.Model
 	}
+	frameworkText := " · framework " + SanitizeScreenText(message.Framework)
+	if message.Framework == "" {
+		frameworkText = " · " + shared.FrameworkSettledAtSigningLine
+	}
 	model.Print(model.styles.bulletDone.Render(glyphBullet) + " Logged in to OpenRouter with key " + message.MaskedKey +
-		" · model " + SanitizeScreenText(loggedInModel) + " · framework " + SanitizeScreenText(message.Framework))
-	return nil
+		" · model " + SanitizeScreenText(loggedInModel) + frameworkText)
+	model.Print(renderNotice(model.styles, loginKeyPurposeLine))
+	if message.WasFrameworkFixed {
+		fixedFramework, _ := model.Dependencies.LoginService.FixedFramework()
+		model.Print(renderNotice(model.styles, sharederrors.FrameworkFixedMessage(fixedFramework, intakemodels.FrameworkOptions())))
+	}
+	if model.Dependencies.SetupCheckService != nil {
+		model.RunSetupCheck()
+	}
 }
 
 // maskAPIKey keeps only the first and last characters of a key.

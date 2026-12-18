@@ -1,0 +1,18 @@
+schema_version: 2
+id: recorded-task
+request: "Email me a short digest every morning."
+category: reporting
+difficulty: easy
+feasibility: feasible
+targets: [typescript]
+expected_complexity: 1
+answers: {}
+input_fixture: ""
+must_ask: []
+must_not_ask: []
+expected_proof_rows: 8
+expect_refusal: false
+must_catch_gaps: []
+state_oracle:
+  window: 7d
+  checks: []

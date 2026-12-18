@@ -419,7 +419,7 @@ func TestCompileSpecUnsupportedMessageNamesNodeFieldAndReason(t *testing.T) {
 
 	_, err := target.Compile(spec, testutil.NewJobSearchIntent(), storage.NewMemoryFileStore())
 
-	expectedMessage := `cannot compile node "publish" field uses: uses must look like mcp:<connector>/<operation>`
+	expectedMessage := `cannot compile node "publish" field uses: uses must look like mcp:<connector>/<operation>; suggested value: mcp:<connector>/<operation>; say "fix it" in the chat`
 	if err == nil || err.Error() != expectedMessage {
 		t.Errorf("expected %q, got %v", expectedMessage, err)
 	}
@@ -962,15 +962,15 @@ func TestTypeScriptTargetCountsTemplatedAndLLMFiles(t *testing.T) {
 		t.Fatalf("expected no error, got %v", err)
 	}
 	expectedFiles := []string{
-		"package.json", "prompts/draft.md",
+		"SETUP.md", "package.json", "prompts/draft.md",
 		"src/nodes/approve/node.ts", "src/nodes/draft/body.ts", "src/nodes/draft/node.ts", "src/nodes/guard/body.ts",
 		"src/nodes/guard/node.ts", "src/nodes/next_post/node.ts", "src/nodes/publish/node.ts", "src/runtime/retry.ts",
 	}
 	if !reflect.DeepEqual(result.Files, expectedFiles) {
 		t.Errorf("expected files %v, got %v", expectedFiles, result.Files)
 	}
-	if result.TemplatedFiles != 7 || result.LLMFiles != 3 || result.TemplatedFiles+result.LLMFiles != len(result.Files) {
-		t.Errorf("expected 7 templated and 3 LLM-owned files, got %d and %d", result.TemplatedFiles, result.LLMFiles)
+	if result.TemplatedFiles != 8 || result.LLMFiles != 3 || result.TemplatedFiles+result.LLMFiles != len(result.Files) {
+		t.Errorf("expected 8 templated and 3 LLM-owned files, got %d and %d", result.TemplatedFiles, result.LLMFiles)
 	}
 	if result.KeptFiles == nil || len(result.KeptFiles) != 0 || result.LLMOwnedFiles == nil {
 		t.Errorf("expected empty, non-nil lists, got kept %#v and owned %#v", result.KeptFiles, result.LLMOwnedFiles)

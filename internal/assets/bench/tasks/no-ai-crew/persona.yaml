@@ -1,0 +1,27 @@
+schema_version: 1
+id: ops-copier
+name: "Ivan, operations lead at a small sales team"
+background: "Busy, answers briefly, and only says what is asked."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "The new rows are in the Google Sheet called Leads Q1."
+    slots: ["inputs"]
+    keywords: ["sheet"]
+    answer: "The new rows are in the Google Sheet called Leads Q1."
+    recall: { fields: ["inputs"], contains_any: ['leads q1'] }
+  - id: H2
+    text: "Each row is copied to the CRM once, keyed by email address."
+    slots: ["constraints"]
+    keywords: ["duplicate"]
+    answer: "Copy each row once, keyed by email address."
+    recall: { fields: ["constraints"], contains_any: ['once'] }
+  - id: H3
+    text: "Run every hour on weekdays and never copy the header row."
+    slots: ["schedule"]
+    keywords: ["hour"]
+    answer: "Every hour on weekdays and never copy the header row."
+    recall: { fields: ["trigger"], contains_any: ['weekday'] }

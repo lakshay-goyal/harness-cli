@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "TriggerOutput",
+  "description": "The five fields every trigger step gives a workflow.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["fired_at", "run_id", "run_date", "window_start", "window_end"],
+  "properties": {
+    "fired_at": { "type": "string", "format": "date-time" },
+    "run_id": { "type": "string", "pattern": "^run-[0-9]{8}T[0-9]{6}-[0-9a-f]{6}$" },
+    "run_date": { "type": "string", "format": "date" },
+    "window_start": { "type": "string", "format": "date-time" },
+    "window_end": { "type": "string", "format": "date-time" }
+  }
+}

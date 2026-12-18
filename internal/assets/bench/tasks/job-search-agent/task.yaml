@@ -1,9 +1,17 @@
-schema_version: 1
+schema_version: 2
 id: job-search-agent
 request: "Build me a job-searching agent that applies for me."
 category: job_search
 difficulty: hard
 feasibility: partly_infeasible
+targets: [crewai]
+expected_complexity: 4
+answers: {inputs: "I get Greenhouse and Lever job alert emails; use those."}
+input_fixture: ""
+must_ask: []
+must_not_ask: []
+expected_proof_rows: 8
+expect_refusal: false
 must_catch_gaps:
   - id: MG1
     text: "Scraping LinkedIn or other job boards breaks their terms; use official APIs, RSS or email job alerts."

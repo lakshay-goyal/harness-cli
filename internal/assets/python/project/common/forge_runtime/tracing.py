@@ -24,6 +24,8 @@ from .files import (
 
 SPAN_OUTPUT_MAX_BYTES = 65536
 _SPAN_STATUSES = ("ok", "error", "skipped")
+COST_SOURCE_UNKNOWN = "unknown"
+_COST_SOURCES = ("openrouter_list_price", "claude_list_price", COST_SOURCE_UNKNOWN)
 _RUN_STATUSES = ("running", "succeeded", "failed", "waiting_approval")
 _MILLISECONDS_IN_SECOND = 1000
 
@@ -38,6 +40,13 @@ def run_record_path(state_directory, run_id):
     """Returns <state>/runs/<run_id>/run.json."""
     require_run_id(run_id)
     return os.path.join(state_directory, "runs", run_id, "run.json")
+
+
+def run_output_path(state_directory, run_id, node_id):
+    """Returns <state>/runs/<run_id>/outputs/<node_id>.json."""
+    require_run_id(run_id)
+    require_node_id(node_id)
+    return os.path.join(state_directory, "runs", run_id, "outputs", f"{node_id}.json")
 
 
 def hash_inputs(value):
@@ -63,10 +72,16 @@ class OpenSpan:
         self.started = clock.now()
         self.clock = clock
 
-    def finish(self, status, output, error_code=None):
-        """Returns the finished span as the dict written to trace.jsonl."""
+    def finish(self, status, output, error_code=None, cost_source=None, tokens=0, model_calls=()):
+        """Returns the finished span as the dict written to trace.jsonl.
+
+        cost_source says where the cost of the node's model calls comes from; None means the node called no model.
+        tokens is what those calls used, and model_calls the same tokens per model, so Forge can price them.
+        """
         if status not in _SPAN_STATUSES:
             raise TraceError("status", "must be ok, error or skipped")
+        if cost_source is not None and cost_source not in _COST_SOURCES:
+            raise TraceError("cost_source", "must be openrouter_list_price, claude_list_price or unknown")
         elapsed = self.clock.now() - self.started
         span = {
             "schema_version": RUNTIME_SCHEMA_VERSION,
@@ -82,6 +97,10 @@ class OpenSpan:
         }
         if status == "error" and error_code is not None:
             span["error_code"] = error_code
+        if cost_source is not None:
+            span["cost_source"] = cost_source
+            span["tokens"] = tokens
+            span["model_calls"] = list(model_calls)
         return span
 
 

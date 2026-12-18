@@ -7,9 +7,11 @@ import (
 	"sort"
 	"strings"
 
+	compiletarget "harness_cli/compile-target"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
@@ -180,7 +182,11 @@ func (evidence LintTestEvidence) nodeHasTestEvidence(spec *designmodels.Workflow
 	}
 	for _, kind := range build.NodeKindsWithTestFiles() {
 		if kind == node.Kind {
-			return evidence.hasNodeTestFile(node)
+			found, err := evidence.hasNodeTestFile(node)
+			if found || err != nil {
+				return found, err
+			}
+			return evidence.hasPythonSharedCases(spec, node)
 		}
 	}
 	return false, nil
@@ -189,6 +195,70 @@ func (evidence LintTestEvidence) nodeHasTestEvidence(spec *designmodels.Workflow
 // hasNodeTestFile checks the generated test file of a node.
 func (evidence LintTestEvidence) hasNodeTestFile(node designmodels.SpecNode) (bool, error) {
 	return evidence.fileExists(LintNodeTestFilePath(node.ID))
+}
+
+// hasPythonSharedCases checks the shared node cases of a directly built Python-family product. A bare fixture or
+// mutant name resolves to exports/<framework>/tests/fixtures/<node>/{cases,mutants}/<name>.json.
+func (evidence LintTestEvidence) hasPythonSharedCases(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) (bool, error) {
+	productPrefix, ok := pythonProductPrefix(spec)
+	if !ok {
+		return false, nil
+	}
+	found, err := evidence.hasFixtureCases(productPrefix, node)
+	if found || err != nil {
+		return found, err
+	}
+	return evidence.hasMutantCases(productPrefix, node)
+}
+
+// pythonProductPrefix returns the export folder prefix of a Python-family target.
+func pythonProductPrefix(spec *designmodels.WorkflowSpec) (string, bool) {
+	if spec.Target == nil {
+		return "", false
+	}
+	framework := strings.ToLower(strings.TrimSpace(spec.Target.Framework))
+	if framework != intakemodels.FrameworkPython && framework != intakemodels.FrameworkCrewAI && framework != intakemodels.FrameworkLangGraph {
+		return "", false
+	}
+	return compiletarget.ExportDirectoryOf(framework) + "/", true
+}
+
+// hasFixtureCases checks that one of the node's fixture files exists under productPrefix.
+func (evidence LintTestEvidence) hasFixtureCases(productPrefix string, node designmodels.SpecNode) (bool, error) {
+	for _, entry := range node.Verify.Fixtures {
+		path := ""
+		if node.Kind == designmodels.NodeKindAction {
+			path = build.PythonActionCasePath(node.ID, entry)
+		} else {
+			fixture := build.ResolveFixtureEntry(node.ID, "cases", entry)
+			if fixture.Problem == "" {
+				path = fixture.Path
+			}
+		}
+		if path == "" {
+			continue
+		}
+		found, err := evidence.fileExists(productPrefix + path)
+		if found || err != nil {
+			return found, err
+		}
+	}
+	return false, nil
+}
+
+// hasMutantCases checks that one of the node's mutant files exists under productPrefix.
+func (evidence LintTestEvidence) hasMutantCases(productPrefix string, node designmodels.SpecNode) (bool, error) {
+	for _, entry := range node.Verify.Mutants {
+		fixture := build.ResolveFixtureEntry(node.ID, "mutants", entry)
+		if fixture.Problem != "" || fixture.Path == "" {
+			continue
+		}
+		found, err := evidence.fileExists(productPrefix + fixture.Path)
+		if found || err != nil {
+			return found, err
+		}
+	}
+	return false, nil
 }
 
 // fileExists checks one project file. A failing check is a load error naming the file.

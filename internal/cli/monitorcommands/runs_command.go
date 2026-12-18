@@ -81,8 +81,10 @@ func newRunsStartCommand(deployService types.DeployService) *cobra.Command {
 				return err
 			}
 
-			// 2. Map to a DTO and print one line.
-			fmt.Fprintln(command.OutOrStdout(), runsOutcomeText(deploymappers.ToRunOutcomeDTO(outcome)))
+			// 2. Map to a DTO and print one line, and one more when something did not work.
+			outcomeDTO := deploymappers.ToRunOutcomeDTO(outcome)
+			fmt.Fprintln(command.OutOrStdout(), runsOutcomeText(outcomeDTO))
+			sharedcommands.PrintWarning(command.OutOrStdout(), outcomeDTO.Warning)
 			return nil
 		},
 	}
@@ -103,7 +105,8 @@ func printRunListText(output io.Writer, runListDTO deploydtos.RunListDTO) {
 	}
 }
 
-// runsRowText is "run-… succeeded schedule canary 2026-11-30T12:00:02Z", with the error code at the end when set.
+// runsRowText is "run-… succeeded schedule canary 2026-11-30T12:00:02Z", with the error code and the reason of a refused run
+// at the end when set.
 func runsRowText(runRow deploydtos.RunRowDTO) string {
 	parts := []string{runRow.RunID, runRow.Status, runRow.Trigger}
 	if runRow.Canary {
@@ -113,7 +116,11 @@ func runsRowText(runRow deploydtos.RunRowDTO) string {
 	if runRow.ErrorCode != "" {
 		parts = append(parts, runRow.ErrorCode)
 	}
-	return sharedcommands.StatusPrintableText(strings.Join(parts, " "))
+	text := strings.Join(parts, " ")
+	if runRow.Reason != "" {
+		text += ": " + runRow.Reason
+	}
+	return sharedcommands.StatusPrintableText(text)
 }
 
 // runsOutcomeText is the one line `runs start`, `approve` and `reject` print about a run:

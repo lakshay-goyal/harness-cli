@@ -51,15 +51,15 @@ func designTestRandomBytes() io.Reader {
 	return bytes.NewReader([]byte{0xa1, 0xb2, 0xc3})
 }
 
-// designTestStyleOf returns the fixed style of a letter (D01).
+// designTestStyleOf returns the variation style of a letter.
 func designTestStyleOf(letter string) string {
 	switch letter {
 	case designmodels.VariantLetterA:
-		return designmodels.VariantStyleConservative
+		return designmodels.VariantStyleSimplest
 	case designmodels.VariantLetterB:
-		return designmodels.VariantStyleBalanced
+		return designmodels.VariantStyleCheapest
 	}
-	return designmodels.VariantStyleAutonomous
+	return designmodels.VariantStyleCareful
 }
 
 // designTestSpecID is the spec id each letter's proposal uses, so fakes can tell the variants apart.
@@ -109,12 +109,18 @@ func designTestValidProposalJSON(t *testing.T, letter string) string {
 	return designTestProposalJSON(t, designTestProposal(t, letter))
 }
 
+// designTestDefaultBlockPlan is the block plan the fake answers for the first design call.
+const designTestDefaultBlockPlan = `{"blocks":[{"id":"read_news","block":"feed.read"},{"id":"log_news","block":"log.write"}],"plan":[{"step":"schedule","serves":["R1"],"because":"posts the content calendar as signed"},{"step":"draft","serves":["R1","R3"],"because":"drafts match the brand voice"},{"step":"dedupe","serves":["R2"],"because":"no row is posted twice"},{"step":"approve","serves":["R1"],"because":"a person approves before each external write"},{"step":"failure_log","serves":["R2"],"because":"logs a failed send to the failure log"}],"conflicts":[],"missing":[]}`
+
 // designCoreReply scripts one answer of the fake core.
 type designCoreReply struct {
-	structuredOutput string // used as is; "" means no structured output
-	stopReason       string // "" means completed
-	sessionID        string // "" means the resumed session (or sess-1 for the base run)
+	delay            time.Duration // wait before answering, for progress tests
+	duringRun        func()        // called before the delay, for progress tests
+	structuredOutput string        // used as is; "" means no structured output
+	stopReason       string        // "" means completed
+	sessionID        string        // "" means the resumed session (or sess-1 for the base run)
 	costUSD          float64
+	costSource       string // "" means a usage without a source, as before
 	err              error
 	cancel           context.CancelFunc // when set, cancel and return the context's error
 }
@@ -152,19 +158,30 @@ func newDesignFakeCoreAdapter(t *testing.T) *designFakeCoreAdapter {
 
 // designCoreKeyOf names the scripted queue a prompt belongs to.
 func designCoreKeyOf(prompt string) string {
-	if strings.HasPrefix(prompt, designTestContextPrefix) {
+	if strings.HasPrefix(prompt, "TASK:") {
+		_, afterCard, found := strings.Cut(prompt, "\n\n")
+		if found {
+			prompt = afterCard
+		}
+	}
+	if strings.Contains(prompt, designTestContextPrefix+" · run ") {
 		return "context"
 	}
-	firstLine, _, _ := strings.Cut(prompt, "\n")
-	afterPrefix := strings.TrimPrefix(firstLine, "variant: ")
-	if !strings.HasPrefix(firstLine, "variant: ") || afterPrefix == "" {
-		return "unknown"
+	for _, firstLine := range strings.Split(prompt, "\n") {
+		afterPrefix := strings.TrimPrefix(firstLine, "variant: ")
+		if !strings.HasPrefix(firstLine, "variant: ") || afterPrefix == "" {
+			continue
+		}
+		letter := afterPrefix[:1]
+		if strings.Contains(firstLine, "· review repair") {
+			return letter + "-review-repair"
+		}
+		if strings.Contains(firstLine, "· "+designTestRepairWord) {
+			return letter + "-repair"
+		}
+		return letter
 	}
-	letter := afterPrefix[:1]
-	if strings.Contains(firstLine, "· "+designTestRepairWord) {
-		return letter + "-repair"
-	}
-	return letter
+	return "unknown"
 }
 
 // nextReply pops the next scripted reply of a key, keeping the last one.
@@ -182,7 +199,7 @@ func (core *designFakeCoreAdapter) nextReply(key string) (designCoreReply, bool)
 // defaultReply answers a run that has no script: a completed base run, or a valid proposal.
 func (core *designFakeCoreAdapter) defaultReply(key string) designCoreReply {
 	if key == "context" {
-		return designCoreReply{}
+		return designCoreReply{structuredOutput: designTestDefaultBlockPlan}
 	}
 	letter, _, _ := strings.Cut(key, "-")
 	return designCoreReply{structuredOutput: core.defaultProposals[letter]}
@@ -213,12 +230,25 @@ func (core *designFakeCoreAdapter) Run(ctx context.Context, request types.AgentR
 	if !found {
 		reply = core.defaultReply(key)
 	}
+	if reply.duringRun != nil {
+		reply.duringRun()
+	}
+	if reply.delay > 0 {
+		select {
+		case <-ctx.Done():
+			return types.AgentRunResult{}, ctx.Err()
+		case <-time.After(reply.delay):
+		}
+	}
 	if reply.cancel != nil {
 		reply.cancel()
 		return types.AgentRunResult{}, ctx.Err()
 	}
 	if reply.err != nil {
 		return types.AgentRunResult{}, reply.err
+	}
+	if key == "context" && reply.structuredOutput == "" && reply.stopReason == "" {
+		reply.structuredOutput = designTestDefaultBlockPlan
 	}
 	return designRunResult(request, reply), nil
 }
@@ -240,7 +270,7 @@ func designRunResult(request types.AgentRunRequest, reply designCoreReply) types
 		SessionID:  sessionID,
 		StopReason: stopReason,
 		NumTurns:   3,
-		Usage:      types.Usage{Model: "claude-opus-5-5", CostUSD: reply.costUSD},
+		Usage:      types.Usage{Model: "claude-opus-5-5", CostUSD: reply.costUSD, CostSource: reply.costSource},
 	}
 	if reply.structuredOutput != "" {
 		result.StructuredOutputJSON = json.RawMessage(reply.structuredOutput)
@@ -277,6 +307,7 @@ func (core *designFakeCoreAdapter) requestsWithKey(key string) []types.AgentRunR
 // ErrPhaseNotRunning once CompletePhase passed the design phase, like the real S03 service.
 type designFakePhaseService struct {
 	callOrder        *[]string
+	difficulty       *sharedmodels.ComplexityScore
 	startedPhases    []sharedmodels.ProjectPhase
 	gates            []sharedmodels.GateRecord
 	completedPhases  []sharedmodels.ProjectPhase
@@ -288,15 +319,26 @@ type designFakePhaseService struct {
 	blockError       error
 	appendAuditError error
 	designPassed     bool
+	designRunning    bool
+	state            *sharedmodels.ProjectState
 }
 
 func (phase *designFakePhaseService) record(call string) {
 	*phase.callOrder = append(*phase.callOrder, call)
 }
 
-// CurrentState returns an empty state; the design service does not need it.
+// CurrentState returns the saved design phase status when a test sets it, else an empty state.
 func (phase *designFakePhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
-	return &sharedmodels.ProjectState{}, nil
+	if phase.state != nil {
+		return phase.state, nil
+	}
+	state := &sharedmodels.ProjectState{Difficulty: phase.difficulty}
+	if phase.designRunning {
+		state.Phases = map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{
+			sharedmodels.PhaseDesign: {Status: sharedmodels.PhaseStatusRunning},
+		}
+	}
+	return state, nil
 }
 
 // StartPhase records the phase and returns the scripted error.
@@ -340,8 +382,27 @@ func (phase *designFakePhaseService) BlockPhase(projectPhase sharedmodels.Projec
 }
 
 // AddBuildCost is accepted and ignored.
-func (phase *designFakePhaseService) AddBuildCost(costUSD float64) error {
+func (phase *designFakePhaseService) AddBuildCost(costUSD float64, isEstimate bool) error {
 	return nil
+}
+
+// AddUnknownCostTokens is the same for tokens without a known price.
+func (phase *designFakePhaseService) AddUnknownCostTokens(tokens int) error {
+	return nil
+}
+
+// AddCodexUsage is the same for one Codex call.
+func (phase *designFakePhaseService) AddCodexUsage(tokens int) error {
+	return nil
+}
+
+// ContinuePhase changes nothing, like the real one.
+func (*designFakePhaseService) ContinuePhase(sharedmodels.ProjectPhase) error { return nil }
+
+// CancelPhase records the call and then stops the phase like BlockPhase.
+func (phase *designFakePhaseService) CancelPhase(phaseToCancel sharedmodels.ProjectPhase, reason string) error {
+	phase.record("CancelPhase " + string(phaseToCancel))
+	return phase.BlockPhase(phaseToCancel, reason)
 }
 
 // AppendAudit records the entry unless it is scripted to fail.
@@ -444,12 +505,13 @@ func (service *designFakeSpecLintService) LintSpec(specPath string) (designmodel
 type designFakeSpecReviewService struct {
 	specService  types.SpecService
 	errorsByPath map[string]error
+	queuedByPath map[string][]designmodels.SpecReview
 	hashOverride string
 	reviewedPath []string
 }
 
 func newDesignFakeSpecReviewService() *designFakeSpecReviewService {
-	return &designFakeSpecReviewService{errorsByPath: map[string]error{}}
+	return &designFakeSpecReviewService{errorsByPath: map[string]error{}, queuedByPath: map[string][]designmodels.SpecReview{}}
 }
 
 // ReviewSpec returns a passing review of the spec at specPath, or the scripted error.
@@ -468,6 +530,23 @@ func (service *designFakeSpecReviewService) ReviewSpec(ctx context.Context, spec
 	}
 	if service.hashOverride != "" {
 		hash = service.hashOverride
+	}
+	if queue := service.queuedByPath[specPath]; len(queue) > 0 {
+		review := queue[0]
+		if len(queue) > 1 {
+			service.queuedByPath[specPath] = queue[1:]
+		}
+		review.SpecPath = specPath
+		review.SpecHash = hash
+		if review.Verdict == "" {
+			review.Verdict = designmodels.SpecReviewVerdictPass
+			for _, finding := range review.Findings {
+				if finding.Severity == designmodels.SpecReviewSeverityBlock || finding.Severity == designmodels.SpecReviewSeverityMajor {
+					review.Verdict = designmodels.SpecReviewVerdictFix
+				}
+			}
+		}
+		return review, nil
 	}
 	return designTestReview(specPath, hash), nil
 }
@@ -497,6 +576,11 @@ type designFakeCostService struct {
 
 func newDesignFakeCostService() *designFakeCostService {
 	return &designFakeCostService{errorsBySpecID: map[string]error{}}
+}
+
+// FindModelPrice knows no price: the design tests price nothing.
+func (service *designFakeCostService) FindModelPrice(string) (types.ModelListPrice, bool) {
+	return types.ModelListPrice{}, false
 }
 
 func (service *designFakeCostService) PriceUsage(usage types.Usage) (float64, error) {
@@ -566,11 +650,15 @@ func designTestScore(specID string, total float64, costKnown bool) designmodels.
 	}
 }
 
-// designScriptedPrompter answers every question with one letter and remembers the questions.
+// designScriptedPrompter answers every question with the next scripted answer, or with one fixed answer,
+// and remembers the questions. It can also fail one chosen question id.
 type designScriptedPrompter struct {
-	answer    string
-	err       error
-	questions []sharedmodels.Question
+	answer          string
+	answers         []string
+	err             error
+	errorQuestionID string
+	errorFor        error
+	questions       []sharedmodels.Question
 }
 
 func (prompter *designScriptedPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
@@ -578,7 +666,15 @@ func (prompter *designScriptedPrompter) Ask(question sharedmodels.Question) (sha
 	if prompter.err != nil {
 		return sharedmodels.Answer{}, prompter.err
 	}
-	return sharedmodels.Answer{QuestionID: question.ID, Values: []string{prompter.answer}}, nil
+	if prompter.errorFor != nil && question.ID == prompter.errorQuestionID {
+		return sharedmodels.Answer{}, prompter.errorFor
+	}
+	value := prompter.answer
+	if len(prompter.answers) > 0 {
+		value = prompter.answers[0]
+		prompter.answers = prompter.answers[1:]
+	}
+	return sharedmodels.Answer{QuestionID: question.ID, Values: []string{value}}, nil
 }
 
 // designFailingRandomSource is a random source that always fails.
@@ -592,6 +688,84 @@ func (designFailingRandomSource) Read(buffer []byte) (int, error) {
 // or always when the count is negative), ReadFile for others, and every DeleteFile when deleteError is set.
 // It also fails FileExists for the paths in existsErrors.
 // It also counts every write, append and delete, and records writes of spec.yaml in the shared call order.
+// designPathStore maps old logical work paths to the new runs/current/work paths, so tests written for the
+// old layout still exercise the same files in the new layout.
+type designPathStore struct {
+	*storage.MemoryFileStore
+}
+
+// designLogicalWorkPath maps a logical work path to its new runs/current/work path.
+func designLogicalWorkPath(relativePath string) string {
+	switch {
+	case strings.HasPrefix(relativePath, "variants/"):
+		return "runs/current/work/" + relativePath
+	case relativePath == "data_handling.json":
+		return "runs/current/work/data_handling.json"
+	case relativePath == "traceability.json":
+		return "runs/current/work/traceability.json"
+	case strings.HasPrefix(relativePath, "research/claims.jsonl"), strings.HasPrefix(relativePath, "research/gaps.json"),
+		strings.HasPrefix(relativePath, "research/reference.json"), strings.HasPrefix(relativePath, "research/facets.json"),
+		strings.HasPrefix(relativePath, "research/facet_outputs"):
+		return "runs/current/work/" + relativePath
+	case relativePath == "research/brief.md":
+		return "research.md"
+	}
+	return relativePath
+}
+
+// designNormalizedPath maps a new storage path back to its logical old form for failure maps.
+func designNormalizedPath(relativePath string) string {
+	return strings.TrimPrefix(relativePath, "runs/current/work/")
+}
+
+func (store *designPathStore) ReadFile(relativePath string) ([]byte, error) {
+	return store.MemoryFileStore.ReadFile(designLogicalWorkPath(relativePath))
+}
+
+func (store *designPathStore) WriteFile(relativePath string, data []byte) error {
+	return store.MemoryFileStore.WriteFile(designLogicalWorkPath(relativePath), data)
+}
+
+func (store *designPathStore) FileExists(relativePath string) (bool, error) {
+	return store.MemoryFileStore.FileExists(designLogicalWorkPath(relativePath))
+}
+
+func (store *designPathStore) DeleteFile(relativePath string) error {
+	return store.MemoryFileStore.DeleteFile(designLogicalWorkPath(relativePath))
+}
+
+func (store *designPathStore) ListFiles(relativeDirectory string) ([]string, error) {
+	return store.MemoryFileStore.ListFiles(designLogicalWorkPath(relativeDirectory))
+}
+
+func (store *designPathStore) AppendFile(relativePath string, data []byte) error {
+	return store.MemoryFileStore.AppendFile(designLogicalWorkPath(relativePath), data)
+}
+
+// designLookupFailure finds a configured failure by the path as given or by its logical old path.
+func designLookupFailure(failures map[string]int, relativePath string) (string, bool, int) {
+	if value, found := failures[relativePath]; found {
+		return relativePath, true, value
+	}
+	logical := designNormalizedPath(relativePath)
+	if value, found := failures[logical]; found {
+		return logical, true, value
+	}
+	return "", false, 0
+}
+
+// designLookupErrorFailure finds a configured error failure by the path or its logical old path.
+func designLookupErrorFailure(failures map[string]error, relativePath string) (string, bool, error) {
+	if value, found := failures[relativePath]; found {
+		return relativePath, true, value
+	}
+	logical := designNormalizedPath(relativePath)
+	if value, found := failures[logical]; found {
+		return logical, true, value
+	}
+	return "", false, nil
+}
+
 type designFailingStore struct {
 	*storage.MemoryFileStore
 	writeFailures map[string]int
@@ -607,9 +781,9 @@ func (store designFailingStore) WriteFile(relativePath string, data []byte) erro
 	if relativePath == "spec.yaml" {
 		*store.callOrder = append(*store.callOrder, "WriteFile spec.yaml")
 	}
-	failuresLeft, found := store.writeFailures[relativePath]
+	failureKey, found, failuresLeft := designLookupFailure(store.writeFailures, relativePath)
 	if found && failuresLeft != 0 {
-		store.writeFailures[relativePath] = failuresLeft - 1
+		store.writeFailures[failureKey] = failuresLeft - 1
 		return testutil.ErrDiskFull
 	}
 	return store.MemoryFileStore.WriteFile(relativePath, data)
@@ -629,14 +803,14 @@ func (store designFailingStore) DeleteFile(relativePath string) error {
 }
 
 func (store designFailingStore) ReadFile(relativePath string) ([]byte, error) {
-	if err, found := store.readErrors[relativePath]; found {
+	if _, found, err := designLookupErrorFailure(store.readErrors, relativePath); found {
 		return nil, err
 	}
 	return store.MemoryFileStore.ReadFile(relativePath)
 }
 
 func (store designFailingStore) FileExists(relativePath string) (bool, error) {
-	if err, found := store.existsErrors[relativePath]; found {
+	if _, found, err := designLookupErrorFailure(store.existsErrors, relativePath); found {
 		return false, err
 	}
 	return store.MemoryFileStore.FileExists(relativePath)
@@ -644,29 +818,35 @@ func (store designFailingStore) FileExists(relativePath string) (bool, error) {
 
 // designTestHarness holds the real repositories' store and every fake the design service is built with.
 type designTestHarness struct {
-	memoryStore    *storage.MemoryFileStore
-	fileStore      designFailingStore
-	touches        int
-	callOrder      []string
-	phaseService   *designFakePhaseService
-	profileService *designFakeProfileService
-	coreAdapter    *designFakeCoreAdapter
-	lintService    *designFakeSpecLintService
-	reviewService  *designFakeSpecReviewService
-	costService    *designFakeCostService
-	scoringService *designFakeDesignScoringService
-	eventSink      *testutil.RecordingEventSink
-	lintRules      []types.Rule
-	clock          func() time.Time
-	randomSource   io.Reader
-	logBuffer      *bytes.Buffer
+	memoryStore      *designPathStore
+	fileStore        designFailingStore
+	touches          int
+	callOrder        []string
+	phaseService     *designFakePhaseService
+	profileService   *designFakeProfileService
+	coreAdapter      *designFakeCoreAdapter
+	lintService      *designFakeSpecLintService
+	reviewService    *designFakeSpecReviewService
+	costService      *designFakeCostService
+	scoringService   *designFakeDesignScoringService
+	eventSink        *testutil.RecordingEventSink
+	lintRules        []types.Rule
+	specBuildChecker types.SpecBuildChecker
+	clock            func() time.Time
+	randomSource     io.Reader
+	logBuffer        *bytes.Buffer
+	// frameworkChangeService checks the framework; nil skips the check.
+	frameworkChangeService types.FrameworkChangeService
+	deploymentRepository   types.DeploymentRepository
+	// specRepositoryOverride replaces the real spec repository when set.
+	specRepositoryOverride types.SpecRepository
 }
 
 // newDesignTestHarness saves the x-posting intent and claim C7 and builds every fake with its default answers.
 func newDesignTestHarness(t *testing.T) *designTestHarness {
 	t.Helper()
 
-	memoryStore := storage.NewMemoryFileStore()
+	memoryStore := &designPathStore{MemoryFileStore: storage.NewMemoryFileStore()}
 	if err := intakerepositories.NewIntentRepository(memoryStore).SaveIntent(testutil.NewXPostingIntent()); err != nil {
 		t.Fatalf("arrange intent: %v", err)
 	}
@@ -674,22 +854,23 @@ func newDesignTestHarness(t *testing.T) *designTestHarness {
 		t.Fatalf("arrange claims: %v", err)
 	}
 	harness := &designTestHarness{
-		memoryStore:    memoryStore,
-		profileService: newDesignFakeProfileService(),
-		coreAdapter:    newDesignFakeCoreAdapter(t),
-		lintService:    newDesignFakeSpecLintService(),
-		reviewService:  newDesignFakeSpecReviewService(),
-		costService:    newDesignFakeCostService(),
-		scoringService: newDesignFakeDesignScoringService(),
-		eventSink:      &testutil.RecordingEventSink{},
-		lintRules:      []types.Rule{lintrules.NewBindingsRule(), lintrules.NewDAGRule()},
-		clock:          testutil.FixedClock(),
-		randomSource:   designTestRandomBytes(),
-		logBuffer:      &bytes.Buffer{},
+		memoryStore:      memoryStore,
+		profileService:   newDesignFakeProfileService(),
+		coreAdapter:      newDesignFakeCoreAdapter(t),
+		lintService:      newDesignFakeSpecLintService(),
+		reviewService:    newDesignFakeSpecReviewService(),
+		costService:      newDesignFakeCostService(),
+		scoringService:   newDesignFakeDesignScoringService(),
+		eventSink:        &testutil.RecordingEventSink{},
+		lintRules:        []types.Rule{lintrules.NewBindingsRule(), lintrules.NewDAGRule()},
+		specBuildChecker: permissiveSpecBuildChecker{},
+		clock:            testutil.FixedClock(),
+		randomSource:     designTestRandomBytes(),
+		logBuffer:        &bytes.Buffer{},
 	}
 	harness.phaseService = &designFakePhaseService{callOrder: &harness.callOrder}
 	harness.fileStore = designFailingStore{
-		MemoryFileStore: memoryStore,
+		MemoryFileStore: memoryStore.MemoryFileStore,
 		writeFailures:   map[string]int{},
 		readErrors:      map[string]error{},
 		existsErrors:    map[string]error{},
@@ -701,29 +882,52 @@ func newDesignTestHarness(t *testing.T) *designTestHarness {
 
 // newService builds the real design service with real S04/S05/S06 services and this spec's repository on the store.
 func (harness *designTestHarness) newService() types.DesignService {
-	specRepository := designrepositories.NewSpecRepository(harness.fileStore)
+	specRepository := harness.specRepositoryOverride
+	if specRepository == nil {
+		specRepository = designrepositories.NewSpecRepository(harness.fileStore)
+	}
+	return harness.newServiceWith(harness.phaseService, specRepository)
+}
+
+// newServiceWithPhaseService builds the service with another phase service, for tests that use the real one.
+func (harness *designTestHarness) newServiceWithPhaseService(phaseService types.PhaseService) types.DesignService {
+	specRepository := harness.specRepositoryOverride
+	if specRepository == nil {
+		specRepository = designrepositories.NewSpecRepository(harness.fileStore)
+	}
+	return harness.newServiceWith(phaseService, specRepository)
+}
+
+// newServiceWith builds the design service with the given phase service and spec repository.
+func (harness *designTestHarness) newServiceWith(phaseService types.PhaseService, specRepository types.SpecRepository) types.DesignService {
 	specService := design.NewSpecService(specRepository, testutil.DiscardLogger())
 	harness.reviewService.specService = specService
 	logger := slog.New(slog.NewJSONHandler(harness.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	if harness.frameworkChangeService == nil {
+		harness.frameworkChangeService = &testutil.FakeFrameworkChangeService{}
+	}
 	return design.NewDesignService(types.DesignServiceDependencies{
-		PhaseService:         harness.phaseService,
-		IntentService:        intake.NewIntentService(intakerepositories.NewIntentRepository(harness.fileStore), testutil.DiscardLogger()),
-		ResearchRepository:   researchrepositories.NewResearchRepository(harness.fileStore),
-		SpecService:          specService,
-		SpecRepository:       specRepository,
-		VariantRepository:    designrepositories.NewVariantRepository(harness.fileStore),
-		ProfileService:       harness.profileService,
-		CoreAdapter:          harness.coreAdapter,
-		EventSink:            harness.eventSink,
-		SpecLintService:      harness.lintService,
-		LintRules:            harness.lintRules,
-		SpecReviewService:    harness.reviewService,
-		CostService:          harness.costService,
-		DesignScoringService: harness.scoringService,
-		WorkingDirectory:     designTestWorkingDirectory,
-		Logger:               logger,
-		Clock:                harness.clock,
-		RandomSource:         harness.randomSource,
+		PhaseService:           phaseService,
+		IntentService:          intake.NewIntentService(intakerepositories.NewIntentRepository(harness.fileStore), testutil.DiscardLogger()),
+		ResearchRepository:     researchrepositories.NewResearchRepository(harness.fileStore),
+		SpecService:            specService,
+		SpecRepository:         specRepository,
+		VariantRepository:      designrepositories.NewVariantRepository(harness.fileStore),
+		ProfileService:         harness.profileService,
+		CoreAdapter:            harness.coreAdapter,
+		EventSink:              harness.eventSink,
+		SpecLintService:        harness.lintService,
+		LintRules:              harness.lintRules,
+		SpecBuildChecker:       harness.specBuildChecker,
+		SpecReviewService:      harness.reviewService,
+		CostService:            harness.costService,
+		DesignScoringService:   harness.scoringService,
+		WorkingDirectory:       designTestWorkingDirectory,
+		Logger:                 logger,
+		Clock:                  harness.clock,
+		RandomSource:           harness.randomSource,
+		FrameworkChangeService: harness.frameworkChangeService,
+		DeploymentRepository:   harness.deploymentRepository,
 	})
 }
 
@@ -868,4 +1072,29 @@ func designLogRecords(t *testing.T, logBuffer *bytes.Buffer) []map[string]any {
 		records = append(records, record)
 	}
 	return records
+}
+
+func (phase *designFakePhaseService) SetDifficulty(score sharedmodels.ComplexityScore) error {
+	phase.difficulty = &score
+	return nil
+}
+func (phase *designFakePhaseService) SetThinkingFallback(string, string) error { return nil }
+
+// SetUserDifficulty records the user's difficulty number for this fake.
+func (phase *designFakePhaseService) SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error) {
+	score := sharedmodels.ComplexityScore{Number: number, SetBy: sharedmodels.ComplexitySetByUser}
+	if phase.difficulty != nil {
+		score = *phase.difficulty
+		score.Number = number
+		score.SetBy = sharedmodels.ComplexitySetByUser
+	}
+	if phase.state != nil {
+		phase.state.Difficulty = &score
+	}
+	return score, phase.SetDifficulty(score)
+}
+
+// RecordThinkingFallback reports a changed fallback for this fake.
+func (phase *designFakePhaseService) RecordThinkingFallback(model string, level string) (bool, error) {
+	return false, nil
 }

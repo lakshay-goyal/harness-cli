@@ -21,9 +21,11 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
+	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
@@ -172,9 +174,35 @@ func waveSevenSeedSpecProject(t *testing.T, workingDirectory string, specYAML st
 	writeForgeFile(t, workingDirectory, "spec.yaml", []byte(specYAML))
 	forgeFileStore := storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))
 	waveSevenSignedReadOnlyIntent(t, forgeFileStore)
+	waveSevenWriteTypeScriptProduct(t, workingDirectory, forgeFileStore)
 	waveSevenPassPhasesUpToVerify(t, forgeFileStore)
 	waveSevenWriteGeneratedNodeTests(t, workingDirectory, specYAML)
 	return environment
+}
+
+// waveSevenWriteTypeScriptProduct writes a valid TypeScript product whose label and spec hash match the spec.
+func waveSevenWriteTypeScriptProduct(t *testing.T, workingDirectory string, forgeFileStore types.FileStore) {
+	t.Helper()
+
+	specRepository := designrepositories.NewSpecRepository(forgeFileStore)
+	spec, err := specRepository.FindSpec(designmodels.DefaultSpecPath)
+	if err != nil {
+		t.Fatalf("could not load the spec for the product: %v", err)
+	}
+	specHash, err := design.NewSpecService(specRepository, testutil.DiscardLogger()).SpecHash(spec)
+	if err != nil {
+		t.Fatalf("could not hash the spec for the product: %v", err)
+	}
+	packageJSON := `{"name":"demo","forge":{"target":"typescript","spec_hash":"` + specHash + `"}}`
+	if err := os.WriteFile(filepath.Join(workingDirectory, "package.json"), []byte(packageJSON), 0o644); err != nil {
+		t.Fatalf("could not write package.json: %v", err)
+	}
+	if err := os.MkdirAll(filepath.Join(workingDirectory, "src"), 0o755); err != nil {
+		t.Fatalf("could not make src: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(workingDirectory, "src", "main.ts"), []byte("// main\n"), 0o644); err != nil {
+		t.Fatalf("could not write src/main.ts: %v", err)
+	}
 }
 
 // waveSevenListReports returns the names of the verify JSON reports in <dir>/.forge/reports, oldest name first.
@@ -767,7 +795,7 @@ func waveSevenNoNodeEnvironment(t *testing.T, workingDirectory string) []string 
 	return append(environment, "PATH="+t.TempDir())
 }
 
-// S61 T16 (R05, R11; S57 T18; E02): compile --target n8n writes three importable files with no node on PATH.
+// S61 T16 (R05, R11; S57 T18; E02; 012 D109): compile --target n8n writes the importable files and the side file with no node on PATH.
 func TestCompileToN8nWritesImportableFiles(t *testing.T) {
 	workingDirectory := t.TempDir()
 	environment := waveSevenNoNodeEnvironment(t, workingDirectory)
@@ -778,8 +806,8 @@ func TestCompileToN8nWritesImportableFiles(t *testing.T) {
 		t.Fatalf("expected exit 0, got %d\nstdout: %s\nstderr: %s", exitCode, standardOutput, errorOutput)
 	}
 	entries, err := os.ReadDir(filepath.Join(workingDirectory, "n8n-out", "n8n"))
-	if err != nil || len(entries) != 3 {
-		t.Fatalf("expected three files in n8n-out/n8n, got %d (error %v)", len(entries), err)
+	if err != nil || len(entries) != 4 {
+		t.Fatalf("expected four files in n8n-out/n8n, got %d (error %v)", len(entries), err)
 	}
 	var workflow struct {
 		Nodes       []any          `json:"nodes"`
@@ -811,18 +839,25 @@ func TestCompileAgentSDKTargetWritesTheAgentProject(t *testing.T) {
 	}
 }
 
-// S61 T18 (R05, R11; S58 T38; E03): compile --target agent-sdk on the x-posting spec exits 2 and writes no files.
-func TestCompileAgentSDKTargetRefusesTheXPostingSpec(t *testing.T) {
+// Slice 22 T4: compile --target agent-sdk on the x-posting spec uses the Node engine (the single-agent-only old
+// refusal is gone) and writes the shared engine files into --out.
+func TestCompileAgentSDKTargetCompilesXPostingSpecOnTheNodeEngine(t *testing.T) {
 	workingDirectory := t.TempDir()
 	environment := waveFourCompileSetup(t, workingDirectory)
 
-	_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "compile", "--target", "agent-sdk", "--out", "agent")
+	standardOutput, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "compile", "--target", "agent-sdk", "--out", "agent")
 
-	if exitCode != 2 || !strings.Contains(errorOutput, "exactly one agent node") {
-		t.Errorf("expected exit 2 naming 'exactly one agent node', got %d: %s", exitCode, errorOutput)
+	if exitCode != 0 {
+		t.Fatalf("expected exit 0, got %d\nstdout: %s\nstderr: %s", exitCode, standardOutput, errorOutput)
 	}
-	if _, err := os.Stat(filepath.Join(workingDirectory, "agent")); err == nil {
-		t.Error("expected no agent folder to be written")
+	for _, relativePath := range []string{
+		filepath.Join("agent", "src", "main.ts"), filepath.Join("agent", "src", "workflow.ts"),
+		filepath.Join("agent", "src", "runtime", "clock.ts"), filepath.Join("agent", "src", "forge", "run_agent.ts"),
+		filepath.Join("agent", "package.json"),
+	} {
+		if _, err := os.Stat(filepath.Join(workingDirectory, relativePath)); err != nil {
+			t.Errorf("expected %s: %v", relativePath, err)
+		}
 	}
 }
 
@@ -836,7 +871,7 @@ func waveSevenSeedRecurringProject(t *testing.T, projectDirectory string) {
 		t.Fatalf("could not write state.json: %v", err)
 	}
 	claim := testutil.NewTestClaim("C1", researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust)
-	claim.Claim = "The X API free tier allows 17 posts per 24 hours per user."
+	claim.Fact = "The X API free tier allows 17 posts per 24 hours per user."
 	if err := researchrepositories.NewResearchRepository(forgeFileStore).AppendClaims([]researchmodels.Claim{claim}); err != nil {
 		t.Fatalf("could not append the claim: %v", err)
 	}

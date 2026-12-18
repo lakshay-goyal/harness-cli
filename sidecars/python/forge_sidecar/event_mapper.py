@@ -4,9 +4,10 @@ import json
 from collections.abc import Callable
 from datetime import datetime, timezone
 
-EVENT_SCHEMA_VERSION = 1
+EVENT_SCHEMA_VERSION = 2
 MAX_EVENT_TEXT_CHARACTERS = 8192
 MAX_EVENT_INPUT_BYTES = 32768
+MAX_FULL_TEXT_BYTES = 256 * 1024
 TRUNCATED_SUFFIX = "…[truncated]"
 
 EVENT_ASSISTANT_TEXT = "assistant_text"
@@ -40,7 +41,7 @@ def assistant_message_events(message: dict, run_id: str, clock: Callable[[], dat
     for block in content_blocks(message):
         block_type = block.get("type")
         if block_type == "text":
-            data = {"text": cut_text(str(block.get("text", "")))}
+            data = text_event_data(str(block.get("text", "")))
             events.append(build_forge_event(run_id, EVENT_ASSISTANT_TEXT, data, clock))
         if block_type == "tool_use":
             data = {"tool_use_id": block.get("id", ""), "tool_name": block.get("name", ""), "input": event_input(block.get("input"))}
@@ -57,7 +58,7 @@ def user_message_events(message: dict, run_id: str, clock: Callable[[], datetime
         data = {
             "tool_use_id": block.get("tool_use_id", ""),
             "is_error": block.get("is_error") is True,
-            "text": cut_text(tool_result_text(block.get("content"))),
+            **text_event_data(tool_result_text(block.get("content"))),
         }
         events.append(build_forge_event(run_id, EVENT_TOOL_RESULT, data, clock))
     return events
@@ -86,6 +87,19 @@ def tool_result_text(content: object) -> str:
         else:
             parts.append(f"[{part.get('type')}]")
     return "\n".join(parts)
+
+
+def text_event_data(text: str) -> dict:
+    """The event text fields: a short text as it is; long text cut with full_text once when it fits in one line,
+    else marked text_too_long."""
+    if len(text) <= MAX_EVENT_TEXT_CHARACTERS:
+        return {"text": text}
+    data: dict = {"text": cut_text(text)}
+    if len(text.encode("utf-8", "surrogatepass")) <= MAX_FULL_TEXT_BYTES:
+        data["full_text"] = text
+    else:
+        data["text_too_long"] = True
+    return data
 
 
 def cut_text(text: str) -> str:

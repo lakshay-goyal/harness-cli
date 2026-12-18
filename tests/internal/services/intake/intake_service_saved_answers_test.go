@@ -13,20 +13,28 @@ import (
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
 
 // intakeTestAnswersFileName is where the saved answers live in the forge folder.
-const intakeTestAnswersFileName = "answers.json"
+const intakeTestAnswersFileName = "config.json"
 
-// intakeSavedAnswersOf reads answers.json from the harness store.
+// intakeSavedAnswersOf reads the saved answers from config.json in the harness store.
 func (harness *intakeTestHarness) intakeSavedAnswersOf(t *testing.T) intakemodels.SavedAnswers {
 	t.Helper()
-	var saved intakemodels.SavedAnswers
-	if err := json.Unmarshal(harness.fileBytes(t, intakeTestAnswersFileName), &saved); err != nil {
-		t.Fatalf("answers.json is not JSON: %v", err)
+	var config sharedmodels.ProjectConfig
+	if err := json.Unmarshal(harness.fileBytes(t, intakeTestAnswersFileName), &config); err != nil {
+		t.Fatalf("config.json is not JSON: %v", err)
+	}
+	saved := intakemodels.SavedAnswers{SchemaVersion: intakemodels.CurrentSavedAnswersSchemaVersion, Answers: []intakemodels.SavedAnswer{}}
+	for _, answer := range config.Answers {
+		saved.Answers = append(saved.Answers, intakemodels.SavedAnswer{
+			Slot: answer.Slot, Goal: answer.Goal, Question: answer.Question, Values: answer.Values,
+			Assumed: answer.Assumed, AnsweredAt: answer.AnsweredAt,
+		})
 	}
 	return saved
 }
@@ -66,9 +74,9 @@ func TestRunIntakeSavesEveryAnswerWithTheQuestionAndWhetherItWasTheDefault(t *te
 	if strings.Join(schedule.Values, ",") != "daily 09:00" || schedule.Assumed || schedule.Question == "" || schedule.AnsweredAt == "" {
 		t.Errorf("schedule = %+v, want the typed answer, its question and time, not assumed", schedule)
 	}
-	framework := intakeSavedAnswerOfSlot(t, saved, "framework")
-	if strings.Join(framework.Values, ",") != "typescript" || !framework.Assumed {
-		t.Errorf("framework = %+v, want the default typescript recorded as assumed", framework)
+	framework := intakeFindAssumption(t, harness.savedIntent(t), "framework")
+	if framework.Value != "typescript" || !framework.Assumed {
+		t.Errorf("framework = %+v, want the derived typescript assumption", framework)
 	}
 	if saved.SchemaVersion != intakemodels.CurrentSavedAnswersSchemaVersion {
 		t.Errorf("schema version = %d", saved.SchemaVersion)
@@ -116,16 +124,16 @@ func TestRunIntakeWithForgetAnswersAsksThoseSlotsAgainAndSavesTheNewAnswer(t *te
 			t.Errorf("slot %q was asked again although its answer is saved", savedAnswer.Slot)
 		}
 	}
-	if intent.Trigger.Every != "every hour" {
-		t.Errorf("trigger = %+v, want the new answer", intent.Trigger)
+	if intent.Trigger.Every != "every 1 hours" {
+		t.Errorf("trigger = %+v, want the new normalized answer", intent.Trigger)
 	}
 	schedule := intakeSavedAnswerOfSlot(t, harness.intakeSavedAnswersOf(t), "schedule")
-	if strings.Join(schedule.Values, ",") != "every hour" {
+	if strings.Join(schedule.Values, ",") != "every 1 hours" {
 		t.Errorf("saved schedule = %+v, want the new answer", schedule)
 	}
 }
 
-func TestRunIntakeAsksAgainWhenASavedAnswerNoLongerFitsItsSlot(t *testing.T) {
+func TestRunIntakeIgnoresSavedAnswerThatNoLongerFitsAndUsesTheAssumedDefault(t *testing.T) {
 	harness := newTestIntakeService(t, intakeTestOptions{})
 	notABudget := intakemodels.SavedAnswer{Slot: "budget", Question: "budget?", Values: []string{"lots"}}
 	requireNoError(t, harness.savedAnswers.RememberAnswer(notABudget), "saving a bad budget")
@@ -133,14 +141,11 @@ func TestRunIntakeAsksAgainWhenASavedAnswerNoLongerFitsItsSlot(t *testing.T) {
 	intent, err := harness.runIntake(intakeTestRequest())
 
 	requireNoError(t, err, "RunIntake")
-	if harness.prompter.askCount("budget") != 1 {
-		t.Fatalf("budget asked %d times, want once: the saved answer is not a budget", harness.prompter.askCount("budget"))
+	if harness.prompter.askCount("budget") != 0 {
+		t.Fatalf("budget must not be asked (ask never); got %d", harness.prompter.askCount("budget"))
 	}
-	if budget := intakeSavedAnswerOfSlot(t, harness.intakeSavedAnswersOf(t), "budget"); strings.Join(budget.Values, ",") != "20" {
-		t.Errorf("saved budget = %+v, want the new answer 20", budget)
-	}
-	if intent == nil {
-		t.Fatal("no intent")
+	if budget := intakeFindAssumption(t, intent, "budget"); budget.Value != "5" || !budget.Assumed {
+		t.Errorf("budget = %+v, want the assumed default 5", budget)
 	}
 }
 
@@ -200,17 +205,17 @@ func intakeRunTwice(t *testing.T, harness *intakeTestHarness, secondAnswers map[
 
 func TestRunIntakeKeepsAnAnswerWithACommaAsOneValue(t *testing.T) {
 	harness := newTestIntakeService(t, intakeTestOptions{})
-	harness.prompter.answers["irreversible_actions"] = []string{"sending an email, posting"}
+	harness.prompter.answers["accounts"] = []string{"Gmail, Slack"}
 
 	intent, err := intakeRunTwice(t, harness, map[string][]string{}, intakeTestRequest())
 
 	requireNoError(t, err, "second RunIntake")
-	saved := intakeSavedAnswerOfSlot(t, harness.intakeSavedAnswersOf(t), "irreversible_actions")
-	if len(saved.Values) != 1 || saved.Values[0] != "sending an email, posting" {
-		t.Fatalf("saved irreversible_actions = %+v, want one value", saved)
+	saved := intakeSavedAnswerOfSlot(t, harness.intakeSavedAnswersOf(t), "accounts")
+	if len(saved.Values) != 1 || saved.Values[0] != "Gmail, Slack" {
+		t.Fatalf("saved accounts = %+v, want one value", saved)
 	}
-	reused, isRecorded := intake.FindAssumption(intent, "irreversible_actions")
-	if !isRecorded || reused.Value != "sending an email, posting" || reused.Assumed {
+	reused, isRecorded := intake.FindAssumption(intent, "accounts")
+	if !isRecorded || reused.Value != "Gmail, Slack" || reused.Assumed {
 		t.Fatalf("reused = %+v, want the one answer unchanged", reused)
 	}
 }
@@ -240,8 +245,8 @@ func TestRunIntakeForANewGoalOffersTheSavedAutonomyAsTheDefaultAndReusesTheRest(
 
 	requireNoError(t, err, "second RunIntake")
 	asked := harness.prompter.askedSlots()
-	if harness.prompter.askCount("autonomy") != 1 || harness.prompter.askCount("irreversible_actions") != 1 || harness.prompter.askCount("framework") != 0 || harness.prompter.askCount("schedule") != 0 {
-		t.Fatalf("asked %v, want only the safety slots autonomy and irreversible_actions asked again", asked)
+	if harness.prompter.askCount("autonomy") != 1 || harness.prompter.askCount("irreversible_actions") != 0 || harness.prompter.askCount("framework") != 0 || harness.prompter.askCount("schedule") != 0 {
+		t.Fatalf("asked %v, want only the safety slot autonomy asked again", asked)
 	}
 	if offered := harness.prompter.askedQuestion(t, "autonomy"); offered.Default != "L0" {
 		t.Fatalf("autonomy default = %q, want the saved L0 offered", offered.Default)
@@ -263,8 +268,8 @@ func TestRunIntakeFromAnAnswersFileNeitherReadsNorWritesSavedAnswers(t *testing.
 	intent, err := harness.runIntake(request)
 
 	requireNoError(t, err, "RunIntake")
-	if intent.Trigger.Every != "daily 09:00" || harness.prompter.askCount("schedule") != 1 {
-		t.Fatalf("trigger = %+v, want the file's answer, not the saved one", intent.Trigger)
+	if intent.Trigger.Every != "daily 09:00" || harness.prompter.askCount("schedule") != 0 {
+		t.Fatalf("trigger = %+v, want the file's answer applied before interview, not the saved one", intent.Trigger)
 	}
 	if after := harness.fileBytes(t, intakeTestAnswersFileName); !bytes.Equal(after, before) {
 		t.Fatalf("answers.json changed:\n%s", after)
@@ -288,7 +293,7 @@ func TestRunIntakeStopsWhenForgettingAnAnswerCannotBeSaved(t *testing.T) {
 
 func TestRunIntakeRefusesAnswersWrittenByANewerForge(t *testing.T) {
 	harness := newTestIntakeService(t, intakeTestOptions{})
-	requireNoError(t, harness.memoryStore.WriteFile(intakeTestAnswersFileName, []byte(`{"schema_version":2,"answers":[]}`)), "writing a newer file")
+	requireNoError(t, harness.memoryStore.WriteFile("answers.json", []byte(`{"schema_version":2,"answers":[]}`)), "writing a newer file")
 
 	_, err := harness.runIntake(intakeTestRequest())
 
@@ -311,11 +316,11 @@ func TestRunIntakeWithAChangedAnswerUsesItWithoutAskingAndKeepsTheOtherAnswers(t
 	if asked := harness.prompter.askedSlots(); len(asked) != 0 {
 		t.Fatalf("asked %v, want nothing: the change is the answer and the goal was only reworded", asked)
 	}
-	if intent.Trigger.Every != "every hour" || intent.Goal != intakeChangedGoal {
-		t.Fatalf("trigger = %q, goal = %q; want the change and the reworded goal", intent.Trigger.Every, intent.Goal)
+	if intent.Trigger.Every != "every 1 hours" || intent.Goal != intakeChangedGoal {
+		t.Fatalf("trigger = %q, goal = %q; want the normalized change and the reworded goal", intent.Trigger.Every, intent.Goal)
 	}
 	saved := intakeSavedAnswerOfSlot(t, harness.intakeSavedAnswersOf(t), "schedule")
-	if saved.Values[0] != "every hour" || saved.Assumed || saved.Goal != intakeChangedGoal {
+	if saved.Values[0] != "every 1 hours" || saved.Assumed || saved.Goal != intakeChangedGoal {
 		t.Fatalf("saved schedule = %+v, want the change saved as the user's answer", saved)
 	}
 	if autonomy := intakeSavedAnswerOfSlot(t, harness.intakeSavedAnswersOf(t), "autonomy"); autonomy.Goal != intakeChangedGoal {
@@ -382,7 +387,7 @@ func TestRunIntakeNeverPrefillsOrRewordsAForgottenSlotFromTheGoal(t *testing.T) 
 	if asked.Default == "daily 09:00" || strings.Contains(asked.Text, "each day") {
 		t.Fatalf("schedule asked as %+v, want the plain question without the goal's old value", asked)
 	}
-	if intent.Trigger.Every != "every hour" {
-		t.Fatalf("trigger = %q, want the new answer", intent.Trigger.Every)
+	if intent.Trigger.Every != "every 1 hours" {
+		t.Fatalf("trigger = %q, want the normalized new answer", intent.Trigger.Every)
 	}
 }

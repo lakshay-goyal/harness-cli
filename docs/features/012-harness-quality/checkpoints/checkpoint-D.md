@@ -1,0 +1,15 @@
+# Checkpoint D — same design proven in all six frameworks, real package ran
+
+Date: 2026-12-18 · integration commit 221eac91 (merged through slice 27; slices 28/29/30 still pending) · fresh validator readiness PASS, **0 blockers, 0 majors**.
+
+- Same demo news-email design/blocks across all six frameworks: `TestDemoIntentIsValidInAllSixFrameworksWithTheSameBlocks`, `TestT5NewsEmailTemplateCompilesForAllSixFrameworksFromOneDesign`, `TestT5FrameworkOptionsCompletenessLoop` PASS; `TestLocalStandInServerAndFakeConnectorRecordSends` PASS typescript/python/crewai/langgraph/agent-sdk (n8n uses pinned container proof; no product --proof runner).
+- TypeScript: proof sheet PASS, `framework_steps=0`, all rows full_run/repeat_run/empty_input/source_fails/output_refused/approval_rejected/hours_24 passed, real_email `not_done`; product check 3 levels PASS.
+- Python: proof sheet PASS, `framework_steps=0`, same 7 rows passed, real_email `not_done`; product check 3 levels PASS.
+- CrewAI (real `crewai 1.15.52` in rebuilt scratch venv `ckptD/crewai-venv`, no fake): proof sheet PASS, `framework_steps=1`, same 7 rows passed, real_email `not_done`; product check 3 levels PASS. A first readiness run exposed one blocker: level 1 flagged generated `exports/crewai/orchestrator.py` (`api_key=self.api_key`) as secret-like. Fixed at 221eac91 (`productRuntimeFile` treats generated orchestrator.py/main.py/main.ts as runtime entry files) with regression test `TestCrewAIProductCheckLevel1DoesNotFlagGeneratedOrchestratorSecret`; recheck PASS.
+- LangGraph (real `langgraph 1.3.4` in rebuilt scratch venv `ckptD/lg-venv`, no fake): proof sheet PASS, `framework_steps=122`, same 7 rows passed, real_email `not_done`; product check 3 levels PASS.
+- Agent SDK (real `@anthropic-ai/claude-agent-sdk 0.3.332` node_modules, no fake): proof sheet PASS, `framework_steps=1`, all 7 rows plus `agent_sdk_tools` passed, real_email `not_done`; product check 3 levels PASS; stand-in server/fake connector sends and second-run silence PASS.
+- n8n (real pinned `n8nio/n8n:2.50.14` container, `--network none`, host image pulled locally): `TestN8nPinnedContainerImportCheck` PASS (import + level 3 run + shared block cases); `TestN8nPinnedContainerProofSheetIsNotCheckedWhenUnavailable` PASS (not skipped), proof sheet `framework_steps=8`, all 7 rows passed, real_email `not_done`; real container run check detail `the test copy ran twice with sample data`.
+- Missing package/container honesty: `TestProductCheckUnavailableIsNotCheckedNeverPassed` and `TestProductCheckN8nImportTestCopyAndUnavailable` PASS; absent CrewAI/LangGraph subtests SKIP `not done/not checked`, never passed.
+- Checkpoint D recheck after the CrewAI fix: all six proof/product checks PASS (n8n code/tests unchanged; prior pinned-container PASS stands plus targeted unit tests pass). Final checkpoint E will rerun the fresh proof after the last merge.
+
+Checks not run by validator: `make verify`, `golangci-lint`, live email/network/bench; real email send intentionally `not done`.

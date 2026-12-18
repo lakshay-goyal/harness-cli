@@ -3,6 +3,7 @@ package benchcommands_test
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -106,7 +107,7 @@ func TestBenchABCommandPrintsSummaryAndExitsZeroOnShip(t *testing.T) {
 		}
 		expectedRequest := requests.BenchABRequest{
 			BaselineBinary: "/opt/forge-0.9.0/forge", CandidateBinary: "/work/bin/forge",
-			OutputDirectory: ".forge-bench", TaskTimeout: 30 * time.Minute, Workers: 1,
+			OutputDirectory: ".forge-bench", TaskTimeout: 30 * time.Minute, Workers: 1, Repetitions: 1,
 		}
 		if len(fakeService.requests) != 1 || fakeService.requests[0] != expectedRequest {
 			t.Errorf("expected one request %+v, got %+v", expectedRequest, fakeService.requests)
@@ -117,16 +118,18 @@ func TestBenchABCommandPrintsSummaryAndExitsZeroOnShip(t *testing.T) {
 
 		result := clitest.RunCommand(t, benchcommands.NewBenchABCommand(fakeService), "",
 			"--baseline", "forge", "--candidate", "./bin/forge", "--tasks", "my tasks", "--filter", "email,job_search",
-			"--out", "bench out", "--task-timeout", "10m", "--workers", "3")
+			"--out", "bench out", "--task-timeout", "10m", "--workers", "3", "--repetitions", "3", "--models", "a,b", "--max-cost", "2.5")
 
 		if result.ExitCode != sharederrors.ExitCodeSuccess {
 			t.Fatalf("expected exit 0, got %d (%s)", result.ExitCode, result.Stderr)
 		}
+		maxCost := 2.5
 		expectedRequest := requests.BenchABRequest{
 			BaselineBinary: "forge", CandidateBinary: "./bin/forge", TaskDirectory: "my tasks", Filter: "email,job_search",
 			OutputDirectory: "bench out", TaskTimeout: 10 * time.Minute, Workers: 3,
+			Repetitions: 3, Models: "a,b", MaxCostUSD: &maxCost,
 		}
-		if len(fakeService.requests) != 1 || fakeService.requests[0] != expectedRequest {
+		if len(fakeService.requests) != 1 || !reflect.DeepEqual(fakeService.requests[0], expectedRequest) {
 			t.Errorf("expected one request %+v, got %+v", expectedRequest, fakeService.requests)
 		}
 	})
@@ -369,7 +372,7 @@ func TestBenchABCommandPrintsAblatedResult(t *testing.T) {
 		}
 		expectedRequest := requests.BenchABRequest{
 			BaselineBinary: "/work/bin/forge", CandidateBinary: "/work/bin/forge",
-			OutputDirectory: ".forge-bench", TaskTimeout: 30 * time.Minute, Workers: 1, Ablation: "l1-only",
+			OutputDirectory: ".forge-bench", TaskTimeout: 30 * time.Minute, Workers: 1, Ablation: "l1-only", Repetitions: 1,
 		}
 		if len(fakeService.requests) != 1 || fakeService.requests[0] != expectedRequest {
 			t.Errorf("expected one request %+v, got %+v", expectedRequest, fakeService.requests)

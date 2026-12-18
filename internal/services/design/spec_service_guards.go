@@ -16,6 +16,7 @@ import (
 	// answer on every machine, even one without system time zone files.
 	_ "time/tzdata"
 
+	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
@@ -121,14 +122,14 @@ const maxSpecIDLength = 60
 
 var (
 	specIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
-	// NodeIDPattern is the shape of a node ID: lower case, digits and underscores, starting with a letter.
-	NodeIDPattern          = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	// NodeIDPattern is the shape of a node ID. The one copy lives in definitions, so lint and build cannot differ.
+	NodeIDPattern          = definitions.NodeIDPattern
 	asciiIdentifierPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
-	// BindingPattern is the shape of a binding: a node ID, then ".out", then optional field names.
-	BindingPattern   = regexp.MustCompile(`^[a-z][a-z0-9_]*\.out(\.[A-Za-z_][A-Za-z0-9_]*)*$`)
+	// BindingPattern is the shape of a binding: a node ID, then ".out", then one or more field names, with a trailing
+	// "?" on the last field when a missing field gives null. It stays equal to lint's InputBindingPatternText.
+	BindingPattern   = regexp.MustCompile(`^[a-z][a-z0-9_]*\.out(?:\.[A-Za-z_][A-Za-z0-9_]*)+(?:\?)?$|^[a-z][a-z0-9_]*\.out$`)
 	rateLimitPattern = regexp.MustCompile(`^research://claims/C[1-9][0-9]*$`)
 	coversPattern    = regexp.MustCompile(`^SC[1-9][0-9]*$`)
-	routePattern     = regexp.MustCompile(`^route\((.*)\)$`)
 )
 
 // specCronFieldCount is how many space-separated fields a cron line has (minute hour day month weekday).
@@ -142,10 +143,11 @@ var (
 		designmodels.NodeKindTransform, designmodels.NodeKindCheck, designmodels.NodeKindBranch, designmodels.NodeKindMap,
 		designmodels.NodeKindWait, designmodels.NodeKindHuman, designmodels.NodeKindStore,
 	}
-	knownNodeEffects  = []string{designmodels.NodeEffectNone, designmodels.NodeEffectRead, designmodels.NodeEffectWrite, designmodels.NodeEffectExternalWrite}
-	knownReplayValues = []string{designmodels.NodeReplaySafe, designmodels.NodeReplayUnsafe}
-	knownBackoffs     = []string{designmodels.RetryBackoffExponential, designmodels.RetryBackoffFixed, designmodels.RetryBackoffNone}
-	knownSchemaTypes  = []string{"object", shared.SchemaTypeArray, "string", "number", "integer", "boolean", "null"}
+	knownNodeEffects   = []string{designmodels.NodeEffectNone, designmodels.NodeEffectRead, designmodels.NodeEffectWrite, designmodels.NodeEffectExternalWrite}
+	knownReplayValues  = []string{designmodels.NodeReplaySafe, designmodels.NodeReplayUnsafe}
+	knownBackoffs      = []string{designmodels.RetryBackoffExponential, designmodels.RetryBackoffFixed, designmodels.RetryBackoffNone}
+	knownSchemaTypes   = []string{"object", shared.SchemaTypeArray, "string", "number", "integer", "boolean", "null"}
+	knownHumanPolicies = []string{designmodels.HumanGatePolicyEveryRun, designmodels.HumanGatePolicyFirstRuns}
 )
 
 // The rule messages that have no placeholder.
@@ -185,6 +187,8 @@ const (
 	ruleMessageBadThresholdName  = "threshold names must be ASCII identifiers"
 	ruleMessageBadThresholdValue = "threshold must be between 0 and 1"
 	ruleMessageEmptyEntry        = "entry is empty"
+	ruleMessageNegativeStepCap   = "step_cap cannot be negative"
+	ruleMessageNegativeVerifyK   = "verify.k cannot be negative"
 )
 
 // specProblem builds one validation problem.
@@ -374,13 +378,14 @@ func checkSpecNodes(spec *designmodels.WorkflowSpec) []designmodels.SpecValidati
 	}
 
 	knownNodeIDs := nodeIDSet(spec.Nodes)
-	seenNodeIDs := map[string]bool{}
+	repeatedNodeIndexes := definitions.RepeatedNodeIndexes(spec.Nodes)
 	problems := []designmodels.SpecValidationProblem{}
 	for index, node := range spec.Nodes {
 		nodePath := fmt.Sprintf("nodes[%d]", index)
-		problems = append(problems, checkNodeID(nodePath, node.ID, seenNodeIDs)...)
-		seenNodeIDs[node.ID] = true
+		problems = append(problems, checkNodeID(nodePath, node.ID, repeatedNodeIndexes[index], definitions.IsOlderSpec(spec))...)
 		problems = append(problems, checkNodeKindFields(nodePath, node)...)
+		problems = append(problems, checkNodeBlock(nodePath, node, knownNodeIDs)...)
+		problems = append(problems, checkNodeBlockFramework(nodePath, node, spec)...)
 		problems = append(problems, checkNodeBindings(nodePath, node.In, knownNodeIDs)...)
 		problems = append(problems, checkNodeOutputSchema(nodePath, node.Out, spec.Schemas)...)
 		problems = append(problems, checkNodeReliability(nodePath, node, knownNodeIDs)...)
@@ -400,12 +405,17 @@ func nodeIDSet(nodes []designmodels.SpecNode) map[string]bool {
 	return nodeIDs
 }
 
-// checkNodeID checks the id shape and that no earlier node used it (W14).
-func checkNodeID(nodePath string, nodeID string, seenNodeIDs map[string]bool) []designmodels.SpecValidationProblem {
+// checkNodeID checks the id shape, its length (files are named after it) and that no earlier node used it (W14).
+func checkNodeID(nodePath string, nodeID string, isRepeated bool, isOlderSpec bool) []designmodels.SpecValidationProblem {
 	if !NodeIDPattern.MatchString(nodeID) {
 		return []designmodels.SpecValidationProblem{specProblem(nodePath+".id", ruleMessageBadNodeID)}
 	}
-	if seenNodeIDs[nodeID] {
+	// The length limit is new in slice 8: for a spec without a target the build check only warns.
+	if len(nodeID) > definitions.MaxNodeIDLength && !isOlderSpec {
+		message := fmt.Sprintf("node id must be at most %d characters", definitions.MaxNodeIDLength)
+		return []designmodels.SpecValidationProblem{specProblem(nodePath+".id", message)}
+	}
+	if isRepeated {
 		message := fmt.Sprintf("node id %q is used twice", nodeID)
 		return []designmodels.SpecValidationProblem{specProblem(nodePath+".id", message)}
 	}
@@ -419,13 +429,79 @@ func checkNodeKindFields(nodePath string, node designmodels.SpecNode) []designmo
 		return []designmodels.SpecValidationProblem{specProblem(nodePath+".kind", ruleMessageBadKind)}
 	}
 	problems := checkNodeEffects(nodePath, node)
+	if node.Block != "" {
+		return problems
+	}
 	return append(problems, checkNodeRequiredFields(nodePath, node)...)
+}
+
+// checkNodeBlockFramework checks a block setting that depends on the signed target framework.
+func checkNodeBlockFramework(nodePath string, node designmodels.SpecNode, spec *designmodels.WorkflowSpec) []designmodels.SpecValidationProblem {
+	if node.Block != "code.custom" || spec.Target == nil || isBlankSpecText(spec.Target.Framework) {
+		return nil
+	}
+	if err := definitions.CodeCustomLanguageProblem(spec.Target.Framework, node.Settings); err != nil {
+		return []designmodels.SpecValidationProblem{specProblem(nodePath+".settings.language", err.Error())}
+	}
+	return nil
+}
+
+// checkNodeBlock checks a node's block name, its block kind/effects and every setting against block.json.
+func checkNodeBlock(nodePath string, node designmodels.SpecNode, knownNodeIDs map[string]bool) []designmodels.SpecValidationProblem {
+	if node.Block == "" {
+		if len(node.Settings) > 0 {
+			return []designmodels.SpecValidationProblem{specProblem(nodePath+".settings", "settings need a block")}
+		}
+		return nil
+	}
+	catalogue, err := definitions.DefaultBlockCatalogue()
+	if err != nil {
+		return []designmodels.SpecValidationProblem{specProblem(nodePath+".block", err.Error())}
+	}
+	block, found := catalogue.Definition(node.Block)
+	if !found {
+		return []designmodels.SpecValidationProblem{specProblem(nodePath+".block", fmt.Sprintf("unknown block %q", node.Block))}
+	}
+	problems := checkNodeBlockKindProblems(nodePath, node, block)
+	return append(problems, checkNodeBlockSettingsProblems(nodePath, node, catalogue, knownNodeIDs)...)
+}
+
+// checkNodeBlockKindProblems checks that the node's kind and effects match its block.
+func checkNodeBlockKindProblems(nodePath string, node designmodels.SpecNode, block definitions.BlockDefinition) []designmodels.SpecValidationProblem {
+	problems := []designmodels.SpecValidationProblem{}
+	if node.Kind != block.Kind {
+		problems = append(problems, specProblem(nodePath+".kind", fmt.Sprintf("block %s needs kind %s", node.Block, block.Kind)))
+	}
+	if node.Effects != "" && node.Effects != block.Effects {
+		problems = append(problems, specProblem(nodePath+".effects", fmt.Sprintf("block %s needs effects %s", node.Block, block.Effects)))
+	}
+	return problems
+}
+
+// checkNodeBlockSettingsProblems checks schema and binding problems of the node's settings.
+func checkNodeBlockSettingsProblems(nodePath string, node designmodels.SpecNode, catalogue definitions.BlockCatalogue, knownNodeIDs map[string]bool) []designmodels.SpecValidationProblem {
+	problems := []designmodels.SpecValidationProblem{}
+	for _, settingProblem := range catalogue.ValidateSettings(node.Block, node.Settings) {
+		settingPath := nodePath + ".settings"
+		if settingProblem.Setting != "" {
+			settingPath += "." + settingProblem.Setting
+		}
+		problems = append(problems, specProblem(settingPath, settingProblem.Reason))
+	}
+	for _, bindingProblem := range catalogue.CheckBlockNodeBindings(node.Settings, knownNodeIDs) {
+		settingPath := nodePath + ".settings"
+		if bindingProblem.Setting != "" {
+			settingPath += "." + bindingProblem.Setting
+		}
+		problems = append(problems, specProblem(settingPath, bindingProblem.Reason))
+	}
+	return problems
 }
 
 // checkNodeEffects checks that effects is a known value, and that action and agent nodes set it (W16).
 func checkNodeEffects(nodePath string, node designmodels.SpecNode) []designmodels.SpecValidationProblem {
 	effectsPath := nodePath + ".effects"
-	needsEffects := node.Kind == designmodels.NodeKindAction || node.Kind == designmodels.NodeKindAgent
+	needsEffects := (node.Kind == designmodels.NodeKindAction || node.Kind == designmodels.NodeKindAgent) && node.Block == ""
 	if isBlankSpecText(node.Effects) && needsEffects {
 		return []designmodels.SpecValidationProblem{specProblem(effectsPath, fmt.Sprintf("an %s node needs effects", node.Kind))}
 	}
@@ -437,25 +513,56 @@ func checkNodeEffects(nodePath string, node designmodels.SpecNode) []designmodel
 
 // checkNodeRequiredFields reports one problem per field the node's kind needs and lacks (W17–W19).
 func checkNodeRequiredFields(nodePath string, node designmodels.SpecNode) []designmodels.SpecValidationProblem {
-	problems := []designmodels.SpecValidationProblem{}
 	switch node.Kind {
 	case designmodels.NodeKindAction:
-		if isBlankSpecText(node.Uses) {
-			problems = append(problems, specProblem(nodePath+".uses", ruleMessageActionNeedsUses))
-		}
+		return checkActionRequiredFields(nodePath, node)
 	case designmodels.NodeKindLLM:
-		problems = append(problems, checkLLMRequiredFields(nodePath, node)...)
+		return checkLLMRequiredFields(nodePath, node)
 	case designmodels.NodeKindAgent:
-		problems = append(problems, checkAgentRequiredFields(nodePath, node)...)
+		return checkAgentRequiredFields(nodePath, node)
 	case designmodels.NodeKindCheck:
-		if len(node.Rules) == 0 {
-			problems = append(problems, specProblem(nodePath+".rules", ruleMessageCheckNeedsRules))
-		}
+		return checkCheckRequiredFields(nodePath, node)
 	case designmodels.NodeKindHuman:
-		if node.Human == nil || isBlankSpecText(node.Human.Channel) {
-			problems = append(problems, specProblem(nodePath+".human.channel", ruleMessageHumanNeedsChannel))
-		}
+		return checkHumanRequiredFields(nodePath, node)
 	}
+	return []designmodels.SpecValidationProblem{}
+}
+
+// checkActionRequiredFields reports an action node without a uses block.
+func checkActionRequiredFields(nodePath string, node designmodels.SpecNode) []designmodels.SpecValidationProblem {
+	if isBlankSpecText(node.Uses) {
+		return []designmodels.SpecValidationProblem{specProblem(nodePath+".uses", ruleMessageActionNeedsUses)}
+	}
+	return nil
+}
+
+// checkCheckRequiredFields reports a check node without rules.
+func checkCheckRequiredFields(nodePath string, node designmodels.SpecNode) []designmodels.SpecValidationProblem {
+	if len(node.Rules) == 0 {
+		return []designmodels.SpecValidationProblem{specProblem(nodePath+".rules", ruleMessageCheckNeedsRules)}
+	}
+	return nil
+}
+
+// checkHumanRequiredFields reports a missing channel and invalid gate policy or shows.
+func checkHumanRequiredFields(nodePath string, node designmodels.SpecNode) []designmodels.SpecValidationProblem {
+	problems := []designmodels.SpecValidationProblem{}
+	if node.Human == nil || isBlankSpecText(node.Human.Channel) {
+		problems = append(problems, specProblem(nodePath+".human.channel", ruleMessageHumanNeedsChannel))
+	}
+	if node.Human != nil {
+		problems = append(problems, checkHumanGatePolicyAndShows(nodePath, node.Human)...)
+	}
+	return problems
+}
+
+// checkHumanGatePolicyAndShows checks that a human gate policy is known and shows has no blank entry.
+func checkHumanGatePolicyAndShows(nodePath string, human *designmodels.HumanGate) []designmodels.SpecValidationProblem {
+	problems := []designmodels.SpecValidationProblem{}
+	if human.Policy != "" && !shared.IsOneOf(human.Policy, knownHumanPolicies) {
+		problems = append(problems, specProblem(nodePath+".human.policy", "policy must be every_run or first_runs"))
+	}
+	problems = append(problems, checkListEntries(nodePath+".human.shows", human.Shows)...)
 	return problems
 }
 
@@ -582,14 +689,14 @@ func isPositiveDuration(text string) bool {
 	return err == nil && duration > 0
 }
 
-// checkNodeOnFailRoute checks that on_fail: route(<x>) names an existing node (W29).
-// Any other on_fail text is free text.
+// checkNodeOnFailRoute checks that on_fail: route(<x>) names an existing node (W29). The route form is read by
+// definitions.OnFailRouteText, the same function the build targets use. Whether any other on_fail text is allowed
+// is the build check's rule, not this one.
 func checkNodeOnFailRoute(nodePath string, onFail string, knownNodeIDs map[string]bool) []designmodels.SpecValidationProblem {
-	routeMatch := routePattern.FindStringSubmatch(onFail)
-	if routeMatch == nil {
+	routeTarget, hasRouteShape := definitions.OnFailRouteText(onFail)
+	if !hasRouteShape {
 		return nil
 	}
-	routeTarget := routeMatch[1]
 	if knownNodeIDs[routeTarget] {
 		return nil
 	}
@@ -601,10 +708,10 @@ func checkNodeOnFailRoute(nodePath string, onFail string, knownNodeIDs map[strin
 func checkNodeCounts(nodePath string, node designmodels.SpecNode) []designmodels.SpecValidationProblem {
 	problems := []designmodels.SpecValidationProblem{}
 	if node.StepCap < 0 {
-		problems = append(problems, specProblem(nodePath+".step_cap", "step_cap cannot be negative"))
+		problems = append(problems, specProblem(nodePath+".step_cap", ruleMessageNegativeStepCap))
 	}
 	if node.Verify.K < 0 {
-		problems = append(problems, specProblem(nodePath+".verify.k", "verify.k cannot be negative"))
+		problems = append(problems, specProblem(nodePath+".verify.k", ruleMessageNegativeVerifyK))
 	}
 	return problems
 }

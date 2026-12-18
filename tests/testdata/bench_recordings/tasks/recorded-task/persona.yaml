@@ -1,0 +1,27 @@
+schema_version: 1
+id: recorded-reader
+name: "Rae, a busy team lead"
+background: "Answers briefly."
+default_free_text_answer: "No preference; use your best judgement."
+gates:
+  sign_intent: approve
+  design_pick: recommended
+hidden_requirements:
+  - id: H1
+    text: "The goal is a digest."
+    slots: ["inputs"]
+    keywords: ["digest"]
+    answer: "Email me a short digest every morning."
+    recall: { fields: ["goal"], contains_any: ["digest"] }
+  - id: H2
+    text: "It is a short digest."
+    slots: ["outputs"]
+    keywords: ["short"]
+    answer: "Email me a short digest every morning."
+    recall: { fields: ["goal"], contains_any: ["digest"] }
+  - id: H3
+    text: "It arrives every morning."
+    slots: ["schedule"]
+    keywords: ["morning"]
+    answer: "Email me a short digest every morning."
+    recall: { fields: ["goal"], contains_any: ["digest"] }

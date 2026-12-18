@@ -96,7 +96,7 @@ describe("one fixture connector per simulation (S53 fix B)", () => {
     const result = await runSimulation(sharedRuntimeOptions(project, sharedRuntimeReadThenPublish([]), 3));
 
     assert.equal(result.exitCode, 0);
-    assert.deepEqual(result.summary.fires, { planned: 3, succeeded: 3, failed: 0 });
+    assert.deepEqual(result.summary.fires, { planned: 3, succeeded: 3, failed: 0, waiting_approval: 0 });
     const ledger = readLedger(join(result.runDirectory, "ledger.jsonl"));
     const publishedRows = ledger.map((entry) => (entry.payload as { row_id: string }).row_id);
     assert.deepEqual(publishedRows, ["row-1", "row-2", "row-3"]);
@@ -107,7 +107,7 @@ describe("one fixture connector per simulation (S53 fix B)", () => {
 
     const result = await runSimulation(sharedRuntimeOptions(project, sharedRuntimeReadThenPublish([]), 4));
 
-    assert.deepEqual(result.summary.fires, { planned: 4, succeeded: 3, failed: 1 });
+    assert.deepEqual(result.summary.fires, { planned: 4, succeeded: 3, failed: 1, waiting_approval: 0 });
     assert.equal(result.summary.failures[0].fire, 4);
     assert.ok(result.summary.failures[0].message.startsWith("ConnectorFixtureError"), result.summary.failures[0].message);
   });
@@ -172,7 +172,7 @@ describe("one fixture LLM client per simulation (S53 fix D)", () => {
 
     const result = await runSimulation(sharedRuntimeOptions(project, sharedRuntimeAskModel([]), 4));
 
-    assert.deepEqual(result.summary.fires, { planned: 4, succeeded: 3, failed: 1 });
+    assert.deepEqual(result.summary.fires, { planned: 4, succeeded: 3, failed: 1, waiting_approval: 0 });
     assert.equal(result.summary.failures[0].fire, 4);
   });
 });

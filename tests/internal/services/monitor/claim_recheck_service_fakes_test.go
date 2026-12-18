@@ -50,7 +50,7 @@ var claimRecheckTestOldCheckedAt = time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)
 func claimRecheckTestDueClaim(identifier string, text string) researchmodels.Claim {
 	checkedAt := claimRecheckTestOldCheckedAt
 	claim := testutil.NewTestClaim(identifier, researchmodels.ClaimFacetPlatform, researchmodels.ClaimLevelMust)
-	claim.Claim = text
+	claim.Fact = text
 	claim.CheckedAt = &checkedAt
 	claim.AppliesTo = []string{"publish"}
 	claim.SchemaVersion = researchmodels.CurrentClaimSchemaVersion
@@ -71,7 +71,8 @@ func claimRecheckTestAnswer(facet string, text string, level string) string {
 	answer := map[string]any{
 		"facet": facet,
 		"claims": []any{map[string]any{
-			"claim":      text,
+			"fact":       text,
+			"meaning":    "advice",
 			"level":      level,
 			"sources":    []any{map[string]any{"url": "https://example.com/new-source", "quote": "a quote from the page", "published": "2026-10", "primary": true}},
 			"applies_to": []string{},
@@ -166,9 +167,29 @@ func (phase *claimRecheckFakePhaseService) BlockPhase(sharedmodels.ProjectPhase,
 	phase.forbiddenCalls = append(phase.forbiddenCalls, "BlockPhase")
 	return errors.New("claim re-check never blocks a phase")
 }
-func (phase *claimRecheckFakePhaseService) AddBuildCost(float64) error {
+func (phase *claimRecheckFakePhaseService) AddBuildCost(float64, bool) error {
 	phase.forbiddenCalls = append(phase.forbiddenCalls, "AddBuildCost")
 	return errors.New("claim re-check never adds build cost")
+}
+
+// AddUnknownCostTokens is the same for tokens without a known price.
+func (phase *claimRecheckFakePhaseService) AddUnknownCostTokens(int) error {
+	phase.forbiddenCalls = append(phase.forbiddenCalls, "AddUnknownCostTokens")
+	return errors.New("claim re-check never adds unknown cost tokens")
+}
+
+// AddCodexUsage is the same for one Codex call.
+func (phase *claimRecheckFakePhaseService) AddCodexUsage(int) error {
+	phase.forbiddenCalls = append(phase.forbiddenCalls, "AddCodexUsage")
+	return errors.New("claim re-check never adds codex usage")
+}
+
+// ContinuePhase changes nothing, like the real one.
+func (*claimRecheckFakePhaseService) ContinuePhase(sharedmodels.ProjectPhase) error { return nil }
+
+// CancelPhase is the same as BlockPhase: both stop the phase with a reason.
+func (phase *claimRecheckFakePhaseService) CancelPhase(phaseToCancel sharedmodels.ProjectPhase, reason string) error {
+	return phase.BlockPhase(phaseToCancel, reason)
 }
 
 // recordEvent adds one step to the shared ordering list when there is one.
@@ -183,6 +204,7 @@ type claimRecheckFakeProfileService struct {
 	profileError      error
 	systemPromptError error
 	profileNames      []string
+	allowedTools      []string
 }
 
 // GetProfile returns the researcher profile with Write, Edit and NotebookEdit among its tools.
@@ -191,8 +213,12 @@ func (profiles *claimRecheckFakeProfileService) GetProfile(name string) (*shared
 	if profiles.profileError != nil {
 		return nil, profiles.profileError
 	}
+	tools := []string{"Read", "Grep", "search_web", "read_page", "WebSearch", "WebFetch", "Write", "Edit", "NotebookEdit"}
+	if profiles.allowedTools != nil {
+		tools = profiles.allowedTools
+	}
 	profile := testutil.TestAgentProfile(name, sharedmodels.ProfileModePlan,
-		[]string{"Read", "Grep", "WebSearch", "WebFetch", "Write", "Edit", "NotebookEdit"}, []string{".forge/research/**"}, nil)
+		tools, []string{".forge/research/**"}, nil)
 	profile.Model = claimRecheckTestModel
 	profile.MaxTurns = claimRecheckTestMaxTurns
 	profile.TokenBudget = claimRecheckTestProfileBudget
@@ -289,13 +315,13 @@ func claimRecheckReadPromptClaim(prompt string) (string, string, string, string)
 	var data struct {
 		ID    string `json:"id"`
 		Facet string `json:"facet"`
-		Claim string `json:"claim"`
+		Fact  string `json:"fact"`
 		Level string `json:"level"`
 	}
 	if err := json.Unmarshal([]byte(rest[:end]), &data); err != nil {
 		return "", "", "", ""
 	}
-	return data.ID, data.Facet, data.Claim, data.Level
+	return data.ID, data.Facet, data.Fact, data.Level
 }
 
 // claimRecheckVerifierOutcome scripts what CheckClaim says about one claim id.
@@ -418,6 +444,7 @@ type claimRecheckFixture struct {
 	sink       *testutil.RecordingEventSink
 	verifier   *claimRecheckFakeVerifier
 	specs      *claimRecheckFakeSpecService
+	intent     types.IntentService
 	store      *claimRecheckSwitchStore
 	repository *claimRecheckOrderRepository
 	settings   types.ClaimRecheckSettings
@@ -462,6 +489,7 @@ func (fixture *claimRecheckFixture) service() types.ClaimRecheckService {
 	logger := slog.New(slog.NewTextHandler(fixture.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	return monitor.NewClaimRecheckService(types.ClaimRecheckDependencies{
 		PhaseService:         fixture.phase,
+		IntentService:        fixture.intent,
 		ProfileService:       fixture.profiles,
 		CoreAdapter:          fixture.core,
 		EventSink:            fixture.sink,
@@ -542,4 +570,20 @@ func (inner *claimRecheckFakeDeployService) DecideRun(ctx context.Context, decis
 // apperrorsSpecNotFoundForClaimRecheck is the error SpecService.GetSpec gives when spec.yaml is missing.
 func apperrorsSpecNotFoundForClaimRecheck() error {
 	return designerrors.NewErrSpecNotFound(claimRecheckTestSpecPath)
+}
+
+func (phase *claimRecheckFakePhaseService) SetDifficulty(sharedmodels.ComplexityScore) error {
+	return nil
+}
+func (phase *claimRecheckFakePhaseService) SetThinkingFallback(string, string) error { return nil }
+
+// SetUserDifficulty records the user's difficulty number for this fake.
+func (phase *claimRecheckFakePhaseService) SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error) {
+	score := sharedmodels.ComplexityScore{Number: number, SetBy: sharedmodels.ComplexitySetByUser}
+	return score, phase.SetDifficulty(score)
+}
+
+// RecordThinkingFallback reports a changed fallback for this fake.
+func (phase *claimRecheckFakePhaseService) RecordThinkingFallback(model string, level string) (bool, error) {
+	return false, nil
 }

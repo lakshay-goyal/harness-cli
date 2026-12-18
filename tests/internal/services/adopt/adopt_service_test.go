@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -24,6 +25,7 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/adoptmodels"
+	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
@@ -32,6 +34,7 @@ import (
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
@@ -107,9 +110,29 @@ func (phase *adoptFakePhaseService) BlockPhase(projectPhase sharedmodels.Project
 }
 
 // AddBuildCost records the call.
-func (phase *adoptFakePhaseService) AddBuildCost(costUSD float64) error {
+func (phase *adoptFakePhaseService) AddBuildCost(costUSD float64, isEstimate bool) error {
 	phase.calls = append(phase.calls, "AddBuildCost")
 	return nil
+}
+
+// AddUnknownCostTokens is the same for tokens without a known price.
+func (phase *adoptFakePhaseService) AddUnknownCostTokens(tokens int) error {
+	phase.calls = append(phase.calls, "AddUnknownCostTokens")
+	return nil
+}
+
+// AddCodexUsage is the same for one Codex call.
+func (phase *adoptFakePhaseService) AddCodexUsage(tokens int) error {
+	phase.calls = append(phase.calls, "AddCodexUsage")
+	return nil
+}
+
+// ContinuePhase changes nothing, like the real one.
+func (*adoptFakePhaseService) ContinuePhase(sharedmodels.ProjectPhase) error { return nil }
+
+// CancelPhase is the same as BlockPhase: both stop the phase with a reason.
+func (phase *adoptFakePhaseService) CancelPhase(phaseToCancel sharedmodels.ProjectPhase, reason string) error {
+	return phase.BlockPhase(phaseToCancel, reason)
 }
 
 // AppendAudit keeps the entry unless it is scripted to fail.
@@ -361,20 +384,22 @@ func (harness *adoptTestHarness) useStores(projectStore types.FileStore, forgeSt
 	specRepository := designrepositories.NewSpecRepository(forgeStore)
 	intentRepository := intakerepositories.NewIntentRepository(forgeStore)
 	harness.dependencies = types.AdoptDependencies{
-		PhaseService:     harness.phase,
-		SpecService:      design.NewSpecService(specRepository, testutil.DiscardLogger()),
-		SpecRepository:   specRepository,
-		IntentService:    intake.NewIntentService(intentRepository, testutil.DiscardLogger()),
-		IntentRepository: intentRepository,
-		VerifyService:    harness.verify,
-		ProfileService:   harness.profile,
-		CoreAdapter:      harness.core,
-		EventSink:        harness.sink,
-		SecretScanner:    adoptFakeSecretScanner{},
-		ProjectFileStore: projectStore,
-		ForgeFileStore:   forgeStore,
-		N8nNodeTypesJSON: assets.N8nNodeTypesJSON,
-		Logger:           logger,
+		PhaseService:           harness.phase,
+		SpecService:            design.NewSpecService(specRepository, testutil.DiscardLogger()),
+		SpecRepository:         specRepository,
+		IntentService:          intake.NewIntentService(intentRepository, testutil.DiscardLogger()),
+		IntentRepository:       intentRepository,
+		FrameworkChangeService: &testutil.FakeFrameworkChangeService{SignFramework: "typescript"},
+		VerifyService:          harness.verify,
+		ProfileService:         harness.profile,
+		CoreAdapter:            harness.core,
+		EventSink:              harness.sink,
+		SecretScanner:          adoptFakeSecretScanner{},
+		ProjectFileStore:       projectStore,
+		ForgeFileStore:         forgeStore,
+		N8nNodeTypesJSON:       assets.N8nNodeTypesJSON,
+		Logger:                 logger,
+		CurrentTime:            testutil.FixedClock(),
 	}
 }
 
@@ -485,6 +510,7 @@ func TestNewAdoptServiceWithNilDependencyReturnsMisconfigured(t *testing.T) {
 		{"ForgeFileStore", func(dependencies *types.AdoptDependencies) { dependencies.ForgeFileStore = nil }},
 		{"N8nNodeTypesJSON", func(dependencies *types.AdoptDependencies) { dependencies.N8nNodeTypesJSON = nil }},
 		{"Logger", func(dependencies *types.AdoptDependencies) { dependencies.Logger = nil }},
+		{"CurrentTime", func(dependencies *types.AdoptDependencies) { dependencies.CurrentTime = nil }},
 	}
 	for _, test := range tests {
 		t.Run(test.dependency, func(t *testing.T) {
@@ -1402,4 +1428,79 @@ func TestAdoptReturnsCheckingTargetErrorWhenAnExistenceCheckFails(t *testing.T) 
 			}
 		})
 	}
+}
+
+// 012 slice 8 review 2, R05: an adopted project is signed later, and signing gives the contract a target. The spec must
+// already carry the same target, or the first stage that works from the spec would refuse it (CheckSpecTarget).
+func TestAdoptGivesTheContractAndTheSpecTheSameTarget(t *testing.T) {
+	n8nVersion, err := shared.FrameworkVersionOf("n8n")
+	if err != nil || n8nVersion.Version == "" {
+		t.Fatalf("expected a pinned n8n version, got %+v, %v", n8nVersion, err)
+	}
+	frameworks := map[string]*sharedmodels.ProductTarget{
+		"typescript": {Framework: "typescript", Hosting: sharedmodels.HostingThisComputer},
+		"n8n":        {Framework: "n8n", Version: n8nVersion.Version, Hosting: sharedmodels.HostingN8nSelfHosted},
+	}
+	for framework, expectedTarget := range frameworks {
+		t.Run(framework, func(t *testing.T) {
+			harness := newAdoptTestHarness(t)
+			harness.dependencies.FrameworkChangeService = &testutil.FakeFrameworkChangeService{SignFramework: framework}
+			harness.putFixture(t, "lead_reply.n8n.json", "flows/lead_reply.n8n.json")
+
+			if _, err := harness.adopt(t, types.AdoptRequest{SourcePath: "flows/lead_reply.n8n.json"}); err != nil {
+				t.Fatalf("expected the adoption to succeed, got %v", err)
+			}
+
+			intent, intentError := intakerepositories.NewIntentRepository(harness.forgeStore).FindIntent()
+			spec, specError := designrepositories.NewSpecRepository(harness.forgeStore).FindSpec("spec.yaml")
+			if intentError != nil || specError != nil {
+				t.Fatalf("could not read the adopted files: %v, %v", intentError, specError)
+			}
+			if !reflect.DeepEqual(intent.Target, expectedTarget) || !reflect.DeepEqual(spec.Target, expectedTarget) {
+				t.Errorf("expected both to name %+v, got contract %+v and spec %+v", expectedTarget, intent.Target, spec.Target)
+			}
+		})
+	}
+}
+
+// T1 (S05-030): signing fills a missing human gate policy from the adopted L0 level.
+func TestAdoptFillsMissingHumanGatePolicyFromSignedLevel(t *testing.T) {
+	harness := newAdoptTestHarness(t)
+	nodes := []map[string]any{
+		adoptTestNode("Every hour", "n8n-nodes-base.scheduleTrigger", map[string]any{"rule": map[string]any{"interval": []any{map[string]any{"field": "hours", "hoursInterval": 1}}}}),
+		adoptTestNode("Wait for approval", "n8n-nodes-base.wait", map[string]any{"resume": "webhook"}),
+	}
+	connections := map[string]any{"Every hour": adoptTestMain("Wait for approval")}
+	harness.putSource(t, "flows/approval.n8n.json", adoptTestExport(t, nodes, connections))
+
+	if _, err := harness.adopt(t, types.AdoptRequest{SourcePath: "flows/approval.n8n.json"}); err != nil {
+		t.Fatalf("expected adoption to succeed, got %v", err)
+	}
+	spec, err := designrepositories.NewSpecRepository(harness.forgeStore).FindSpec("spec.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, node := range spec.Nodes {
+		if node.Kind == designmodels.NodeKindHuman && node.Human != nil {
+			if node.Human.Policy != designmodels.HumanGatePolicyEveryRun {
+				t.Errorf("expected adopted human gate policy every_run, got %q", node.Human.Policy)
+			}
+			return
+		}
+	}
+	t.Fatalf("expected an adopted human gate in %+v", spec.Nodes)
+}
+
+func (phase *adoptFakePhaseService) SetDifficulty(sharedmodels.ComplexityScore) error { return nil }
+func (phase *adoptFakePhaseService) SetThinkingFallback(string, string) error         { return nil }
+
+// SetUserDifficulty records the user's difficulty number for this fake.
+func (phase *adoptFakePhaseService) SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error) {
+	score := sharedmodels.ComplexityScore{Number: number, SetBy: sharedmodels.ComplexitySetByUser}
+	return score, phase.SetDifficulty(score)
+}
+
+// RecordThinkingFallback reports a changed fallback for this fake.
+func (phase *adoptFakePhaseService) RecordThinkingFallback(model string, level string) (bool, error) {
+	return false, nil
 }

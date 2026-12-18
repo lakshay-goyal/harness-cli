@@ -19,7 +19,7 @@ import (
 
 // RoundOneQuestionBudget is the most questions the first interview round may ask (PRD §8 phase 0 said 8;
 // one more since the framework question was added, so the optional inputs question still fits).
-const RoundOneQuestionBudget = 9
+const RoundOneQuestionBudget = 5
 
 // slotAnswerSeparator joins several answer values into one recorded assumption value.
 const slotAnswerSeparator = ", "
@@ -36,6 +36,7 @@ func NewSlotEngine(catalog intakemodels.IntentSlotCatalog) types.SlotEngine {
 		baseSlots = append(baseSlots, intakemodels.RecipeSlot{
 			ID: definition.ID, Question: definition.Question, Options: copyTexts(definition.Options), Default: definition.Default,
 			Leverage: definition.Leverage, Required: definition.Required, IntentField: definition.IntentField,
+			Ask: definition.Ask, Derive: definition.Derive, Specific: definition.Specific,
 		})
 	}
 	vagueTerms := [][]string{}
@@ -130,6 +131,9 @@ func buildSlotState(intent *intakemodels.IntentContract, slot intakemodels.Recip
 
 // readSlotValue reads the slot from its intent field, or from the recorded assumption when it has no field.
 func readSlotValue(intent *intakemodels.IntentContract, slot intakemodels.RecipeSlot) (bool, string) {
+	if assumption, found := FindAssumption(intent, slot.ID); found && assumption.Unresolved {
+		return true, assumption.Value
+	}
 	if slot.IntentField != intentFieldNone && isIntentFieldKnown(slot.IntentField) {
 		return readIntentField(intent, slot.IntentField)
 	}
@@ -268,24 +272,55 @@ const (
 // NextQuestions returns the questions to ask next: open slots only, required first, then by leverage, then by id.
 func (engine *slotEngine) NextQuestions(states []intakemodels.SlotState, budgetLeft int) []sharedmodels.Question {
 	// 1. Work out how many questions fit.
-	questionLimit := budgetLeft
-	if questionLimit > RoundOneQuestionBudget {
-		questionLimit = RoundOneQuestionBudget
-	}
+	questionLimit := questionLimitForBudget(budgetLeft)
 	if questionLimit <= 0 {
 		return []sharedmodels.Question{}
 	}
 	// 2. Keep the open slots and put them in asking order (on a copy).
 	openStates := sortOpenStates(states)
-	// 3. Build one question per slot, up to the limit.
+	// 3. Build one question per slot, up to the limit. Optional slots wait until no required slot is open.
+	return questionsForOpenStates(openStates, questionLimit, hasRequiredOpenSlot(openStates))
+}
+
+// questionLimitForBudget caps the budget at one round's limit.
+func questionLimitForBudget(budgetLeft int) int {
+	if budgetLeft > RoundOneQuestionBudget {
+		return RoundOneQuestionBudget
+	}
+	return budgetLeft
+}
+
+// hasRequiredOpenSlot reports whether any open slot is required.
+func hasRequiredOpenSlot(openStates []intakemodels.SlotState) bool {
+	for _, state := range openStates {
+		if state.Slot.Required && state.Slot.Ask != SlotAskNever {
+			return true
+		}
+	}
+	return false
+}
+
+// questionsForOpenStates builds one question per slot, up to the limit, required slots first.
+func questionsForOpenStates(openStates []intakemodels.SlotState, questionLimit int, hasRequiredOpen bool) []sharedmodels.Question {
 	questions := []sharedmodels.Question{}
 	for _, state := range openStates {
 		if len(questions) == questionLimit {
 			break
 		}
+		if !shouldAskSlot(state.Slot, hasRequiredOpen) {
+			continue
+		}
 		questions = append(questions, buildQuestion(state))
 	}
 	return questions
+}
+
+// shouldAskSlot reports whether the slot is askable in this round.
+func shouldAskSlot(slot intakemodels.RecipeSlot, hasRequiredOpen bool) bool {
+	if slot.Ask == SlotAskNever {
+		return false
+	}
+	return !hasRequiredOpen || slot.Required
 }
 
 // sortOpenStates copies the open states and sorts the copy: required first, leverage high to low, id A to Z.
@@ -432,8 +467,7 @@ func untestableBecause(code string, term string, reason string) intakemodels.Unt
 
 // isKnownCriterionCheck says whether the check is one Forge knows.
 func isKnownCriterionCheck(check string) bool {
-	known := []string{intakemodels.CriterionCheckDeterministic, intakemodels.CriterionCheckJudge, intakemodels.CriterionCheckSimulatedClock}
-	return shared.IsOneOf(check, known)
+	return shared.ValidateClosedListName(check, []string{intakemodels.CriterionCheckDeterministic, intakemodels.CriterionCheckJudge, intakemodels.CriterionCheckSimulatedClock})
 }
 
 // findVagueTerm returns the first catalog term whose words appear next to each other in the text.

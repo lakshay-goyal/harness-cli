@@ -43,6 +43,9 @@ type IntentSlotDefinition struct {
 	Leverage    int      `json:"leverage"`
 	Required    bool     `json:"required"`
 	IntentField string   `json:"intent_field"`
+	Ask         string   `json:"ask,omitempty"`
+	Derive      string   `json:"derive,omitempty"`
+	Specific    string   `json:"specific,omitempty"`
 }
 
 // UntestableCriterion names one success criterion that cannot be tested yet, and why.

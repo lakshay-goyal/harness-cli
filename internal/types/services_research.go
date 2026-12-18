@@ -39,7 +39,8 @@ type GapAnalysis struct {
 
 // FacetClaimOutput is one claim as the model wrote it. Forge sets every other claim field itself.
 type FacetClaimOutput struct {
-	Claim     string              `json:"claim"`
+	Fact      string              `json:"fact"`
+	Meaning   string              `json:"meaning"`
 	Level     string              `json:"level"`
 	Sources   []FacetSourceOutput `json:"sources"`
 	AppliesTo []string            `json:"applies_to"`
@@ -71,6 +72,9 @@ type GapDependencies struct {
 	ProfileService     ProfileService     // S08
 	CoreAdapter        CoreAdapter        // S07
 	EventSink          EventSink          // S07 (EventLogService in production)
+	// FrameworkChangeService refuses a gap step when config.json names another framework than the signed contract;
+	// required: nil makes every use an error.
+	FrameworkChangeService FrameworkChangeService
 }
 
 // GapSettings are plain values from wiring.
@@ -81,7 +85,10 @@ type GapSettings struct {
 
 // QuoteVerifierSettings holds the judge model, from CoreConfig.HelperModel (S07).
 type QuoteVerifierSettings struct {
-	HelperModel string
+	HelperModel        string
+	CheckTimeout       time.Duration // wall-clock limit of the whole check step; 0 means 3 minutes
+	JudgePulseInterval time.Duration // interval of progress pulses while a judge call waits; 0 means 10 seconds
+	Redactor           EventRedactor // removes secrets from page text before it is cached; nil keeps text as is
 }
 
 // ClaimCheck is the detail of one checked claim (not stored).
@@ -111,20 +118,73 @@ type ResearchFacetService interface {
 	ResetFacets() error
 }
 
+// FocusedResearcherService answers at most five research questions from a Go-filled search plan, one at a time.
+type FocusedResearcherService interface {
+	// RunQuestions answers or marks unknown every question, saves each answer immediately and returns them.
+	RunQuestions(ctx context.Context, intent *intakemodels.IntentContract, questions []researchmodels.ResearchQuestion) ([]researchmodels.ResearchAnswer, error)
+	// RunResearch builds up to 5 questions from the intent, runs them sequentially and saves answered quotes as claims.
+	RunResearch(ctx context.Context, intent *intakemodels.IntentContract) ([]researchmodels.Claim, error)
+}
+
+// FocusedResearcherDependencies groups what the focused researcher uses.
+type FocusedResearcherDependencies struct {
+	PhaseService       PhaseService
+	IntentService      IntentService
+	ProfileService     ProfileService
+	CoreAdapter        CoreAdapter
+	EventSink          EventSink
+	ResearchRepository ResearchRepository
+	AnswerRepository   ResearchAnswerRepository // optional in old tests; production always sets it
+	PageReader         PageReader
+	WebSearcher        WebSearcher // nil means search_web falls back to WebSearch
+	ProductPythonGuard ProductPythonGuard
+	LookupBlocks       []researchmodels.LookupBlock
+	// Slice 29: template matching, open questions, shared cache and the framework check around research.
+	FrameworkChangeService    FrameworkChangeService
+	TemplateMatcher           TemplateMatchService
+	RecipeRepository          RecipeRepository
+	EarlierWorkflowRepository EarlierWorkflowRepository
+	SharedCache               SharedResearchCacheRepository
+}
+
+// FocusedResearcherSettings are plain values from wiring.
+type FocusedResearcherSettings struct {
+	WorkingDirectory       string
+	CallTimeout            time.Duration // 0 means 2 minutes per question
+	TotalTimeout           time.Duration // 0 means 2 minutes for all questions
+	TokenBudget            int           // 0 means the researcher profile's TokenBudget
+	CustomToolsUnavailable bool          // true records the WebSearch fallback when the SDK lacks custom tools
+	PulseInterval          time.Duration // how often a progress event is sent while a model call waits; 0 means 10 seconds
+	HelperModel            string        // small helper model for the open-question call; empty means claude-haiku-5-5
+}
+
 // ResearchFacetDependencies groups what the service uses (all required).
 type ResearchFacetDependencies struct {
-	PhaseService            PhaseService            // S03: CurrentState (gate check)
-	IntentService           IntentService           // S04: IntentHash
-	ProfileService          ProfileService          // S08
-	CoreAdapter             CoreAdapter             // S07
-	EventSink               EventSink               // S07 EventLogService in production
-	ResearchRepository      ResearchRepository      // S06
-	FacetProgressRepository FacetProgressRepository // this spec
+	PhaseService            PhaseService             // S03: CurrentState (gate check)
+	IntentService           IntentService            // S04: IntentHash
+	AnswerRepository        ResearchAnswerRepository // optional: ResetFacets clears focused answers too
+	ProfileService          ProfileService           // S08
+	CoreAdapter             CoreAdapter              // S07
+	EventSink               EventSink                // S07 EventLogService in production
+	ResearchRepository      ResearchRepository       // S06
+	FacetProgressRepository FacetProgressRepository  // this spec
+	ProductPythonGuard      ProductPythonGuard       // checks the Python of the picked framework before any call; nil skips
+	PageReader              PageReader               // shared safe page reader for read_page; nil in old unit tests
+	WebSearcher             WebSearcher              // search provider for search_web; nil falls back to WebSearch
 }
 
 // ResearchFacetSettings are plain values from wiring.
 type ResearchFacetSettings struct {
-	WorkingDirectory string
-	FacetCallTimeout time.Duration // 0 (or less) = defaultResearchFacetCallTimeout
-	FacetTokenBudget int           // 0 = the researcher profile's TokenBudget
+	WorkingDirectory       string
+	FacetCallTimeout       time.Duration // 0 (or less) = defaultResearchFacetCallTimeout
+	FacetTokenBudget       int           // 0 = the researcher profile's TokenBudget
+	CustomToolsUnavailable bool          // recorded WebSearch fallback when the SDK lacks custom tools
+}
+
+// TemplateMatchService matches a signed intent and target against Forge templates, recipes and earlier workflows (S04 step 1).
+type TemplateMatchService interface {
+	// MatchTemplates returns every matching source, best score first, each with its score and differing parts.
+	MatchTemplates(ctx context.Context, intent *intakemodels.IntentContract, target *sharedmodels.ProductTarget) ([]researchmodels.TemplateMatch, error)
+	// MatchTemplate returns the best match, or nil when no source scored above zero.
+	MatchTemplate(ctx context.Context, intent *intakemodels.IntentContract, target *sharedmodels.ProductTarget) (*researchmodels.TemplateMatch, error)
 }

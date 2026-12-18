@@ -70,7 +70,7 @@ func TestPickFixTargetChoosesTheLowestFailingLayerAndNode(t *testing.T) {
 			layers: map[string]verifymodels.LayerResult{
 				verifymodels.LayerL0: {Status: sharedmodels.CheckStatusFail, Failures: []sharedmodels.CheckFailure{{Assertion: "lint E012", Message: "edge to unknown node"}}},
 			},
-			expectedReason: "L0 lint failed; fix spec.yaml (forge design), the builder cannot",
+			expectedReason: "L0 lint failed; ask Forge in the chat to fix the design, the builder cannot",
 		},
 		{
 			name: "L1 first failing node in report order",

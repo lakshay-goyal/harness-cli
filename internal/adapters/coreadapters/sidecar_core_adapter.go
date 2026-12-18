@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -30,6 +31,8 @@ const (
 	methodAgentAbort          = "agent.abort"
 	notificationAgentEvent    = "agent.event"
 	requestGateDecideToolCall = "gate.decide_tool_call"
+	requestToolCall           = "tool.call"
+	forgeMCPToolPrefix        = "mcp__forge__"
 	abortCallTimeout          = 5 * time.Second
 	failedRunSessionPrefix    = "sidecar-failed-"
 	maxRejectedTypeRunes      = 40
@@ -60,7 +63,8 @@ const (
 type sidecarCoreAdapter struct {
 	starter    types.SidecarStarter
 	decider    types.ToolCallDecider
-	startMutex sync.Mutex // guards client and closed
+	pricer     types.RunUsagePricer // nil leaves the cost figure of the sidecar as it is
+	startMutex sync.Mutex           // guards client and closed
 	client     types.Client
 	closed     bool
 	stateMutex sync.Mutex // guards activeRuns and every handler-side sink call
@@ -72,7 +76,12 @@ type sidecarCoreAdapter struct {
 type activeRun struct {
 	runID, phase, profileName string
 	allowedTools              []string
+	readAllowlist             []string
 	wantsStructuredOutput     bool // the run sent an output schema
+	budget                    types.ToolCallBudget
+	toolExecutor              types.AgentToolExecutor
+	callContext               context.Context //nolint:containedctx // the live agent.run call context, cancelled on abort or return
+	toolAuth                  map[string]int
 	sink                      types.EventSink
 	cancelCall                context.CancelFunc
 	sinkError                 error // first emit failure inside a handler
@@ -80,7 +89,13 @@ type activeRun struct {
 
 // NewSidecarCoreAdapter returns a core that runs agents in a sidecar host. The sidecar starts on first use.
 func NewSidecarCoreAdapter(starter types.SidecarStarter, decider types.ToolCallDecider) types.ClosableCoreAdapter {
-	return &sidecarCoreAdapter{starter: starter, decider: decider, activeRuns: map[string]*activeRun{}}
+	return NewSidecarCoreAdapterWithPricer(starter, decider, nil)
+}
+
+// NewSidecarCoreAdapterWithPricer is NewSidecarCoreAdapter with the pricer that works out what every run cost. The
+// sidecar's own cost figure has Claude prices only, so production always passes one.
+func NewSidecarCoreAdapterWithPricer(starter types.SidecarStarter, decider types.ToolCallDecider, pricer types.RunUsagePricer) types.ClosableCoreAdapter {
+	return &sidecarCoreAdapter{starter: starter, decider: decider, pricer: pricer, activeRuns: map[string]*activeRun{}}
 }
 
 // The JSON shapes the sidecar core adapter sends and accepts (S09 §4.2). They use the wire's snake_case names,
@@ -88,19 +103,21 @@ func NewSidecarCoreAdapter(starter types.SidecarStarter, decider types.ToolCallD
 
 // agentRunParams are the params of agent.run.
 type agentRunParams struct {
-	RunID            string          `json:"run_id"`
-	Phase            string          `json:"phase"`
-	ProfileName      string          `json:"profile_name"`
-	SystemPrompt     string          `json:"system_prompt,omitempty"`
-	Prompt           string          `json:"prompt"`
-	Model            string          `json:"model"`
-	AllowedTools     []string        `json:"allowed_tools"`   // never null: [] when empty
-	WriteAllowlist   []string        `json:"write_allowlist"` // never null: [] when empty
-	MaxTurns         int             `json:"max_turns,omitempty"`
-	TokenBudget      int             `json:"token_budget,omitempty"`
-	OutputSchemaJSON json.RawMessage `json:"output_schema_json,omitempty"`
-	ResumeSessionID  string          `json:"resume_session_id,omitempty"`
-	WorkingDirectory string          `json:"working_directory"`
+	RunID              string          `json:"run_id"`
+	Phase              string          `json:"phase"`
+	ProfileName        string          `json:"profile_name"`
+	SystemPrompt       string          `json:"system_prompt,omitempty"`
+	Prompt             string          `json:"prompt"`
+	Model              string          `json:"model"`
+	AllowedTools       []string        `json:"allowed_tools"`   // never null: [] when empty
+	WriteAllowlist     []string        `json:"write_allowlist"` // never null: [] when empty
+	MaxTurns           int             `json:"max_turns,omitempty"`
+	TokenBudget        int             `json:"token_budget,omitempty"`
+	OutputSchemaJSON   json.RawMessage `json:"output_schema_json,omitempty"`
+	ResumeSessionID    string          `json:"resume_session_id,omitempty"`
+	WorkingDirectory   string          `json:"working_directory"`
+	ThinkingLevel      string          `json:"thinking_level,omitempty"`
+	ThinkingTokenLimit int             `json:"thinking_token_limit,omitempty"`
 }
 
 // agentRunWireResult is the result of agent.run, and the partial result a host puts in error.data.
@@ -110,6 +127,7 @@ type agentRunWireResult struct {
 	StructuredOutputJSON json.RawMessage `json:"structured_output_json,omitempty"`
 	Usage                types.Usage     `json:"usage"`
 	StopReason           string          `json:"stop_reason"`
+	NumTurns             int             `json:"num_turns"`
 }
 
 // errorWithData is the method S09's remote errors have, which returns the response's error.data.
@@ -132,9 +150,11 @@ type agentAbortParams struct {
 	RunID string `json:"run_id"`
 }
 
-// agentAbortWireResult is the result of agent.abort. aborted false is not a failure.
+// agentAbortWireResult is the result of agent.abort. aborted false is not a failure. Usage is what the host counted
+// before it stopped the run, or nil when it counted nothing.
 type agentAbortWireResult struct {
-	Aborted bool `json:"aborted"`
+	Aborted bool         `json:"aborted"`
+	Usage   *types.Usage `json:"usage,omitempty"`
 }
 
 // agentEventParams are the params of an agent.event notification.
@@ -180,7 +200,7 @@ func (adapter *sidecarCoreAdapter) Run(ctx context.Context, request types.AgentR
 	// 4. Register the run, so host events and gate requests can find it, and emit run_started.
 	callContext, cancelCall := context.WithCancel(ctx)
 	defer cancelCall()
-	run := newActiveRun(request, sink, cancelCall)
+	run := newActiveRun(callContext, request, sink, cancelCall)
 	if err := adapter.registerRun(run, request); err != nil {
 		return types.AgentRunResult{StopReason: StopReasonError}, err
 	}
@@ -195,17 +215,29 @@ func (adapter *sidecarCoreAdapter) Run(ctx context.Context, request types.AgentR
 	// 7. Decide how the run ended (§4.5).
 	outcome := decideOutcome(ctx, request, wireResult, callError, handlerSinkError, adapter.starter.Language())
 
-	// 8. When Forge stopped the run, tell the host to stop it too.
-	var abortError error
-	if outcome.sendAbort {
-		abortError = sendAbort(ctx, client, request.RunID)
-	}
+	// 8. When Forge stopped the run, tell the host to stop it too. Then work out what the run cost.
+	abortError := adapter.abortAndPrice(ctx, client, request, &outcome)
 
 	// 9. Emit the closing events, unless the sink already failed.
 	if err := emitClosingEvents(sink, request, outcome, abortError); err != nil {
 		return outcome.result, err
 	}
 	return outcome.result, outcome.err
+}
+
+// abortAndPrice tells the host to stop a run that Forge stopped, takes the usage it counted so far, and prices the usage
+// from what OpenRouter charged and, for the rest, from the list prices. It returns the error of the abort, if any.
+func (adapter *sidecarCoreAdapter) abortAndPrice(ctx context.Context, client types.Client, request types.AgentRunRequest, outcome *runOutcome) error {
+	var abortError error
+	if outcome.sendAbort {
+		var countedUsage *types.Usage
+		countedUsage, abortError = sendAbort(ctx, client, request.RunID)
+		outcome.result.Usage = usageOfStoppedRun(outcome.result.Usage, countedUsage, request.Model)
+	}
+	if adapter.pricer != nil {
+		outcome.result.Usage = adapter.pricer.PriceReportedUsage(ctx, outcome.result.Usage, request.ResumeSessionID)
+	}
+	return abortError
 }
 
 // Fork asks the host for a new session that starts from an existing one, and returns the new session id.
@@ -230,6 +262,10 @@ func (adapter *sidecarCoreAdapter) Fork(ctx context.Context, sessionID string) (
 	// 4. The new id must be valid and differ from the one we gave.
 	if err := guardForkedSessionIdentifier(adapter.starter.Language(), sessionID, forkResult.SessionID); err != nil {
 		return "", err
+	}
+	// 5. The new session counts its tokens from zero; the pricer must know that before its first run.
+	if adapter.pricer != nil {
+		adapter.pricer.RecordForkedSession(sessionID, forkResult.SessionID)
 	}
 	return forkResult.SessionID, nil
 }
@@ -270,10 +306,32 @@ func (adapter *sidecarCoreAdapter) ensureClient(ctx context.Context) (types.Clie
 		return nil, err
 	}
 	if err := guardRequiredCapabilities(adapter.starter.Language(), client.Capabilities()); err != nil {
+		logCapabilityRefusal(adapter.starter, err)
 		return nil, closeRefusedClient(ctx, client, err)
 	}
 	adapter.client = client
 	return client, nil
+}
+
+// SupportsCustomTools reports whether the started sidecar host announced in-process custom tools support.
+func (adapter *sidecarCoreAdapter) SupportsCustomTools(ctx context.Context) bool {
+	client, err := adapter.ensureClient(ctx)
+	if err != nil {
+		return false
+	}
+	return client.Hello().CustomTools
+}
+
+// logCapabilityRefusal writes the technical method name to the log while the user sees only the setup fix.
+func logCapabilityRefusal(starter types.SidecarStarter, err error) {
+	loggerHolder, hasLogger := starter.(interface{ Logger() *slog.Logger })
+	if !hasLogger || loggerHolder.Logger() == nil {
+		return
+	}
+	var capabilityError *sharederrors.ErrCapabilityNotSupported
+	if errors.As(err, &capabilityError) {
+		loggerHolder.Logger().Warn("the sidecar does not offer a required method", "language", capabilityError.Language, "capability", capabilityError.Capability)
+	}
 }
 
 // closeRefusedClient closes a host that was refused, and returns the refusal (joined with a close failure, if any).
@@ -285,13 +343,18 @@ func closeRefusedClient(ctx context.Context, client types.Client, refusal error)
 }
 
 // newActiveRun builds the record of one run from Forge's own request.
-func newActiveRun(request types.AgentRunRequest, sink types.EventSink, cancelCall context.CancelFunc) *activeRun {
+func newActiveRun(callContext context.Context, request types.AgentRunRequest, sink types.EventSink, cancelCall context.CancelFunc) *activeRun {
 	return &activeRun{
 		runID:                 request.RunID,
 		phase:                 phaseForProfile(request.ProfileName),
 		profileName:           request.ProfileName,
 		allowedTools:          request.AllowedTools,
+		readAllowlist:         request.ReadAllowlist,
 		wantsStructuredOutput: len(request.OutputSchemaJSON) > 0,
+		budget:                request.ToolBudget,
+		toolExecutor:          request.ToolExecutor,
+		callContext:           callContext,
+		toolAuth:              map[string]int{},
 		sink:                  sink,
 		cancelCall:            cancelCall,
 	}
@@ -324,19 +387,21 @@ func (adapter *sidecarCoreAdapter) registerRun(run *activeRun, request types.Age
 // talks to OpenRouter (ADR 0008).
 func toAgentRunParams(request types.AgentRunRequest, phase string) agentRunParams {
 	return agentRunParams{
-		RunID:            request.RunID,
-		Phase:            phase,
-		ProfileName:      request.ProfileName,
-		SystemPrompt:     request.SystemPrompt,
-		Prompt:           request.Prompt,
-		Model:            openrouteradapters.ToOpenRouterModel(request.Model),
-		AllowedTools:     emptyListWhenNil(request.AllowedTools),
-		WriteAllowlist:   emptyListWhenNil(request.WriteAllowlist),
-		MaxTurns:         request.MaxTurns,
-		TokenBudget:      request.TokenBudget,
-		OutputSchemaJSON: request.OutputSchemaJSON,
-		ResumeSessionID:  request.ResumeSessionID,
-		WorkingDirectory: request.WorkingDirectory,
+		RunID:              request.RunID,
+		Phase:              phase,
+		ProfileName:        request.ProfileName,
+		SystemPrompt:       request.SystemPrompt,
+		Prompt:             request.Prompt,
+		Model:              openrouteradapters.ToOpenRouterModel(request.Model),
+		AllowedTools:       emptyListWhenNil(request.AllowedTools),
+		WriteAllowlist:     emptyListWhenNil(request.WriteAllowlist),
+		MaxTurns:           request.MaxTurns,
+		TokenBudget:        request.TokenBudget,
+		OutputSchemaJSON:   request.OutputSchemaJSON,
+		ResumeSessionID:    request.ResumeSessionID,
+		WorkingDirectory:   request.WorkingDirectory,
+		ThinkingLevel:      request.ThinkingLevel,
+		ThinkingTokenLimit: request.ThinkingTokenLimit,
 	}
 }
 
@@ -398,18 +463,35 @@ func resultOutcome(request types.AgentRunRequest, wireResult agentRunWireResult,
 	if problem != "" {
 		return failedRunOutcome(request, nil, StopReasonError, sharederrors.NewErrSidecarProtocolViolation(language, problem))
 	}
-	result := toAgentRunResult(wireResult, request.Model)
+	result := toAgentRunResult(wireResult, request.Model, request.ResumeSessionID)
 	return runOutcome{result: result, recordedSessionID: result.SessionID}
 }
 
 // toAgentRunResult turns a checked wire result into an AgentRunResult. A blank usage model takes the request's model.
-func toAgentRunResult(wireResult agentRunWireResult, requestModel string) types.AgentRunResult {
+func toAgentRunResult(wireResult agentRunWireResult, requestModel string, resumeSessionID string) types.AgentRunResult {
+	usage := eventadapters.UsageWithModel(usageWithForgeModel(wireResult.Usage, requestModel), requestModel)
+	if resumeSessionID == "" && len(usage.SessionModels) > 0 {
+		thinkingTokens := 0
+		allKnown := true
+		for _, sessionModel := range usage.SessionModels {
+			if !sessionModel.ThinkingTokensKnown {
+				allKnown = false
+				break
+			}
+			thinkingTokens += sessionModel.ThinkingTokens
+		}
+		if allKnown {
+			usage.ThinkingTokens = thinkingTokens
+			usage.ThinkingTokensKnown = true
+		}
+	}
 	return types.AgentRunResult{
 		SessionID:            wireResult.SessionID,
 		FinalText:            wireResult.FinalText,
 		StructuredOutputJSON: presentJSONOrNil(wireResult.StructuredOutputJSON),
-		Usage:                eventadapters.UsageWithModel(usageWithForgeModel(wireResult.Usage, requestModel), requestModel),
+		Usage:                usage,
 		StopReason:           wireResult.StopReason,
+		NumTurns:             wireResult.NumTurns,
 	}
 }
 
@@ -482,7 +564,7 @@ func partialResultFrom(callError error, requestModel string) (types.AgentRunResu
 	if partialResultProblem(wireResult) != "" {
 		return types.AgentRunResult{}, false
 	}
-	return toAgentRunResult(wireResult, requestModel), true
+	return toAgentRunResult(wireResult, requestModel, ""), true
 }
 
 // placeholderSessionID is the session id a run without a usable result is recorded under.
@@ -504,13 +586,26 @@ func coreErrorFrom(callError error) error {
 }
 
 // sendAbort tells the host to stop the run. It uses a fresh context, because the caller's may be cancelled,
-// and waits at most abortCallTimeout. The host may ignore it (D08).
-func sendAbort(ctx context.Context, client types.Client, runID string) error {
+// and waits at most abortCallTimeout. The host may ignore it (D08). It returns the usage the host counted so far, or nil.
+func sendAbort(ctx context.Context, client types.Client, runID string) (*types.Usage, error) {
 	abortContext, cancel := context.WithTimeout(context.WithoutCancel(ctx), abortCallTimeout)
 	defer cancel()
 
 	var abortResult agentAbortWireResult
-	return client.Call(abortContext, methodAgentAbort, agentAbortParams{RunID: runID}, &abortResult)
+	if err := client.Call(abortContext, methodAgentAbort, agentAbortParams{RunID: runID}, &abortResult); err != nil {
+		return nil, err
+	}
+	return abortResult.Usage, nil
+}
+
+// usageOfStoppedRun returns the usage of a run Forge stopped: the one the run itself reported, else the one the host
+// counted until the abort. A counted usage that breaks the rules is ignored.
+func usageOfStoppedRun(reportedUsage types.Usage, countedUsage *types.Usage, requestModel string) types.Usage {
+	hasReportedTokens := reportedUsage.InputTokens+reportedUsage.OutputTokens+reportedUsage.CacheReadTokens+reportedUsage.CacheWriteTokens > 0
+	if hasReportedTokens || countedUsage == nil || !isValidUsage(*countedUsage) {
+		return reportedUsage
+	}
+	return eventadapters.UsageWithModel(usageWithForgeModel(*countedUsage, requestModel), requestModel)
 }
 
 // emitClosingEvents emits, in order: abort_failed (when the abort failed), the run's error, usage and
@@ -547,9 +642,19 @@ func closingEvents(request types.AgentRunRequest, outcome runOutcome, abortError
 		eventPayload{eventType: eventadapters.EventTypeRunFinished, payload: types.RunFinishedData{
 			ProfileName: request.ProfileName, SessionID: outcome.recordedSessionID, ResumedFromSessionID: request.ResumeSessionID,
 			StopReason: outcome.result.StopReason, NumTurns: outcome.result.NumTurns, Usage: outcome.result.Usage,
+			RunCostUSD:     knownCostOrNil(outcome.result.Usage.CostUSD, outcome.result.Usage.CostSource),
+			SessionCostUSD: knownCostOrNil(outcome.result.Usage.SessionCostUSD, outcome.result.Usage.SessionCostSource),
 		}},
 	)
 	return eventsOf(request.RunID, payloads)
+}
+
+// knownCostOrNil returns the cost Forge worked out, or nil (null in the event) when nobody knows it.
+func knownCostOrNil(costUSD float64, costSource string) *float64 {
+	if costSource == "" || costSource == types.CostSourceUnknown {
+		return nil
+	}
+	return &costUSD
 }
 
 // eventPayload is one event still to be encoded: its type and its payload.
@@ -620,15 +725,114 @@ func (adapter *sidecarCoreAdapter) handleNotification(method string, params json
 		return
 	}
 	// A failed emit has already stopped the run, so there is nothing more to do with the error here.
-	_ = emitForRun(run, event)
+	if emitForRun(run, event) != nil {
+		return
+	}
+	// 5. Feed the run's tool budget, so repeats, failed inputs and usefulness use the real result text.
+	notices := observeBudgetEvent(run.budget, eventParams.Event)
+	_ = emitToolLimitNotices(run, notices)
 }
 
 // handleRequest answers one sidecar request. Only gate.decide_tool_call is answered; it never returns an error.
 func (adapter *sidecarCoreAdapter) handleRequest(method string, params json.RawMessage) (any, error) {
+	if method == requestToolCall {
+		return adapter.handleToolCall(params)
+	}
 	if method != requestGateDecideToolCall {
 		return nil, sharederrors.NewErrInvalidInput(methodField, fmt.Sprintf("%q %s", method, unknownRequestReason))
 	}
 	return adapter.handleGateRequest(params), nil
+}
+
+// toolCallParams are the params of a tool.call request from the sidecar's read_page or search_web handler.
+type toolCallParams struct {
+	RunID     string          `json:"run_id"`
+	ToolName  string          `json:"tool_name"`
+	InputJSON json.RawMessage `json:"input_json"`
+}
+
+// toolCallAnswer is the text a Forge tool sends back to the model.
+type toolCallAnswer struct {
+	Text    string `json:"text"`
+	IsError bool   `json:"is_error,omitempty"`
+}
+
+// handleToolCall runs one of Forge's own tools (read_page, search_web) for an active run. It requires the
+// gate to have allowed exactly this tool and input for the active run (the gate already counted the budget),
+// consumes that authorization once, and uses the live run context so abort or cancel reaches the tool.
+func (adapter *sidecarCoreAdapter) handleToolCall(params json.RawMessage) (any, error) {
+	var callParams toolCallParams
+	if err := json.Unmarshal(params, &callParams); err != nil {
+		return nil, sharederrors.NewErrInvalidInput("tool_call", "the tool call request could not be read")
+	}
+	toolName := normalizeForgeToolName(callParams.ToolName)
+	input := callParams.InputJSON
+	if isMissingJSON(input) {
+		input = json.RawMessage("{}")
+	}
+	executor, callContext, err := adapter.takeToolAuthorization(callParams, toolName, input)
+	if err != nil {
+		return nil, err
+	}
+	if callContext == nil {
+		callContext = context.Background()
+	}
+	if err := callContext.Err(); err != nil {
+		// A failed tool call is a tool result for the model, not a JSON-RPC error.
+		return toolCallAnswer{Text: err.Error(), IsError: true}, nil //nolint:nilerr // tool failures are returned as is_error answers
+	}
+	text, err := executor(callContext, toolName, input)
+	if err != nil {
+		// A failed tool call is a tool result for the model, not a JSON-RPC error.
+		return toolCallAnswer{Text: err.Error(), IsError: true}, nil //nolint:nilerr // tool failures are returned as is_error answers
+	}
+	return toolCallAnswer{Text: text}, nil
+}
+
+// takeToolAuthorization consumes the gate authorization of one tool call and returns its executor and run context.
+func (adapter *sidecarCoreAdapter) takeToolAuthorization(callParams toolCallParams, toolName string, input json.RawMessage) (types.AgentToolExecutor, context.Context, error) {
+	authKey := toolCallAuthKey(toolName, input)
+	adapter.stateMutex.Lock()
+	defer adapter.stateMutex.Unlock()
+	run := adapter.activeRuns[callParams.RunID]
+	if run == nil || run.sinkError != nil {
+		return nil, nil, sharederrors.NewErrInvalidInput("run_id", "the tool call run is not active")
+	}
+	if !slices.Contains(run.allowedTools, toolName) || run.toolExecutor == nil {
+		return nil, nil, sharederrors.NewErrInvalidInput("tool_name", fmt.Sprintf("%s is not available for this run", toolName))
+	}
+	if run.toolAuth[authKey] <= 0 {
+		return nil, nil, sharederrors.NewErrInvalidInput("tool_name", fmt.Sprintf("%s call was not allowed by the gate", toolName))
+	}
+	run.toolAuth[authKey]--
+	return run.toolExecutor, run.callContext, nil
+}
+
+// toolCallAuthKey identifies one gate-allowed product tool call by tool and canonical input JSON.
+func toolCallAuthKey(toolName string, inputJSON json.RawMessage) string {
+	var value any
+	if err := json.Unmarshal(inputJSON, &value); err == nil {
+		if encoded, err := json.Marshal(value); err == nil {
+			return toolName + "|" + string(encoded)
+		}
+	}
+	return toolName + "|" + strings.TrimSpace(string(inputJSON))
+}
+
+// authorizeToolCall records one gate allow for a Forge product tool call of this run.
+func (run *activeRun) authorizeToolCall(toolName string, inputJSON json.RawMessage) {
+	if toolName != "read_page" && toolName != "search_web" {
+		return
+	}
+	run.toolAuth[toolCallAuthKey(toolName, inputJSON)]++
+}
+
+// normalizeForgeToolName maps the SDK's MCP tool name mcp__forge__read_page back to read_page.
+func normalizeForgeToolName(toolName string) string {
+	if base, found := strings.CutPrefix(toolName, forgeMCPToolPrefix); found && base != "" {
+		return base
+	}
+	return toolName
 }
 
 // handleGateRequest answers one tool call the agent wants to make (R14 to R16). Every problem is a deny.
@@ -638,6 +842,7 @@ func (adapter *sidecarCoreAdapter) handleGateRequest(params json.RawMessage) sha
 	if err := json.Unmarshal(params, &gateParams); err != nil {
 		return denyDecision(sharedmodels.RuleInvalidRequest, unreadableGateRequestReason)
 	}
+	gateParams.ToolName = normalizeForgeToolName(gateParams.ToolName)
 
 	// 2. A request for a run that is not active is denied. Nothing is recorded: there is no run to record it in.
 	adapter.stateMutex.Lock()
@@ -650,45 +855,111 @@ func (adapter *sidecarCoreAdapter) handleGateRequest(params json.RawMessage) sha
 		return denyDecision(sharedmodels.RuleInvalidRequest, decisionNotRecordedReason)
 	}
 
-	// 3. Decide, using the run's own phase and profile.
-	decision := adapter.decideForRun(run, gateParams)
+	// 3. Decide, using the run's own phase and profile, and feed the run's tool budget.
+	decision, notices := adapter.decideForRun(run, gateParams)
+	if decision.Allow && !decision.Capture {
+		run.authorizeToolCall(gateParams.ToolName, gateParams.InputJSON)
+	}
 
 	// 4. Record the decision before answering. A decision that cannot be recorded becomes a deny, and the run stops.
 	if err := emitGateDecision(run, gateParams.ToolName, decision); err != nil {
+		return denyDecision(sharedmodels.RuleInvalidRequest, decisionNotRecordedReason)
+	}
+	if err := emitToolLimitNotices(run, notices); err != nil {
 		return denyDecision(sharedmodels.RuleInvalidRequest, decisionNotRecordedReason)
 	}
 	return decision
 }
 
 // decideForRun checks the request against the run, then asks the decider (R14, R15).
-// A capture never allows the tool to run.
-func (adapter *sidecarCoreAdapter) decideForRun(run *activeRun, gateParams gateRequestParams) sharedmodels.ToolCallDecision {
+// A capture never allows the tool to run. The run's tool budget is asked before an allowed call starts.
+func (adapter *sidecarCoreAdapter) decideForRun(run *activeRun, gateParams gateRequestParams) (sharedmodels.ToolCallDecision, []types.ToolLimitData) {
 	if problem := gateRequestProblem(run, gateParams); problem != "" {
-		return denyDecision(sharedmodels.RuleInvalidRequest, problem)
+		return denyDecision(sharedmodels.RuleInvalidRequest, problem), nil
 	}
 	// The SDK hands back a run's output schema answer by calling its own StructuredOutput tool. The tool only
-	// records JSON, so a run that asked for structured output may always use it.
+	// records JSON, so a run that asked for structured output may always use it. It is not a task tool call.
 	if run.wantsStructuredOutput && gateParams.ToolName == structuredOutputToolName {
-		return sharedmodels.ToolCallDecision{Allow: true, Capture: false, Rule: sharedmodels.RuleStructuredOutput, Reason: structuredOutputReason}
+		return sharedmodels.ToolCallDecision{Allow: true, Capture: false, Rule: sharedmodels.RuleStructuredOutput, Reason: structuredOutputReason}, nil
 	}
 	if !slices.Contains(run.allowedTools, gateParams.ToolName) {
-		return denyDecision(sharedmodels.RuleToolNotAllowed, fmt.Sprintf(toolNotAllowedReasonTemplate, gateParams.ToolName))
+		return denyDecision(sharedmodels.RuleToolNotAllowed, fmt.Sprintf(toolNotAllowedReasonTemplate, gateParams.ToolName)), nil
 	}
 	if adapter.decider == nil {
-		return denyDecision(sharedmodels.RuleGateMisconfigured, gateMisconfiguredReason)
+		return denyDecision(sharedmodels.RuleGateMisconfigured, gateMisconfiguredReason), nil
 	}
 	decision := adapter.decider.DecideToolCall(sharedmodels.ToolCallRequest{
-		Phase:       run.phase,
-		ProfileName: run.profileName,
-		ToolName:    gateParams.ToolName,
-		InputJSON:   gateParams.InputJSON,
-		TargetPath:  gateParams.TargetPath,
-		EffectClass: gateParams.EffectClass,
+		Phase:         run.phase,
+		ProfileName:   run.profileName,
+		ToolName:      gateParams.ToolName,
+		InputJSON:     gateParams.InputJSON,
+		TargetPath:    gateParams.TargetPath,
+		EffectClass:   gateParams.EffectClass,
+		ReadAllowlist: run.readAllowlist,
 	})
 	if decision.Capture {
 		decision.Allow = false
 	}
-	return decision
+	return applyToolBudget(run, gateParams, decision)
+}
+
+// applyToolBudget notes a gate refusal and asks the budget before an allowed call starts.
+func applyToolBudget(run *activeRun, gateParams gateRequestParams, decision sharedmodels.ToolCallDecision) (sharedmodels.ToolCallDecision, []types.ToolLimitData) {
+	if run.budget == nil {
+		return decision, nil
+	}
+	if !decision.Allow {
+		return decision, run.budget.RecordRefusal(gateParams.ToolName)
+	}
+	budgetDecision, notices := run.budget.CheckToolCall(gateParams.ToolName, gateParams.InputJSON)
+	if !budgetDecision.Allow {
+		return budgetDecision, notices
+	}
+	if budgetDecision.Reason != "" {
+		if decision.Reason == "" {
+			decision.Reason = budgetDecision.Reason
+		} else {
+			decision.Reason += " " + budgetDecision.Reason
+		}
+	}
+	return decision, notices
+}
+
+// observeBudgetEvent feeds one host tool_call or tool_result event into the run's budget.
+func observeBudgetEvent(budget types.ToolCallBudget, event agentWireEvent) []types.ToolLimitData {
+	if budget == nil {
+		return nil
+	}
+	switch event.Type {
+	case eventadapters.EventTypeToolCall:
+		var data types.ToolCallData
+		if err := json.Unmarshal(event.Data, &data); err != nil {
+			return nil
+		}
+		budget.ObserveToolCall(data.ToolUseID, normalizeForgeToolName(data.ToolName), data.Input)
+	case eventadapters.EventTypeToolResult:
+		var data types.ToolResultData
+		if err := json.Unmarshal(event.Data, &data); err != nil {
+			return nil
+		}
+		return budget.ObserveToolResult(data.ToolUseID, data.IsError, data.Text)
+	}
+	return nil
+}
+
+// emitToolLimitNotices records one tool_limit event for each notice. The caller holds stateMutex.
+func emitToolLimitNotices(run *activeRun, notices []types.ToolLimitData) error {
+	for _, notice := range notices {
+		event, err := eventadapters.NewEvent(run.runID, eventadapters.EventTypeToolLimit, notice)
+		if err != nil {
+			stopRunAfterSinkFailure(run, err)
+			return err
+		}
+		if err := emitForRun(run, event); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // denyDecision is a deny with a rule and a reason. It never captures.

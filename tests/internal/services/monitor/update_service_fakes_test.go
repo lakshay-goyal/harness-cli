@@ -18,6 +18,7 @@ import (
 	"harness_cli/internal/types"
 
 	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/deploymodels"
@@ -280,8 +281,26 @@ func (phase *updateFakePhaseService) BlockPhase(projectPhase sharedmodels.Projec
 	return nil
 }
 
-func (phase *updateFakePhaseService) AddBuildCost(costUSD float64) error {
+func (phase *updateFakePhaseService) AddBuildCost(costUSD float64, isEstimate bool) error {
 	return nil
+}
+
+// AddUnknownCostTokens is the same for tokens without a known price.
+func (phase *updateFakePhaseService) AddUnknownCostTokens(tokens int) error {
+	return nil
+}
+
+// AddCodexUsage is the same for one Codex call.
+func (phase *updateFakePhaseService) AddCodexUsage(tokens int) error {
+	return nil
+}
+
+// ContinuePhase changes nothing, like the real one.
+func (*updateFakePhaseService) ContinuePhase(sharedmodels.ProjectPhase) error { return nil }
+
+// CancelPhase is the same as BlockPhase: both stop the phase with a reason.
+func (phase *updateFakePhaseService) CancelPhase(phaseToCancel sharedmodels.ProjectPhase, reason string) error {
+	return phase.BlockPhase(phaseToCancel, reason)
 }
 
 func (phase *updateFakePhaseService) AppendAudit(entry sharedmodels.AuditEntry) error {
@@ -339,6 +358,7 @@ type updateCoreReply struct {
 	stopReason       string // "" means completed
 	sessionID        string // "" means updateTestSessionID; use updateNoSessionID for a run without one
 	costUSD          float64
+	costSource       string // "" means a usage without a source, as before
 	err              error
 	cancel           context.CancelFunc // when set, cancel and return the context's error
 }
@@ -385,7 +405,7 @@ func updateRunResult(reply updateCoreReply) types.AgentRunResult {
 		SessionID:  sessionID,
 		StopReason: stopReason,
 		NumTurns:   2,
-		Usage:      types.Usage{Model: "claude-opus-5-5", CostUSD: reply.costUSD},
+		Usage:      types.Usage{Model: "claude-opus-5-5", CostUSD: reply.costUSD, CostSource: reply.costSource},
 	}
 	if reply.structuredOutput != "" {
 		result.StructuredOutputJSON = json.RawMessage(reply.structuredOutput)
@@ -514,6 +534,43 @@ func (repository updateFakeSpecRepository) SaveSpec(specPath string, spec *desig
 	return repository.saveError
 }
 
+// updateFakeLintService answers one scripted list of findings per call and records the spec each call found on disk.
+// Without a script every lint passes.
+type updateFakeLintService struct {
+	findingsByCall [][]designmodels.LintFinding
+	err            error // returned instead of a report
+	specRepository types.SpecRepository
+	lintedSpecs    []*designmodels.WorkflowSpec
+}
+
+func (service *updateFakeLintService) LintSpec(specPath string) (designmodels.LintReport, error) {
+	spec, err := service.specRepository.FindSpec(specPath)
+	if err != nil {
+		return designmodels.LintReport{}, err
+	}
+	callIndex := len(service.lintedSpecs)
+	service.lintedSpecs = append(service.lintedSpecs, spec)
+	if service.err != nil {
+		return designmodels.LintReport{}, service.err
+	}
+	report := designmodels.LintReport{SpecPath: specPath, Passed: true}
+	if callIndex >= len(service.findingsByCall) {
+		return report, nil
+	}
+	report.Findings = service.findingsByCall[callIndex]
+	errorCount := 0
+	for _, finding := range report.Findings {
+		if finding.Severity == designmodels.LintSeverityError {
+			errorCount++
+		}
+	}
+	if errorCount == 0 {
+		return report, nil
+	}
+	report.Passed = false
+	return report, designerrors.NewErrLintFailed(specPath, errorCount)
+}
+
 // updateFactoryOpen is one recorded OpenWorkspace call.
 type updateFactoryOpen struct {
 	workspace  monitormodels.UpdateWorkspace
@@ -529,6 +586,7 @@ type updateFakeCandidateFactory struct {
 	phaseServices  map[string]*updateFakePhaseService
 	buildServices  map[string]*updateFakeBuildService
 	verifyServices map[string]*updateFakeVerifyService
+	candidateLint  *updateFakeLintService
 	failOpen       map[string]error // "<name>/<n>" (n = 1 for the first open of that name)
 	specSaveError  error            // makes the candidate SpecRepository.SaveSpec fail
 	opens          []updateFactoryOpen
@@ -541,6 +599,7 @@ func newUpdateFakeCandidateFactory(forgeStore types.FileStore, callOrder *[]stri
 		phaseServices:  map[string]*updateFakePhaseService{},
 		buildServices:  map[string]*updateFakeBuildService{},
 		verifyServices: map[string]*updateFakeVerifyService{},
+		candidateLint:  &updateFakeLintService{},
 		failOpen:       map[string]error{},
 	}
 	for _, name := range []string{"baseline", "candidate"} {
@@ -581,10 +640,12 @@ func (factory *updateFakeCandidateFactory) OpenWorkspace(workspace monitormodels
 	build.projectStore = projectStore
 	workspaceVerify := factory.verifyServices[workspace.Name]
 	workspaceVerify.forgeStore = forgeStore
+	factory.candidateLint.specRepository = specRepository
 	open.services = types.CandidateServices{
 		PhaseService:         factory.phaseServices[workspace.Name],
 		SpecService:          design.NewSpecService(specRepository, testutil.DiscardLogger()),
 		SpecRepository:       specRepository,
+		SpecLintService:      factory.candidateLint,
 		BuildService:         build,
 		VerifyService:        workspaceVerify,
 		SimulationService:    &shadowFakeSimulationService{side: workspace.Name},
@@ -701,6 +762,11 @@ type updateFakeDeployService struct {
 	liveSpecAtUndeploy   []string
 	contextErrorsAtCall  []error
 	cancelOnUndeploy     context.CancelFunc
+	restoreRequests      []types.RestoreDeploymentRequest // of every RestoreDeployment call
+	restoreWarning       string                           // what RestoreDeployment says about the old version
+	keptPython           string                           // what KeepDeployedPython finds for a record without a Python
+	keepError            error
+	liveWarning          string // of DeployedProductWarning
 }
 
 // scriptedError returns the error of call number callNumber (1-based), or nil.
@@ -758,6 +824,42 @@ func (fakeDeploy *updateFakeDeployService) Deploy(ctx context.Context, target st
 	deployment := updateTestDeployment(deploymodels.DeploymentStatusCanary, specHash)
 	deployment.GoodCanaryRuns = 0
 	return deployment, fakeDeploy.deploymentRepository.SaveDeployment(deployment)
+}
+
+func (fakeDeploy *updateFakeDeployService) RestoreDeployment(ctx context.Context, request types.RestoreDeploymentRequest) (types.RestoredDeployment, error) {
+	fakeDeploy.restoreRequests = append(fakeDeploy.restoreRequests, request)
+	deployment, err := fakeDeploy.Deploy(ctx, request.Target)
+	if err != nil {
+		return types.RestoredDeployment{}, err
+	}
+	return types.RestoredDeployment{Deployment: deployment, Warning: fakeDeploy.restoreWarning}, nil
+}
+
+// KeepDeployedPython records the call, and returns the saved Python or the fixed one for a record without it.
+func (fakeDeploy *updateFakeDeployService) KeepDeployedPython(context.Context) (string, error) {
+	*fakeDeploy.callOrder = append(*fakeDeploy.callOrder, "KeepDeployedPython")
+	if fakeDeploy.keepError != nil {
+		return "", fakeDeploy.keepError
+	}
+	deployment, err := fakeDeploy.deploymentRepository.FindDeployment()
+	if err != nil || deployment.PythonPath != "" {
+		return deployment.PythonPath, err
+	}
+	return fakeDeploy.keptPython, nil
+}
+
+// DeployedProductWarning returns the fixed warning.
+func (fakeDeploy *updateFakeDeployService) DeployedProductWarning(context.Context) string {
+	return fakeDeploy.liveWarning
+}
+
+// restoredFrameworks returns the framework of every restore.
+func (fakeDeploy *updateFakeDeployService) restoredFrameworks() []string {
+	frameworks := []string{}
+	for _, request := range fakeDeploy.restoreRequests {
+		frameworks = append(frameworks, request.Framework)
+	}
+	return frameworks
 }
 
 func (fakeDeploy *updateFakeDeployService) StartRun(ctx context.Context, scheduled bool) (deploymodels.RunOutcome, error) {
@@ -908,6 +1010,8 @@ type updateTestKit struct {
 	shadow          *updateFakeShadowRunService
 	specDiffService *updateFakeSpecDiffService
 	deployService   *updateFakeDeployService
+	frameworkChange *testutil.FakeFrameworkChangeService // agrees unless a test changes it
+	environment     *testutil.FakeProductEnvironmentService
 	versionService  *updateFakeVersionService
 	monitorService  *updateFakeMonitorService
 	liveProbe       *liveProbeFakeService // S77: always passed unless a test changes it
@@ -981,6 +1085,8 @@ func (kit *updateTestKit) wireFakes() {
 	kit.specDiffService = newUpdateFakeSpecDiffService()
 	deploymentRepository := deployrepositories.NewDeploymentRepository(kit.forgeStore)
 	kit.deployService = &updateFakeDeployService{callOrder: &kit.callOrder, forgeStore: kit.forgeStore, deploymentRepository: deploymentRepository, specService: kit.liveSpecService}
+	kit.frameworkChange = &testutil.FakeFrameworkChangeService{}
+	kit.environment = &testutil.FakeProductEnvironmentService{}
 	kit.versionService = &updateFakeVersionService{callOrder: &kit.callOrder, forgeStore: kit.forgeStore, promoteDecision: deploymodels.PromotionDecision{Allowed: true}}
 	kit.monitorService = &updateFakeMonitorService{callOrder: &kit.callOrder, report: updateTestMonitorReport(monitormodels.MonitorStatusOK)}
 	kit.liveProbe = &liveProbeFakeService{callOrder: &kit.callOrder, record: liveProbeTestPassedRecord()}
@@ -992,6 +1098,7 @@ func (kit *updateTestKit) wireFakes() {
 		SpecService:                 kit.liveSpecService,
 		DeploymentRepository:        deploymentRepository,
 		DeployService:               kit.deployService,
+		FrameworkChangeService:      kit.frameworkChange,
 		VersionService:              kit.versionService,
 		VersionRepository:           updateRecordingVersionRepository{VersionRepository: deployrepositories.NewVersionRepository(kit.forgeStore, kit.projectStore), callOrder: &kit.callOrder, readFileError: map[string]error{}},
 		SpecDiffService:             kit.specDiffService,
@@ -1002,9 +1109,11 @@ func (kit *updateTestKit) wireFakes() {
 		CoreAdapter:                 kit.core,
 		EventSink:                   kit.eventSink,
 		WorkspaceRepository:         monitorrepositories.NewUpdateWorkspaceRepository(kit.forgeStore, kit.projectStore),
+		StateLock:                   storage.AsLockingFileStore(kit.forgeStore),
 		CandidateFactory:            kit.factory,
 		ShadowRunService:            kit.shadow,
 		LiveProbeService:            kit.liveProbe,
+		ProductEnvironmentService:   kit.environment,
 		Logger:                      logger,
 		CurrentTime:                 testutil.FixedClock(),
 		RandomSource:                &updateRepeatingRandomSource{},
@@ -1518,4 +1627,18 @@ func updateTestCountCalls(calls []string, prefix string) int {
 		}
 	}
 	return count
+}
+
+func (phase *updateFakePhaseService) SetDifficulty(sharedmodels.ComplexityScore) error { return nil }
+func (phase *updateFakePhaseService) SetThinkingFallback(string, string) error         { return nil }
+
+// SetUserDifficulty records the user's difficulty number for this fake.
+func (phase *updateFakePhaseService) SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error) {
+	score := sharedmodels.ComplexityScore{Number: number, SetBy: sharedmodels.ComplexitySetByUser}
+	return score, phase.SetDifficulty(score)
+}
+
+// RecordThinkingFallback reports a changed fallback for this fake.
+func (phase *updateFakePhaseService) RecordThinkingFallback(model string, level string) (bool, error) {
+	return false, nil
 }

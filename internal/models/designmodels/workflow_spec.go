@@ -1,5 +1,7 @@
 package designmodels
 
+import "harness_cli/internal/models/sharedmodels"
+
 // CurrentWorkflowSpecVersion is the only spec.yaml format version this Forge reads.
 const CurrentWorkflowSpecVersion = 1
 
@@ -55,6 +57,7 @@ type WorkflowSpec struct {
 	Version int                         `yaml:"version" json:"version"`
 	ID      string                      `yaml:"id" json:"id"`
 	Intent  string                      `yaml:"intent" json:"intent"`
+	Target  *sharedmodels.ProductTarget `yaml:"target,omitempty" json:"target,omitempty"` // copied from the signed intent by Go
 	Trigger SpecTrigger                 `yaml:"trigger" json:"trigger"`
 	Schemas map[string]JSONSchemaSubset `yaml:"schemas,omitempty" json:"schemas,omitempty"`
 	Secrets []string                    `yaml:"secrets,omitempty" json:"secrets,omitempty"` // env names only (PRD §14)
@@ -80,6 +83,11 @@ type SpecErrorPolicy struct {
 type SpecNode struct {
 	ID             string            `yaml:"id" json:"id"`
 	Kind           string            `yaml:"kind" json:"kind"`
+	Block          string            `yaml:"block,omitempty" json:"block,omitempty"`
+	Settings       map[string]any    `yaml:"settings,omitempty" json:"settings,omitempty"`
+	Role           string            `yaml:"role,omitempty" json:"role,omitempty"`           // CrewAI agent role; default by block
+	Goal           string            `yaml:"goal,omitempty" json:"goal,omitempty"`           // CrewAI agent goal; default by block
+	Backstory      string            `yaml:"backstory,omitempty" json:"backstory,omitempty"` // CrewAI agent backstory; default by block
 	Uses           string            `yaml:"uses,omitempty" json:"uses,omitempty"`
 	Effects        string            `yaml:"effects,omitempty" json:"effects,omitempty"`
 	Model          string            `yaml:"model,omitempty" json:"model,omitempty"`
@@ -108,10 +116,18 @@ type NodeOutput struct {
 
 // HumanGate says when a person must approve, how they are asked, and how long Forge waits.
 type HumanGate struct {
-	When    string `yaml:"when,omitempty" json:"when,omitempty"`
-	Channel string `yaml:"channel,omitempty" json:"channel,omitempty"`
-	Timeout string `yaml:"timeout,omitempty" json:"timeout,omitempty"`
+	When    string   `yaml:"when,omitempty" json:"when,omitempty"`
+	Channel string   `yaml:"channel,omitempty" json:"channel,omitempty"`
+	Timeout string   `yaml:"timeout,omitempty" json:"timeout,omitempty"`
+	Policy  string   `yaml:"policy,omitempty" json:"policy,omitempty"` // every_run | first_runs
+	Shows   []string `yaml:"shows,omitempty" json:"shows,omitempty"`   // what the person sees, e.g. "compose.out.email"
 }
+
+// The approval policies of a human gate.
+const (
+	HumanGatePolicyEveryRun  = "every_run"
+	HumanGatePolicyFirstRuns = "first_runs"
+)
 
 // RetryPolicy says which failures are retried, how often and how long to wait.
 type RetryPolicy struct {

@@ -14,6 +14,7 @@ import (
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/assets"
+	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/shared"
@@ -237,8 +238,11 @@ func (builder reportViewBuilder) buildPageView(report *verifymodels.VerifyReport
 		JudgeFellBack:   report.JudgeFellBack,
 		Ladder:          builder.buildLadder(report),
 		LayerSections:   builder.buildLayerSections(report),
-		BuildCost:       fmt.Sprintf("$%.2f", report.Cost.BuildUSD),
+		BuildCost:       reportBuildCostText(report.Cost),
 		MonthlyCost:     fmt.Sprintf("$%.2f / month", report.Cost.ProjectedRunUSDMonth),
+	}
+	if report.Cost.LegacyBuildUSD > 0 {
+		view.LegacyBuildCost = sharedmappers.LegacyCostText(report.Cost.LegacyBuildUSD)
 	}
 	view.Attention = builder.buildAttention(report)
 	if len(view.Attention) == 0 && !verdictPasses {
@@ -517,12 +521,37 @@ func (builder reportViewBuilder) buildSimulation(simulation *verifymodels.Simula
 	if simulation == nil {
 		return nil
 	}
-	return &types.SimulationView{
+	view := &types.SimulationView{
 		RunID:    builder.cleanText(simulation.RunID),
 		Window:   builder.cleanText(simulation.Window),
 		Ledger:   builder.sortedPairs(simulation.Ledger),
 		Failures: builder.failureTexts(simulation.Failures),
 	}
+	if simulation.Proof != nil {
+		view.Proof = builder.buildProofSheet(simulation.Proof)
+	}
+	return view
+}
+
+// buildProofSheet turns the proof sheet into the report view, cleaning every text.
+func (builder reportViewBuilder) buildProofSheet(sheet *verifymodels.ProofSheet) *types.ProofSheetView {
+	view := &types.ProofSheetView{
+		Header: builder.cleanText(sheet.Header()), Product: builder.cleanText(sheet.Product),
+		Framework: builder.cleanText(sheet.Framework), FrameworkSteps: sheet.FrameworkSteps,
+		Rows: []types.ProofRowView{}, Notes: builder.cleanTexts(sheet.Notes),
+	}
+	for _, row := range sheet.Rows {
+		statusText := builder.cleanText(row.Status)
+		if row.Status == verifymodels.ProofStatusNotDone {
+			statusText = "not done"
+		}
+		view.Rows = append(view.Rows, types.ProofRowView{
+			ID: builder.cleanText(row.ID), Label: builder.cleanText(row.Label),
+			Status: builder.cleanText(row.Status), StatusText: statusText, Detail: builder.cleanText(row.Detail),
+			Passed: row.Status == verifymodels.ProofStatusPassed,
+		})
+	}
+	return view
 }
 
 // buildCriterionRows makes the L4 criteria table rows.
@@ -650,4 +679,10 @@ func (builder reportViewBuilder) failureMessage(failure sharedmodels.CheckFailur
 		return builder.failureText(failure)
 	}
 	return builder.cleanText(failure.Message)
+}
+
+// reportBuildCostText writes the build cost with its unknown part and its estimate mark.
+func reportBuildCostText(cost verifymodels.ReportCost) string {
+	return sharedmappers.CostText(sharedmappers.CostParts{KnownUSD: cost.BuildUSD, UnknownTokens: cost.BuildUnknownCostTokens,
+		HasUnknown: cost.HasUnknownCost, IsEstimate: cost.CostIsEstimate})
 }

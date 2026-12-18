@@ -45,9 +45,15 @@ type AgentProfile struct {
 	WriteAllowlist   []string `yaml:"write_allowlist" json:"write_allowlist"`
 	ReadDenylist     []string `yaml:"read_denylist" json:"read_denylist"`
 	MaxTurns         int      `yaml:"max_turns" json:"max_turns"`
-	TokenBudget      int      `yaml:"token_budget" json:"token_budget"`
-	ExternalWrites   string   `yaml:"external_writes" json:"external_writes"`
-	Source           string   `yaml:"-" json:"source"` // set by the repository, never read from the file
+	MaxToolCalls     int      `yaml:"max_tool_calls,omitempty" json:"max_tool_calls,omitempty"`
+	MaxWebCalls      int      `yaml:"max_web_calls,omitempty" json:"max_web_calls,omitempty"`
+	// MaxToolCallsSet and MaxWebCallsSet say whether the profile file named the field, so an explicit 0 lowers a
+	// limit while a missing field keeps the code default. The repository fills them while reading the file.
+	MaxToolCallsSet bool   `yaml:"-" json:"-"`
+	MaxWebCallsSet  bool   `yaml:"-" json:"-"`
+	TokenBudget     int    `yaml:"token_budget" json:"token_budget"`
+	ExternalWrites  string `yaml:"external_writes" json:"external_writes"`
+	Source          string `yaml:"-" json:"source"` // set by the repository, never read from the file
 }
 
 // AgentProfileNames returns the seven profile names, sorted by name. It returns a new list on every call.

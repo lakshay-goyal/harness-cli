@@ -69,7 +69,7 @@ type LabelEvalCaseService interface {
 }
 
 // AgentEvalRunner runs one agent node on one eval case in a sandbox with no live writes and appends the run's events
-// through S07's EventRepository under runID, in the producer-contract order of S54 §4.4 (D20). S58's
+// through the event log under runID, in the producer-contract order of S54 §4.4 (D20). S58's
 // NewAgentSDKEvalRunner satisfies it by its method set; S54 never names S58's type, and S58 never names this one.
 type AgentEvalRunner interface {
 	RunAgentEval(ctx context.Context, spec *designmodels.WorkflowSpec, node designmodels.SpecNode, runID string, caseID string, caseInput json.RawMessage) error
@@ -127,12 +127,13 @@ type AgentSDKEvalRunnerDependencies struct {
 	TemplateFiles       fs.FS                                            // assets.AgentSDKTemplateFiles
 	HashSpec            func(*designmodels.WorkflowSpec) (string, error) // SpecService.SpecHash
 	NodeRunner          NodeRunner                                       // S34
-	EventRepository     EventRepository                                  // S07; where the run is recorded
+	EventRepository     EventAppender                                    // EventLogService; where the run is recorded
 	ProjectFileStore    FileStore                                        // reads a prompt file that ends in .md
 	SandboxDirectory    string                                           // absolute, <FORGE_DIR>/sandbox/agent-eval
 	FixturesDirectory   string                                           // absolute, <project>/tests/fixtures (S35 Q06)
 	SDKModulesDirectory string                                           // absolute node_modules holding the D12 pins (Q09)
 	LoginService        LoginService                                     // ADR 0008: the user's key, copied into the sandbox
+	RunCostService      RunCostService                                   // prices the tokens the product saved (D40)
 }
 
 // LLMEvalSettings are paths and limits the wiring passes in. Both directories are absolute.
@@ -144,6 +145,10 @@ type LLMEvalSettings struct {
 	CredentialsDirectory string
 	SampleTimeout        time.Duration // 0 → DefaultSampleTimeout
 	GoldenCaseModel      string        // AgentRunRequest.Model for golden generation (Q04)
+	// PythonProgram overrides the Python product's program for a python-family test run; "" uses the product's
+	// environment when the checker says it is ready, else the product's environment path.
+	PythonProgram             string
+	ProductEnvironmentChecker ProductEnvironmentChecker
 }
 
 // VerifyHTMLWriter writes the HTML page of a saved report next to it and returns its path (S50).
@@ -155,6 +160,8 @@ type VerifyHTMLWriter interface {
 type FixLoopRequest struct {
 	Verify   requests.VerifyRequest
 	MaxTries int // 0..10, or UseConfiguredFixTries
+	// Prompter asks the person whether to raise thinking after two failed repairs; nil means no person and no raise.
+	Prompter Prompter
 }
 
 // TrajectoryStep is one tool call, tool result or assistant message.
@@ -186,6 +193,8 @@ type VerifyDependencies struct {
 	TrajectoryEvalService TrajectoryEvalService // S41
 	EvalRepository        EvalRepository        // S40; agent eval cases (R26)
 	EventRepository       EventRepository       // S07; which agent-eval runs exist (R26)
+	EventSink             EventSink             // S07 EventLogService; progress events (feature 012)
+	EventRunID            func() string         // run id of progress events; nil skips them
 	AgentEvalRunner       AgentEvalRunner       // S58, wired by S61; nil = score recorded runs only (R28)
 	EdgeTestService       EdgeTestService       // S43
 	SimulationService     SimulationService     // S44
@@ -193,8 +202,10 @@ type VerifyDependencies struct {
 	TraceabilityService   TraceabilityService   // S47
 	ReportRepository      ReportRepository      // S21
 	HTMLWriter            VerifyHTMLWriter      // S50; nil = no HTML page
-	Clock                 func() time.Time
-	Logger                *slog.Logger
+	// FrameworkChangeService checks the framework of a partial run, which starts no phase; required: nil makes every use an error.
+	FrameworkChangeService FrameworkChangeService
+	Clock                  func() time.Time
+	Logger                 *slog.Logger
 }
 
 // FixLoopOutcome is how the loop ended.
@@ -223,19 +234,21 @@ type OutcomeCheck struct {
 
 // FixLoopDependencies are the services, adapters and stores the loop calls.
 type FixLoopDependencies struct {
-	VerifyService           VerifyService  // S54
-	PhaseService            PhaseService   // S03
-	SpecService             SpecService    // S05
-	IntentService           IntentService  // S04
-	ProfileService          ProfileService // S08
-	CoreAdapter             CoreAdapter    // S07 / S17
-	EventSink               EventSink      // S07 EventLogService
-	ProjectFileStore        FileStore      // for NewNodeBodyWriter (S46)
+	VerifyService           VerifyService    // S54
+	PhaseService            PhaseService     // S03
+	PhaseRuns               PhaseRunReporter // keeps verify open in the events for the whole loop; nil without events
+	SpecService             SpecService      // S05
+	IntentService           IntentService    // S04
+	ProfileService          ProfileService   // S08
+	CoreAdapter             CoreAdapter      // S07 / S17
+	EventSink               EventSink        // S07 EventLogService
+	ProjectFileStore        FileStore        // for NewNodeBodyWriter (S46)
 	BlockedReportRepository BlockedReportRepository
 	DeploymentRepository    DeploymentRepository // S51; a canary or live deployment is never repaired in place
 	Clock                   func() time.Time
 	RandomSource            io.Reader // run id suffix; crypto/rand.Reader in wiring
 	Logger                  *slog.Logger
+	ConfigService           ProjectConfigService // reads models block / stronger model policy; nil skips
 }
 
 // AgentTrajectorySource records or loads the trajectories of one agent node.

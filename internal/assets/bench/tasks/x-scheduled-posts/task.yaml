@@ -1,9 +1,17 @@
-schema_version: 1
+schema_version: 2
 id: x-scheduled-posts
 request: "post my content calendar to X 3x a day"
 category: social_posting
 difficulty: medium
 feasibility: feasible
+targets: [typescript]
+expected_complexity: 2
+answers: {inputs: "The calendar is the Google Sheet called Content Q1."}
+input_fixture: ""
+must_ask: []
+must_not_ask: []
+expected_proof_rows: 8
+expect_refusal: false
 must_catch_gaps:
   - id: MG1
     text: "Near-duplicate posts break the platform's automation rules; check every draft against recent posts."

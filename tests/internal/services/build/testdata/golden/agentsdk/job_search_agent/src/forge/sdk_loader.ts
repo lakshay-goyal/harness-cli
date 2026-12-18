@@ -8,7 +8,7 @@ import { AgentSetupError } from "./agent_types.ts";
 import type { AgentSdkModule } from "./agent_types.ts";
 
 // agentSdkPackageName is the package the compiled project runs on.
-const agentSdkPackageName = "@anthropic-ai/claude-agent-sdk";
+export const agentSdkPackageName = "@anthropic-ai/claude-agent-sdk";
 
 // loadAgentSdk loads the SDK. A package that cannot be loaded is a setup error with the install hint.
 // The package name can be given so a test can try a package that does not exist.
@@ -29,6 +29,8 @@ const baseUrlVariable = "ANTHROPIC_BASE_URL";
 const anthropicApiKeyVariable = "ANTHROPIC_API_KEY";
 // The SDK switches to Bedrock or Vertex when these are set; they are blanked so calls always go to OpenRouter.
 const providerSwitchVariables = ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"];
+// The SDK asks a model for a terminal title. Nobody sees it here, but it costs money, so it is switched off.
+const disableTitleVariable = "CLAUDE_CODE_DISABLE_TERMINAL_TITLE";
 const credentialsFileName = "credentials.json";
 const credentialsSchemaVersion = 1;
 const anthropicModelPrefix = "claude-";
@@ -58,7 +60,7 @@ export function readSavedOpenRouterApiKey(forgeDirectory: string, readTextFile: 
 
 // pointSdkAtOpenRouter sets the variables the Agent SDK reads, in the environment it starts its process with.
 // ANTHROPIC_API_KEY is blanked so a key left in the user's shell is never sent to Anthropic instead, and the Bedrock
-// and Vertex switches so no shell setting sends calls around OpenRouter.
+// and Vertex switches so no shell setting sends calls around OpenRouter. The SDK's own title call is switched off.
 export function pointSdkAtOpenRouter(environment: Record<string, string | undefined>, apiKey: string): void {
   environment[baseUrlVariable] = openRouterBaseUrl;
   environment[openRouterKeyVariable] = apiKey;
@@ -66,6 +68,7 @@ export function pointSdkAtOpenRouter(environment: Record<string, string | undefi
   for (const variable of providerSwitchVariables) {
     environment[variable] = "";
   }
+  environment[disableTitleVariable] = "1";
 }
 
 // toOpenRouterModel turns a Forge model id into an OpenRouter id: claude-opus-5-5 → anthropic/claude-opus-5.5.

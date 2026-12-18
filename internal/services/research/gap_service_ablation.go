@@ -57,7 +57,7 @@ func (service *noResearchGapService) LoadOrAnalyzeGaps(ctx context.Context, refr
 	}
 
 	// 2. Without a saved gaps.json nothing was written yet, so write it now.
-	savedGaps, found, err := service.gapService.findSavedGaps()
+	savedGaps, found, err := service.gapService.findGapsForSignedTarget()
 	if err != nil {
 		return types.GapAnalysis{}, err
 	}
@@ -99,6 +99,11 @@ func (service *noResearchGapService) LoadSavedGaps() (*researchmodels.GapList, e
 func (service *noResearchGapService) saveEmptyResearch() (types.GapAnalysis, error) {
 	reference := &researchmodels.ReferenceWorkflow{SchemaVersion: researchmodels.CurrentReferenceWorkflowSchemaVersion, Steps: []researchmodels.ReferenceStep{}}
 	gapList := &researchmodels.GapList{SchemaVersion: researchmodels.CurrentGapListSchemaVersion, Gaps: []researchmodels.Gap{}}
+	intent, err := service.gapService.dependencies.IntentService.GetIntent()
+	if err != nil {
+		return types.GapAnalysis{}, service.gapService.logGapFailure("loading the intent for the empty research failed", err)
+	}
+	reference.Target, gapList.Target = intent.Target, intent.Target
 	if err := service.saveEmptyResearchFiles(reference, gapList); err != nil {
 		return types.GapAnalysis{}, err
 	}
@@ -111,7 +116,7 @@ func (service *noResearchGapService) saveEmptyResearch() (types.GapAnalysis, err
 func (service *noResearchGapService) saveEmptyResearchFiles(reference *researchmodels.ReferenceWorkflow, gapList *researchmodels.GapList) error {
 	researchRepository := service.gapService.dependencies.ResearchRepository
 	if err := researchRepository.SaveReference(reference); err != nil {
-		return service.gapService.logGapFailure("saving reference.json failed", researcherrors.NewErrSavingResearch(researchrepositories.ResearchReferenceFile, err))
+		return service.gapService.logGapFailure("saving reference.json failed", researcherrors.NewErrSavingResearch(researchrepositories.ReferenceLocation(researchRepository), err))
 	}
 	if err := researchRepository.SaveBrief([]byte(ablatedResearchBrief)); err != nil {
 		return service.gapService.logGapFailure("saving brief.md failed", researcherrors.NewErrSavingResearch(researchrepositories.ResearchBriefFile, err))

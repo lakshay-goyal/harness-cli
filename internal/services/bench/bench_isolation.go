@@ -211,7 +211,19 @@ func classifyBenchExitCode(result types.ProcessResult) (benchmodels.BenchTaskSta
 	return benchmodels.BenchTaskStatusErrorInfra, benchmodels.BenchInfraReasonCrashed
 }
 
-// BenchInfraBlockedTasks maps every task that is not completed to "<status>:<reason>" (R28);
+// BenchTaskRunKey is the stable key of one task run: its combination folder when it has one, else its task id.
+func BenchTaskRunKey(taskRun benchmodels.BenchTaskRun) string {
+	if taskRun.TaskFolderName != "" {
+		return taskRun.TaskFolderName
+	}
+	if taskRun.CombinationID != "" {
+		return taskRun.CombinationID
+	}
+	return taskRun.TaskID
+}
+
+// BenchInfraBlockedTasks maps every task run that is not completed to "<status>:<reason>" (R28), keyed by
+// its combination folder (or task id for legacy runs) so combinations of one task do not collide.
 // S70 passes it as S66's ScoreRunRequest.InfraBlockedTasks.
 func BenchInfraBlockedTasks(run *benchmodels.BenchRun) map[string]string {
 	blockedTasks := map[string]string{}
@@ -222,7 +234,7 @@ func BenchInfraBlockedTasks(run *benchmodels.BenchRun) map[string]string {
 		if taskRun.Status == benchmodels.BenchTaskStatusCompleted {
 			continue
 		}
-		blockedTasks[taskRun.TaskID] = string(taskRun.Status) + ":" + string(taskRun.InfraReason)
+		blockedTasks[BenchTaskRunKey(taskRun)] = string(taskRun.Status) + ":" + string(taskRun.InfraReason)
 	}
 	return blockedTasks
 }

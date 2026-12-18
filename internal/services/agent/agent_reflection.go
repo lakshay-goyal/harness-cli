@@ -13,6 +13,7 @@ import (
 	"harness_cli/internal/models/agentmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -97,14 +98,18 @@ func (service *AgentServiceImpl) ReflectOnSession(ctx context.Context, session *
 
 // requestReflection sends the memory and the conversation to the model and reads its JSON answer.
 func (service *AgentServiceImpl) requestReflection(ctx context.Context, session *types.Session) (reflectionAnswer, error) {
+	reflectionInput := service.ReflectionInput(session)
+	if card := service.taskCardFor("form: reflect on the session and propose only memory changes", reflectionInput); card != "" {
+		reflectionInput = shared.PrependTaskCard(card, reflectionInput)
+	}
 	request := types.ChatRequest{
 		Model: session.Model,
 		Messages: []types.ChatMessage{
 			{Role: openrouteradapters.ChatRoleSystem, Content: assets.AgentReflectionPrompt},
-			{Role: openrouteradapters.ChatRoleUser, Content: service.ReflectionInput(session)},
+			{Role: openrouteradapters.ChatRoleUser, Content: reflectionInput},
 		},
 	}
-	response, err := service.dependencies.ChatClient.StreamChat(ctx, request, func(types.ChatDelta) {})
+	response, err := service.callHelperModel(ctx, session, request, types.ModelRoleChatReflection)
 	if err != nil {
 		if ctx.Err() != nil {
 			return reflectionAnswer{}, agenterrors.NewErrAgentTurnCancelled()
@@ -112,9 +117,6 @@ func (service *AgentServiceImpl) requestReflection(ctx context.Context, session 
 		service.dependencies.Logger.Error("the reflection call failed", "model", session.Model, "error", err)
 		return reflectionAnswer{}, agenterrors.NewErrReflectionFailed(err)
 	}
-	session.Usage.PromptTokens += response.Usage.PromptTokens
-	session.Usage.CompletionTokens += response.Usage.CompletionTokens
-	session.Usage.CostUSD += response.Usage.CostUSD
 	answer, err := decodeReflectionAnswer(response.Message.Content)
 	if err != nil {
 		service.dependencies.Logger.Error("the reflection answer could not be read", "error", err)

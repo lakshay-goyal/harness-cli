@@ -39,12 +39,13 @@ const (
 	intakeTestRecipeVersion    = "v1.2.0"
 	intakeTestGoodCriterion    = "At most 3 posts are published per day"
 	intakeTestTaskPropose      = "propose_questions"
+	intakeTestTaskListQuotes   = "list_criteria_quotes"
 	intakeTestTaskDraft        = "draft_criteria"
 	intakeTestTaskRewrite      = "rewrite_criteria"
 	intakeTestRunIDPattern     = `^run-20261128T090000-[0-9a-f]{6}$`
 	intakeTestBlockedReason    = "the use policy refused the request (spam)"
 	intakeTestSkippedCallLog   = "interviewer call skipped"
-	intakeTestRoundOneLimit    = 9
+	intakeTestRoundOneLimit    = 5
 )
 
 // errIntakeTestNoScriptedReply is what the fake core returns for a task it has no reply for.
@@ -100,6 +101,15 @@ func (prompter *intakeScriptedPrompter) Ask(question sharedmodels.Question) (sha
 		prompter.answers[question.Slot] = texts[1:]
 	}
 	return sharedmodels.Answer{QuestionID: question.ID, Values: []string{texts[0]}}, nil
+}
+
+// AnswerForSlot exposes a scripted answer for a slot without consuming it, like an --answers file.
+func (prompter *intakeScriptedPrompter) AnswerForSlot(slotID string) ([]string, bool) {
+	texts := prompter.answers[slotID]
+	if len(texts) == 0 {
+		return nil, false
+	}
+	return append([]string{}, texts...), true
 }
 
 // askedSlots lists the slot of every asked question, in order.
@@ -186,7 +196,7 @@ func (core *intakeFakeCore) Run(ctx context.Context, request types.AgentRunReque
 	}
 	replies := core.replies[task]
 	if len(replies) == 0 {
-		return intakeDefaultReply(task)
+		return intakeDefaultReplyForPrompt(task, request.Prompt)
 	}
 	if len(replies) > 1 {
 		core.replies[task] = replies[1:]
@@ -210,21 +220,55 @@ func (core *intakeFakeCore) callsFor(task string) []types.AgentRunRequest {
 	return found
 }
 
-// intakeTaskOfPrompt reads the task name from the first prompt line "Task: <task>.".
+// intakeTaskOfPrompt reads the task name from the "Task: <task>." line, or from the card's "TASK: <task>: ..." line.
 func intakeTaskOfPrompt(prompt string) string {
-	firstLine := strings.SplitN(prompt, "\n", 2)[0]
-	return strings.TrimSuffix(strings.TrimPrefix(firstLine, "Task: "), ".")
+	for _, line := range strings.Split(prompt, "\n") {
+		if strings.HasPrefix(line, "Task: ") {
+			return strings.TrimSuffix(strings.TrimPrefix(line, "Task: "), ".")
+		}
+	}
+	for _, line := range strings.Split(prompt, "\n") {
+		if strings.HasPrefix(line, "TASK: ") {
+			rest := strings.TrimPrefix(line, "TASK: ")
+			if name, _, found := strings.Cut(rest, ":"); found {
+				return strings.TrimSpace(name)
+			}
+			return strings.TrimSpace(rest)
+		}
+	}
+	return ""
 }
 
-// intakeDefaultReply is an empty proposal, one good criterion, or an error for a rewrite.
-func intakeDefaultReply(task string) (types.AgentRunResult, error) {
+// intakeDefaultReplyForPrompt is an empty proposal, one good criterion driven by the prompt's goal, or an error.
+func intakeDefaultReplyForPrompt(task string, prompt string) (types.AgentRunResult, error) {
 	switch task {
 	case intakeTestTaskPropose:
 		return intakeStructuredResult(`{"prefills":[],"questions":[]}`), nil
+	case intakeTestTaskListQuotes:
+		return intakeStructuredResult(`{"quotes":[]}`), nil
 	case intakeTestTaskDraft:
-		return intakeStructuredResult(intakeCriteriaJSON(intakeTestCriterion{"SC1", intakeTestGoodCriterion, "deterministic", ""})), nil
+		return intakeStructuredResult(intakeCriteriaJSON(intakeTestCriterion{ID: "SC1", Text: "The request is done as asked", Check: "deterministic", Evidence: intakeTestGoalFromPrompt(prompt)})), nil
+	case "complexity_facts":
+		return intakeStructuredResult(complexityUnknownFormJSON()), nil
 	}
 	return types.AgentRunResult{}, errIntakeTestNoScriptedReply
+}
+
+// intakeTestGoalFromPrompt reads the goal from the <forge_data> JSON block of an interviewer prompt.
+func intakeTestGoalFromPrompt(prompt string) string {
+	start := strings.LastIndex(prompt, "<forge_data>")
+	end := strings.LastIndex(prompt, "</forge_data>")
+	if start < 0 || end < start {
+		return intakeTestGoal
+	}
+	var data map[string]any
+	if json.Unmarshal([]byte(prompt[start+len("<forge_data>"):end]), &data) != nil {
+		return intakeTestGoal
+	}
+	if goal, ok := data["goal"].(string); ok && strings.TrimSpace(goal) != "" {
+		return goal
+	}
+	return intakeTestGoal
 }
 
 // intakeStructuredResult is a completed run whose structured output is the given JSON text.
@@ -245,10 +289,11 @@ func intakeReply(structuredOutput string) intakeCoreReply {
 
 // intakeTestCriterion is one criterion the fake core returns.
 type intakeTestCriterion struct {
-	ID     string `json:"id"`
-	Text   string `json:"text"`
-	Check  string `json:"check"`
-	Rubric string `json:"rubric,omitempty"`
+	ID       string `json:"id"`
+	Text     string `json:"text"`
+	Check    string `json:"check"`
+	Rubric   string `json:"rubric,omitempty"`
+	Evidence string `json:"evidence,omitempty"`
 }
 
 // intakeCriteriaJSON builds a criteria proposal as the criterion_rewrite schema describes it.
@@ -479,17 +524,20 @@ func (store *intakeAuditAppendFailingStore) AppendFile(relativePath string, data
 
 // intakeTestOptions changes how newTestIntakeService builds the service.
 type intakeTestOptions struct {
-	skipInit   bool                                                       // no `forge init` first
-	withConfig bool                                                       // wire .forge/config.json
-	wrapStore  func(memoryStore *storage.MemoryFileStore) types.FileStore // wraps the store the service uses
-	clock      func() time.Time                                           // default testutil.FixedClock()
+	skipInit     bool                                                       // no `forge init` first
+	withConfig   bool                                                       // wire .forge/config.json
+	withRubrics  bool                                                       // wire the rubric file repository
+	wrapStore    func(memoryStore *storage.MemoryFileStore) types.FileStore // wraps the store the service uses
+	clock        func() time.Time                                           // default testutil.FixedClock()
+	pythonFinder types.PythonFinder
+	lookPath     func(string) (string, error)
 }
 
 // intakeTestHarness is the intake service plus every fake and real dependency, for assertions.
 type intakeTestHarness struct {
 	service          types.IntakeService
 	memoryStore      *storage.MemoryFileStore
-	phaseService     types.PhaseService
+	phaseService     *testutil.ContinuedPhasesRecorder
 	intentService    types.IntentService
 	intentRepository types.IntentRepository
 	slotEngine       types.SlotEngine
@@ -527,7 +575,7 @@ func newTestIntakeService(t *testing.T, options intakeTestOptions) *intakeTestHa
 	prompter := newIntakeScriptedPrompter(intakeCompleteAnswers())
 	harness := &intakeTestHarness{
 		memoryStore:      memoryStore,
-		phaseService:     newTestPhaseService(fileStore, clock),
+		phaseService:     &testutil.ContinuedPhasesRecorder{PhaseService: newTestPhaseService(fileStore, clock)},
 		intentService:    intake.NewIntentService(intentRepository, testutil.DiscardLogger()),
 		intentRepository: intentRepository,
 		slotEngine:       slotEngineNewEngine(t),
@@ -560,6 +608,9 @@ func newTestIntakeService(t *testing.T, options intakeTestOptions) *intakeTestHa
 		EventSink:        harness.sink,
 		SavedAnswers:     harness.savedAnswers,
 		Config:           harness.config,
+		RubricRepository: rubricRepository(options.withRubrics, fileStore),
+		PythonFinder:     options.pythonFinder,
+		LookPath:         options.lookPath,
 	}, types.IntakeSettings{WorkingDirectory: intakeTestWorkingDirectory}, logger, clock)
 	return harness
 }
@@ -699,4 +750,17 @@ func intakeFindAssumption(t *testing.T, intent *intakemodels.IntentContract, slo
 	}
 	t.Fatalf("no assumption for slot %q in %+v", slot, intent.Assumptions)
 	return intakemodels.Assumption{}
+}
+
+// complexityUnknownFormJSON is a valid facts form where every fact is unknown.
+func complexityUnknownFormJSON() string {
+	return `{"steps":{"value":"unknown","quote":""},"outside_services":{"value":"unknown","quote":""},"decisions":{"value":"unknown","quote":""},"ai_work":{"value":"unknown","quote":""},"own_logic":{"value":"unknown","quote":""},"risk":{"value":"unknown","quote":""}}`
+}
+
+// rubricRepository returns the real rubric repository when wired, else nil.
+func rubricRepository(enabled bool, fileStore types.FileStore) types.RubricRepository {
+	if !enabled {
+		return nil
+	}
+	return intakerepositories.NewRubricRepository(fileStore)
 }

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -24,6 +25,7 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/deployrepositories"
+	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/services/design"
 	"harness_cli/internal/testutil"
 )
@@ -39,6 +41,7 @@ func TestNewUpdateServiceWithNilDependencyReturnsMisconfigured(t *testing.T) {
 		{field: "SpecService", clear: func(dependencies *types.UpdateDependencies) { dependencies.SpecService = nil }},
 		{field: "DeploymentRepository", clear: func(dependencies *types.UpdateDependencies) { dependencies.DeploymentRepository = nil }},
 		{field: "DeployService", clear: func(dependencies *types.UpdateDependencies) { dependencies.DeployService = nil }},
+		{field: "FrameworkChangeService", clear: func(dependencies *types.UpdateDependencies) { dependencies.FrameworkChangeService = nil }},
 		{field: "VersionService", clear: func(dependencies *types.UpdateDependencies) { dependencies.VersionService = nil }},
 		{field: "VersionRepository", clear: func(dependencies *types.UpdateDependencies) { dependencies.VersionRepository = nil }},
 		{field: "SpecDiffService", clear: func(dependencies *types.UpdateDependencies) { dependencies.SpecDiffService = nil }},
@@ -49,6 +52,7 @@ func TestNewUpdateServiceWithNilDependencyReturnsMisconfigured(t *testing.T) {
 		{field: "CoreAdapter", clear: func(dependencies *types.UpdateDependencies) { dependencies.CoreAdapter = nil }},
 		{field: "EventSink", clear: func(dependencies *types.UpdateDependencies) { dependencies.EventSink = nil }},
 		{field: "WorkspaceRepository", clear: func(dependencies *types.UpdateDependencies) { dependencies.WorkspaceRepository = nil }},
+		{field: "StateLock", clear: func(dependencies *types.UpdateDependencies) { dependencies.StateLock = nil }},
 		{field: "CandidateFactory", clear: func(dependencies *types.UpdateDependencies) { dependencies.CandidateFactory = nil }},
 		{field: "ShadowRunService", clear: func(dependencies *types.UpdateDependencies) { dependencies.ShadowRunService = nil }},
 		{field: "Logger", clear: func(dependencies *types.UpdateDependencies) { dependencies.Logger = nil }},
@@ -496,7 +500,7 @@ func TestUpdateRecordLoadFailureReturnsLoadingError(t *testing.T) {
 			return err
 		}},
 		{name: "reinstall", run: func(kit *updateTestKit, UpdateService types.UpdateService) error {
-			_, err := UpdateService.ReinstallLiveVersion(kit.ctx)
+			_, err := UpdateService.ReinstallLiveVersion(kit.ctx, kit.prompter)
 			return err
 		}},
 	}
@@ -682,11 +686,14 @@ func TestUpdateRunsArchitectInNewSessionWithDataBlocks(t *testing.T) {
 		if request.ResumeSessionID != "" || len(request.WriteAllowlist) != 0 {
 			t.Errorf("expected a new session and no write allowlist, got %q and %v", request.ResumeSessionID, request.WriteAllowlist)
 		}
-		if request.SystemPrompt != updateTestSystemPrompt || request.Model != profile.Model || request.MaxTurns != profile.MaxTurns || request.TokenBudget != profile.TokenBudget {
-			t.Errorf("expected the architect profile's prompt, model, turns and budget, got %+v", request)
+		if request.SystemPrompt != updateTestSystemPrompt || request.Model != profile.Model || request.MaxTurns != 5 || request.TokenBudget != profile.TokenBudget {
+			t.Errorf("expected the architect profile's prompt, model, 5 max turns (3 rounds + 2) and budget, got %+v", request)
 		}
-		if strings.Join(request.AllowedTools, ",") != strings.Join(profile.AllowedTools, ",") {
-			t.Errorf("expected the profile's tools %v, got %v", profile.AllowedTools, request.AllowedTools)
+		if len(request.AllowedTools) != 0 {
+			t.Errorf("expected the design task to have no tools, got %v", request.AllowedTools)
+		}
+		if request.ToolBudget == nil {
+			t.Errorf("expected a tool budget on the architect request")
 		}
 		if !updateTestContains(kit.profileService.askedNames, sharedmodels.ProfileArchitect) {
 			t.Errorf("expected the architect profile loaded, got %v", kit.profileService.askedNames)
@@ -861,8 +868,9 @@ func updateTestAssertRepairRequest(t *testing.T, request types.AgentRunRequest, 
 	if request.ResumeSessionID != updateTestSessionID {
 		t.Errorf("expected the repair to resume %s, got %q", updateTestSessionID, request.ResumeSessionID)
 	}
-	if !strings.HasPrefix(request.Prompt, "Your proposal had these problems:") || !strings.Contains(request.Prompt, "Return the whole corrected proposal in the output schema.") {
-		t.Errorf("expected the repair prompt, got %q", updateTestShort(request.Prompt))
+	_, afterCard, hasCard := strings.Cut(request.Prompt, "\n\n")
+	if !hasCard || !strings.HasPrefix(request.Prompt, "TASK: plan_design:") || !strings.HasPrefix(afterCard, "Your proposal had these problems:") || !strings.Contains(request.Prompt, "Return the whole corrected proposal in the output schema.") {
+		t.Errorf("expected the task card and repair prompt, got %q", updateTestShort(request.Prompt))
 	}
 	if wantProblem != "" && !strings.Contains(request.Prompt, wantProblem) {
 		t.Errorf("expected the repair prompt to list %q, got %q", wantProblem, request.Prompt)
@@ -2440,7 +2448,7 @@ func TestReinstallLiveVersionRefusesOrDoesNothing(t *testing.T) {
 			kit.forgeStore.resetTracking()
 			kit.projectStore.resetTracking()
 
-			result, err := kit.service(t).ReinstallLiveVersion(kit.ctx)
+			result, err := kit.service(t).ReinstallLiveVersion(kit.ctx, kit.prompter)
 
 			if testCase.wantStatus != "" {
 				if err != nil || result.Status != testCase.wantStatus {
@@ -2465,7 +2473,7 @@ func TestReinstallLiveVersionRestoresStoredFilesAndRebuilds(t *testing.T) {
 	storedSpecText := kit.seedRolledBackVersion(t, "")
 	storedHash := updateTestSpecHashOfText(t, storedSpecText)
 
-	result, err := kit.service(t).ReinstallLiveVersion(kit.ctx)
+	result, err := kit.service(t).ReinstallLiveVersion(kit.ctx, kit.prompter)
 
 	if err != nil || result.Status != monitormodels.UpdateStatusReinstalled || result.CandidateVersion != updateTestRolledBackVersion {
 		t.Fatalf("expected v1.1.0 reinstalled, got %+v and %v", result, err)
@@ -2499,7 +2507,7 @@ func TestReinstallLiveVersionRestoresStoredFilesAndRebuilds(t *testing.T) {
 		t.Errorf("expected audit update_reinstalled, got %v", kit.livePhase.auditKinds())
 	}
 
-	secondResult, secondErr := kit.service(t).ReinstallLiveVersion(kit.ctx)
+	secondResult, secondErr := kit.service(t).ReinstallLiveVersion(kit.ctx, kit.prompter)
 
 	if secondErr != nil || secondResult.Status != monitormodels.UpdateStatusUpToDate {
 		t.Errorf("expected the second reinstall to be up_to_date, got %+v and %v", secondResult, secondErr)
@@ -2586,7 +2594,7 @@ func TestReinstallLiveVersionFailuresLeaveLiveUntouched(t *testing.T) {
 			}
 			before := kit.liveSnapshot(t)
 
-			_, err := kit.service(t).ReinstallLiveVersion(kit.ctx)
+			_, err := kit.service(t).ReinstallLiveVersion(kit.ctx, kit.prompter)
 
 			testCase.check(t, err)
 			kit.assertFailedHistory(t, "")
@@ -2604,7 +2612,7 @@ func TestReinstallLiveVersionFailuresLeaveLiveUntouched(t *testing.T) {
 		deployError := errors.New("crontab locked")
 		kit.deployService.deployErrors = []error{deployError}
 
-		_, err := kit.service(t).ReinstallLiveVersion(kit.ctx)
+		_, err := kit.service(t).ReinstallLiveVersion(kit.ctx, kit.prompter)
 
 		var installFailed *monitorerrors.ErrUpdateInstallFailed
 		if !errors.As(err, &installFailed) || !errors.Is(err, deployError) {
@@ -2757,4 +2765,156 @@ func TestUpdateWithoutPrompterNeedsNoQuestionToProceed(t *testing.T) {
 			t.Fatalf("expected the canary, got %+v and %v", result, err)
 		}
 	})
+}
+
+// updateTestProposalWithSchemaName is the valid proposal with the schema DraftPost called by another name everywhere.
+func updateTestProposalWithSchemaName(t *testing.T, schemaName string) string {
+	t.Helper()
+
+	return strings.ReplaceAll(updateTestProposalJSON(t, updateTestCandidateSpec(t)), `"DraftPost"`, `"`+schemaName+`"`)
+}
+
+// 012 slice 8, round 2: an update that arrives with the schema name "digest" is corrected like a design: before lint,
+// before it is saved and without another model call; the result tells the user.
+func TestUpdateCorrectsSchemaNamesWithoutAnotherModelCall(t *testing.T) {
+	kit := newUpdateTestKit(t)
+	kit.core.replies = []updateCoreReply{{structuredOutput: updateTestProposalWithSchemaName(t, "digest")}}
+
+	result, err := kit.rawService(t).UpdateWithRequest(kit.ctx, types.UpdateRequest{Change: updateTestChange}, kit.prompter)
+
+	if err != nil || len(kit.core.requests) != 1 {
+		t.Fatalf("expected the update to pass with one model call, got %d calls and %v", len(kit.core.requests), err)
+	}
+	if len(kit.factory.candidateLint.lintedSpecs) != 1 {
+		t.Fatalf("expected the candidate to be linted once, got %d", len(kit.factory.candidateLint.lintedSpecs))
+	}
+	lintedSpec := kit.factory.candidateLint.lintedSpecs[0]
+	if _, hasNewName := lintedSpec.Schemas["Digest"]; !hasNewName || lintedSpec.Schemas["digest"].Type != "" {
+		t.Errorf("expected the linted spec to hold Digest and no digest, got %v", lintedSpec.Schemas)
+	}
+	savedText := kit.read(t, "updates/current/candidate/project/.forge/spec.yaml")
+	if strings.Contains(savedText, "digest") || !strings.Contains(savedText, "schema: Digest") {
+		t.Errorf("expected Digest everywhere in the saved spec, got %s", savedText)
+	}
+	if result.SchemaNote != "Schema names corrected: digest is now Digest." {
+		t.Errorf("expected the line for the user, got %q", result.SchemaNote)
+	}
+}
+
+// 012 slice 8, round 2: a proposal the build would refuse goes to the one repair with the lint errors, before any
+// build; a repair that still fails lint ends the update, and no build was started.
+func TestUpdateLintsTheProposalBeforeTheBuild(t *testing.T) {
+	validProposal := updateTestProposalJSON(t, updateTestCandidateSpec(t))
+	lintError := designmodels.LintFinding{RuleID: "L0-17", Severity: designmodels.LintSeverityError, Path: "nodes[2].on_fail", Message: "on_fail must be stop"}
+	lintWarning := designmodels.LintFinding{RuleID: "L0-05", Severity: designmodels.LintSeverityWarning, Path: "nodes[0]", Message: "only a warning"}
+	problemLine := "- lint: L0-17 nodes[2].on_fail: on_fail must be stop"
+	testCases := []struct {
+		name     string
+		findings [][]designmodels.LintFinding
+		replies  []updateCoreReply
+		wantRuns int
+		wantPass bool
+	}{
+		{"a warning passes", [][]designmodels.LintFinding{{lintWarning}}, []updateCoreReply{{structuredOutput: validProposal}}, 1, true},
+		{"repaired", [][]designmodels.LintFinding{{lintError, lintWarning}}, []updateCoreReply{{structuredOutput: validProposal}, {structuredOutput: validProposal}}, 2, true},
+		{"still wrong", [][]designmodels.LintFinding{{lintError}, {lintError}}, []updateCoreReply{{structuredOutput: validProposal}, {structuredOutput: validProposal}}, 2, false},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			kit := newUpdateTestKit(t)
+			kit.core.replies = testCase.replies
+			kit.factory.candidateLint.findingsByCall = testCase.findings
+			before := kit.liveSnapshot(t)
+
+			_, err := kit.rawService(t).UpdateWithRequest(kit.ctx, types.UpdateRequest{Change: updateTestChange}, kit.prompter)
+
+			if len(kit.core.requests) != testCase.wantRuns {
+				t.Fatalf("expected %d architect runs, got %d (%v)", testCase.wantRuns, len(kit.core.requests), err)
+			}
+			if testCase.wantRuns == 2 {
+				updateTestAssertRepairRequest(t, kit.core.requests[1], problemLine)
+				if strings.Contains(kit.core.requests[1].Prompt, "only a warning") {
+					t.Error("a warning must not go to the repair")
+				}
+			}
+			if testCase.wantPass {
+				updateTestAssertCandidateSaved(t, kit, err)
+				return
+			}
+			updateTestAssertProposalInvalid(t, err, "lint: L0-17 nodes[2].on_fail: on_fail must be stop", 1)
+			if kit.factory.buildServices["candidate"].calls != 0 {
+				t.Error("expected no build of a proposal that failed lint")
+			}
+			kit.assertFailedHistory(t, "update_proposal_invalid")
+			kit.assertLiveUnchanged(t, before)
+		})
+	}
+}
+
+// 012 slice 8, round 2: a lint that cannot run stops the update with its own error and asks for no repair.
+func TestUpdateStopsWhenTheLintCannotRun(t *testing.T) {
+	kit := newUpdateTestKit(t)
+	kit.core.replies = []updateCoreReply{{structuredOutput: updateTestProposalJSON(t, updateTestCandidateSpec(t))}}
+	kit.factory.candidateLint.err = errors.New("intent.yaml cannot be read")
+
+	_, err := kit.rawService(t).UpdateWithRequest(kit.ctx, types.UpdateRequest{Change: updateTestChange}, kit.prompter)
+
+	if !errors.Is(err, kit.factory.candidateLint.err) || len(kit.core.requests) != 1 {
+		t.Errorf("expected the lint error after one model call, got %v after %d", err, len(kit.core.requests))
+	}
+}
+
+// An update keeps the live framework: the architect does not see the target and cannot change it.
+func TestUpdateKeepsTheLiveTarget(t *testing.T) {
+	kit := newUpdateTestKit(t)
+	liveSpec := updateTestLiveSpec(t)
+	liveSpec.Target = &sharedmodels.ProductTarget{Framework: "crewai", Hosting: sharedmodels.HostingThisComputer}
+	kit.replaceLiveSpec(t, liveSpec)
+	proposedSpec := updateTestCandidateSpec(t)
+	proposedSpec.Target = &sharedmodels.ProductTarget{Framework: "n8n"}
+	kit.core.replies[0].structuredOutput = updateTestProposalJSON(t, proposedSpec)
+
+	kit.runUpdateToCanary(t)
+
+	savedSpec, err := designrepositories.NewSpecRepository(kit.forgeStore).FindSpec(designmodels.DefaultSpecPath)
+	if err != nil {
+		t.Fatalf("could not load the updated spec: %v", err)
+	}
+	if savedSpec.Target == nil || savedSpec.Target.Framework != "crewai" {
+		t.Errorf("target = %+v, want crewai kept", savedSpec.Target)
+	}
+	prompt := kit.core.requests[0].Prompt
+	if strings.Contains(prompt, "this_computer") {
+		t.Error("the architect's prompt shows the target")
+	}
+	start := strings.Index(prompt, "<current_spec>")
+	if start < 0 {
+		t.Fatalf("expected the live-spec block in the architect prompt: %s", prompt)
+	}
+	liveSpecBlock := prompt[start:]
+	if end := strings.Index(liveSpecBlock, "</current_spec>"); end >= 0 {
+		liveSpecBlock = liveSpecBlock[:end]
+	}
+	if strings.Contains(liveSpecBlock, `"target"`) || strings.Contains(liveSpecBlock, "crewai") {
+		t.Errorf("the live-spec block must omit the target, got %s", liveSpecBlock)
+	}
+}
+
+// 012 slice 8 review 2, R02: the user reads the text of every lint warning of the proposal in the result of the update.
+func TestUpdateResultCarriesTheLintWarningsOfTheProposal(t *testing.T) {
+	kit := newUpdateTestKit(t)
+	kit.core.replies = []updateCoreReply{{structuredOutput: updateTestProposalJSON(t, updateTestCandidateSpec(t))}}
+	kit.factory.candidateLint.findingsByCall = [][]designmodels.LintFinding{{
+		{RuleID: "L0-17", Severity: designmodels.LintSeverityWarning, Path: "nodes[1].on_fail", Message: "the generated project ignores this text"},
+	}}
+
+	result, err := kit.rawService(t).UpdateWithRequest(kit.ctx, types.UpdateRequest{Change: updateTestChange}, kit.prompter)
+
+	if err != nil {
+		t.Fatalf("expected the update to go on, got %v", err)
+	}
+	expectedWarnings := []string{"lint warning L0-17 nodes[1].on_fail: the generated project ignores this text"}
+	if !reflect.DeepEqual(result.Warnings, expectedWarnings) {
+		t.Errorf("expected %q, got %q", expectedWarnings, result.Warnings)
+	}
 }

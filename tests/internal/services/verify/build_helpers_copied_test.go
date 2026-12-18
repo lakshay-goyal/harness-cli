@@ -50,7 +50,13 @@ func agentSDKSmallTemplatesWith(templatePath string, content string) fstest.MapF
 func nodeBodyAnswer(t *testing.T, nodeID string, bodyText string, promptText string, notes string) json.RawMessage {
 	t.Helper()
 
-	answer, err := json.Marshal(map[string]string{"node_id": nodeID, "body_ts": bodyText, "prompt_md": promptText, "notes": notes})
+	answer, err := json.Marshal(map[string]any{
+		"node_id": nodeID, "body_ts": bodyText, "prompt_md": promptText, "notes": notes,
+		"plan": map[string]any{
+			"plan":      []any{map[string]any{"step": "implement", "serves": []string{"R1", "R2", "R3"}, "because": "writes the one function"}},
+			"conflicts": []any{}, "missing": []any{},
+		},
+	})
 	if err != nil {
 		t.Fatalf("could not build the answer: %v", err)
 	}

@@ -2,6 +2,7 @@ package intakecommands_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -31,6 +32,7 @@ autonomy: L1
 regulated domain: finance (autonomy is limited to L1)
 answered: autonomy, irreversible_actions, accounts, outputs
 assumed (defaults): owner_timezone, inputs, failure_notify
+assumptions: autonomy = L1; irreversible_actions = publish posts; accounts = my X account; owner_timezone = UTC (assumed); outputs = x.com/me; inputs = none (assumed); failure_notify = forge status (assumed)
 success criteria:
   SC1 [deterministic] At most 3 posts are published per day
   SC2 [judge rubrics/tone.md] Each post matches the brand tone rubric
@@ -40,14 +42,16 @@ next: review .forge/intent.yaml, then run "forge intent sign"
 // intakeCommandFakeService records what the commands pass and returns a scripted intent and error.
 // With askQuestion set, RunIntake asks it once through the given prompter.
 type intakeCommandFakeService struct {
-	intent         *intakemodels.IntentContract
-	err            error
-	askQuestion    *sharedmodels.Question
-	answers        []sharedmodels.Answer
-	askError       error
-	intakeRequests []requests.IntakeRequest
-	prompters      []types.Prompter
-	signRequests   []requests.SignIntentRequest
+	intent            *intakemodels.IntentContract
+	err               error
+	askQuestion       *sharedmodels.Question
+	answers           []sharedmodels.Answer
+	askError          error
+	intakeRequests    []requests.IntakeRequest
+	prompters         []types.Prompter
+	signRequests      []requests.SignIntentRequest
+	difficultySummary string
+	difficultyError   error
 }
 
 // RunIntake records the request and prompter, optionally asks one question, and returns the script.
@@ -69,6 +73,11 @@ func (service *intakeCommandFakeService) RunIntake(ctx context.Context, request 
 func (service *intakeCommandFakeService) SignIntent(ctx context.Context, request requests.SignIntentRequest) (*intakemodels.IntentContract, error) {
 	service.signRequests = append(service.signRequests, request)
 	return service.intent, service.err
+}
+
+// DifficultySummary returns the scripted summary and error.
+func (service *intakeCommandFakeService) DifficultySummary() (string, error) {
+	return service.difficultySummary, service.difficultyError
 }
 
 // intakeCommandTestIntent is the drafted intent of the §4.8 output example.
@@ -299,4 +308,27 @@ func TestIntakeCommandDraftIncompleteReturnsExitFive(t *testing.T) {
 	if result.Stdout != "" {
 		t.Errorf("expected no summary on stdout, got %q", result.Stdout)
 	}
+}
+
+// S09 T8 / F8: the command prints the service's difficulty summary and returns its error.
+func TestIntakeCommandPrintsDifficultySummaryAndReturnsItsError(t *testing.T) {
+	t.Run("summary printed", func(t *testing.T) {
+		fakeService := &intakeCommandFakeService{intent: intakeCommandTestIntent(), difficultySummary: "Difficulty: 4 of 5 (hard)"}
+
+		result := clitest.RunCommand(t, intakecommands.NewIntakeCommand(fakeService), "", intakeCommandTestGoal)
+
+		if result.ExitCode != sharederrors.ExitCodeSuccess || !strings.HasSuffix(result.Stdout, intakeCommandExpectedOutput+"Difficulty: 4 of 5 (hard)\n") {
+			t.Errorf("expected the difficulty summary after the draft, got exit %d stdout %q stderr %q", result.ExitCode, result.Stdout, result.Stderr)
+		}
+	})
+	t.Run("error returned", func(t *testing.T) {
+		summaryError := errors.New("state unavailable")
+		fakeService := &intakeCommandFakeService{intent: intakeCommandTestIntent(), difficultyError: summaryError}
+
+		result := clitest.RunCommand(t, intakecommands.NewIntakeCommand(fakeService), "", intakeCommandTestGoal)
+
+		if result.ExitCode == sharederrors.ExitCodeSuccess || !strings.Contains(result.Stderr, summaryError.Error()) {
+			t.Errorf("expected the summary error and a failure exit, got exit %d stderr %q", result.ExitCode, result.Stderr)
+		}
+	})
 }

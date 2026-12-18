@@ -23,7 +23,7 @@ import (
 const dataHandlingBaseDescription = "score 0.88  $2.10/mo  ~15 approvals/wk  lint pass  review pass"
 
 // dataHandlingRecordFile is the file the decorator writes.
-const dataHandlingRecordFile = "data_handling.json"
+const dataHandlingRecordFile = "runs/current/work/data_handling.json"
 
 // dataHandlingFakePrompter answers every question with a scripted answer and remembers the questions.
 type dataHandlingFakePrompter struct {
@@ -99,6 +99,14 @@ func (inner *dataHandlingFakeInnerService) DiffVariants(leftLetter string, right
 	return inner.diffResult, nil
 }
 
+func (inner *dataHandlingFakeInnerService) RepairSpec(context.Context, types.SpecRepairRequest, types.Prompter) (designmodels.SpecRepairOutcome, error) {
+	return designmodels.SpecRepairOutcome{}, nil
+}
+
+func (inner *dataHandlingFakeInnerService) ConfirmHandEditedSpec(context.Context, types.Prompter) (designmodels.SpecEditOutcome, error) {
+	return designmodels.SpecEditOutcome{}, nil
+}
+
 // dataHandlingWriteFailsFromStore fails the data_handling.json writes from a given write number on.
 type dataHandlingWriteFailsFromStore struct {
 	types.FileStore
@@ -108,7 +116,7 @@ type dataHandlingWriteFailsFromStore struct {
 
 // WriteFile counts data_handling.json writes and fails from the chosen one on.
 func (store *dataHandlingWriteFailsFromStore) WriteFile(relativePath string, data []byte) error {
-	if relativePath != dataHandlingRecordFile {
+	if designNormalizedPath(relativePath) != designNormalizedPath(dataHandlingRecordFile) {
 		return store.FileStore.WriteFile(relativePath, data)
 	}
 	store.writeCount++
@@ -200,6 +208,25 @@ func TestRunDesignDisclosedAddsDataTextToPickOptionsWithoutChangingTheCallersQue
 	}
 	if prompter.questions[0].ID != "design.pick_variant" || prompter.questions[0].Recommended != "b" || prompter.questions[0].Text != "Pick a design variant" {
 		t.Errorf("expected every other question field unchanged, got %+v", prompter.questions[0])
+	}
+}
+
+// T2 (S05-028): accepting a one-variant design records variant a before the inner service gets the answer.
+func TestRunDesignDisclosedRecordsTheOnlyVariantWhenTheUserAccepts(t *testing.T) {
+	harness := newDataHandlingHarness(t)
+	harness.saveVariant(t, "a", dataHandlingTestLocalSpec())
+	inner := harness.newInner()
+	inner.question = &sharedmodels.Question{
+		ID: "design.single_variant", Kind: sharedmodels.QuestionKindSingleChoice, Text: "What do you want to do with this design?",
+		Options: []sharedmodels.QuestionOption{{Value: "accept", Label: "accept"}, {Value: "change", Label: "change something"}, {Value: "alternatives", Label: "show alternatives"}},
+	}
+	prompter := &dataHandlingFakePrompter{answer: sharedmodels.Answer{QuestionID: "design.single_variant", Values: []string{"accept"}}}
+
+	_, err := harness.newDisclosingService(inner, harness.summaryService).RunDesignDisclosed(context.Background(), 1, prompter)
+
+	requireNoError(t, err, "RunDesignDisclosed")
+	if !strings.Contains(inner.textAfterAnswer, `"variant": "a"`) {
+		t.Errorf("expected the record of a before the accept answer came back, got %q", inner.textAfterAnswer)
 	}
 }
 
@@ -320,7 +347,7 @@ func TestRunDesignDisclosedRecordsTheAnsweredVariantBeforeReturningTheAnswer(t *
 	_, err := harness.newDisclosingService(inner, harness.summaryService).RunDesignDisclosed(context.Background(), 2, prompter)
 
 	requireNoError(t, err, "RunDesignDisclosed")
-	if !strings.Contains(inner.textAfterAnswer, `"variant": "b"`) || !strings.Contains(inner.textAfterAnswer, `"style": "balanced"`) {
+	if !strings.Contains(inner.textAfterAnswer, `"variant": "b"`) || !strings.Contains(inner.textAfterAnswer, `"style": "cheapest"`) {
 		t.Errorf("expected the record of b to exist when the answer came back, got %q", inner.textAfterAnswer)
 	}
 }
@@ -389,7 +416,7 @@ func TestRunDesignDisclosedReturnsSummariesInLetterOrderEvenWhenTheInnerCallFail
 		if !reflect.DeepEqual(letters, []string{"a", "b", "c"}) {
 			t.Fatalf("expected letter order, got %v", letters)
 		}
-		if !disclosed.DataHandling[0].Summary.StaysLocal || len(disclosed.DataHandling[2].Summary.UndeclaredNodeIDs) != 1 || disclosed.DataHandling[1].Style != "balanced" {
+		if !disclosed.DataHandling[0].Summary.StaysLocal || len(disclosed.DataHandling[2].Summary.UndeclaredNodeIDs) != 1 || disclosed.DataHandling[1].Style != "cheapest" {
 			t.Errorf("unexpected summaries %+v", disclosed.DataHandling)
 		}
 		if disclosed.DesignOutcome.DesignRunID != "run-1" {

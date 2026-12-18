@@ -71,7 +71,7 @@ func TestPromotionLogsFailuresWithoutClaimText(t *testing.T) {
 
 	corruptHarness := newRecipePromotionHarness(t)
 	corruptHarness.seedProject(recipePromotionCurrentDirectory, recipePromotionRecipeID)
-	if writeError := corruptHarness.store(recipePromotionCurrentDirectory+"/.forge").MemoryFileStore.WriteFile("research/claims.jsonl", []byte("{\"claim\": \"SECRET claim text\" broken\n")); writeError != nil {
+	if writeError := corruptHarness.store(recipePromotionCurrentDirectory+"/.forge").MemoryFileStore.WriteFile("runs/current/work/research/claims.jsonl", []byte("{\"claim\": \"SECRET claim text\" broken\n")); writeError != nil {
 		t.Fatalf("seeding failed: %v", writeError)
 	}
 	if _, detectError := corruptHarness.detect(recipePromotionRequest()); detectError == nil {

@@ -243,25 +243,37 @@ func TestRunFixLoopRepairsAFailingNodeAndRerunsTheFailedLayerThenTheFullRequest(
 	expectedPrompt := build.BuildNodePrompt(types.NodePromptInput{
 		Node: fixLoopSpecNode(t, spec, "draft"), Spec: spec, Intent: fixture.intentService.intent,
 		CurrentBody: fixLoopStartBody, CurrentPrompt: fixLoopStartPrompt, EarlierFailures: fixLoopDraftEvidence(fixLoopDraftMessage),
+		Repair: true,
 	})
 	expectedBuilderRequest := types.AgentRunRequest{
-		RunID:            "run-20261128T090000-0a1b2c",
-		ProfileName:      sharedmodels.ProfileBuilder,
-		SystemPrompt:     fixLoopSystemPrompt,
-		Prompt:           expectedPrompt,
-		Model:            "claude-opus-5-5",
-		AllowedTools:     []string{"Read", "Glob", "Grep"},
-		WriteAllowlist:   []string{"prompts/draft.md", "src/nodes/draft/body.ts"},
-		MaxTurns:         60,
-		TokenBudget:      200000,
-		OutputSchemaJSON: assets.NodeBodySchemaJSON,
-		WorkingDirectory: fixLoopProjectDirectory,
+		RunID:              "run-20261128T090000-0a1b2c",
+		ProfileName:        sharedmodels.ProfileBuilder,
+		SystemPrompt:       fixLoopSystemPrompt,
+		Prompt:             expectedPrompt,
+		Model:              "claude-opus-5-5",
+		AllowedTools:       []string{"Read"},
+		WriteAllowlist:     []string{"prompts/draft.md", "src/nodes/draft/body.ts"},
+		ReadAllowlist:      []string{"prompts/draft.md", "src/nodes/draft/body.ts"},
+		MaxTurns:           8,
+		TokenBudget:        200000,
+		OutputSchemaJSON:   assets.NodeBodySchemaJSON,
+		WorkingDirectory:   fixLoopProjectDirectory,
+		ThinkingLevel:      "low",
+		ThinkingTokenLimit: 4000,
+	}
+	expectedBuilderRequest.ToolBudget = fixture.coreAdapter.requests[0].ToolBudget
+	if expectedBuilderRequest.ToolBudget == nil {
+		t.Errorf("expected a tool budget on the repair request")
 	}
 	if !reflect.DeepEqual(fixture.coreAdapter.requests[0], expectedBuilderRequest) {
 		t.Errorf("expected builder request\n%+v\ngot\n%+v", expectedBuilderRequest, fixture.coreAdapter.requests[0])
 	}
-	if fixture.coreAdapter.sinks[0] != types.EventSink(fixture.eventSink) {
-		t.Errorf("expected the event sink passed to the core")
+	if fixture.coreAdapter.sinks[0] == nil {
+		t.Fatalf("expected an event sink passed to the core")
+	}
+	before := len(fixture.eventSink.Events)
+	if err := fixture.coreAdapter.sinks[0].Emit(types.Event{RunID: "run-marker", Type: "test_marker"}); err != nil || len(fixture.eventSink.Events) != before+1 {
+		t.Errorf("expected the wrapped sink to forward events to the fixture sink: %v", err)
 	}
 	expectedBody := build.BuilderMarkerLine("draft", fixLoopSpecHash) + "\n" + fixLoopDraftBody("1")
 	if fixture.projectFile("src/nodes/draft/body.ts") != expectedBody || fixture.projectFile("prompts/draft.md") != fixLoopFixedPrompt {
@@ -779,7 +791,7 @@ func TestRunFixLoopBlocksAtOnceWhenNothingIsFixable(t *testing.T) {
 	}{
 		{
 			name: "L0 lint", report: lintReport, failedLayer: verifymodels.LayerL0,
-			expectedReason:  "L0 lint failed; fix spec.yaml (forge design), the builder cannot",
+			expectedReason:  "L0 lint failed; ask Forge in the chat to fix the design, the builder cannot",
 			expectedMessage: "verification is blocked: L0 failed and the builder cannot fix it (report: " + fixLoopBlockedPath + ")",
 		},
 		{

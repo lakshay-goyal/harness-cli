@@ -10,21 +10,25 @@ LDFLAGS       := -X harness_cli/internal/version.Version=$(VERSION) \
                  -X harness_cli/internal/version.Commit=$(COMMIT) \
                  -X harness_cli/internal/version.BuildDate=$(BUILD_DATE)
 MIN_COVERAGE  := 60
-# The e2e package runs well over 150 tests against the real binary. Alone it takes about 6.5 minutes,
-# which is too close to Go's default 10-minute test timeout on a busy machine. See docs/testing.
-E2E_TIMEOUT   := 30m
+# The e2e package runs nearly 250 tests against the real binary and takes far longer than Go's default
+# 10-minute test timeout; feature 012 added the six-framework product runs and remote-repository scenarios.
+# Raise the budget only with a reason; never shorten or skip tests to fit it. See docs/testing.
+E2E_TIMEOUT   := 90m
 # The linter is pinned so every machine and CI report the same findings. It installs into ./bin.
 # Offline, `make lint` prints NOT RUN; in CI (CI is set) a linter that cannot install fails the build.
 GOLANGCI_LINT_VERSION := v2.16.0
 GOLANGCI_LINT         := $(BUILD_FOLDER)/golangci-lint
 
-.PHONY: help build run test test-e2e test-race test-sidecars test-runtime cover fmt fmt-check vet lint verify clean hooks
+.PHONY: help build setup run test test-e2e test-race test-sidecars test-runtime cover fmt fmt-check vet lint verify clean hooks
 
 help: ## Show this help
 	@grep -E '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "  %-12s %s\n", $$1, $$2}'
 
 build: ## Build the forge binary into ./bin
 	go build -ldflags "$(LDFLAGS)" -o $(BUILD_FOLDER)/$(BINARY_NAME) ./cmd/forge
+
+setup: ## Install Forge's AI helper packages (npm ci in sidecars/typescript)
+	cd sidecars/typescript && npm ci
 
 run: ## Run forge without building, e.g. make run ARGS="status"
 	go run ./cmd/forge $(ARGS)

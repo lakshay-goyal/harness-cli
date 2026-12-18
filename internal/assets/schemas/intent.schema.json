@@ -9,6 +9,7 @@
   "properties": {
     "schema_version": { "const": 1 },
     "goal": { "$ref": "#/$defs/nonBlankString" },
+    "target": { "$ref": "#/$defs/productTarget" },
     "owner_timezone": { "type": "string", "pattern": "^[A-Za-z][A-Za-z0-9_+/-]*$" },
     "trigger": { "$ref": "#/$defs/trigger" },
     "inputs": { "$ref": "#/$defs/namedSourceList" },
@@ -26,6 +27,17 @@
     "signature": { "$ref": "#/$defs/signature" }
   },
   "$defs": {
+    "productTarget": {
+      "description": "What Forge hands over. Forge writes it when the contract is signed; leave it out.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["framework"],
+      "properties": {
+        "framework": { "enum": ["typescript", "n8n", "agent-sdk", "python", "crewai", "langgraph"] },
+        "version": { "type": "string" },
+        "hosting": { "enum": ["this_computer", "n8n_self_hosted", "n8n_cloud"] }
+      }
+    },
     "nonBlankString": { "type": "string", "pattern": "\\S" },
     "lowerName": { "type": "string", "pattern": "^[a-z][a-z0-9_]*$" },
     "assumptionSlot": { "type": "string", "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)*$" },
@@ -75,7 +87,10 @@
             { "type": "string", "pattern": "^judge\\(.*\\)$" }
           ]
         },
-        "rubric": { "type": "string", "pattern": "^[^/]", "not": { "pattern": "\\.\\." } }
+        "rubric": { "type": "string", "pattern": "^[^/]", "not": { "pattern": "\\.\\." } },
+        "origin": { "enum": ["user", "forge"] },
+        "evidence": { "type": "string" },
+        "note": { "type": "boolean" }
       }
     },
     "budget": {
@@ -102,7 +117,8 @@
       "properties": {
         "slot": { "$ref": "#/$defs/assumptionSlot" },
         "value": { "type": "string" },
-        "assumed": { "type": "boolean" }
+        "assumed": { "type": "boolean" },
+        "unresolved": { "type": "boolean" }
       }
     },
     "signature": {

@@ -1,0 +1,143 @@
+{
+  "schema_version": 1,
+  "id": "resume-after-kill-inside-a-routed-failure-step-stays-failed",
+  "about": "A run killed inside the routed failure step resumes the failure step, keeps the run failed with the first error, and never opens the normal successor.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "under_test",
+        "kind": "action",
+        "effects": "read",
+        "connector": "src",
+        "operation": "get",
+        "on_fail": "route(log_failure)"
+      },
+      {
+        "id": "after",
+        "kind": "transform",
+        "inputs": {
+          "seen": {
+            "node": "under_test"
+          }
+        }
+      },
+      {
+        "id": "log_failure",
+        "kind": "transform",
+        "inputs": {
+          "code": {
+            "node": "under_test",
+            "field": "error_code"
+          },
+          "failed": {
+            "node": "under_test",
+            "field": "failed_node"
+          },
+          "message": {
+            "node": "under_test",
+            "field": "message"
+          }
+        }
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "under_test"
+      ],
+      [
+        "under_test",
+        "after"
+      ],
+      [
+        "under_test",
+        "log_failure"
+      ]
+    ]
+  },
+  "answers": {
+    "connectors": {
+      "src.get": [
+        {
+          "fails": {
+            "status": 400
+          }
+        }
+      ]
+    },
+    "steps": {
+      "after": [
+        {
+          "returns": {
+            "ok": true
+          }
+        }
+      ],
+      "log_failure": [
+        {
+          "kill": true
+        },
+        {
+          "returns": {
+            "logged": true
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "fails then killed in log_failure",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "killed",
+        "ran": [
+          "trigger",
+          "under_test"
+        ],
+        "skipped": [
+          "after"
+        ],
+        "calls": [
+          {
+            "target": "src.get"
+          },
+          {
+            "target": "step:log_failure"
+          }
+        ]
+      }
+    },
+    {
+      "name": "resumed",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "under_test",
+        "error_code": "connector_error",
+        "ran": [
+          "log_failure"
+        ],
+        "skipped": [
+          "after"
+        ],
+        "calls": [
+          {
+            "target": "step:log_failure"
+          }
+        ]
+      }
+    }
+  ]
+}

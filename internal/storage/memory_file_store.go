@@ -15,7 +15,9 @@ const rootDirectoryPath = "."
 // isolated and nothing to clean up. Every key is a clean path (see cleanPath).
 type MemoryFileStore struct {
 	mutex sync.Mutex
-	files map[string][]byte
+	// changeMutex is the lock of WithLock. It is another one, because the action reads and writes files itself.
+	changeMutex sync.Mutex
+	files       map[string][]byte
 }
 
 // NewMemoryFileStore creates an empty in-memory FileStore.
@@ -63,6 +65,32 @@ func (store *MemoryFileStore) FileExists(relativePath string) (bool, error) {
 	return found, nil
 }
 
+// ReadLastLine returns a copy of the last line, or fs.ErrNotExist.
+func (store *MemoryFileStore) ReadLastLine(relativePath string) ([]byte, error) {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+
+	data, found := store.files[cleanPath(relativePath)]
+	if !found {
+		return nil, fs.ErrNotExist
+	}
+	return append([]byte(nil), lastLineOf(data)...), nil
+}
+
+// EndsWithLineBreak reports whether the next line can start at the end of the file.
+func (store *MemoryFileStore) EndsWithLineBreak(relativePath string) (bool, error) {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+	return nextLineCanStart(store.files[cleanPath(relativePath)]), nil
+}
+
+// WithLock runs the action while no other one runs on this store.
+func (store *MemoryFileStore) WithLock(action func() error) error {
+	store.changeMutex.Lock()
+	defer store.changeMutex.Unlock()
+	return action()
+}
+
 // AppendFile adds a copy of data to the end of the file, creating the file when missing.
 func (store *MemoryFileStore) AppendFile(relativePath string, data []byte) error {
 	store.mutex.Lock()
@@ -105,6 +133,38 @@ func (store *MemoryFileStore) ListFiles(relativeDirectory string) ([]string, err
 	return files, nil
 }
 
+// ListDirectories returns the folders implied by saved files directly inside a folder as root-relative paths, sorted.
+// A missing folder gives an empty list.
+func (store *MemoryFileStore) ListDirectories(relativeDirectory string) ([]string, error) {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+
+	directory := cleanPath(relativeDirectory)
+	if _, isFile := store.files[directory]; isFile {
+		return nil, ErrNotDirectory
+	}
+
+	prefix := folderPrefix(directory)
+	directories := map[string]bool{}
+	for key := range store.files {
+		if !strings.HasPrefix(key, prefix) {
+			continue
+		}
+		nameInsideFolder := strings.TrimPrefix(key, prefix)
+		separator := strings.Index(nameInsideFolder, "/")
+		if separator <= 0 {
+			continue
+		}
+		directories[path.Join(directory, nameInsideFolder[:separator])] = true
+	}
+	paths := []string{}
+	for directoryPath := range directories {
+		paths = append(paths, directoryPath)
+	}
+	sort.Strings(paths)
+	return paths, nil
+}
+
 // DeleteFile removes one file. A missing file is not an error; a folder is refused.
 func (store *MemoryFileStore) DeleteFile(relativePath string) error {
 	store.mutex.Lock()
@@ -145,4 +205,44 @@ func folderPrefix(directory string) string {
 		return ""
 	}
 	return directory + "/"
+}
+
+// DeleteFolder removes every saved file below a folder.
+func (store *MemoryFileStore) DeleteFolder(relativeDirectory string) error {
+	if !isFolderBelowRoot(relativeDirectory) {
+		return ErrNotInsideStore
+	}
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+
+	folderPrefix := path.Clean(relativeDirectory) + "/"
+	for filePath := range store.files {
+		if strings.HasPrefix(filePath, folderPrefix) {
+			delete(store.files, filePath)
+		}
+	}
+	return nil
+}
+
+// ListAllFiles returns every saved file below relativeDirectory, recursively, in byte order.
+func (store *MemoryFileStore) ListAllFiles(relativeDirectory string) ([]string, error) {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+	directory := cleanPath(relativeDirectory)
+	if _, isFile := store.files[directory]; isFile {
+		return nil, ErrNotDirectory
+	}
+	prefix := folderPrefix(directory)
+	files := []string{}
+	for key := range store.files {
+		if !strings.HasPrefix(key, prefix) {
+			continue
+		}
+		if IsTemporaryFileName(path.Base(key)) {
+			continue
+		}
+		files = append(files, key)
+	}
+	sort.Strings(files)
+	return files, nil
 }

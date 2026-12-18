@@ -20,6 +20,7 @@ import (
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/simulate"
 	"harness_cli/internal/types"
@@ -35,8 +36,13 @@ const (
 	verifyBuildCostUnavailable    = "build cost unavailable: "
 	verifyAssertionAgentEvalInfra = "agent_eval_infra"
 	verifyAssertionAgentEvalCases = "agent_eval_cases"
+	verifyProgressLabel           = "verify layers"
 	verifyJudgeFellBackMetric     = "judge_fell_back"
 	verifyJudgeFellBackValue      = "true"
+	verifyN8nL1NotChecked         = "not checked: n8n products run in n8n, not with node; L1 node tests are not checked here (covered by the n8n container check/proof)"
+	verifyN8nL2NotChecked         = "not checked: n8n products run in n8n, not with node; L2 edge tests are not checked here (covered by the n8n container check/proof)"
+	verifyNotCheckedAssertion     = "not_checked"
+	verifyN8nCheckLedgerKey       = "n8n_check"
 )
 
 // verifyService is the implementation of VerifyService. It keeps the dependencies exactly as they were given.
@@ -51,6 +57,7 @@ type verifyRun struct {
 	spec            *designmodels.WorkflowSpec
 	specHash        string
 	intent          *intakemodels.IntentContract
+	runtime         string
 	topLayer        string
 	dataEdges       bool
 	fastPath        bool
@@ -92,8 +99,8 @@ func (service *verifyService) RunVerification(ctx context.Context, request reque
 		return types.VerifyOutcome{}, err
 	}
 
-	// 2. A full run starts the verify phase, which needs the build phase passed.
-	if err := service.startVerifyPhase(run); err != nil {
+	// 2. A full run starts the verify phase, which needs the build phase passed. The framework must be the signed one.
+	if err := service.startVerifyPhase(ctx, run); err != nil {
 		return types.VerifyOutcome{}, err
 	}
 
@@ -111,7 +118,7 @@ func (service *verifyService) RunVerification(ctx context.Context, request reque
 	}
 
 	// 5. Move the phase only now, so it always points at a saved report: approve the gate or block the phase.
-	if err := service.recordVerifyGate(run, &outcome); err != nil {
+	if err := service.recordVerifyGate(ctx, run, &outcome); err != nil {
 		return outcome, err
 	}
 
@@ -158,24 +165,31 @@ func (service *verifyService) loadVerifyRun(request requests.VerifyRequest) (*ve
 	if err != nil {
 		return nil, err
 	}
+	runtime := ""
+	if program, programError := shared.ProductProgramFor(intent.Target); programError == nil {
+		runtime = program.Runtime
+	}
 	run := &verifyRun{
 		request:   request,
 		spec:      spec,
 		specHash:  specHash,
 		intent:    intent,
+		runtime:   runtime,
 		topLayer:  request.EffectiveTopLayer(),
 		dataEdges: HasDataEdges(spec),
 		layers:    map[string]verifymodels.LayerResult{},
+		runNotes:  intake.FrameworkTestNotes(intent),
 	}
 	return run, nil
 }
 
-// startVerifyPhase starts the verify phase on a full run only (R05, D04) and notes why a partial run never does.
-func (service *verifyService) startVerifyPhase(run *verifyRun) error {
+// startVerifyPhase starts the verify phase on a full run only (R05, D04) and notes why a partial run never does. The
+// phase start checks the framework; a partial run checks it here.
+func (service *verifyService) startVerifyPhase(ctx context.Context, run *verifyRun) error {
 	service.logger.Info("verify started", "top_layer", run.topLayer, "scoped_count", len(run.request.ScopedNodeIDs), "full", run.request.Full)
 	if !run.request.IsFullRun() {
 		run.runNotes = append(run.runNotes, verifyPartialRunNote(run.request))
-		return nil
+		return intake.GuardStage(ctx, service.dependencies.FrameworkChangeService, nil, intake.FrameworkStageVerify, intake.FrameworkCheckStart)
 	}
 	if err := service.dependencies.PhaseService.StartPhase(sharedmodels.PhaseVerify); err != nil {
 		service.logger.Error("could not start the verify phase", "error", err)
@@ -198,8 +212,32 @@ func (service *verifyService) finishVerifyLayer(run *verifyRun, layerName string
 		layer.Notes = append(layer.Notes, fmt.Sprintf("%s%s is %s", VerifyNoteNotRun, layerName, shared.EffectiveLayerStatus(layer)))
 		run.stopped = true
 	}
+	_, alreadyFinished := run.layers[layerName]
 	run.layers[layerName] = layer
+	if !alreadyFinished {
+		service.emitVerifyProgress(run, len(run.layers))
+	}
 	service.logger.Info("verify layer done", "layer", layerName, "status", string(layer.Status))
+}
+
+// emitVerifyProgress reports how many layers of the ladder are done, out of the layers this run covers.
+func (service *verifyService) emitVerifyProgress(run *verifyRun, done int) {
+	if service.dependencies.EventRunID == nil {
+		return
+	}
+	shared.EmitProgress(service.dependencies.EventSink, service.dependencies.EventRunID(), verifyProgressLabel, done, verifyProgressTotal(run))
+}
+
+// verifyProgressTotal is how many layers the run's top layer covers.
+func verifyProgressTotal(run *verifyRun) int {
+	total := verifyLayerIndex(run.topLayer) + 1
+	if total < 1 {
+		total = 1
+	}
+	if total > len(verifyLadderOrder) {
+		total = len(verifyLadderOrder)
+	}
+	return total
 }
 
 // layerFromServiceError turns a layer service error into the layer result (R16). A cancellation comes back as
@@ -235,6 +273,9 @@ func lintLayerResult(lintReport designmodels.LintReport, lintFailed bool) verify
 	layer := verifymodels.LayerResult{Status: sharedmodels.CheckStatusPass, Rules: lintReport.RulesRun}
 	errorCount := 0
 	for _, finding := range lintReport.Findings {
+		if finding.Severity == designmodels.LintSeverityWarning {
+			layer.Notes = append(layer.Notes, shared.LintWarningLine(finding))
+		}
 		if finding.Severity == designmodels.LintSeverityWarning && layer.Status == sharedmodels.CheckStatusPass {
 			layer.Status = sharedmodels.CheckStatusWarn
 		}
@@ -268,6 +309,7 @@ func (service *verifyService) decideVerifyFastPath(run *verifyRun) {
 	fastPathNote := VerifyNoteFastPath + strings.Join(decision.Reasons, "; ")
 	for _, layerName := range []string{verifymodels.LayerL1, verifymodels.LayerL2, verifymodels.LayerL3, verifymodels.LayerL4} {
 		run.layers[layerName] = verifymodels.LayerResult{Status: sharedmodels.CheckStatusSkipped, Notes: []string{fastPathNote}}
+		service.emitVerifyProgress(run, len(run.layers))
 	}
 	run.runNotes = append(run.runNotes, fastPathNote)
 	run.fastPath = true
@@ -281,6 +323,11 @@ func (service *verifyService) runNodeLayer(ctx context.Context, run *verifyRun) 
 	}
 	chosenNodes := verifyChosenNodes(run.spec, run.request)
 	carriedResults, carriedNotes := service.carryOverNodeResults(run, chosenNodes)
+
+	if run.runtime == shared.RuntimeN8n {
+		service.finishN8nNodeLayer(run, chosenNodes, carriedNotes)
+		return nil
+	}
 
 	// The runner is called once, with only the re-run nodes whose kind has S39 test files.
 	runnerResults, runnerStatus, err := service.runNodeTests(ctx, chosenNodes, carriedResults)
@@ -311,6 +358,19 @@ func (service *verifyService) runNodeLayer(ctx context.Context, run *verifyRun) 
 	layer.Status = verifyNodeLayerStatus(runnerStatus, layer.Nodes)
 	service.finishVerifyLayer(run, verifymodels.LayerL1, layer)
 	return nil
+}
+
+// finishN8nNodeLayer records L1 for an n8n product: Node test files do not exist for it, so no runner or eval is
+// called and every node is an honest not-checked (unknown) result; the n8n container check and proof cover it.
+func (service *verifyService) finishN8nNodeLayer(run *verifyRun, chosenNodes []designmodels.SpecNode, carriedNotes []string) {
+	layer := verifymodels.LayerResult{Notes: append(append([]string{}, carriedNotes...), verifyN8nL1NotChecked)}
+	for _, node := range chosenNodes {
+		failure := sharedmodels.CheckFailure{Assertion: verifyNotCheckedAssertion, Message: verifyN8nL1NotChecked, NodeID: node.ID}
+		layer.Nodes = append(layer.Nodes, verifymodels.NodeResult{ID: node.ID, Kind: node.Kind, Status: sharedmodels.CheckStatusUnknown, Failures: []sharedmodels.CheckFailure{failure}})
+	}
+	run.nodeLayerStatus = sharedmodels.CheckStatusUnknown
+	layer.Status = verifyNodeLayerStatus(sharedmodels.CheckStatusUnknown, layer.Nodes)
+	service.finishVerifyLayer(run, verifymodels.LayerL1, layer)
 }
 
 // verifyChosenNodes returns the nodes L1 looks at, in spec order: the one --node, or every node.
@@ -516,6 +576,8 @@ func (service *verifyService) loadAgentEvalCases(node designmodels.SpecNode) ([]
 
 // recordedAgentEvalRunIDs returns every run id in the event log. The log is listed once per verify run, by the
 // first agent node that needs it, and kept on the run; a failed listing is tried again by the next agent node.
+// This is strict, like the trajectory check that reads the same log later: that check would stop at a line that cannot
+// be read, so stop before the missing evals are paid for.
 func (service *verifyService) recordedAgentEvalRunIDs(run *verifyRun) (map[string]bool, error) {
 	if run.recordedRunIDs != nil {
 		return run.recordedRunIDs, nil
@@ -566,6 +628,10 @@ func (service *verifyService) runEdgeLayer(ctx context.Context, run *verifyRun) 
 	if !shouldVerifyLayerRun(run, verifymodels.LayerL2) {
 		return nil
 	}
+	if run.runtime == shared.RuntimeN8n {
+		service.finishVerifyLayer(run, verifymodels.LayerL2, verifymodels.LayerResult{Status: sharedmodels.CheckStatusUnknown, Notes: []string{verifyN8nL2NotChecked}})
+		return nil
+	}
 	if !run.dataEdges {
 		service.finishVerifyLayer(run, verifymodels.LayerL2, verifymodels.LayerResult{Status: sharedmodels.CheckStatusSkipped, Notes: []string{VerifyNoteNoDataEdge}})
 		return nil
@@ -585,7 +651,7 @@ func (service *verifyService) runEdgeLayer(ctx context.Context, run *verifyRun) 
 // start or end at the branch (R25), recomputes L1, and stops the ladder when L1 no longer passes.
 func (service *verifyService) fillBranchNodesFromEdges(run *verifyRun) {
 	nodeLayer, found := run.layers[verifymodels.LayerL1]
-	if !found || run.fastPath {
+	if !found || run.fastPath || run.runtime == shared.RuntimeN8n {
 		return
 	}
 	edgeResults := run.layers[verifymodels.LayerL2].Edges
@@ -693,12 +759,20 @@ func (service *verifyService) buildVerifyReport(run *verifyRun) *verifymodels.Ve
 	report := &verifymodels.VerifyReport{
 		SchemaVersion:   verifymodels.CurrentVerifyReportSchemaVersion,
 		Workflow:        run.spec.ID,
+		Target:          run.intent.Target,
 		SpecHash:        run.specHash,
-		MandatoryLayers: MandatoryVerifyLayers(run.topLayer, run.fastPath, run.dataEdges),
+		MandatoryLayers: mandatoryVerifyLayersForRun(run),
 		Layers:          run.layers,
 		Cost:            service.verifyCost(run),
 		CreatedAt:       service.dependencies.Clock().UTC(),
 		JudgeFellBack:   run.judgeFellBack || anyNodeJudgeFellBack(run.layers[verifymodels.LayerL1]),
+	}
+	if program, productError := shared.ProductProgramFor(run.intent.Target); productError == nil {
+		testedFolder, testStatus := verifyTestedProduct(run, program)
+		report.TestedFolder, report.TestStatus = testedFolder, testStatus
+		if testedFolder != "" {
+			run.runNotes = append(run.runNotes, "tested folder: "+testedFolder+" ("+testStatus+")")
+		}
 	}
 	if service.dependencies.HTMLWriter == nil {
 		run.runNotes = append(run.runNotes, verifyNoHTMLWriterNote)
@@ -708,6 +782,27 @@ func (service *verifyService) buildVerifyReport(run *verifyRun) *verifymodels.Ve
 	report.Layers[verifymodels.LayerL0] = lintLayer
 	report.Verdict = shared.AggregateVerdict(report.Layers, report.MandatoryLayers)
 	return report
+}
+
+// verifyTestedProduct returns the tested folder and status for the report. For n8n the product counts as tested only
+// when the L3 n8n container check passed; unknown (container unavailable) or failed checks leave both empty.
+func verifyTestedProduct(run *verifyRun, program shared.ProductProgram) (string, string) {
+	if program.Status == shared.TestStatusConverted {
+		// Until slices 19 to 22 finish these frameworks, verify keeps testing today's TypeScript product.
+		return "src", program.Status
+	}
+	if program.Runtime == shared.RuntimeN8n && !n8nContainerCheckPassed(run.layers[verifymodels.LayerL3]) {
+		return "", ""
+	}
+	return program.TestedFolder, program.Status
+}
+
+// n8nContainerCheckPassed reports whether the L3 n8n container check ledger row says passed.
+func n8nContainerCheckPassed(layer verifymodels.LayerResult) bool {
+	if layer.Simulation == nil {
+		return false
+	}
+	return layer.Simulation.Ledger[verifyN8nCheckLedgerKey] == simulate.N8nCheckPassed
 }
 
 // verifyCost reads the build cost (full runs only) and projects the monthly run cost. A cost that cannot be read
@@ -721,6 +816,9 @@ func (service *verifyService) verifyCost(run *verifyRun) verifymodels.ReportCost
 			run.runNotes = append(run.runNotes, verifyBuildCostUnavailable+err.Error())
 		} else if state != nil {
 			cost.BuildUSD = state.BuildCostUSD
+			cost.BuildUnknownCostTokens = state.UnknownCostTokens
+			cost.CostQuality = state.CostQuality
+			cost.LegacyBuildUSD = state.LegacyBuildCostUSD
 		}
 	}
 	projection, err := service.dependencies.CostService.ProjectMonthlyCost(run.spec, run.intent)
@@ -766,13 +864,17 @@ func (service *verifyService) saveVerifyReport(report *verifymodels.VerifyReport
 
 // recordVerifyGate moves the verify phase after a full run (R20): a passing verdict approves verify_thresholds and
 // completes the phase; any other verdict blocks it. A partial run never touches the phase (D04).
-func (service *verifyService) recordVerifyGate(run *verifyRun, outcome *types.VerifyOutcome) error {
+func (service *verifyService) recordVerifyGate(ctx context.Context, run *verifyRun, outcome *types.VerifyOutcome) error {
+	changeService := service.dependencies.FrameworkChangeService
 	if !run.request.IsFullRun() {
-		return nil
+		return intake.GuardStage(ctx, changeService, nil, intake.FrameworkStageVerify, intake.FrameworkCheckEnd)
 	}
 	phaseService := service.dependencies.PhaseService
 	verdict := outcome.Report.Verdict
 	if verdict != verifymodels.VerdictPass && verdict != verifymodels.VerdictPassWithWarnings {
+		if err := intake.GuardStage(ctx, changeService, nil, intake.FrameworkStageVerify, intake.FrameworkCheckEnd); err != nil {
+			return err
+		}
 		err := phaseService.BlockPhase(sharedmodels.PhaseVerify, verdict+": see "+outcome.ReportPath)
 		service.logPhaseError("could not block the verify phase", err)
 		return err

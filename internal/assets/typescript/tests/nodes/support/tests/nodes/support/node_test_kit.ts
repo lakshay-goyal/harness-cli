@@ -19,7 +19,7 @@ import { isJsonObject, simulationLedgerPath } from "../../../src/runtime/ledger.
 import type { LlmClient, LlmResponse } from "../../../src/runtime/llm_client.ts";
 import { createNodeContext } from "../../../src/forge/node_context.ts";
 import type { ConnectorRegistry, NodeContext, NodeContextOptions, NodeDefinition } from "../../../src/forge/node_context.ts";
-import { resolveInputs } from "../../../src/forge/run_node.ts";
+import { resolveInputs } from "../../../src/forge/input_bindings.ts";
 import { WorkflowError } from "../../../src/forge/workflow_errors.ts";
 
 // PlanAssert is one verify.assert entry; problem is set when it is outside the `out.<path> ==|!= <literal>` grammar.
@@ -264,6 +264,102 @@ export function readJsonFixture(projectDirectory: string, fixturePath: string): 
   }
 }
 
+// ValueFormatRule is one entry of the shared value_rules.json file: a pattern and valid sample values.
+interface ValueFormatRule {
+  pattern: string;
+  samples: string[];
+}
+
+// ValueRules is the shared JSON file of format rules (S07 step 4).
+interface ValueRules {
+  schema_version: number;
+  formats: Record<string, ValueFormatRule>;
+}
+
+// valueRulesPath is the shared file copied next to this kit into generated tests/nodes/support/.
+const valueRulesPath = fileURLToPath(new URL("./value_rules.json", import.meta.url));
+
+// valueRules holds the shared date, date-time, uri and email patterns and samples.
+const valueRules = loadValueRules();
+
+// loadValueRules reads the shared JSON file once at module load.
+function loadValueRules(): ValueRules {
+  return JSON.parse(readFileSync(valueRulesPath, "utf8")) as ValueRules;
+}
+
+// formatRuleOf returns the shared rule for a format, or undefined for an unknown format.
+function formatRuleOf(format: unknown): ValueFormatRule | undefined {
+  if (typeof format !== "string") {
+    return undefined;
+  }
+  return valueRules.formats[format];
+}
+
+// fitsLength reports whether text meets the schema's minLength and maxLength.
+function fitsLength(text: string, schema: Record<string, unknown>): boolean {
+  const length = Array.from(text).length;
+  const minimum = typeof schema.minLength === "number" ? schema.minLength : 0;
+  if (length < minimum) {
+    return false;
+  }
+  return typeof schema.maxLength !== "number" || length <= schema.maxLength;
+}
+
+// formatSample picks the first shared sample that fits the length, or the first sample.
+function formatSample(schema: Record<string, unknown>): string | undefined {
+  const rule = formatRuleOf(schema.format);
+  if (rule === undefined || !Array.isArray(rule.samples) || rule.samples.length === 0) {
+    return undefined;
+  }
+  for (const sample of rule.samples) {
+    if (fitsLength(sample, schema)) {
+      return sample;
+    }
+  }
+  return undefined;
+}
+
+// formatRandomSample picks a random shared sample that fits the length, or any sample.
+function formatRandomSample(schema: Record<string, unknown>, random: () => number): string | undefined {
+  const rule = formatRuleOf(schema.format);
+  if (rule === undefined || !Array.isArray(rule.samples) || rule.samples.length === 0) {
+    return undefined;
+  }
+  const fitting = rule.samples.filter((sample) => fitsLength(sample, schema));
+  if (fitting.length === 0) {
+    return undefined;
+  }
+  return fitting[randomWholeNumber(0, fitting.length - 1, random)];
+}
+
+// isRealCalendarDate rejects dates such as 2026-02-31 that match the pattern but cannot occur.
+function isRealCalendarDate(text: string): boolean {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
+  if (match === null) {
+    return false;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+// formatProblem returns one problem when a string breaks its known format, or "" when it is fine.
+function formatProblem(value: string, schema: Record<string, unknown>, where: string): string {
+  const rule = formatRuleOf(schema.format);
+  if (rule === undefined) {
+    return "";
+  }
+  if (!new RegExp(rule.pattern).test(value)) {
+    return `${where} must be a ${String(schema.format)}`;
+  }
+  if ((schema.format === "date" || schema.format === "date-time") && !isRealCalendarDate(value)) {
+    return `${where} must be a ${String(schema.format)}`;
+  }
+  return "";
+}
+
 // sampleFromSchema returns one fixed value that matches a schema (§4.5).
 export function sampleFromSchema(schema: Record<string, unknown> | undefined): unknown {
   if (schema === undefined || schema === null) {
@@ -291,13 +387,24 @@ export function sampleFromSchema(schema: Record<string, unknown> | undefined): u
   return sample;
 }
 
-// sampleText is the first enum value, else "sample" padded with x up to minLength and cut to maxLength.
-function sampleText(schema: Record<string, unknown>): string {
+// sampleText is the first enum value, else a valid sample of its format, else "sample" within minLength and maxLength.
+export function sampleText(schema: Record<string, unknown>): string {
   if (Array.isArray(schema.enum) && schema.enum.length > 0) {
     return String(schema.enum[0]);
   }
+  const format = typeof schema.format === "string" ? schema.format : undefined;
+  if (format !== undefined) {
+    const shared = formatSample(schema);
+    if (shared !== undefined) {
+      return shared;
+    }
+    const formatted = sampleFormattedText(format, schema);
+    if (formatted !== undefined) {
+      return formatted;
+    }
+  }
   let text = "sample";
-  const minimumLength = typeof schema.minLength === "number" ? schema.minLength : 0;
+  const minimumLength = schemaMinimumLength(schema);
   while (text.length < minimumLength) {
     text = text + "x";
   }
@@ -305,6 +412,105 @@ function sampleText(schema: Record<string, unknown>): string {
     text = text.slice(0, schema.maxLength);
   }
   return text;
+}
+
+// schemaMinimumLength is the schema's minLength, or 0 when absent.
+function schemaMinimumLength(schema: Record<string, unknown>): number {
+  return typeof schema.minLength === "number" ? schema.minLength : 0;
+}
+
+// schemaMaximumLength is the schema's maxLength, or the fallback when absent.
+function schemaMaximumLength(schema: Record<string, unknown>, fallback: number): number {
+  return typeof schema.maxLength === "number" ? schema.maxLength : fallback;
+}
+
+// clampLength keeps a preferred string length inside minLength and maxLength.
+function clampLength(schema: Record<string, unknown>, preferred: number): number {
+  const maximum = schemaMaximumLength(schema, Number.POSITIVE_INFINITY);
+  return Math.min(Math.max(preferred, schemaMinimumLength(schema)), maximum);
+}
+
+// sampleFormattedText returns one fixed valid value for a format, or undefined for an unknown format.
+function sampleFormattedText(format: string, schema: Record<string, unknown>): string | undefined {
+  if (format === "date") {
+    return "2026-01-15";
+  }
+  if (format === "date-time") {
+    return dateTimeText("2026-01-15T09:30:00", schema, undefined);
+  }
+  if (format === "uri") {
+    return uriText(clampLength(schema, 28), undefined);
+  }
+  if (format === "email") {
+    return emailText(clampLength(schema, 16), undefined);
+  }
+  return undefined;
+}
+
+// dateTimeText builds an RFC 3339 date-time from prefix (YYYY-MM-DDTHH:MM:SS) with a length inside the bounds.
+function dateTimeText(prefix: string, schema: Record<string, unknown>, random: (() => number) | undefined): string {
+  let targetLength = random === undefined ? Math.max(20, schemaMinimumLength(schema)) : randomLengthWithinBounds(schema, random, 20);
+  if (targetLength === 21) {
+    targetLength = 22;
+  }
+  const maximum = schemaMaximumLength(schema, targetLength);
+  if (targetLength > maximum) {
+    targetLength = 20;
+  }
+  if (targetLength === 20) {
+    return `${prefix}Z`;
+  }
+  let fraction = "";
+  for (let index = 0; index < targetLength - 21; index += 1) {
+    fraction = fraction + (random === undefined ? "0" : String(randomWholeNumber(0, 9, random)));
+  }
+  return `${prefix}.${fraction}Z`;
+}
+
+// uriText builds a valid https URL of exactly length characters (or the shortest valid URL when length is too small).
+function uriText(length: number, random: (() => number) | undefined): string {
+  const scheme = "https://";
+  if (length <= scheme.length + 1) {
+    return `${scheme}a`;
+  }
+  const host = "example";
+  if (length <= scheme.length + host.length) {
+    return scheme + "a".repeat(length - scheme.length);
+  }
+  let text = `${scheme}${host}`;
+  let rest = length - text.length;
+  if (rest === 0) {
+    return text;
+  }
+  text = `${text}/`;
+  rest -= 1;
+  for (let index = 0; index < rest; index += 1) {
+    text = text + formatCharacter(random);
+  }
+  return text;
+}
+
+// emailText builds a valid email address of exactly length characters (or a@b.co when length is too small).
+function emailText(length: number, random: (() => number) | undefined): string {
+  const domain = length >= 13 ? "@example.com" : "@b.co";
+  const localLength = length - domain.length;
+  if (localLength < 1) {
+    return "a@b.co";
+  }
+  let local = "";
+  for (let index = 0; index < localLength; index += 1) {
+    local = local + formatCharacter(random);
+  }
+  return local + domain;
+}
+
+// formatCharacter returns a lowercase letter or digit for a formatted URI path or email local part.
+function formatCharacter(random: (() => number) | undefined): string {
+  if (random === undefined) {
+    return "a";
+  }
+  const characters = "abcdefghijklmnopqrstuvwxyz0123456789";
+  return characters[randomWholeNumber(0, characters.length - 1, random)];
 }
 
 // propertySchemas returns the properties of an object schema ({} when it has none).
@@ -353,20 +559,69 @@ function randomWholeNumber(lowest: number, highest: number, random: () => number
   return lowest + Math.floor(random() * (highest - lowest + 1));
 }
 
-// randomText picks an enum value, or builds 0–40 characters within minLength and maxLength.
-function randomText(schema: Record<string, unknown>, random: () => number): string {
+// randomText picks an enum value, a random valid format value, or 0–40 characters within minLength and maxLength.
+export function randomText(schema: Record<string, unknown>, random: () => number): string {
   if (Array.isArray(schema.enum) && schema.enum.length > 0) {
     return String(schema.enum[randomWholeNumber(0, schema.enum.length - 1, random)]);
   }
-  const minimumLength = typeof schema.minLength === "number" ? schema.minLength : 0;
-  const maximumLength = typeof schema.maxLength === "number" ? schema.maxLength : randomTextMaximumLength;
-  const longestLength = Math.max(minimumLength, Math.min(maximumLength, randomTextMaximumLength));
-  const length = randomWholeNumber(minimumLength, longestLength, random);
+  const format = typeof schema.format === "string" ? schema.format : undefined;
+  if (format !== undefined) {
+    const shared = formatRandomSample(schema, random);
+    if (shared !== undefined) {
+      return shared;
+    }
+    const formatted = randomFormattedText(format, schema, random);
+    if (formatted !== undefined) {
+      return formatted;
+    }
+  }
+  const length = randomLengthWithinBounds(schema, random, 0);
   let text = "";
   for (let index = 0; index < length; index += 1) {
     text = text + randomCharacters[randomWholeNumber(0, randomCharacters.length - 1, random)];
   }
   return text;
+}
+
+// randomFormattedText returns a random valid value for a format, or undefined for an unknown format.
+function randomFormattedText(format: string, schema: Record<string, unknown>, random: () => number): string | undefined {
+  if (format === "date") {
+    return randomDateText(random);
+  }
+  if (format === "date-time") {
+    const time = `${twoDigit(randomWholeNumber(0, 23, random))}:${twoDigit(randomWholeNumber(0, 59, random))}:${twoDigit(randomWholeNumber(0, 59, random))}`;
+    return dateTimeText(`${randomDateText(random)}T${time}`, schema, random);
+  }
+  if (format === "uri") {
+    return uriText(randomLengthWithinBounds(schema, random, 9), random);
+  }
+  if (format === "email") {
+    return emailText(randomLengthWithinBounds(schema, random, 6), random);
+  }
+  return undefined;
+}
+
+// randomDateText returns a random real calendar date in YYYY-MM-DD form.
+function randomDateText(random: () => number): string {
+  const year = randomWholeNumber(2020, 2029, random);
+  const month = randomWholeNumber(1, 12, random);
+  const day = randomWholeNumber(1, 28, random);
+  return `${year}-${twoDigit(month)}-${twoDigit(day)}`;
+}
+
+// twoDigit pads a number under 100 to two digits.
+function twoDigit(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+// randomLengthWithinBounds picks a random string length inside minLength and maxLength, at least shortest.
+function randomLengthWithinBounds(schema: Record<string, unknown>, random: () => number, shortest: number): number {
+  const minimum = Math.max(schemaMinimumLength(schema), shortest);
+  const maximum = schemaMaximumLength(schema, Math.max(minimum, randomTextMaximumLength));
+  if (maximum < minimum) {
+    return shortest;
+  }
+  return randomWholeNumber(minimum, maximum, random);
 }
 
 // randomArray returns 0–5 random items of the item schema.
@@ -441,7 +696,7 @@ function hasSchemaType(value: unknown, type: unknown): boolean {
   return typeof value === type;
 }
 
-// collectTextProblems checks enum, minLength and maxLength (lengths in characters, as JSON Schema counts them).
+// collectTextProblems checks enum, minLength, maxLength (in characters), pattern and the shared formats of a string.
 function collectTextProblems(value: string, schema: Record<string, unknown>, where: string, problems: string[]): void {
   const length = Array.from(value).length;
   if (Array.isArray(schema.enum) && !schema.enum.includes(value)) {
@@ -452,6 +707,19 @@ function collectTextProblems(value: string, schema: Record<string, unknown>, whe
   }
   if (typeof schema.maxLength === "number" && length > schema.maxLength) {
     problems.push(`${where} must have at most ${schema.maxLength} characters`);
+  }
+  if (typeof schema.pattern === "string") {
+    try {
+      if (!new RegExp(schema.pattern).test(value)) {
+        problems.push(`${where} must match pattern ${JSON.stringify(schema.pattern)}`);
+      }
+    } catch {
+      // An invalid schema pattern is not checked here.
+    }
+  }
+  const formatIssue = formatProblem(value, schema, where);
+  if (formatIssue !== "") {
+    problems.push(formatIssue);
   }
 }
 
@@ -467,6 +735,13 @@ function collectObjectProblems(value: Record<string, unknown>, schema: Record<st
   for (const name of Object.keys(properties)) {
     if (name in value) {
       collectSchemaProblems(value[name], properties[name], `${where}.${name}`, problems);
+    }
+  }
+  if (schema.additionalProperties === false) {
+    for (const name of Object.keys(value)) {
+      if (!(name in properties)) {
+        problems.push(`${where}.${name} is not allowed`);
+      }
     }
   }
 }

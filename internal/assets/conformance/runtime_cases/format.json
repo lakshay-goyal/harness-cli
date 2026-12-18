@@ -1,0 +1,148 @@
+{
+  "schema_version": 1,
+  "about": "Every field a case file may hold. Both runners (TypeScript and Python) read this list and fail on a field that is not in it.",
+  "objects": {
+    "case": [
+      "schema_version",
+      "id",
+      "about",
+      "workflow",
+      "answers",
+      "runs",
+      "parallel_runs"
+    ],
+    "workflow": [
+      "trigger",
+      "notify_target",
+      "secrets",
+      "schemas",
+      "nodes",
+      "edges"
+    ],
+    "trigger": [
+      "type",
+      "every",
+      "time_zone",
+      "cron"
+    ],
+    "node": [
+      "id",
+      "kind",
+      "effects",
+      "connector",
+      "operation",
+      "inputs",
+      "idempotency_key",
+      "replay",
+      "retries",
+      "on_fail",
+      "output_schema",
+      "human",
+      "timeout_ms",
+      "model"
+    ],
+    "binding": [
+      "node",
+      "field",
+      "optional"
+    ],
+    "key_part": [
+      "node",
+      "field",
+      "optional",
+      "run_id"
+    ],
+    "human": [
+      "channel",
+      "timeout_ms"
+    ],
+    "answers": [
+      "connectors",
+      "steps",
+      "models"
+    ],
+    "answer": [
+      "returns",
+      "fails",
+      "kill"
+    ],
+    "fails": [
+      "code",
+      "message",
+      "status"
+    ],
+    "run": [
+      "name",
+      "run_id",
+      "now",
+      "environment",
+      "before",
+      "expect"
+    ],
+    "expect": [
+      "status",
+      "failed_node",
+      "error_code",
+      "throws",
+      "ran",
+      "skipped",
+      "calls",
+      "outputs",
+      "outputs_contain",
+      "span_outputs",
+      "span_outputs_contain",
+      "missing_outputs",
+      "output_hashes_match_files",
+      "approval_payload",
+      "approval_hash_valid",
+      "files"
+    ],
+    "throws": [
+      "code",
+      "message_contains"
+    ],
+    "call": [
+      "target",
+      "input",
+      "input_contains"
+    ],
+    "file": [
+      "exists",
+      "lines",
+      "contains",
+      "not_contains"
+    ]
+  },
+  "ops": {
+    "approve": [
+      "node"
+    ],
+    "reject": [
+      "node"
+    ],
+    "delete_file": [
+      "path"
+    ],
+    "edit_file": [
+      "path",
+      "find",
+      "replace"
+    ],
+    "truncate_file": [
+      "path",
+      "keep_bytes"
+    ],
+    "write_file": [
+      "path",
+      "text"
+    ],
+    "edit_approval_payload": [
+      "node",
+      "path",
+      "value"
+    ],
+    "remove_approval_hash": [
+      "node"
+    ]
+  }
+}

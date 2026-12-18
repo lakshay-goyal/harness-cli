@@ -1,0 +1,56 @@
+{
+  "block": "list.new_only",
+  "kind": "transform",
+  "effects": "none",
+  "says": "Keep only list items whose key was not seen in an earlier run.",
+  "settings": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "key"
+    ],
+    "properties": {
+      "key": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "out": {
+    "type": "object",
+    "required": [
+      "items",
+      "seen_keys"
+    ],
+    "properties": {
+      "items": {
+        "type": "array"
+      },
+      "seen_keys": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "example_settings": {
+    "key": "link"
+  },
+  "example_out": {
+    "items": [
+      {
+        "title": "Example",
+        "link": "https://example.com/A"
+      }
+    ],
+    "seen_keys": [
+      "https://example.com/A"
+    ]
+  },
+  "writers": [
+    "node",
+    "python",
+    "n8n"
+  ]
+}

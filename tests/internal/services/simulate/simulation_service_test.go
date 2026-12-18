@@ -502,21 +502,22 @@ func simulationSetPlannedFires(planned int) func(outputs *simulationHarnessOutpu
 func TestSimulateNoLostItemsHandlesRetriesAndEmptyRuns(t *testing.T) {
 	testCases := []struct {
 		name             string
+		request          requests.SimulateRequest
 		outputs          func() *simulationHarnessOutputs
 		expectedStatus   sharedmodels.CheckStatus
 		expectedObserved string
 		expectedMessage  string
 	}{
-		{name: "no planned fires", outputs: simulationEmptyRunOutputs, expectedStatus: sharedmodels.CheckStatusPass, expectedObserved: "0/0 fires finished"},
-		{name: "retried fire", outputs: simulationRetriedFireOutputs, expectedStatus: sharedmodels.CheckStatusPass, expectedObserved: "15/15 fires finished"},
-		{name: "unreadable fire_finished data", outputs: simulationUnreadableFireDataOutputs, expectedStatus: sharedmodels.CheckStatusFail, expectedMessage: "fire 3"},
+		{name: "no planned fires", request: requests.SimulateRequest{Window: "1h", ExplicitWindow: true, Seed: 1}, outputs: simulationEmptyRunOutputs, expectedStatus: sharedmodels.CheckStatusPass, expectedObserved: "0/0 fires finished"},
+		{name: "retried fire", request: simulationDefaultRequest(), outputs: simulationRetriedFireOutputs, expectedStatus: sharedmodels.CheckStatusPass, expectedObserved: "15/15 fires finished"},
+		{name: "unreadable fire_finished data", request: simulationDefaultRequest(), outputs: simulationUnreadableFireDataOutputs, expectedStatus: sharedmodels.CheckStatusFail, expectedMessage: "fire 3"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newSimulationServiceFixture(t)
 			fixture.nodeRunner.outputs = testCase.outputs()
 
-			_, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+			_, runID, err := fixture.build().Simulate(context.Background(), testCase.request)
 
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)
@@ -593,8 +594,13 @@ func TestSimulateChecksEveryFailureWasNotified(t *testing.T) {
 			if err != nil {
 				t.Fatalf("expected no error, got %v", err)
 			}
-			if layer.Status != testCase.expectedStatus {
-				t.Errorf("expected the layer %s, got %s (notes %v)", testCase.expectedStatus, layer.Status, layer.Notes)
+			// Slice 3 (S06 Part 2): a run that failed without an injected fault fails the layer, notified or not.
+			expectedLayerStatus := testCase.expectedStatus
+			if testCase.failFire {
+				expectedLayerStatus = sharedmodels.CheckStatusFail
+			}
+			if layer.Status != expectedLayerStatus {
+				t.Errorf("expected the layer %s, got %s (notes %v)", expectedLayerStatus, layer.Status, layer.Notes)
 			}
 			assertion := simulationFindAssertion(t, fixture.savedRun(t, runID), verifymodels.AssertionFailuresNotified)
 			if assertion.Status != testCase.expectedStatus {
@@ -1424,5 +1430,24 @@ func TestFindLatestSimulationRejectsDanglingOrHostilePointer(t *testing.T) {
 				t.Errorf("expected no run, got %+v", run)
 			}
 		})
+	}
+}
+
+// The run and its layer result carry the target of the signed contract.
+func TestSimulateCopiesTheSignedTarget(t *testing.T) {
+	fixture := newSimulationServiceFixture(t)
+	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "agent-sdk", Hosting: sharedmodels.HostingThisComputer}
+	if err := fixture.projectStore.WriteFile("exports/agent-sdk/src/main.ts", []byte("// main\n")); err != nil {
+		t.Fatal(err)
+	}
+
+	layer, runID, err := fixture.build().Simulate(context.Background(), simulationDefaultRequest())
+
+	if err != nil {
+		t.Fatalf("expected a simulation, got %v", err)
+	}
+	run := fixture.savedRun(t, runID)
+	if run.Target == nil || run.Target.Framework != "agent-sdk" || layer.Simulation.Target == nil || layer.Simulation.Target.Framework != "agent-sdk" {
+		t.Errorf("run target = %+v, layer target = %+v; want agent-sdk in both", run.Target, layer.Simulation.Target)
 	}
 }
