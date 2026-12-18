@@ -79,13 +79,13 @@ func TestProfileCannotGoAboveTheLimit(t *testing.T) {
 
 // T6: the tool list of every role matches the step 2 table for all six frameworks.
 func TestToolListForEveryRoleAndFrameworkMatchesTheTable(t *testing.T) {
-	allTools := []string{"Read", "Glob", "Grep", "WebSearch", "WebFetch", "Write", "Edit"}
+	allTools := []string{"Read", "Glob", "Grep", "WebSearch", "WebFetch", "read_page", "search_web", "Write", "Edit"}
 	expectedByTask := map[string][]string{
 		shared.TaskQuestions:                   {},
 		shared.TaskDesign:                      {},
 		shared.TaskBlockSettings:               {},
-		shared.TaskResearchWithOfficialLink:    {"WebFetch"},
-		shared.TaskResearchWithoutOfficialLink: {"WebSearch", "WebFetch"},
+		shared.TaskResearchWithOfficialLink:    {"read_page"},
+		shared.TaskResearchWithoutOfficialLink: {"search_web", "read_page"},
 		shared.TaskBuilderNewStep:              {},
 		shared.TaskBuilderRepair:               {"Read"},
 		shared.TaskReviewerFactCheck:           {},
@@ -144,14 +144,14 @@ func TestDeepResearchLimitsUseOnlyTheExplicitRequest(t *testing.T) {
 // T6 coverage: every one of the 13 request builders, its role and its task matches the S10 step 2 table for each
 // of the six frameworks.
 func TestEveryRequestBuilderRoleMatchesTheToolTableForEachFramework(t *testing.T) {
-	allTools := []string{"Read", "Glob", "Grep", "WebSearch", "WebFetch", "Write", "Edit"}
+	allTools := []string{"Read", "Glob", "Grep", "WebSearch", "WebFetch", "read_page", "search_web", "Write", "Edit"}
 	builders := []struct {
 		builder  string
 		role     string
 		task     string
 		expected []string
 	}{
-		{"research_facet_service.go:buildFacetRequest", sharedmodels.ProfileResearcher, shared.TaskResearchWithoutOfficialLink, []string{"WebSearch", "WebFetch"}},
+		{"research_facet_service.go:buildFacetRequest", sharedmodels.ProfileResearcher, shared.TaskResearchWithoutOfficialLink, []string{"search_web", "read_page"}},
 		{"gap_service.go:buildGapRunRequest", sharedmodels.ProfileResearcher, shared.TaskGapAnalysis, []string{}},
 		{"design_service.go:buildAgentRequest", sharedmodels.ProfileArchitect, shared.TaskDesign, []string{}},
 		{"build_service.go:builderRequest", sharedmodels.ProfileBuilder, shared.TaskBuilderNewStep, []string{}},
@@ -160,7 +160,7 @@ func TestEveryRequestBuilderRoleMatchesTheToolTableForEachFramework(t *testing.T
 		{"fix_loop_service.go:fixBuilderRequest", sharedmodels.ProfileBuilder, shared.TaskBuilderRepair, []string{"Read"}},
 		{"eval_set_generator.go:buildGoldenCaseRunRequest", sharedmodels.ProfileVerifier, shared.TaskReviewerFactCheck, []string{}},
 		{"update_service.go:runArchitect", sharedmodels.ProfileArchitect, shared.TaskDesign, []string{}},
-		{"claim_recheck_service.go:buildClaimRecheckRequest", sharedmodels.ProfileResearcher, shared.TaskResearchWithoutOfficialLink, []string{"WebSearch", "WebFetch"}},
+		{"claim_recheck_service.go:buildClaimRecheckRequest", sharedmodels.ProfileResearcher, shared.TaskResearchWithoutOfficialLink, []string{"search_web", "read_page"}},
 		{"script_inference.go:buildScriptRunRequest", sharedmodels.ProfileArchitect, shared.TaskDesign, []string{}},
 		{"use_policy_service.go:buildClassifierRequest", sharedmodels.ProfileInterviewer, shared.TaskQuestions, []string{}},
 		{"core_judge_adapter.go:buildRunRequest", sharedmodels.ProfileJudge, shared.TaskReviewerFactCheck, []string{}},

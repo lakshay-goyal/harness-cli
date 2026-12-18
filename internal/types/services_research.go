@@ -118,6 +118,36 @@ type ResearchFacetService interface {
 	ResetFacets() error
 }
 
+// FocusedResearcherService answers at most five research questions from a Go-filled search plan, one at a time.
+type FocusedResearcherService interface {
+	// RunQuestions answers or marks unknown every question, saves each answer immediately and returns them.
+	RunQuestions(ctx context.Context, intent *intakemodels.IntentContract, questions []researchmodels.ResearchQuestion) ([]researchmodels.ResearchAnswer, error)
+}
+
+// FocusedResearcherDependencies groups what the focused researcher uses.
+type FocusedResearcherDependencies struct {
+	PhaseService       PhaseService
+	IntentService      IntentService
+	ProfileService     ProfileService
+	CoreAdapter        CoreAdapter
+	EventSink          EventSink
+	ResearchRepository ResearchRepository
+	AnswerRepository   ResearchAnswerRepository // optional in old tests; production always sets it
+	PageReader         PageReader
+	WebSearcher        WebSearcher // nil means search_web falls back to WebSearch
+	ProductPythonGuard ProductPythonGuard
+	LookupBlocks       []researchmodels.LookupBlock
+}
+
+// FocusedResearcherSettings are plain values from wiring.
+type FocusedResearcherSettings struct {
+	WorkingDirectory       string
+	CallTimeout            time.Duration // 0 means 2 minutes per question
+	TotalTimeout           time.Duration // 0 means 2 minutes for all questions
+	TokenBudget            int           // 0 means the researcher profile's TokenBudget
+	CustomToolsUnavailable bool          // true records the WebSearch fallback when the SDK lacks custom tools
+}
+
 // ResearchFacetDependencies groups what the service uses (all required).
 type ResearchFacetDependencies struct {
 	PhaseService            PhaseService            // S03: CurrentState (gate check)
@@ -128,11 +158,14 @@ type ResearchFacetDependencies struct {
 	ResearchRepository      ResearchRepository      // S06
 	FacetProgressRepository FacetProgressRepository // this spec
 	ProductPythonGuard      ProductPythonGuard      // checks the Python of the picked framework before any call; nil skips
+	PageReader              PageReader              // shared safe page reader for read_page; nil in old unit tests
+	WebSearcher             WebSearcher             // search provider for search_web; nil falls back to WebSearch
 }
 
 // ResearchFacetSettings are plain values from wiring.
 type ResearchFacetSettings struct {
-	WorkingDirectory string
-	FacetCallTimeout time.Duration // 0 (or less) = defaultResearchFacetCallTimeout
-	FacetTokenBudget int           // 0 = the researcher profile's TokenBudget
+	WorkingDirectory       string
+	FacetCallTimeout       time.Duration // 0 (or less) = defaultResearchFacetCallTimeout
+	FacetTokenBudget       int           // 0 = the researcher profile's TokenBudget
+	CustomToolsUnavailable bool          // recorded WebSearch fallback when the SDK lacks custom tools
 }

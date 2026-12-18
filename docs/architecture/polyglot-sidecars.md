@@ -40,11 +40,17 @@ stderr carries logs. Shutdown order: `sidecar.shutdown`, then close stdin, then 
 | Forge → sidecar | `sidecar.shutdown` | `{}` → `{}`, then the process exits |
 | sidecar → Forge (notification) | `agent.event` | `{run_id, event}` |
 | sidecar → Forge (request) | `gate.decide_tool_call` | `ToolCallRequest` → `ToolCallDecision` |
+| sidecar → Forge (request) | `tool.call` | `{run_id, tool_name, input_json}` → `{text, is_error?}` (runs Forge's `read_page` / `search_web` for an active run) |
 
 `AgentRunResult` has an optional `num_turns`: how many turns the agent took. The host sends 0 when the SDK gives no usable
 number, and leaves the field out when the run ended without an SDK result. Forge treats both as "not known" and saves no
 number. An event in `agent.event` has `schema_version` 2. The host does not send `seq`, `phase` or `elapsed_ms`: Forge's
 event log adds them. A thinking block gives no event.
+
+Forge's own research tools `read_page` and `search_web` are offered as in-process SDK MCP tools when the pinned SDK exposes
+custom tools (`tool` + `createSdkMcpServer`; both pinned TypeScript 0.3.332 and Python 0.2.189 do). Calls reach Forge as
+`tool.call`, still pass the gate and tool budget, and the SDK's `mcp__forge__read_page` name is normalized to `read_page`.
+When a host's SDK lacks custom tools, research falls back to `WebSearch`/`WebFetch` and records `sdk_web_fallback`.
 
 ## 6. Error codes
 

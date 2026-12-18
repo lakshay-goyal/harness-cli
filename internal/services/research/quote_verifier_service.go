@@ -887,6 +887,17 @@ func (service *quoteVerifierService) matchSource(ctx context.Context, run *quote
 		sourceCheck.Outcome = SourceOutcomeQuoteUnusable
 		return matchedQuoteSource{sourceCheck: sourceCheck, finalURL: source.URL}, nil
 	}
+	// A quote Go copied from read_page is exact already; old-style page fetching and FindQuote apply only to
+	// deep research and old pages (S04-049, D127).
+	if source.QuoteCopied {
+		sourceCheck.Extractor = "read_page"
+		sourceCheck.MatchScore = 1
+		if !claimNeedsJudge(claim) {
+			sourceCheck.Outcome = SourceOutcomeQuoteChecked
+			return matchedQuoteSource{sourceCheck: sourceCheck, finalURL: source.URL}, nil
+		}
+		return matchedQuoteSource{sourceCheck: sourceCheck, finalURL: source.URL, excerpt: normalizedQuote, needsJudge: true}, nil
+	}
 	page, err := service.loadSourcePage(ctx, run, source.URL)
 	if err != nil {
 		return matchedQuoteSource{}, err

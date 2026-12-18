@@ -1,0 +1,14 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["question_id", "status", "answer", "decides"],
+  "properties": {
+    "question_id": {"type": "string", "minLength": 1, "maxLength": 40},
+    "status": {"type": "string", "enum": ["answered", "unknown"]},
+    "answer": {"type": "string", "minLength": 1, "maxLength": 400},
+    "paragraph": {"type": "integer", "minimum": 1, "maximum": 5},
+    "url": {"type": "string", "pattern": "^https?://\\S+$", "maxLength": 2000},
+    "decides": {"type": "string", "minLength": 1, "maxLength": 200}
+  }
+}
