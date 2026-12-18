@@ -535,3 +535,28 @@ def test_edge_validation_matches_the_typescript_rules_for_offsets_and_uris():
         assert validate_value(good, uri, "$") == [], good
     for bad in ["example.com/a", "http://", "a b", "/relative"]:
         assert validate_value(bad, uri, "$") != [], bad
+
+
+def test_test_node_action_write_resolves_idempotency_key_from_context_outputs(tmp_path):
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    schemas = {"Post": {"type": "object", "required": ["post_id"], "properties": {"post_id": {"type": "string"}}}}
+    publish = node("publish", "action", effects="external_write", connector="x", operation="create_post",
+                   inputs={"text": {"node": "draft", "field": "text"}},
+                   idempotency_key=[{"node": "next_post", "field": "row_id"}],
+                   output_schema="Post", replay="unsafe")
+    write_project(project, "python", [publish], [], schemas=schemas)
+    fixtures = project / "tests" / "fixtures" / "publish" / "cases"
+    fixtures.mkdir(parents=True)
+    (fixtures / "case.json").write_text(json.dumps({
+        "inputs": {"text": "Hi"},
+        "context": {"connector": {"result": {"post_id": "p1"}},
+                    "outputs": {"next_post": {"row_id": "row-1"}}},
+        "expected": {"post_id": "p1"},
+    }), encoding="utf-8")
+
+    result = run_main(project, "--test-node", "publish")
+
+    assert result.returncode == 0, result.stderr
+    line = json.loads(result.stdout.strip().splitlines()[-1])
+    assert line == {"test": "ok", "cases": 1, "mutants": 0}
