@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
+	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/models/designmodels"
-	"harness_cli/internal/services/design"
 	"harness_cli/internal/storage"
 )
 
@@ -37,7 +37,7 @@ func TestWithFixTextsAddsTheFixOfEveryRuleThatHasOne(t *testing.T) {
 			spec := newMinimalValidSpec()
 			testCase.change(spec)
 
-			problems := design.WithFixTexts(newTestSpecService(storage.NewMemoryFileStore()).CheckSpec(spec))
+			problems := definitions.WithFixTexts(newTestSpecService(storage.NewMemoryFileStore()).CheckSpec(spec))
 
 			if len(problems) != 1 {
 				t.Fatalf("expected one problem, got %+v", problems)
