@@ -162,6 +162,9 @@ class SidecarHost:
             "sdk_version": agent_sdk.version if agent_sdk is not None else "",
             "capabilities": announced_methods(self.agent_sdk_loaded()),
         }
+        sdk_module = getattr(agent_sdk, "sdk_module", None)
+        if sdk_module is not None and hasattr(sdk_module, "tool") and hasattr(sdk_module, "create_sdk_mcp_server"):
+            hello_result["custom_tools"] = True
         if agent_sdk is None:
             hello_result["unavailable"] = {"code": self.sdk_load.code or "sdk_not_installed"}
         self.hello_answered = True

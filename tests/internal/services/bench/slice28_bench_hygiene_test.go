@@ -38,8 +38,9 @@ func TestSlice28BenchRepeatedAndRefusedCallsMeasureAndNotRunProof(t *testing.T) 
 
 	unmeasured := input
 	unmeasured.ToolCallHygieneMeasured = false
-	if got := slice9FindMeasure(t, bench.EvaluateMeasures(unmeasured), benchmodels.MeasureRepeatedRefusedCalls); got.Outcome != benchmodels.MeasureOutcomeNotMeasured || got.Reason == "" {
-		t.Errorf("expected not_measured without events, got %+v", got)
+	if got := slice9FindMeasure(t, bench.EvaluateMeasures(unmeasured), benchmodels.MeasureRepeatedRefusedCalls); got.Outcome != benchmodels.MeasureOutcomeNotMeasured || got.Reason == "" ||
+		!strings.Contains(strings.ToLower(got.Reason), "not_run") || !strings.Contains(strings.ToLower(got.Reason), "owner") || !strings.Contains(strings.ToLower(got.Reason), "baseline") {
+		t.Errorf("expected not_measured NOT_RUN with baseline/owner action, got %+v", got)
 	}
 
 	proof := bench.EvaluateRepeatedRefusedProof(bench.RepeatedRefusedProofInput{Measured: false})

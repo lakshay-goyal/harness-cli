@@ -354,7 +354,8 @@ func addForgeAgentService(application *App, builtRepositories RepositorySet, for
 	toolbox := agent.NewToolbox(types.ToolboxDependencies{
 		ProjectService: application.ProjectService, PhaseService: application.PhaseService, PhaseRuns: application.PhaseRuns,
 		IntentService: application.IntentService, IntakeService: application.IntakeService,
-		ResearchFacetService: application.ResearchFacetService, ResearchRepository: builtRepositories.researchRepository,
+		ResearchFacetService: application.ResearchFacetService, FocusedResearcherService: application.FocusedResearcherService,
+		ResearchRepository:   builtRepositories.researchRepository,
 		QuoteVerifierService: application.QuoteVerifierService, GapService: application.GapService,
 		DesignService: application.DesignService, SpecService: application.SpecService,
 		SpecLintService: application.SpecLintService, SpecDiagramService: application.SpecDiagramService,
@@ -2146,9 +2147,10 @@ func newPipelineDependencies(application *App, builtRepositories RepositorySet) 
 	return types.PipelineDependencies{
 		ProjectService: application.ProjectService, PhaseService: application.PhaseService,
 		IntentService: application.IntentService, IntakeService: application.IntakeService,
-		ResearchFacetService: application.ResearchFacetService,
-		ResearchRepository:   builtRepositories.researchRepository,
-		QuoteVerifierService: application.QuoteVerifierService, GapService: application.GapService,
+		ResearchFacetService:     application.ResearchFacetService,
+		FocusedResearcherService: application.FocusedResearcherService,
+		ResearchRepository:       builtRepositories.researchRepository,
+		QuoteVerifierService:     application.QuoteVerifierService, GapService: application.GapService,
 		DesignService: application.DesignService, BuildService: application.BuildService,
 		FixLoopService: application.FixLoopService, SimulationService: application.SimulationService,
 		AcceptanceService: application.AcceptanceService, EventLog: application.EventLogService,

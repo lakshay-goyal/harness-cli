@@ -52,7 +52,7 @@ type PendingForgeRequest = {
   runId: string;
   resolve: (result: unknown) => void;
   reject: (error: Error) => void;
-  forgetTimer: ReturnType<typeof setTimeout>;
+  forgetTimer?: ReturnType<typeof setTimeout>;
 };
 
 // SidecarHost answers Forge's requests, runs agents and sends their events.
@@ -179,6 +179,9 @@ export class SidecarHost {
     }
     const sdk = this.dependencies.sdkLoad.sdk;
     const hello: HelloResult = { protocol_version: 1, language: "typescript", sdk_version: sdk === null ? "" : sdk.version, capabilities: this.capabilities() };
+    if (sdk !== null && typeof sdk.tool === "function" && typeof sdk.createSdkMcpServer === "function") {
+      hello.custom_tools = true;
+    }
     if (this.unavailableCode !== null) {
       hello.unavailable = { code: this.unavailableCode };
     }
@@ -330,14 +333,21 @@ export class SidecarHost {
     await waitAtMost(Promise.all(answers), this.dependencies.shutdownWaitMilliseconds ?? defaultShutdownWaitMilliseconds);
   }
 
-  // askForge sends a request to Forge (a gate ask) with the next host id and waits for the answer (D22).
-  // The gate stops waiting after the gate timeout, so the host forgets the ask then too.
+  // askForge sends a request to Forge with the next host id and waits for the answer (D22). The gate ask has
+  // its short timeout and rejects when it expires; tool.call may wait for a page fetch and has no short timer.
   private askForge(method: string, params: object, runId: string): Promise<unknown> {
     const id = this.nextForgeRequestId;
     this.nextForgeRequestId += 1;
+    const isGate = method === "gate.decide_tool_call";
     const answer = new Promise<unknown>((resolve, reject) => {
-      const forgetTimer = setTimeout(() => this.forgetForgeRequest(id), this.gateTimeout());
-      forgetTimer.unref();
+      let forgetTimer: ReturnType<typeof setTimeout> | undefined;
+      if (isGate) {
+        forgetTimer = setTimeout(() => {
+          this.pendingForgeRequests.delete(id);
+          reject(new Error(`gate timeout after ${this.gateTimeout() / 1000}s`));
+        }, this.gateTimeout());
+        forgetTimer.unref();
+      }
       this.pendingForgeRequests.set(id, { runId, resolve, reject, forgetTimer });
     });
     try {
@@ -371,15 +381,18 @@ export class SidecarHost {
     if (pending === undefined) {
       return;
     }
-    clearTimeout(pending.forgetTimer);
+    if (pending.forgetTimer !== undefined) {
+      clearTimeout(pending.forgetTimer);
+    }
     this.pendingForgeRequests.delete(id);
   }
 
-  // forgetForgeRequestsOfRun forgets every host request of a run that has finished.
+  // forgetForgeRequestsOfRun rejects and forgets every pending host request of a run that finished.
   private forgetForgeRequestsOfRun(runId: string): void {
     for (const [id, pending] of this.pendingForgeRequests) {
       if (pending.runId === runId) {
         this.forgetForgeRequest(id);
+        pending.reject(new Error("run ended before Forge answered"));
       }
     }
   }

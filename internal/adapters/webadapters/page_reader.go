@@ -19,7 +19,10 @@ const (
 	ReadPageMaxChars      = 3000
 	SearchWebMaxResults   = 5
 	searchShortTextRunes  = 240
-	headingLinkLimit      = 10
+	headingLinkLimit      = 8
+	ReadPageMaxURLRunes   = 512
+	ReadPageMaxTitleRunes = 200
+	HeadingLinkTitleRunes = 160
 	noReadableTextMessage = "page has no readable text"
 )
 
@@ -50,8 +53,28 @@ func BuildReadPageResult(page types.FetchedPage, extracted types.ExtractedText, 
 	if page.MediaType == MediaTypeHTML || page.MediaType == MediaTypeXHTML {
 		result.HeadingLinks = ExtractHeadingLinks(finalURL, page.Content)
 	}
-	fitReadPageResult(&result)
+	FitReadPageResult(&result)
 	return result
+}
+
+// LimitReadPageMetadata bounds and cleans a page title and heading links before they are saved or returned.
+func LimitReadPageMetadata(title string, links []types.HeadingLink) (string, []types.HeadingLink) {
+	boundedTitle := truncateRunes(strings.Join(strings.Fields(title), " "), ReadPageMaxTitleRunes)
+	boundedLinks := []types.HeadingLink{}
+	seen := map[string]bool{}
+	for _, link := range links {
+		if len(boundedLinks) >= headingLinkLimit {
+			break
+		}
+		link.Title = truncateRunes(strings.Join(strings.Fields(link.Title), " "), HeadingLinkTitleRunes)
+		link.URL = truncateRunes(strings.TrimSpace(link.URL), ReadPageMaxURLRunes)
+		if link.Title == "" || link.URL == "" || seen[link.URL] {
+			continue
+		}
+		seen[link.URL] = true
+		boundedLinks = append(boundedLinks, link)
+	}
+	return boundedTitle, boundedLinks
 }
 
 // pageTextParagraphs splits extracted text into non-empty paragraphs, keeping each text exactly as on the page.
@@ -226,32 +249,90 @@ func headingSlug(title string) string {
 	return strings.Join(words, "-")
 }
 
-// fitReadPageResult drops or trims the least important paragraphs and heading links until Format fits 3000 chars.
-func fitReadPageResult(result *types.ReadPageResult) {
-	for len(result.HeadingLinks) > 0 && len(FormatReadPage(*result)) > ReadPageMaxChars {
-		result.HeadingLinks = result.HeadingLinks[:len(result.HeadingLinks)-1]
+// FitReadPageResult bounds URLs, titles, links and paragraphs so FormatReadPage is at most 3000 characters and
+// keeps at least 3 paragraphs (when the page had them) or marks the result unreadable. It always makes progress.
+func FitReadPageResult(result *types.ReadPageResult) {
+	if result.Unreadable {
+		return
 	}
-	for len(FormatReadPage(*result)) > ReadPageMaxChars {
-		longest := longestParagraphIndex(result.Paragraphs)
-		if longest < 0 {
-			break
+	result.RequestedURL = truncateRunes(result.RequestedURL, ReadPageMaxURLRunes)
+	result.FinalURL = truncateRunes(result.FinalURL, ReadPageMaxURLRunes)
+	result.Title, result.HeadingLinks = LimitReadPageMetadata(result.Title, result.HeadingLinks)
+	if len(result.Paragraphs) == 0 {
+		markReadPageUnreadable(result)
+		return
+	}
+	minParagraphs := ReadPageMinParagraphs
+	if len(result.Paragraphs) < minParagraphs {
+		minParagraphs = len(result.Paragraphs)
+	}
+	renumberParagraphs(result.Paragraphs)
+	for step := 0; step < ReadPageMaxChars; step++ {
+		formatted := FormatReadPage(*result)
+		if len(formatted) <= ReadPageMaxChars {
+			return
 		}
-		excess := len(FormatReadPage(*result)) - ReadPageMaxChars
-		paragraph := result.Paragraphs[longest].Text
-		newLength := utf8.RuneCountInString(paragraph) - excess
-		if newLength < 40 && len(result.Paragraphs) > ReadPageMinParagraphs {
+		if len(result.HeadingLinks) > 0 {
+			result.HeadingLinks = result.HeadingLinks[:len(result.HeadingLinks)-1]
+			continue
+		}
+		if len(result.Paragraphs) > minParagraphs {
+			longest := longestParagraphIndex(result.Paragraphs)
 			result.Paragraphs = append(result.Paragraphs[:longest], result.Paragraphs[longest+1:]...)
 			renumberParagraphs(result.Paragraphs)
 			continue
 		}
-		if newLength < 16 {
-			newLength = 16
-		}
-		result.Paragraphs[longest].Text = trimAtWordBoundary(paragraph, newLength)
-		if len(result.Paragraphs[longest].Text) == len(paragraph) {
-			break
+		longest := longestParagraphIndex(result.Paragraphs)
+		if longest < 0 || !trimParagraphOnce(&result.Paragraphs[longest], len(formatted)-ReadPageMaxChars) {
+			markReadPageUnreadable(result)
+			return
 		}
 	}
+	markReadPageUnreadable(result)
+}
+
+// trimParagraphOnce shortens one paragraph monotonically by at least one rune, preferring a word boundary.
+func trimParagraphOnce(paragraph *types.PageParagraph, excessBytes int) bool {
+	runes := []rune(paragraph.Text)
+	if len(runes) <= 1 {
+		return false
+	}
+	reduce := excessBytes
+	if reduce < 1 {
+		reduce = 1
+	}
+	target := len(runes) - reduce
+	if target >= len(runes) {
+		target = len(runes) - 1
+	}
+	if target < 1 {
+		target = 1
+	}
+	trimmed := trimAtWordBoundary(paragraph.Text, target)
+	if trimmed == "" {
+		trimmed = string(runes[:target])
+	}
+	if trimmed == paragraph.Text {
+		trimmed = string(runes[:target])
+	}
+	paragraph.Text = trimmed
+	return true
+}
+
+// markReadPageUnreadable turns an over-limit or empty result into an honest unreadable page.
+func markReadPageUnreadable(result *types.ReadPageResult) {
+	result.Unreadable = true
+	result.Message = noReadableTextMessage
+	result.Paragraphs = nil
+	result.HeadingLinks = nil
+}
+
+// truncateRunes cuts text to at most maxRunes characters, never inside a character.
+func truncateRunes(text string, maxRunes int) string {
+	if maxRunes <= 0 || utf8.RuneCountInString(text) <= maxRunes {
+		return text
+	}
+	return string([]rune(text)[:maxRunes])
 }
 
 // longestParagraphIndex returns the index of the longest paragraph text, or -1 when there are none.
@@ -295,11 +376,13 @@ func FormatReadPage(result types.ReadPageResult) string {
 		return message
 	}
 	lines := []string{}
-	if result.FinalURL != "" {
-		lines = append(lines, "URL: "+result.FinalURL)
+	finalURL := truncateRunes(result.FinalURL, ReadPageMaxURLRunes)
+	title := truncateRunes(result.Title, ReadPageMaxTitleRunes)
+	if finalURL != "" {
+		lines = append(lines, "URL: "+finalURL)
 	}
-	if result.Title != "" {
-		lines = append(lines, "Title: "+result.Title)
+	if title != "" {
+		lines = append(lines, "Title: "+title)
 	}
 	if len(result.Paragraphs) > 0 {
 		lines = append(lines, "")
@@ -310,7 +393,12 @@ func FormatReadPage(result types.ReadPageResult) string {
 	if len(result.HeadingLinks) > 0 {
 		lines = append(lines, "", "Related headings:")
 		for _, link := range result.HeadingLinks {
-			lines = append(lines, "- "+link.Title+": "+link.URL)
+			if len(lines) > 0 && link.Title != "" && link.URL != "" {
+				lines = append(lines, "- "+truncateRunes(link.Title, HeadingLinkTitleRunes)+": "+truncateRunes(link.URL, ReadPageMaxURLRunes))
+			}
+			if len(result.HeadingLinks) > 0 && len(lines) > 0 && len(strings.Join(lines, "\n")) > ReadPageMaxChars {
+				break
+			}
 		}
 	}
 	return strings.Join(lines, "\n")
@@ -369,7 +457,7 @@ func isOfficialSearchResult(resultURL string, officialHosts []string) bool {
 	}
 	resultHost := strings.ToLower(parsed.Hostname())
 	for _, officialHost := range officialHosts {
-		if resultHost == officialHost || strings.HasSuffix(resultHost, "."+officialHost) || strings.HasSuffix(officialHost, "."+resultHost) {
+		if resultHost == officialHost || strings.HasSuffix(resultHost, "."+officialHost) {
 			return true
 		}
 	}

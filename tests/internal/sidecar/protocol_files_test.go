@@ -64,6 +64,11 @@ var protocolMethods = []protocolMethod{
 		requiredParamsFields: []string{"run_id", "phase", "profile_name", "tool_name", "input_json"},
 		requiredResultFields: []string{"allow", "capture", "rule", "reason"},
 	},
+	{
+		name: "tool.call", hasResult: true,
+		requiredParamsFields: []string{"run_id", "tool_name", "input_json"},
+		requiredResultFields: []string{"text"},
+	},
 }
 
 // expectedTranscriptFiles is the transcript set of spec §4.6.
@@ -78,6 +83,7 @@ var expectedTranscriptFiles = []string{
 	"08_shutdown.json",
 	"12_hello_sdk_not_installed.json",
 	"13_hello_sdk_incomplete.json",
+	"14_tool_call.json",
 }
 
 // jsonSchemaFile is the part of a JSON Schema file the tests read.

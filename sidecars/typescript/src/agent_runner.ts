@@ -58,7 +58,7 @@ export async function runAgent(request: AgentRunParams, dependencies: RunDepende
 
   // 2. Map the request to SDK options. Only the gate can approve a tool (no allowedTools, permissionMode default).
   const options = toQueryOptions(request, gate, dependencies.abortController, dependencies.logger);
-  await addCustomTools(options, request, dependencies);
+  await configureCustomTools(options, request, dependencies);
 
   // 3. Listen for the calls the SDK makes on its own, so Forge can ask what they cost.
   const telemetryReceiver = await startTelemetryReceiver(process.env, dependencies.policyPlaces);
@@ -219,11 +219,27 @@ function emitEvent(dependencies: RunDependencies, runId: string, type: string, d
 // Forge tool names exposed through in-process SDK MCP tools when the SDK supports custom tools.
 const forgeToolNames = ["read_page", "search_web"];
 
-// addCustomTools registers Forge's read_page and search_web when the SDK supports createSdkMcpServer and tool.
-async function addCustomTools(options: QueryOptions, request: AgentRunParams, dependencies: RunDependencies): Promise<void> {
+// configureCustomTools registers Forge's read_page/search_web MCP tools, or applies the explicit SDK
+// WebSearch/WebFetch fallback and records it as a notice when the SDK lacks custom tools.
+export async function configureCustomTools(options: QueryOptions, request: AgentRunParams, dependencies: RunDependencies): Promise<void> {
   const requested = (request.allowed_tools ?? []).filter((name) => forgeToolNames.includes(name));
   const sdk = dependencies.sdk;
-  if (requested.length === 0 || typeof sdk.tool !== "function" || typeof sdk.createSdkMcpServer !== "function") {
+  if (requested.length === 0) {
+    return;
+  }
+  if (typeof sdk.tool !== "function" || typeof sdk.createSdkMcpServer !== "function") {
+    const fallbackTools: string[] = [];
+    for (const name of options.tools) {
+      if (name === "read_page") {
+        fallbackTools.push("WebFetch");
+      } else if (name === "search_web") {
+        fallbackTools.push("WebSearch");
+      } else {
+        fallbackTools.push(name);
+      }
+    }
+    options.tools = fallbackTools;
+    emitEvent(dependencies, request.run_id, "assistant_text", { text: "Research tools: sdk_web_fallback (SDK lacks custom tools)", notice: true });
     return;
   }
   const { z } = await import("zod");

@@ -122,6 +122,8 @@ type ResearchFacetService interface {
 type FocusedResearcherService interface {
 	// RunQuestions answers or marks unknown every question, saves each answer immediately and returns them.
 	RunQuestions(ctx context.Context, intent *intakemodels.IntentContract, questions []researchmodels.ResearchQuestion) ([]researchmodels.ResearchAnswer, error)
+	// RunResearch builds up to 5 questions from the intent, runs them sequentially and saves answered quotes as claims.
+	RunResearch(ctx context.Context, intent *intakemodels.IntentContract) ([]researchmodels.Claim, error)
 }
 
 // FocusedResearcherDependencies groups what the focused researcher uses.
