@@ -17,8 +17,8 @@ the untested Python translation. This decision replaces both.
 ## Decision
 - **Build directly in the picked framework.** Forge never builds a TypeScript project as an intermediate for another
   framework. The builder writes the family's own language: TypeScript for the Node family and Python for the Python
-  family. The `portEveryBody` translation step is removed from the direct Python build (the legacy path of unfinished
-  frameworks keeps it until slices 20 and 21).
+  family. `portEveryBody` and `legacyFrameworkBuildStrategy` remain unreferenced historical code; no registered
+  strategy uses them, and `CheckSpecForFramework` appends no TypeScript rules for any framework.
 - **Six build strategies, three runtimes.** `BuildStrategy` has `Framework()` and `Build(ctx, *BuildRun)`.
   The six strategies are registered in `internal/app/app.go`: Node (`typescript`, `agent-sdk`), Python (`python`,
   `crewai`, `langgraph`) and n8n (`n8n`). A missing strategy is the typed internal error
@@ -28,15 +28,15 @@ the untested Python translation. This decision replaces both.
 - **Shared test cases.** One JSON case file per step holds inputs and expected outputs. The Node and Python test
   runners read the same files, so cases are written once and cannot drift between runtime families. The shared runtime
   cases under `internal/assets/conformance/runtime_cases/` follow the same rule.
-- **One product program.** `productProgram(target)` returns the program, folder and arguments used by verify, simulate
-  and deploy instead of the fixed `src/main.ts`: Node runs `node src/main.ts --proof <case>` (regular run: this
-  computer's scheduler); Python runs `<environment>/python main.py --proof <case>` (regular run: this computer's
-  scheduler); n8n runs through n8n after activation (slice 19).
-- **Unfinished frameworks stay honest.** Until slices 19 to 22 finish the direct CrewAI, LangGraph, n8n and Agent SDK
-  strategies, those frameworks keep today's path and their build, verify and simulate results say
-  `converted, not tested` and name the tested folder. They never say `tested` or `done` for that framework. Deploy has
-  one explicit legacy branch for n8n until slice 19; an unknown framework returns its typed error and never falls back
-  to the TypeScript entry.
+- **One product program.** `shared.ProductProgramFor(target)` returns the tested program, folder and arguments used by
+  verify, simulate and deploy instead of the fixed `src/main.ts`: Node runs `node src/main.ts --proof <case>` (regular
+  run: this computer's scheduler); Python runs `<environment>/python main.py --proof <case>` (regular run: this
+  computer's scheduler); n8n runs through n8n after user activation via `exports/n8n/workflow.json`; `ProductProgramFor`
+  returns `tested` for every framework. n8n deploys no legacy TypeScript branch.
+- **Unfinished frameworks (historical implementation notes).** The `converted, not tested` fallback, legacy n8n deploy
+  branch and legacy strategy were the interim state while slices 19 to 22 were built. All six direct strategies are now
+  registered; every framework reports real proof results, and an unknown framework returns its typed error rather than
+  falling back to TypeScript.
 - **Adding a framework** means: a name in `FrameworkOptions`, a build strategy, a detector, block writers, a framework
   page, a pinned version, a product program, and one bench request.
 
@@ -52,6 +52,6 @@ the untested Python translation. This decision replaces both.
 - The TypeScript target output stays byte-identical (goldens); the Node strategy carries today's build path.
 - Python products are built directly with the builder, tested with `main.py --test-node` using the shared case JSON
   files, and offer `main.py --test` and `main.py --proof <case>` next to `--check` and `--run-once`.
-- `CheckSpecForFramework` no longer adds TypeScript problems for plain Python, because no TypeScript intermediate is
-  built. Legacy frameworks keep that check until their direct strategies land.
+- `CheckSpecForFramework` no longer adds TypeScript problems for any framework, because no TypeScript intermediate is
+  built. All six frameworks run their own direct checks.
 - Installing the Agent SDK with `npm ci` and keeping one environment per product follow ADR 0010.
