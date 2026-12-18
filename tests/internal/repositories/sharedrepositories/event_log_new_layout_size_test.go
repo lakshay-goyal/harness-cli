@@ -125,3 +125,60 @@ func TestFindLastSequenceReadsAChangedLogAndANewRunLogAgain(t *testing.T) {
 		t.Fatalf("after a new run log FindLastSequence = %d (%v), want 9", sequence, err)
 	}
 }
+
+// countingLastLineLocalStore counts every last-line read while keeping the local store's FileSize.
+type countingLastLineLocalStore struct {
+	*storage.LocalFileStore
+	lastLineReads int
+}
+
+func (store *countingLastLineLocalStore) ReadLastLine(relativePath string) ([]byte, error) {
+	store.lastLineReads++
+	return store.LocalFileStore.ReadLastLine(relativePath)
+}
+
+// An unchanged log is not read again: only the log that grew is read, the other logs are answered from their size.
+func TestFindLastSequenceSkipsUnchangedLogsAndReadsTheGrownOne(t *testing.T) {
+	store := &countingLastLineLocalStore{LocalFileStore: storage.NewLocalFileStore(t.TempDir())}
+	const firstRunID = "run-20261128T090000-aaaaaa"
+	const secondRunID = "run-20261128T090000-bbbbbb"
+	if err := sharedrepositories.RegisterRunID(store, firstRunID); err != nil {
+		t.Fatal(err)
+	}
+	if err := sharedrepositories.RegisterRunID(store, secondRunID); err != nil {
+		t.Fatal(err)
+	}
+	firstLine := `{"at":"2026-11-28T09:00:00Z","run_id":"run-1","type":"assistant_text","data":{},"schema_version":2,"seq":1}` + "\n"
+	secondLine := `{"at":"2026-11-28T09:00:01Z","run_id":"run-2","type":"assistant_text","data":{},"schema_version":2,"seq":2}` + "\n"
+	if err := store.WriteFile("runs/"+firstRunID+"/events.jsonl", []byte(firstLine)); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.WriteFile("runs/"+secondRunID+"/events.jsonl", []byte(secondLine)); err != nil {
+		t.Fatal(err)
+	}
+	repository := sharedrepositories.NewEventRepository(store, firstRunID)
+	if sequence, err := repository.FindLastSequence(); err != nil || sequence != 2 {
+		t.Fatalf("FindLastSequence = %d (%v), want 2", sequence, err)
+	}
+	if store.lastLineReads != 2 {
+		t.Fatalf("first FindLastSequence read %d logs, want 2", store.lastLineReads)
+	}
+
+	if sequence, err := repository.FindLastSequence(); err != nil || sequence != 2 {
+		t.Fatalf("second FindLastSequence = %d (%v), want 2", sequence, err)
+	}
+	if store.lastLineReads != 2 {
+		t.Fatalf("unchanged logs were read again: %d reads, want 2", store.lastLineReads)
+	}
+
+	thirdLine := `{"at":"2026-11-28T09:00:02Z","run_id":"run-1","type":"assistant_text","data":{},"schema_version":2,"seq":7}` + "\n"
+	if err := store.AppendFile("runs/"+firstRunID+"/events.jsonl", []byte(thirdLine)); err != nil {
+		t.Fatal(err)
+	}
+	if sequence, err := repository.FindLastSequence(); err != nil || sequence != 7 {
+		t.Fatalf("third FindLastSequence = %d (%v), want 7", sequence, err)
+	}
+	if store.lastLineReads != 3 {
+		t.Fatalf("after one log grew there were %d reads, want 3", store.lastLineReads)
+	}
+}

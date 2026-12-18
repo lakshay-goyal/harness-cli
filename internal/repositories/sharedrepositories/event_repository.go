@@ -7,7 +7,6 @@ import (
 	"io/fs"
 	"sort"
 	"strings"
-	"sync"
 
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -38,9 +37,9 @@ type eventRepository struct {
 	baseFileStore types.FileStore
 	storageRunID  string
 
-	// cacheMutex guards the two caches below. They let one process find the last number without opening every
-	// unchanged log for every event it writes; a log whose size changed, or a new log in the run index, is read again.
-	cacheMutex       sync.Mutex
+	// These caches let one process find the last number without opening every unchanged log for every event it
+	// writes; a log whose size changed, or a new log in the run index, is read again. Event logs are append-only.
+	// EventLogService.emitMutex already serializes every AppendEvent and FindLastSequence call on one repository.
 	sequenceByLog    map[string]lastSequenceAtSize
 	registeredRunIDs map[string]bool
 }
@@ -250,21 +249,16 @@ func (repository *eventRepository) readLines(fileName string) ([]string, error) 
 // registerRunID records the run id the first time this repository writes an event for it. The index holds every
 // run once for the life of the process, so reading it again for every event is not needed.
 func (repository *eventRepository) registerRunID(runID string) error {
-	repository.cacheMutex.Lock()
 	if repository.registeredRunIDs[runID] {
-		repository.cacheMutex.Unlock()
 		return nil
 	}
-	repository.cacheMutex.Unlock()
 	if err := RegisterRunID(repository.baseFileStore, runID); err != nil {
 		return err
 	}
-	repository.cacheMutex.Lock()
 	if repository.registeredRunIDs == nil {
 		repository.registeredRunIDs = map[string]bool{}
 	}
 	repository.registeredRunIDs[runID] = true
-	repository.cacheMutex.Unlock()
 	return nil
 }
 
@@ -291,8 +285,6 @@ func (repository *eventRepository) sequenceLogFiles() ([]string, error) {
 
 // cachedLastSequence returns the sequence remembered for a log of this size.
 func (repository *eventRepository) cachedLastSequence(eventPath string, size int64) (int64, bool) {
-	repository.cacheMutex.Lock()
-	defer repository.cacheMutex.Unlock()
 	entry, found := repository.sequenceByLog[eventPath]
 	if !found || entry.size != size {
 		return 0, false
@@ -302,8 +294,6 @@ func (repository *eventRepository) cachedLastSequence(eventPath string, size int
 
 // rememberLastSequence keeps the last sequence of a log at the size it had before the last line was read.
 func (repository *eventRepository) rememberLastSequence(eventPath string, size int64, sequence int64) {
-	repository.cacheMutex.Lock()
-	defer repository.cacheMutex.Unlock()
 	if repository.sequenceByLog == nil {
 		repository.sequenceByLog = map[string]lastSequenceAtSize{}
 	}
