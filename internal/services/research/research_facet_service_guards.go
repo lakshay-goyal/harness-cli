@@ -109,13 +109,13 @@ func (service *researchFacetService) loadResearcherProfile() (types.ResearcherRu
 	return types.ResearcherRunSettings{Profile: profile, SystemPrompt: systemPrompt, TokenBudget: tokenBudget}, nil
 }
 
-// guardResearcherProfileSafe refuses a profile that cannot search and fetch, could write outside
-// .forge/research/, or has no token budget.
+// guardResearcherProfileSafe refuses a profile that cannot search and read pages (Forge's tools or the SDK
+// fallback pair), could write outside .forge/research/, or has no token budget.
 func guardResearcherProfileSafe(researcher types.ResearcherRunSettings) error {
-	for _, requiredTool := range []string{researchWebSearchToolName, researchWebFetchToolName} {
-		if !ResearchListHas(researcher.Profile.AllowedTools, requiredTool) {
-			return researcherrors.NewErrResearchProfileUnsafe("allowed tools must include " + requiredTool)
-		}
+	hasForgeTools := ResearchListHas(researcher.Profile.AllowedTools, "read_page") && ResearchListHas(researcher.Profile.AllowedTools, "search_web")
+	hasSDKTools := ResearchListHas(researcher.Profile.AllowedTools, researchWebSearchToolName) && ResearchListHas(researcher.Profile.AllowedTools, researchWebFetchToolName)
+	if !hasForgeTools && !hasSDKTools {
+		return researcherrors.NewErrResearchProfileUnsafe("allowed tools must include read_page and search_web")
 	}
 	for _, entry := range researcher.Profile.WriteAllowlist {
 		if !strings.HasPrefix(entry, researchAllowlistPrefix) {

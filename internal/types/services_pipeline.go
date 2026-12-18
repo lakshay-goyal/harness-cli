@@ -29,13 +29,14 @@ type PipelineDependencies struct {
 	IntentService  IntentService
 	IntakeService  IntakeService
 	// FrameworkChangeService asks before a run when the framework in config.json was edited; required: nil makes every use an error.
-	FrameworkChangeService FrameworkChangeService
-	ResearchFacetService   ResearchFacetService
-	ResearchRepository     ResearchRepository
-	QuoteVerifierService   QuoteVerifierService
-	GapService             GapService
-	DesignService          DesignService
-	BuildService           BuildService
+	FrameworkChangeService   FrameworkChangeService
+	ResearchFacetService     ResearchFacetService
+	FocusedResearcherService FocusedResearcherService // S10 sequential researcher; nil keeps the old facet-only tests
+	ResearchRepository       ResearchRepository
+	QuoteVerifierService     QuoteVerifierService
+	GapService               GapService
+	DesignService            DesignService
+	BuildService             BuildService
 	// ProductPythonGuard checks the picked framework's Python before research forgets anything; nil skips the check.
 	ProductPythonGuard ProductPythonGuard
 	// ProductEnvironmentService asks before the build whether the product's Python packages may be installed; nil skips.

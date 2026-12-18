@@ -136,7 +136,11 @@ type eventTotals struct {
 	webCalls              int
 	questions             int
 	deniedCalls           int
+	refusedCalls          int
+	repeatsAvoided        int
 	repairs               int
+	callsByTool           map[string]int
+	answersByPlace        map[string]int
 	costUSD               float64
 	hasCost               bool
 	hasUnknownCost        bool
@@ -154,6 +158,10 @@ func fillEventFields(summary *sharedmodels.RunSummary, events []types.Event) {
 	summary.FrameworkChecks = twoNumbers(totals.frameworkChecksPassed, totals.frameworkChecksTotal)
 	summary.Questions = totals.questions
 	summary.WebCalls = totals.webCalls
+	summary.CallsByTool = totals.callsByTool
+	summary.RepeatsAvoided = totals.repeatsAvoided
+	summary.RefusedCalls = totals.refusedCalls
+	summary.AnswersByPlace = totals.answersByPlace
 	summary.DeniedCalls = totals.deniedCalls
 	summary.Repairs = totals.repairs
 	totals.applyCost(summary)
@@ -161,7 +169,8 @@ func fillEventFields(summary *sharedmodels.RunSummary, events []types.Event) {
 
 // countEvents adds up every event of a run.
 func countEvents(events []types.Event) *eventTotals {
-	totals := &eventTotals{modelCallUsages: countModelCallUsages(events)}
+	totals := &eventTotals{modelCallUsages: countModelCallUsages(events),
+		callsByTool: map[string]int{}, answersByPlace: map[string]int{}}
 	for _, event := range events {
 		totals.addEvent(event)
 	}
@@ -198,6 +207,8 @@ func (totals *eventTotals) addEvent(event types.Event) {
 		totals.addToolCall(event)
 	case eventadapters.EventTypeGateDecision:
 		totals.addGateDecision(event)
+	case eventadapters.EventTypeAnswer:
+		totals.addAnswer(event)
 	case eventadapters.EventTypeRepair:
 		totals.repairs++
 	}
@@ -260,7 +271,11 @@ func (totals *eventTotals) addToolCall(event types.Event) {
 	if json.Unmarshal(event.Data, &data) != nil {
 		return
 	}
-	if isWebToolName(data.ToolName) {
+	toolName := normalizeSummaryToolName(data.ToolName)
+	if toolName != "" {
+		totals.callsByTool[toolName]++
+	}
+	if isWebToolName(toolName) {
 		totals.webCalls++
 	}
 }
@@ -273,7 +288,20 @@ func (totals *eventTotals) addGateDecision(event types.Event) {
 	}
 	if data.Decision == "deny" {
 		totals.deniedCalls++
+		totals.refusedCalls++
+		if strings.HasPrefix(data.Reason, ToolBudgetRepeatText) {
+			totals.repeatsAvoided++
+		}
 	}
+}
+
+// addAnswer counts one focused research answer by its place (S10-048).
+func (totals *eventTotals) addAnswer(event types.Event) {
+	var data types.AnswerData
+	if json.Unmarshal(event.Data, &data) != nil || strings.TrimSpace(data.Place) == "" {
+		return
+	}
+	totals.answersByPlace[data.Place]++
 }
 
 // addCost adds one known cost, or marks the run's cost as unknown.
@@ -346,7 +374,15 @@ func runFinishedSignature(data types.RunFinishedData) usageSignature {
 
 func isWebToolName(name string) bool {
 	lower := strings.ToLower(name)
-	return strings.Contains(lower, "web") || strings.Contains(lower, "search") || strings.Contains(lower, "fetch")
+	return strings.Contains(lower, "web") || strings.Contains(lower, "search") || strings.Contains(lower, "fetch") || lower == "read_page"
+}
+
+// normalizeSummaryToolName maps the SDK's MCP tool name mcp__forge__read_page to read_page.
+func normalizeSummaryToolName(name string) string {
+	if base, found := strings.CutPrefix(name, "mcp__forge__"); found {
+		return base
+	}
+	return name
 }
 
 func twoNumbers(first int, second int) string {

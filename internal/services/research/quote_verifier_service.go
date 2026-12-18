@@ -887,6 +887,17 @@ func (service *quoteVerifierService) matchSource(ctx context.Context, run *quote
 		sourceCheck.Outcome = SourceOutcomeQuoteUnusable
 		return matchedQuoteSource{sourceCheck: sourceCheck, finalURL: source.URL}, nil
 	}
+	// A quote Go copied from read_page is exact already; old-style page fetching and FindQuote apply only to
+	// deep research and old pages (S04-049, D127).
+	if source.QuoteCopied {
+		sourceCheck.Extractor = "read_page"
+		sourceCheck.MatchScore = 1
+		if !claimNeedsJudge(claim) {
+			sourceCheck.Outcome = SourceOutcomeQuoteChecked
+			return matchedQuoteSource{sourceCheck: sourceCheck, finalURL: source.URL}, nil
+		}
+		return matchedQuoteSource{sourceCheck: sourceCheck, finalURL: source.URL, excerpt: normalizedQuote, needsJudge: true}, nil
+	}
 	page, err := service.loadSourcePage(ctx, run, source.URL)
 	if err != nil {
 		return matchedQuoteSource{}, err
@@ -979,21 +990,12 @@ func (service *quoteVerifierService) fetchAndCachePage(ctx context.Context, run 
 	if err != nil {
 		return quoteSourcePage{}, service.cancelRun(err)
 	}
-	finalURL := fetchedPage.FinalURL
-	if finalURL == "" {
-		finalURL = pageURL
-	}
 	// Secrets are removed before anything reaches the cache (S08: secrets never in cache).
-	cleanedFinalURL := redactPageText(service.settings.Redactor, finalURL)
-	cleanedText := redactPageText(service.settings.Redactor, extracted.Text)
-	// The final URL is saved before the text, so a cached text always has its final URL.
-	if err := service.pageCacheRepository.SavePageFinalURL(pageURL, cleanedFinalURL); err != nil {
+	material, err := cleanAndSavePageMaterial(pageURL, fetchedPage, extracted, service.pageCacheRepository, service.settings.Redactor)
+	if err != nil {
 		return quoteSourcePage{}, service.failRun(researcherrors.NewErrSavingPageCache(pageURL, err))
 	}
-	if err := service.pageCacheRepository.SavePageText(pageURL, cleanedText); err != nil {
-		return quoteSourcePage{}, service.failRun(researcherrors.NewErrSavingPageCache(pageURL, err))
-	}
-	return quoteSourcePage{normalizedText: NormalizeForMatching(cleanedText), finalURL: cleanedFinalURL, extractor: extracted.Extractor}, nil
+	return quoteSourcePage{normalizedText: NormalizeForMatching(material.text), finalURL: material.finalURL, extractor: material.extractor}, nil
 }
 
 // pageForFetchFailure turns a failed fetch into a source outcome. A cancelled run stops; a refusal only fails

@@ -26,26 +26,23 @@ const (
 
 // Short reasons of tool_limit events.
 const (
-	ToolLimitReasonWebAction        = "web_action_limit"
-	ToolLimitReasonToolCall         = "tool_call_limit"
-	ToolLimitReasonNoUsefulText     = "no_new_useful_text"
-	ToolLimitReasonRefusedTwice     = "refused_twice"
-	ToolBudgetSearchFamily          = "search_web"
-	ToolBudgetReadFamily            = "read_page"
-	ToolBudgetWebSearchTool         = "WebSearch"
-	ToolBudgetWebFetchTool          = "WebFetch"
-	ToolBudgetProductSearchTool     = "search_web"
-	ToolBudgetProductReadTool       = "read_page"
-	toolBudgetDefaultSearchCalls    = 2
-	toolBudgetDefaultReadCalls      = 3
-	toolBudgetDefaultWebCalls       = 12
-	toolBudgetDeepWebCalls          = 40
-	toolBudgetDeepPerQuestion       = 8
-	toolBudgetNormalPerQuestion     = 3
-	toolBudgetFewTopicsPerQuestion  = 3
-	toolBudgetManyTopicsPerQuestion = 2
-	toolBudgetFewTopicsLimit        = 4
-	toolBudgetShortWordLength       = 3
+	ToolLimitReasonWebAction     = "web_action_limit"
+	ToolLimitReasonToolCall      = "tool_call_limit"
+	ToolLimitReasonNoUsefulText  = "no_new_useful_text"
+	ToolLimitReasonRefusedTwice  = "refused_twice"
+	ToolBudgetSearchFamily       = "search_web"
+	ToolBudgetReadFamily         = "read_page"
+	ToolBudgetWebSearchTool      = "WebSearch"
+	ToolBudgetWebFetchTool       = "WebFetch"
+	ToolBudgetProductSearchTool  = "search_web"
+	ToolBudgetProductReadTool    = "read_page"
+	toolBudgetDefaultSearchCalls = 2
+	toolBudgetDefaultReadCalls   = 3
+	toolBudgetDefaultWebCalls    = 12
+	toolBudgetDeepWebCalls       = 40
+	toolBudgetDeepPerQuestion    = 8
+	toolBudgetNormalPerQuestion  = 3
+	toolBudgetShortWordLength    = 3
 )
 
 // ToolBudget counts the calls of one task and says when to stop. It is pure Go: no I/O, no globals.
@@ -131,20 +128,13 @@ type WebCallLimiter struct {
 	deepResearch bool
 }
 
-// NewResearchWebLimiter makes the shared cap: 12 actions normally, 40 for explicit deep research.
-func NewResearchWebLimiter(totalQuestions int, deepResearch bool) *WebCallLimiter {
-	limiter := &WebCallLimiter{total: toolBudgetDefaultWebCalls, perQuestion: toolBudgetNormalPerQuestion, deepResearch: deepResearch}
+// NewResearchWebLimiter makes the shared cap: 12 actions normally and 3 per question, or 40 actions and
+// 8 per question for explicit deep research (S10 step 6; S10 step 1 LookupPlan.MaxWebCalls default 3).
+func NewResearchWebLimiter(deepResearch bool) *WebCallLimiter {
 	if deepResearch {
-		limiter.total = toolBudgetDeepWebCalls
-		limiter.perQuestion = toolBudgetDeepPerQuestion
-		return limiter
+		return &WebCallLimiter{total: toolBudgetDeepWebCalls, perQuestion: toolBudgetDeepPerQuestion, deepResearch: true}
 	}
-	if totalQuestions > 0 && totalQuestions <= toolBudgetFewTopicsLimit {
-		limiter.perQuestion = toolBudgetFewTopicsPerQuestion
-	} else {
-		limiter.perQuestion = toolBudgetManyTopicsPerQuestion
-	}
-	return limiter
+	return &WebCallLimiter{total: toolBudgetDefaultWebCalls, perQuestion: toolBudgetNormalPerQuestion}
 }
 
 // Total returns the whole run's web action limit.

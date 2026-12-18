@@ -72,4 +72,6 @@ type ClaimSource struct {
 	Retrieved string `json:"retrieved"`           // YYYY-MM-DD
 	Published string `json:"published,omitempty"` // YYYY-MM-DD or YYYY-MM
 	Primary   bool   `json:"primary,omitempty"`   // official docs or the statute itself
+	// QuoteCopied marks a quote Go copied from a read_page paragraph (S10 step 4, S04-049).
+	QuoteCopied bool `json:"quote_copied,omitempty"`
 }

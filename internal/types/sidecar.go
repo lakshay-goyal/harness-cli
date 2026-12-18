@@ -65,4 +65,6 @@ type HelloResult struct {
 	SDKVersion      string            `json:"sdk_version"`
 	Capabilities    []string          `json:"capabilities"`
 	Unavailable     *HelloUnavailable `json:"unavailable,omitempty"`
+	// CustomTools is true when the host SDK can register Forge's in-process read_page/search_web tools.
+	CustomTools bool `json:"custom_tools,omitempty"`
 }

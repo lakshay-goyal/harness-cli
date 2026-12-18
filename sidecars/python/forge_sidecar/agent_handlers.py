@@ -40,6 +40,8 @@ async def handle_agent_run(services: HostServices, params: dict) -> dict:
         outcome = await run_agent(params, services, handle)
     finally:
         services.running_runs.pop(run_id, None)
+        if services.reject_run_requests is not None:
+            services.reject_run_requests(run_id)
     # 4. Answer with the result, or with the error that carries it.
     if outcome.error is not None:
         raise RequestFailed(outcome.error)

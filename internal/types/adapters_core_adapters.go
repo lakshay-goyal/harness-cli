@@ -52,11 +52,16 @@ type AgentRunRequest struct {
 	WorkingDirectory string          `json:"working_directory"`
 	// ToolBudget is the live counter of this run's tool calls. It is in-process only and never goes over the wire.
 	ToolBudget ToolCallBudget `json:"-"`
+	// ToolExecutor runs Forge's own tools (read_page, search_web) for this run. It stays in-process.
+	ToolExecutor AgentToolExecutor `json:"-"`
 	// ThinkingLevel is off, low, medium or high, chosen by ThinkingLevelFor. Blank sends no thinking option.
 	ThinkingLevel string `json:"thinking_level,omitempty"`
 	// ThinkingTokenLimit is the thinking token limit of S09 step 7 when the model supports a limit (0 for off).
 	ThinkingTokenLimit int `json:"thinking_token_limit,omitempty"`
 }
+
+// AgentToolExecutor runs one of Forge's own tools for a sidecar host and returns text for the model.
+type AgentToolExecutor func(ctx context.Context, toolName string, inputJSON json.RawMessage) (string, error)
 
 // ToolCallBudget is the live tool counter of one agent run. The service that starts the run makes it, the sidecar
 // asks it before every tool call starts, and its decisions cannot be changed by a model or a saved setting.
