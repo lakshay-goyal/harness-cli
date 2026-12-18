@@ -166,7 +166,9 @@ func startThinkingProgress(ctx context.Context) *thinkingProgressTimer {
 		return nil
 	}
 	progress := &thinkingProgressTimer{interval: thinkingProgressInterval(ctx), started: config.clock(), config: config}
+	progress.mutex.Lock()
 	progress.timer = time.AfterFunc(progress.interval, progress.tick)
+	progress.mutex.Unlock()
 	return progress
 }
 
