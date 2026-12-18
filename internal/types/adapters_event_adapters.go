@@ -160,10 +160,12 @@ type QuestionData struct {
 	Text       string `json:"text"`
 }
 
-// AnswerData is the payload of an answer event.
+// AnswerData is the payload of an answer event. Place and Status are set by the focused researcher (S10).
 type AnswerData struct {
 	QuestionID string `json:"question_id"`
 	Text       string `json:"text"`
+	Place      string `json:"place,omitempty"`
+	Status     string `json:"status,omitempty"`
 }
 
 // OutcomeCheckPayload is the payload of an outcome_check event: one final-state check of an agent eval run.

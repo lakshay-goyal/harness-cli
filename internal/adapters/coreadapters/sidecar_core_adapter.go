@@ -31,6 +31,8 @@ const (
 	methodAgentAbort          = "agent.abort"
 	notificationAgentEvent    = "agent.event"
 	requestGateDecideToolCall = "gate.decide_tool_call"
+	requestToolCall           = "tool.call"
+	forgeMCPToolPrefix        = "mcp__forge__"
 	abortCallTimeout          = 5 * time.Second
 	failedRunSessionPrefix    = "sidecar-failed-"
 	maxRejectedTypeRunes      = 40
@@ -76,6 +78,7 @@ type activeRun struct {
 	allowedTools              []string
 	wantsStructuredOutput     bool // the run sent an output schema
 	budget                    types.ToolCallBudget
+	toolExecutor              types.AgentToolExecutor
 	sink                      types.EventSink
 	cancelCall                context.CancelFunc
 	sinkError                 error // first emit failure inside a handler
@@ -336,6 +339,7 @@ func newActiveRun(request types.AgentRunRequest, sink types.EventSink, cancelCal
 		allowedTools:          request.AllowedTools,
 		wantsStructuredOutput: len(request.OutputSchemaJSON) > 0,
 		budget:                request.ToolBudget,
+		toolExecutor:          request.ToolExecutor,
 		sink:                  sink,
 		cancelCall:            cancelCall,
 	}
@@ -716,10 +720,65 @@ func (adapter *sidecarCoreAdapter) handleNotification(method string, params json
 
 // handleRequest answers one sidecar request. Only gate.decide_tool_call is answered; it never returns an error.
 func (adapter *sidecarCoreAdapter) handleRequest(method string, params json.RawMessage) (any, error) {
+	if method == requestToolCall {
+		return adapter.handleToolCall(params)
+	}
 	if method != requestGateDecideToolCall {
 		return nil, sharederrors.NewErrInvalidInput(methodField, fmt.Sprintf("%q %s", method, unknownRequestReason))
 	}
 	return adapter.handleGateRequest(params), nil
+}
+
+// toolCallParams are the params of a tool.call request from the sidecar's read_page or search_web handler.
+type toolCallParams struct {
+	RunID     string          `json:"run_id"`
+	ToolName  string          `json:"tool_name"`
+	InputJSON json.RawMessage `json:"input_json"`
+}
+
+// toolCallAnswer is the text a Forge tool sends back to the model.
+type toolCallAnswer struct {
+	Text    string `json:"text"`
+	IsError bool   `json:"is_error,omitempty"`
+}
+
+// handleToolCall runs one of Forge's own tools (read_page, search_web) for an active run. Each tool stays inside
+// the run's allowed tools and its in-process executor; page text is returned as data only.
+func (adapter *sidecarCoreAdapter) handleToolCall(params json.RawMessage) (any, error) {
+	var callParams toolCallParams
+	if err := json.Unmarshal(params, &callParams); err != nil {
+		return nil, sharederrors.NewErrInvalidInput("tool_call", "the tool call request could not be read")
+	}
+	toolName := normalizeForgeToolName(callParams.ToolName)
+	adapter.stateMutex.Lock()
+	run := adapter.activeRuns[callParams.RunID]
+	if run == nil || run.sinkError != nil {
+		adapter.stateMutex.Unlock()
+		return nil, sharederrors.NewErrInvalidInput("run_id", "the tool call run is not active")
+	}
+	if !slices.Contains(run.allowedTools, toolName) || run.toolExecutor == nil {
+		adapter.stateMutex.Unlock()
+		return nil, sharederrors.NewErrInvalidInput("tool_name", fmt.Sprintf("%s is not available for this run", toolName))
+	}
+	executor := run.toolExecutor
+	adapter.stateMutex.Unlock()
+	input := callParams.InputJSON
+	if isMissingJSON(input) {
+		input = json.RawMessage("{}")
+	}
+	text, err := executor(context.Background(), toolName, input)
+	if err != nil {
+		return toolCallAnswer{Text: err.Error(), IsError: true}, nil
+	}
+	return toolCallAnswer{Text: text}, nil
+}
+
+// normalizeForgeToolName maps the SDK's MCP tool name mcp__forge__read_page back to read_page.
+func normalizeForgeToolName(toolName string) string {
+	if base, found := strings.CutPrefix(toolName, forgeMCPToolPrefix); found && base != "" {
+		return base
+	}
+	return toolName
 }
 
 // handleGateRequest answers one tool call the agent wants to make (R14 to R16). Every problem is a deny.
@@ -729,6 +788,7 @@ func (adapter *sidecarCoreAdapter) handleGateRequest(params json.RawMessage) sha
 	if err := json.Unmarshal(params, &gateParams); err != nil {
 		return denyDecision(sharedmodels.RuleInvalidRequest, unreadableGateRequestReason)
 	}
+	gateParams.ToolName = normalizeForgeToolName(gateParams.ToolName)
 
 	// 2. A request for a run that is not active is denied. Nothing is recorded: there is no run to record it in.
 	adapter.stateMutex.Lock()
@@ -818,7 +878,7 @@ func observeBudgetEvent(budget types.ToolCallBudget, event agentWireEvent) []typ
 		if err := json.Unmarshal(event.Data, &data); err != nil {
 			return nil
 		}
-		budget.ObserveToolCall(data.ToolUseID, data.ToolName, data.Input)
+		budget.ObserveToolCall(data.ToolUseID, normalizeForgeToolName(data.ToolName), data.Input)
 	case eventadapters.EventTypeToolResult:
 		var data types.ToolResultData
 		if err := json.Unmarshal(event.Data, &data); err != nil {

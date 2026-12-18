@@ -38,3 +38,15 @@ type PageCacheRepository interface {
 	// SavePageFinalURL records the URL the page was finally fetched from, after redirects, beside its text.
 	SavePageFinalURL(pageURL string, finalURL string) error
 }
+
+// ResearchAnswerRepository saves and loads the focused researcher's answer JSON lines and unanswered list.
+type ResearchAnswerRepository interface {
+	// FindAnswers reads research/answers.jsonl; a missing file returns an empty list.
+	FindAnswers() ([]researchmodels.ResearchAnswer, error)
+	// AppendAnswer appends one answer immediately, so a stop never loses finished answers.
+	AppendAnswer(answer researchmodels.ResearchAnswer) error
+	// FindUnanswered reads research/unanswered.json; a missing file returns an empty list.
+	FindUnanswered() ([]researchmodels.ResearchAnswer, error)
+	// SaveUnanswered replaces research/unanswered.json with the unknown items for design.
+	SaveUnanswered(answers []researchmodels.ResearchAnswer) error
+}

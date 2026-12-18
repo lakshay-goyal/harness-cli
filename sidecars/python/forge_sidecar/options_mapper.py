@@ -33,6 +33,8 @@ class QueryOptions:
     effort: str | None = None
     # Variables added to the environment of the SDK's child process.
     environment: dict[str, str] | None = None
+    # In-process SDK MCP servers that expose Forge's own tools (read_page, search_web).
+    mcp_servers: dict | None = None
 
 
 def to_query_options(params: AgentRunParams, gate: ToolGate, logger: logging.Logger) -> QueryOptions:

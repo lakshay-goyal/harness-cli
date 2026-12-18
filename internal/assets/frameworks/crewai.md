@@ -13,6 +13,10 @@
 - The readiness check never calls a model and does not start Python for a ready project environment; it reads the
   installed package metadata and files. A missing package says "not done", never passed.
 
+## Official links
+Version: 1 · Checked: 2026-12-18
+- https://docs.crewai.com/ — CrewAI documentation
+
 ## Step mapping
 - Each AI step becomes a named agent (role, goal, backstory from the step or the block default, such as "News editor") with one task, expected output and output schema.
 - `text.write`: an agent and task for one text answer; the answer must be the block's JSON object (`{"text": ...}`).

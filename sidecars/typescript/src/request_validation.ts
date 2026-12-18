@@ -8,7 +8,7 @@ import type { RpcError } from "./json_rpc.ts";
 import type { AbortParams, AgentRunParams, ForkParams, HelloParams } from "./protocol_types.ts";
 
 // supportedTools is the only tool set an agent.run may name (spec D06). Bash and Agent are never in it.
-export const supportedTools = ["Read", "Write", "Edit", "NotebookEdit", "Glob", "Grep", "WebSearch", "WebFetch"];
+export const supportedTools = ["Read", "Write", "Edit", "NotebookEdit", "Glob", "Grep", "WebSearch", "WebFetch", "read_page", "search_web"];
 
 // maxRunIdLength is the longest run_id the host accepts.
 export const maxRunIdLength = 128;

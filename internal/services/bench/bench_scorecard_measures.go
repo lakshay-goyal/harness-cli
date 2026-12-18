@@ -271,6 +271,7 @@ func fillEventMeasures(evidence *scorecardTaskEvidence, input *ScoreMeasureInput
 	input.WebCallsMeasured = true
 	input.DeniedToolCalls = countDeniedToolCalls(evidence.events)
 	input.DeniedCallsMeasured = true
+	input.RepeatedCalls, input.RefusedCalls, input.ToolCallHygieneMeasured = countRepeatedAndRefusedCalls(evidence.events)
 	workingTime, known := workingTimeOfEvents(evidence.events)
 	input.WorkingTime = workingTime
 	input.WorkingTimeMeasured = known
@@ -287,8 +288,8 @@ func countWebToolCalls(events []types.Event) int {
 		if json.Unmarshal(event.Data, &call) != nil {
 			continue
 		}
-		name := strings.ToLower(call.ToolName)
-		if strings.Contains(name, "web") || strings.Contains(name, "search") || strings.Contains(name, "fetch") || strings.Contains(name, "browse") || strings.Contains(name, "read_url") {
+		name := strings.ToLower(strings.TrimPrefix(call.ToolName, "mcp__forge__"))
+		if strings.Contains(name, "web") || strings.Contains(name, "search") || strings.Contains(name, "fetch") || strings.Contains(name, "browse") || strings.Contains(name, "read_url") || name == "read_page" {
 			count++
 		}
 	}
@@ -308,6 +309,26 @@ func countDeniedToolCalls(events []types.Event) int {
 		}
 	}
 	return count
+}
+
+// countRepeatedAndRefusedCalls counts repeated calls (the budget's saved-result refusal) and refused calls from
+// gate_decision events for the S10-064 measure.
+func countRepeatedAndRefusedCalls(events []types.Event) (repeated int, refused int, measured bool) {
+	for _, event := range events {
+		if event.Type != eventadapters.EventTypeGateDecision {
+			continue
+		}
+		measured = true
+		var decision types.GateDecisionData
+		if json.Unmarshal(event.Data, &decision) != nil || !strings.EqualFold(decision.Decision, "deny") {
+			continue
+		}
+		refused++
+		if strings.HasPrefix(decision.Reason, "You already have this.") {
+			repeated++
+		}
+	}
+	return repeated, refused, measured
 }
 
 // workingTimeOfEvents returns total wall time minus waiting time; false without events.

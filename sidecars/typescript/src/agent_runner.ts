@@ -58,6 +58,7 @@ export async function runAgent(request: AgentRunParams, dependencies: RunDepende
 
   // 2. Map the request to SDK options. Only the gate can approve a tool (no allowedTools, permissionMode default).
   const options = toQueryOptions(request, gate, dependencies.abortController, dependencies.logger);
+  await addCustomTools(options, request, dependencies);
 
   // 3. Listen for the calls the SDK makes on its own, so Forge can ask what they cost.
   const telemetryReceiver = await startTelemetryReceiver(process.env, dependencies.policyPlaces);
@@ -212,4 +213,45 @@ export function upstreamSdkMessage(text: string): string {
 // emitEvent sends one event of this run to Forge.
 function emitEvent(dependencies: RunDependencies, runId: string, type: string, data: Record<string, unknown>): void {
   dependencies.emit(buildForgeEvent(type, data, runId, dependencies.clock));
+}
+
+
+// Forge tool names exposed through in-process SDK MCP tools when the SDK supports custom tools.
+const forgeToolNames = ["read_page", "search_web"];
+
+// addCustomTools registers Forge's read_page and search_web when the SDK supports createSdkMcpServer and tool.
+async function addCustomTools(options: QueryOptions, request: AgentRunParams, dependencies: RunDependencies): Promise<void> {
+  const requested = (request.allowed_tools ?? []).filter((name) => forgeToolNames.includes(name));
+  const sdk = dependencies.sdk;
+  if (requested.length === 0 || typeof sdk.tool !== "function" || typeof sdk.createSdkMcpServer !== "function") {
+    return;
+  }
+  const { z } = await import("zod");
+  const schemas: Record<string, { schema: Record<string, unknown>; description: string }> = {
+    read_page: {
+      schema: { url: z.string(), question: z.string() },
+      description: "Read one public page and return 3 to 5 numbered paragraphs word for word plus related heading links.",
+    },
+    search_web: {
+      schema: { query: z.string() },
+      description: "Search the web and return at most 5 results with title, link and short text, official sites first.",
+    },
+  };
+  const tools: unknown[] = [];
+  for (const name of requested) {
+    const definition = schemas[name];
+    const handler = async (args: Record<string, unknown>) => {
+      try {
+        const result = (await dependencies.askForge("tool.call", { run_id: request.run_id, tool_name: name, input_json: args })) as { text?: unknown; is_error?: unknown };
+        const text = typeof result?.text === "string" ? result.text : "";
+        return { content: [{ type: "text", text }], isError: result?.is_error === true };
+      } catch (error) {
+        return { content: [{ type: "text", text: error instanceof Error ? error.message : String(error) }], isError: true };
+      }
+    };
+    tools.push(sdk.tool(name, definition.description, definition.schema, handler));
+  }
+  const server = sdk.createSdkMcpServer({ name: "forge", version: "1.0.0", tools });
+  options.tools = options.tools.filter((name) => !forgeToolNames.includes(name));
+  options.mcpServers = { forge: server };
 }

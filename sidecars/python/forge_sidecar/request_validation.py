@@ -12,7 +12,7 @@ from forge_sidecar.json_rpc import ERROR_CODE_INVALID_PARAMS, RpcError
 MAX_RUN_ID_CHARACTERS = 128
 
 # The only tools a run may list (D04). Bash and Agent can never reach the SDK.
-SUPPORTED_TOOLS = ("Read", "Write", "Edit", "NotebookEdit", "Glob", "Grep", "WebSearch", "WebFetch")
+SUPPORTED_TOOLS = ("Read", "Write", "Edit", "NotebookEdit", "Glob", "Grep", "WebSearch", "WebFetch", "read_page", "search_web")
 
 # A session id is a file name the SDK owns: no path separators, no leading dot or dash, at most 128 characters.
 SESSION_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")

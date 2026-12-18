@@ -117,6 +117,8 @@ def build_claude_agent_options(options: QueryOptions, sdk_module: ModuleType, ca
         settings["effort"] = options.effort
     if options.environment is not None:
         settings["env"] = options.environment
+    if options.mcp_servers is not None:
+        settings["mcp_servers"] = options.mcp_servers
     return sdk_module.ClaudeAgentOptions(**settings)
 
 

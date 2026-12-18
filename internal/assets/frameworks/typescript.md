@@ -10,6 +10,11 @@
 - The generated project is the source of truth: never edit generated node wrappers by hand.
 - Browser or server frameworks are not included; long waits use the wait node.
 
+## Official links
+Version: 1 · Checked: 2026-12-18
+- https://nodejs.org/docs/latest-v22.x/api/ — Node.js 22 documentation
+- https://openrouter.ai/docs — OpenRouter API documentation
+
 ## Step mapping
 - `trigger.schedule`: schedule metadata on the run; cron is in the workflow trigger.
 - `action`: `runActionNode` calls the named connector; writes go through `performWrite`.
