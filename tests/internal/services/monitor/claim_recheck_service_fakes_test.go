@@ -213,7 +213,7 @@ func (profiles *claimRecheckFakeProfileService) GetProfile(name string) (*shared
 		return nil, profiles.profileError
 	}
 	profile := testutil.TestAgentProfile(name, sharedmodels.ProfileModePlan,
-		[]string{"Read", "Grep", "WebSearch", "WebFetch", "Write", "Edit", "NotebookEdit"}, []string{".forge/research/**"}, nil)
+		[]string{"Read", "Grep", "search_web", "read_page", "WebSearch", "WebFetch", "Write", "Edit", "NotebookEdit"}, []string{".forge/research/**"}, nil)
 	profile.Model = claimRecheckTestModel
 	profile.MaxTurns = claimRecheckTestMaxTurns
 	profile.TokenBudget = claimRecheckTestProfileBudget

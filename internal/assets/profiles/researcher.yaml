@@ -4,7 +4,7 @@ name: researcher
 model: claude-opus-5-5
 system_prompt_file: researcher.md
 mode: plan
-allowed_tools: [WebSearch, WebFetch, Read, Glob, Grep, Write, Edit]
+allowed_tools: [read_page, search_web, WebSearch, WebFetch, Read, Glob, Grep, Write, Edit]
 write_allowlist:
   - .forge/research/**
 read_denylist:

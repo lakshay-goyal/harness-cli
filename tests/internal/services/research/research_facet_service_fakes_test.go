@@ -322,7 +322,7 @@ type fakeResearcherProfileService struct {
 // newFakeResearcherProfileService returns the shipped researcher shape plus NotebookEdit, so the test sees every write tool removed.
 func newFakeResearcherProfileService() *fakeResearcherProfileService {
 	profile := testutil.TestAgentProfile(sharedmodels.ProfileResearcher, sharedmodels.ProfileModePlan,
-		[]string{"WebSearch", "WebFetch", "Read", "Glob", "Grep", "Write", "Edit", "NotebookEdit"},
+		[]string{"read_page", "search_web", "WebSearch", "WebFetch", "Read", "Glob", "Grep", "Write", "Edit", "NotebookEdit"},
 		[]string{researchFacetTestAllowlistEntry},
 		[]string{".forge/judge/**", ".forge/sessions/**"})
 	profile.Model = researchFacetTestModel
@@ -548,6 +548,7 @@ func (fixture *researchFacetTestFixture) service() types.ResearchFacetService {
 		EventSink:               fixture.sink,
 		ResearchRepository:      researchrepositories.NewResearchRepository(fixture.fileStore),
 		FacetProgressRepository: researchrepositories.NewFacetProgressRepository(fixture.fileStore),
+		WebSearcher:             facetNoopSearcher{},
 	}
 	return research.NewResearchFacetService(dependencies, fixture.settings, fixture.logger, fixture.clock)
 }
@@ -962,4 +963,11 @@ func (phase *fakeResearchPhaseService) SetUserDifficulty(number int) (sharedmode
 // RecordThinkingFallback reports a changed fallback for this fake.
 func (phase *fakeResearchPhaseService) RecordThinkingFallback(model string, level string) (bool, error) {
 	return false, nil
+}
+
+// facetNoopSearcher is a non-nil search provider for legacy facet tests, so tool selection uses Forge's tools.
+type facetNoopSearcher struct{}
+
+func (facetNoopSearcher) Search(context.Context, string) ([]types.WebSearchResult, error) {
+	return []types.WebSearchResult{}, nil
 }

@@ -15,14 +15,14 @@ func TestScriptedModelToolLimitsWriteWebActionsRefusalsAndToolLimitEvent(t *test
 
 	bestPractice := waveNineFacetEntry("best_practice", []string{waveNineSourceQuote}, 0)
 	bestPractice["tool_calls"] = []any{
-		map[string]any{"id": "w1", "tool": "WebFetch", "input": map[string]any{"url": "https://example.com/a"}, "result": "How experts run this process by hand: cadence"},
-		map[string]any{"id": "w2", "tool": "WebFetch", "input": map[string]any{"url": "https://example.com/b"}, "result": "Sequencing and follow-up timing for experts"},
+		map[string]any{"id": "w1", "tool": "read_page", "input": map[string]any{"url": "https://example.com/a"}, "result": "How experts run this process by hand: cadence"},
+		map[string]any{"id": "w2", "tool": "read_page", "input": map[string]any{"url": "https://example.com/b"}, "result": "Sequencing and follow-up timing for experts"},
 		map[string]any{"id": "w3", "tool": "WebSearch", "input": map[string]any{"query": "crewai tokens limit"}, "result": "never run"},
-		map[string]any{"id": "w4", "tool": "WebFetch", "input": map[string]any{"url": "https://example.com/a"}, "result": "never run"},
+		map[string]any{"id": "w4", "tool": "read_page", "input": map[string]any{"url": "https://example.com/a"}, "result": "never run"},
 	}
 	platform := waveNineFacetEntry("platform", []string{waveNineSourceQuote}, 0)
 	platform["tool_calls"] = []any{
-		map[string]any{"id": "p1", "tool": "WebFetch", "input": map[string]any{"url": "https://example.com/platform"}, "result": "API availability and tier for the platform"},
+		map[string]any{"id": "p1", "tool": "read_page", "input": map[string]any{"url": "https://example.com/platform"}, "result": "API availability and tier for the platform"},
 	}
 	script := waveNineResearchScript(t, []string{waveNineSourceQuote}, bestPractice, platform)
 	environment := waveNineResearchProject(t, workingDirectory, script)
@@ -49,7 +49,7 @@ func TestScriptedModelToolLimitsWriteWebActionsRefusalsAndToolLimitEvent(t *test
 		case eventadapters.EventTypeToolCall:
 			var call types.ToolCallData
 			liveEventsDecode(t, event, &call)
-			if call.ToolName == "WebSearch" || call.ToolName == "WebFetch" {
+			if call.ToolName == "WebSearch" || call.ToolName == "read_page" {
 				toolCalls++
 			}
 		case eventadapters.EventTypeToolLimit:
