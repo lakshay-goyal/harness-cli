@@ -105,6 +105,10 @@ func (gate *toolGateService) DecideToolCall(request sharedmodels.ToolCallRequest
 	if decision, decided := checkReadDenylist(request.ToolName, *profile, target); decided {
 		return gate.finish(request, decision, target.writtenPath)
 	}
+	// 8b. A per-request read allowlist limits reads to the named files (repair Read on given files only).
+	if decision, decided := checkRequestReadAllowlist(request, effect, target); decided {
+		return gate.finish(request, decision, target.writtenPath)
+	}
 
 	// 9. A read is allowed now; a write still has to pass the write rules.
 	return gate.finish(request, decideByEffect(request.ToolName, effect, *profile, target), target.writtenPath)

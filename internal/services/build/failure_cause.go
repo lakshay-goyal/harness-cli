@@ -9,6 +9,7 @@ import (
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/types"
 )
 
 // The failure causes of S07 step 3, the first matching rule wins.
@@ -36,6 +37,7 @@ type FailureInput struct {
 	NodeID                    string
 	Failures                  []sharedmodels.CheckFailure
 	Text                      string
+	MissingFile               string
 	ExampleMissing            bool
 	ExampleRaw                []byte
 	ExampleSchema             *designmodels.JSONSchemaSubset
@@ -46,16 +48,10 @@ type FailureInput struct {
 }
 
 // CauseChoiceRequest is the closed-list question asked of one small model when no rule matched.
-type CauseChoiceRequest struct {
-	NodeID   string
-	Evidence string
-	Causes   []string
-}
+type CauseChoiceRequest = types.CauseChoiceRequest
 
 // CauseChooser is the one small model call for an unknown failure cause. It must choose from request.Causes.
-type CauseChooser interface {
-	ChooseCause(ctx context.Context, request CauseChoiceRequest) (string, error)
-}
+type CauseChooser = types.CauseChooser
 
 // DiagnoseFailure returns the cause, node, shortest deciding line and fix for one failure.
 func DiagnoseFailure(ctx context.Context, input FailureInput, chooser CauseChooser) FailureDiagnosis {
@@ -66,6 +62,11 @@ func DiagnoseFailure(ctx context.Context, input FailureInput, chooser CauseChoos
 	}
 	if !input.ExampleMissing && input.ExampleRaw != nil && input.ExampleSchema != nil && !exampleMatchesSchema(input.ExampleRaw, *input.ExampleSchema) {
 		input.ExampleMissing = true
+	}
+	if input.MissingFile != "" {
+		diagnosis.Cause = CauseCode
+		diagnosis.Fix = "create the missing file or fix the code path that names it"
+		return diagnosis
 	}
 	if input.ExampleMissing || isExampleText(text) {
 		diagnosis.Cause = CauseTest
@@ -87,6 +88,11 @@ func DiagnoseFailure(ctx context.Context, input FailureInput, chooser CauseChoos
 		diagnosis.Fix = "fix the test input generator; the test input breaks the input schema"
 		return diagnosis
 	}
+	if isCodeText(text) {
+		diagnosis.Cause = CauseCode
+		diagnosis.Fix = "repair the node body code with the builder"
+		return diagnosis
+	}
 	if isEnvironmentPackageOrVersionText(text) {
 		diagnosis.Cause = CauseEnvironment
 		diagnosis.Fix = "stop and install what is missing (see the setup check); never change the code"
@@ -95,11 +101,6 @@ func DiagnoseFailure(ctx context.Context, input FailureInput, chooser CauseChoos
 	if isEnvironmentTransientText(text) {
 		diagnosis.Cause = CauseEnvironment
 		diagnosis.Fix = "retry once, then stop; the process could not start, timed out or had a network error"
-		return diagnosis
-	}
-	if isCodeText(text) {
-		diagnosis.Cause = CauseCode
-		diagnosis.Fix = "repair the node body code with the builder"
 		return diagnosis
 	}
 	return chooseUnknownCause(ctx, input, evidence, chooser)
@@ -242,6 +243,9 @@ func isTestInputText(text string) bool {
 
 // isEnvironmentPackageOrVersionText reports missing packages, frameworks and wrong versions.
 func isEnvironmentPackageOrVersionText(text string) bool {
+	if strings.Contains(text, "typeerror") || strings.Contains(text, "syntaxerror") || strings.Contains(text, "wrong value") {
+		return false
+	}
 	needles := []string{"modulenotfounderror", "no module named", "cannot find module", "is not installed",
 		"package not installed", "not installed", "requires python", "wrong python", "python version",
 		"needs node", "node version", "is not supported; needs", "framework missing", "no matching distribution",
@@ -256,6 +260,9 @@ func isEnvironmentPackageOrVersionText(text string) bool {
 
 // isEnvironmentTransientText reports process start, timeout and network failures.
 func isEnvironmentTransientText(text string) bool {
+	if strings.Contains(text, "typeerror") || strings.Contains(text, "syntaxerror") || strings.Contains(text, "wrong value") {
+		return false
+	}
 	needles := []string{"could not start", "failed to start", "spawn", "enoent", "timeout", "timed out", "etimedout",
 		"network", "econnrefused", "getaddrinfo enotfound", "eai_again", "socket hang up", "request failed"}
 	for _, needle := range needles {

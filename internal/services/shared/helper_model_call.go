@@ -63,6 +63,14 @@ func RunModelCall(ctx context.Context, coreAdapter types.CoreAdapter, request ty
 		runError = sharederrors.NewErrThoughtTooLong(task)
 	}
 
+	answerText := string(result.StructuredOutputJSON)
+	if strings.TrimSpace(answerText) == "" {
+		answerText = result.FinalText
+	}
+	if AnswerNeedsSplit(answerText) && logger != nil {
+		logger.Warn("model answer is over about 1500 tokens; split larger tasks", "role", role, "parts", len(SplitAnswer(answerText)))
+	}
+
 	// 5. Report the one finished call. A call that failed or was cancelled still writes its event.
 	eventadapters.EmitModelCall(sink, request.RunID, eventadapters.ModelCall{
 		Role:           role,

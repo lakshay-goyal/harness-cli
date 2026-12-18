@@ -222,8 +222,9 @@ const MeasuredUnknown = "unknown"
 
 // RepairData is the payload of a repair event: Forge asks an agent to repair its own work.
 type RepairData struct {
-	Cause   string `json:"cause"`
-	Attempt int    `json:"attempt"` // 1 for the first repair
+	Cause   string   `json:"cause"`
+	Attempt int      `json:"attempt"`            // 1 for the first repair
+	CostUSD *float64 `json:"cost_usd,omitempty"` // null/omitted when no cost; never a fake zero
 }
 
 // WaitingForUserData is the payload of a waiting_for_user event. One event marks the start of the wait, one the end.

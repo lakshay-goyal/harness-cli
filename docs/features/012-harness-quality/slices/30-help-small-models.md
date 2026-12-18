@@ -71,3 +71,49 @@ Slice 12 format values (done), slices 16/17/19-22 engines, slice 24 intake, slic
 - `go test ./tests/internal/services/shared ./tests/internal/services/build ./tests/internal/services/design ./tests/internal/services/intake ./tests/internal/services/research ./tests/internal/cli/agentcommands ./tests/internal/services/bench -count=1` (build package full run 148 s) — PASS.
 - Targeted prompt/fix tests in verify, monitor, adopt, agent and CLI packages — PASS.
 - Not run: `make verify`, `golangci-lint` (coordinator gate), live bench (`NOT_RUN` above), sidecar/runtime suites (no sidecar files changed).
+
+## Fix round 1 (slice 30)
+
+- Prompt limits at every site: intake, builder, design, research, Python builder and verify fix loop pass real named drop
+  orders and their logger; `DropNamedPromptBlocks` removes whole `<data>`, `<forge-data>`, `<forge_data>`, `<intent_data>`
+  and task-card requirement blocks, never cuts JSON in the middle, and logs an explicit `nothing left to drop` error with
+  `OverLimit` when the fixed text itself is too long. Size tests cover intake (4000), builder (6000), design (15000) and
+  research (15000), plus over-limit drop+log tests.
+- Answer handling: `shared.SplitAnswer` splits long answers at line boundaries under about 1500 tokens and
+  `RunModelCall` logs the part count when a model answer exceeds the limit; wrong-shape retries use
+  `shared.WrongShapeProblem` (wrong field + reason only) in the node body and Python body parsers, and tests cover the
+  build retry prompt.
+- Repairs: every repair cause that acts (test/example, spec, code, transient environment retry) goes through the hard caps
+  (2 per step, 6 per build), increments the counters and emits one repair event with the repair's known cost; a spec
+  repair reloads the spec and regenerates tests before the next test. Verified-problem spec repairs obey the same caps.
+- Unknown cause chooser: `NewSmallModelCauseChooser` makes one closed-list small model call from the app wiring, validates
+  the answer against the six causes, and the diagnosed cause drives the repair.
+- Stronger model and prompter: `ConfigService`, `CauseChooser` and `RepairPrompter` are wired in the app; chat `run_build`
+  carries the person prompter in context. After two failed repairs, Forge asks before using `models.stronger` (a headless
+  run needs `FORGE_STRONGER_MODEL=yes` plus a recorded yes), records a yes, and only suggests a model present in the S08
+  `model_table.json` pass table; without yes the stronger model is never called. The verify fix loop uses the same policy
+  and is explicitly TypeScript-only with a clear blocked report for other frameworks.
+- Cause table: rules populate the real bound source schema and sample example, detect stub/test rows and missing_input
+  source requirements, apply row 5 (code) before row 6 (environment) while keeping ModuleNotFoundError as environment, and
+  put step, cause, evidence and fix in the returned failure error.
+- Builder problems: `VerifyNodeProblems` gets the real sample input (not nil), impossible_input on a usable example is not
+  verified, verified missing_file becomes an actionable code cause, and the direct Python path verifies/diagnoses problems
+  before tests. The hiding-error scanner is brace/indent/comment aware (multiline catch, Python re-raise safe, comments
+  ignored) and still finds bare/except-pass/return-normal hiding.
+- Examples and repair reads: `output_example` uses schema-aware sampling for date/date-time/uri/email, enum and required
+  fields; repair builder requests carry a per-request `ReadAllowlist` of the node's files and the tool gate denies other
+  reads; TypeScript agent steps also get the instructions-only rule; fix-loop repair prompts use the logger; fix-loop
+  requests set `Repair: true` and Read allowlist.
+- Config/chat/minor: `/models [job] [id]` in the chat shows/sets/resets the models block (blank resets to default; test);
+  blank `models.<job>` preferences clear the job; node_body schema keeps the old strict test (enum removed, kind described
+  and validated by Go); `Reviews: Codex` uses `config.LoadJudgeConfig` and `ProcessRunner.LookPath`; the repaired-without-
+  person measure is in `EvaluateMeasures` and reports `not_measured` with the live owner action.
+- Honest status: S07-094 is evidenced by the existing demo builder test `TestBuilderGetsNoRefusedCallsInDemoRequest` plus
+  the slice-30 tool/read tests (0 builder tool calls refused). S07-095 live 80% bench repair proof is `NOT_RUN`: owner runs
+  `forge bench run --filter ten --repetitions 3 --models <models> --max-cost <usd>`, scores it, and checks
+  `failed_steps_repaired_without_person`.
+
+## Fix round 1 tests
+
+- `go test ./tests/internal/services/shared ./tests/internal/services/build ./tests/internal/services/design ./tests/internal/services/intake ./tests/internal/services/research ./tests/internal/services/verify ./tests/internal/commands ./tests/internal/cli/agentcommands ./tests/internal/services/bench -count=1` — PASS.
+- Not run: `make verify`, `golangci-lint` (coordinator gate), live bench proof (NOT_RUN above), sidecar/runtime suites (no sidecar/runtime files changed).

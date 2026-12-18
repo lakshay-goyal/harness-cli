@@ -58,9 +58,6 @@ func isReallyImpossibleInput(detail string, node designmodels.SpecNode, inputExa
 	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
 		return true
 	}
-	if strings.Contains(strings.ToLower(detail), "inputs is null") || strings.Contains(strings.ToLower(detail), "inputs: null") {
-		return true
-	}
 	var example map[string]json.RawMessage
 	if err := json.Unmarshal(trimmed, &example); err != nil {
 		return false
@@ -77,5 +74,5 @@ func VerifiedProblemCause(problem VerifiedNodeProblem, nodeID string) FailureInp
 	if problem.Kind == "impossible_input" {
 		return FailureInput{NodeID: nodeID, Text: text, ExampleMissing: true}
 	}
-	return FailureInput{NodeID: nodeID, Text: "missing file: " + problem.Detail}
+	return FailureInput{NodeID: nodeID, MissingFile: problem.Detail, Text: "missing file: " + problem.Detail}
 }

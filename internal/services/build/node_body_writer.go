@@ -18,6 +18,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/services/design"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -206,16 +207,16 @@ func nodeBodyAnswerProblem(output buildmodels.NodeBodyOutput, node designmodels.
 		return ""
 	}
 	if output.NodeID != node.ID {
-		return fmt.Sprintf("node_id must be %q, got %q", node.ID, output.NodeID)
+		return shared.WrongShapeProblem("node_id", fmt.Sprintf("must be %q, got %q", node.ID, output.NodeID))
 	}
 	if strings.TrimSpace(output.BodyTS) == "" {
-		return "body_ts is empty"
+		return shared.WrongShapeProblem("body_ts", "is empty")
 	}
 	if len(output.BodyTS) > maxNodeBodyBytes {
-		return fmt.Sprintf("body_ts is %d bytes; the limit is %d", len(output.BodyTS), maxNodeBodyBytes)
+		return shared.WrongShapeProblem("body_ts", fmt.Sprintf("is %d bytes; the limit is %d", len(output.BodyTS), maxNodeBodyBytes))
 	}
 	if fieldName := firstNodeBodyFieldThatIsNotText(output); fieldName != "" {
-		return fieldName + " is not valid text"
+		return shared.WrongShapeProblem(fieldName, "is not valid text")
 	}
 	return nodePromptAndNotesProblem(output, node.Kind)
 }
