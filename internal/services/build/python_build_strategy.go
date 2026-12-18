@@ -439,7 +439,7 @@ func (service *buildService) writePythonSharedCases(run *buildRun, framework str
 	productPrefix := compiletarget.ExportDirectoryOf(framework) + "/"
 	for _, node := range run.spec.Nodes {
 		if node.Kind == designmodels.NodeKindAction && node.Block == "" {
-			if err := service.writePythonActionCasesForNode(node, productPrefix); err != nil {
+			if err := service.writePythonActionCasesForNode(run.spec, node, productPrefix); err != nil {
 				return err
 			}
 			continue
@@ -457,45 +457,89 @@ func (service *buildService) writePythonSharedCases(run *buildRun, framework str
 	return nil
 }
 
+// PythonActionCasePath returns the product-relative shared case path for an action node's recorded fixture entry.
+// The recorded fixture path is resolved as the source; the generated case always lives under cases/ so the Python
+// runner finds and runs it. It returns "" when either name is not a safe fixture path.
+func PythonActionCasePath(nodeID string, entry string) string {
+	source := ResolveFixtureEntry(nodeID, "recorded", entry)
+	if source.Problem != "" || source.Path == "" {
+		return ""
+	}
+	target := ResolveFixtureEntry(nodeID, "cases", source.Name)
+	if target.Problem != "" || target.Path == "" {
+		return ""
+	}
+	return target.Path
+}
+
 // writePythonActionCasesForNode turns an action node's recorded connector fixture into shared node cases. The
 // recorded file is the one the TypeScript action test reads; the Python runner gets the same connector result as a
-// small fixture context and compares it with the expected node output.
-func (service *buildService) writePythonActionCasesForNode(node designmodels.SpecNode, productPrefix string) error {
+// small fixture context and compares it with the expected node output. Write nodes also get sampled outputs of
+// earlier nodes, so an idempotency key bound to an earlier step can be resolved.
+func (service *buildService) writePythonActionCasesForNode(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, productPrefix string) error {
+	outputs := sampleOutputsBefore(spec, node.ID)
+	inputs := map[string]any{}
+	if resolvedInputs, ok := resolveExampleInputs(node, outputs); ok {
+		inputs = resolvedInputs
+	}
 	for _, entry := range node.Verify.Fixtures {
-		fixture := ResolveFixtureEntry(node.ID, "recorded", entry)
-		if fixture.Problem != "" || fixture.Path == "" {
+		source := ResolveFixtureEntry(node.ID, "recorded", entry)
+		casePath := PythonActionCasePath(node.ID, entry)
+		if source.Problem != "" || source.Path == "" || casePath == "" {
 			continue
 		}
-		content, err := service.projectFileStore.ReadFile(fixture.Path)
+		content, err := service.projectFileStore.ReadFile(source.Path)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return builderrors.NewErrLoadingNodeBody(fixture.Path, err)
+			return builderrors.NewErrLoadingNodeBody(source.Path, err)
 		}
 		var recorded struct {
 			Calls []struct {
 				Result any `json:"result"`
 			} `json:"calls"`
 		}
-		if json.Unmarshal(content, &recorded) != nil || len(recorded.Calls) == 0 {
-			continue
+		if err := json.Unmarshal(content, &recorded); err != nil {
+			return builderrors.NewErrLoadingNodeBody(source.Path, err)
+		}
+		if len(recorded.Calls) == 0 || recorded.Calls[0].Result == nil {
+			return builderrors.NewErrLoadingNodeBody(source.Path, errors.New("recorded fixture has no result"))
 		}
 		result := recorded.Calls[0].Result
 		caseContent, err := json.MarshalIndent(map[string]any{
-			"schema_version": 1, "node_id": node.ID, "name": fixture.Name,
-			"inputs": map[string]any{}, "context": map[string]any{"connector": map[string]any{"result": result}},
+			"schema_version": 1, "node_id": node.ID, "name": source.Name,
+			"inputs":   inputs,
+			"context":  map[string]any{"connector": map[string]any{"result": result}, "outputs": outputs},
 			"expected": result,
 		}, "", "  ")
 		if err != nil {
 			return err
 		}
-		targetPath := productPrefix + ResolveFixtureEntry(node.ID, "cases", entry).Path
+		targetPath := productPrefix + casePath
 		if err := service.projectFileStore.WriteFile(targetPath, append(caseContent, '\n')); err != nil {
 			return builderrors.NewErrWritingCompiledProject(targetPath, err)
 		}
 	}
 	return nil
+}
+
+// sampleOutputsBefore samples the output schema of every node before nodeID in spec order. It gives action cases
+// the earlier outputs that input and idempotency-key bindings name.
+func sampleOutputsBefore(spec *designmodels.WorkflowSpec, nodeID string) map[string]any {
+	outputs := map[string]any{}
+	if spec == nil {
+		return outputs
+	}
+	for _, node := range spec.Nodes {
+		if node.ID == nodeID {
+			break
+		}
+		if sampled := sampleNodeOutput(node, spec); sampled != nil {
+			outputs[node.ID] = sampled
+		}
+	}
+	return outputs
 }
 
 // writePythonCasesForNode copies each case file or writes its stub in the Python product.

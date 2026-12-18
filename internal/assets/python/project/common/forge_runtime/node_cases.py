@@ -160,6 +160,8 @@ def _apply_fixture_context(context, data, node_id, block):
         context.effect_gate = _FixtureEffectGate(connector)
         context.idempotency_store = _FixtureStore()
         context.connectors = _FixtureConnectors(connector)
+    if isinstance(fixture_context.get("outputs"), dict):
+        context.outputs = dict(fixture_context["outputs"])
     if isinstance(fixture_context.get("approval"), str):
         decision = fixture_context["approval"]
         context.decide_approval = lambda _question, decision=decision: decision

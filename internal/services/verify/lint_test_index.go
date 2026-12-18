@@ -209,11 +209,19 @@ func (evidence LintTestEvidence) hasPythonSharedCases(spec *designmodels.Workflo
 	}
 	productPrefix := compiletarget.ExportDirectoryOf(framework) + "/"
 	for _, entry := range node.Verify.Fixtures {
-		fixture := build.ResolveFixtureEntry(node.ID, "cases", entry)
-		if fixture.Problem != "" || fixture.Path == "" {
+		path := ""
+		if node.Kind == designmodels.NodeKindAction {
+			path = build.PythonActionCasePath(node.ID, entry)
+		} else {
+			fixture := build.ResolveFixtureEntry(node.ID, "cases", entry)
+			if fixture.Problem == "" {
+				path = fixture.Path
+			}
+		}
+		if path == "" {
 			continue
 		}
-		found, err := evidence.fileExists(productPrefix + fixture.Path)
+		found, err := evidence.fileExists(productPrefix + path)
 		if found || err != nil {
 			return found, err
 		}
