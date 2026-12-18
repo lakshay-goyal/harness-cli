@@ -1,6 +1,7 @@
 package shared
 
 import (
+	"encoding/json"
 	"log/slog"
 	"strings"
 )
@@ -67,35 +68,64 @@ func AnswerNeedsSplit(text string) bool {
 	return EstimatePromptTokens(text) > PromptAnswerLimitTokens
 }
 
-// SplitAnswer splits a too-long answer at line boundaries into parts each within the answer limit. It keeps
-// every character and returns the text as one part when it already fits.
+// AnswerLimitPromptLine is prepended when a structured answer is too large and the one smaller retry is made.
+const AnswerLimitPromptLine = "LONG ANSWER: return only the shortest complete answer that passes the schema, under about 1500 tokens."
+
+// SplitAnswer splits a too-long plain-text answer at line or word boundaries into parts. It never cuts a line
+// that holds JSON (a structured answer is retried or rejected, never split), keeps every character, and returns
+// the text as one part when it already fits.
 func SplitAnswer(text string) []string {
 	if !AnswerNeedsSplit(text) {
+		return []string{text}
+	}
+	trimmed := strings.TrimSpace(text)
+	if strings.HasPrefix(trimmed, "{") || strings.HasPrefix(trimmed, "[") || json.Valid([]byte(trimmed)) {
 		return []string{text}
 	}
 	limitChars := PromptAnswerLimitTokens * promptCharactersPerToken
 	parts := []string{}
 	var current strings.Builder
-	for _, line := range strings.SplitAfter(text, "\n") {
-		if current.Len() > 0 && current.Len()+len(line) > limitChars {
+	flush := func() {
+		if current.Len() > 0 {
 			parts = append(parts, current.String())
 			current.Reset()
 		}
+	}
+	for _, line := range strings.SplitAfter(text, "\n") {
 		if len(line) > limitChars {
-			for len(line) > limitChars {
-				parts = append(parts, line[:limitChars])
-				line = line[limitChars:]
-			}
-			current.WriteString(line)
+			flush()
+			parts = append(parts, splitLongPlainLine(line, limitChars)...)
 			continue
+		}
+		if current.Len() > 0 && current.Len()+len(line) > limitChars {
+			flush()
 		}
 		current.WriteString(line)
 	}
-	if current.Len() > 0 {
-		parts = append(parts, current.String())
-	}
+	flush()
 	if len(parts) == 0 {
 		return []string{text}
+	}
+	return parts
+}
+
+// splitLongPlainLine splits one plain-text line at whitespace; if it has no whitespace within the limit it keeps
+// the line whole rather than cutting a token or a JSON value in the middle.
+func splitLongPlainLine(line string, limitChars int) []string {
+	parts := []string{}
+	for len(line) > limitChars {
+		cut := limitChars
+		for cut > 0 && line[cut] != ' ' && line[cut] != '\t' && line[cut] != ',' && line[cut] != ';' {
+			cut--
+		}
+		if cut <= 0 {
+			break
+		}
+		parts = append(parts, line[:cut+1])
+		line = line[cut+1:]
+	}
+	if len(line) > 0 {
+		parts = append(parts, line)
 	}
 	return parts
 }
@@ -200,6 +230,7 @@ func removeNamedPromptBlock(prompt string, blockName string) (string, bool) {
 		{`<data name="` + blockName + `">`, "</data>"},
 		{`<forge-data name="` + blockName + `">`, "</forge-data>"},
 		{`<forge_data name="` + blockName + `">`, "</forge_data>"},
+		{`<rules name="` + blockName + `">`, "</rules>"},
 	}
 	if blockName == "task_card_requirements" {
 		return removeTaskCardRequirements(prompt)

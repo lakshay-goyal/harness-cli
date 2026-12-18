@@ -245,7 +245,7 @@ func (service *buildService) runPythonBuilderOnce(ctx context.Context, run *buil
 	if err != nil {
 		return buildmodels.PythonBodyOutput{}, "", err
 	}
-	request := service.builderRequest(run, runID, BuildPythonNodePrompt(framework, input), allowedPaths, input.Repair, input.Node.ID)
+	request := service.builderRequest(run, runID, buildPythonNodePromptWithLogger(framework, input, service.logger), allowedPaths, input.Repair, input.Node.ID)
 	request.SystemPrompt = pythonBuilderSystemPrompt(run.systemPrompt)
 	request.OutputSchemaJSON = assets.PythonBodySchemaJSON
 	runResult, runError := service.coreAdapter.Run(ctx, request, service.eventSink)
@@ -290,10 +290,12 @@ func (service *buildService) testPythonNode(ctx context.Context, run *buildRun, 
 		if signature == lastSignature && run.repairsByNode[node.ID] > 0 {
 			return service.stopPythonNodeFailure(node, failure)
 		}
-		if !RepairAllowed(run.repairsByNode[node.ID], run.repairsTotal) {
+		if !service.repairAllowedForRun(run, node.ID) && !service.canEscalateToStronger(ctx, run, node) {
 			return service.stopPythonNodeFailure(node, failure)
 		}
-		diagnosis := DiagnoseFailure(ctx, service.failureInputForNode(run, node, failures), service.causeChooser)
+		input := service.failureInputForNode(run, node, failures)
+		input.RecordUsage = recordUsageFunc(record)
+		diagnosis := DiagnoseFailure(ctx, input, service.causeChooser)
 		result.Failure = &diagnosis
 		service.logger.Info("diagnosed Python node failure", "node_id", node.ID, "cause", diagnosis.Cause, "evidence", diagnosis.Evidence)
 		switch diagnosis.Cause {

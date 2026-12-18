@@ -179,6 +179,8 @@ type CauseChoiceRequest struct {
 	NodeID   string
 	Evidence string
 	Causes   []string
+	// RecordUsage, when set, hands the call's usage to the build so its cost is added to the build result.
+	RecordUsage func(Usage)
 }
 
 // CauseChooser chooses one cause from the closed list for an unknown failure.

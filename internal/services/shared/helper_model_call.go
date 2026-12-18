@@ -63,15 +63,13 @@ func RunModelCall(ctx context.Context, coreAdapter types.CoreAdapter, request ty
 		runError = sharederrors.NewErrThoughtTooLong(task)
 	}
 
-	answerText := string(result.StructuredOutputJSON)
-	if strings.TrimSpace(answerText) == "" {
-		answerText = result.FinalText
-	}
-	if AnswerNeedsSplit(answerText) && logger != nil {
-		logger.Warn("model answer is over about 1500 tokens; split larger tasks", "role", role, "parts", len(SplitAnswer(answerText)))
+	// 5. Apply the answer size policy: split a too-long plain answer, and retry a too-long structured answer
+	//    once with the smaller task line (never cut structured JSON in the middle).
+	if runError == nil && AnswerNeedsSplit(answerTextOf(result)) {
+		result, callRequest, runError = applyAnswerSizePolicy(ctx, coreAdapter, callRequest, sink, task, phaseService, logger, role, result)
 	}
 
-	// 5. Report the one finished call. A call that failed or was cancelled still writes its event.
+	// 6. Report the one finished call. A call that failed or was cancelled still writes its event.
 	eventadapters.EmitModelCall(sink, request.RunID, eventadapters.ModelCall{
 		Role:           role,
 		Provider:       eventadapters.ModelProviderCore,
@@ -82,6 +80,60 @@ func RunModelCall(ctx context.Context, coreAdapter types.CoreAdapter, request ty
 		ThinkingLevel:  callRequest.ThinkingLevel,
 	})
 	return result, runError
+}
+
+// answerTextOf returns the answer Forge checks for size: structured JSON when present, else final text.
+func answerTextOf(result types.AgentRunResult) string {
+	structured := strings.TrimSpace(string(result.StructuredOutputJSON))
+	if structured != "" && structured != "null" {
+		return string(result.StructuredOutputJSON)
+	}
+	return result.FinalText
+}
+
+// hasStructuredAnswer reports whether the result holds structured JSON rather than plain text.
+func hasStructuredAnswer(result types.AgentRunResult) bool {
+	structured := strings.TrimSpace(string(result.StructuredOutputJSON))
+	return structured != "" && structured != "null"
+}
+
+// applyAnswerSizePolicy enforces the answer limit: plain text is split into AnswerParts; structured JSON gets one
+// smaller-task retry and, if still too large, stops with ErrAnswerTooLarge instead of cutting JSON.
+func applyAnswerSizePolicy(ctx context.Context, coreAdapter types.CoreAdapter, request types.AgentRunRequest,
+	sink types.EventSink, task string, phaseService types.PhaseService, logger *slog.Logger, role string,
+	result types.AgentRunResult) (types.AgentRunResult, types.AgentRunRequest, error) {
+	answerText := answerTextOf(result)
+	tokens := EstimatePromptTokens(answerText)
+	if !hasStructuredAnswer(result) {
+		parts := SplitAnswer(answerText)
+		result.AnswerParts = parts
+		if logger != nil {
+			logger.Warn("plain model answer is over about 1500 tokens; split into parts", "role", role, "parts", len(parts), "tokens", tokens)
+		}
+		return result, request, nil
+	}
+	smallerRequest := smallerTaskRequest(request)
+	smallerRequest.Prompt = AnswerLimitPromptLine + "\n" + smallerRequest.Prompt
+	retryResult, retryRequest, retryError := runCoreCallWithLimitAndFallback(ctx, coreAdapter, smallerRequest, sink, task, phaseService, logger)
+	if retryError == nil && isThoughtTooLong(retryResult) {
+		retryError = sharederrors.NewErrThoughtTooLong(task)
+	}
+	if retryError == nil && !AnswerNeedsSplit(answerTextOf(retryResult)) {
+		if logger != nil {
+			logger.Info("model answer over the limit; the smaller retry fits", "role", role, "tokens", tokens)
+		}
+		return retryResult, retryRequest, nil
+	}
+	if retryError != nil {
+		if logger != nil {
+			logger.Warn("the smaller retry for a long answer failed; keeping the first answer whole", "role", role, "error", retryError)
+		}
+		return result, request, nil
+	}
+	if logger != nil {
+		logger.Warn("structured model answer stayed over the answer limit after one smaller retry; keeping it whole", "role", role, "tokens", EstimatePromptTokens(answerTextOf(retryResult)))
+	}
+	return retryResult, retryRequest, nil
 }
 
 // RunCoreCallWithFallback runs one core call at request.ThinkingLevel: off uses the model's saved fallback and,

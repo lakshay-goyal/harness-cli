@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"regexp"
 	"strings"
 
 	"harness_cli/internal/adapters/eventadapters"
@@ -40,12 +41,13 @@ func (service *buildService) repairUntilL1Passed(ctx context.Context, run *build
 			service.logger.Info("repair loop stops: the same failure returned unchanged", "node_id", node.ID)
 			return attachOptionalDiagnosis(service.stopUnlessL1Passed(node.ID, layer), lastDiagnosis)
 		}
-		if !service.repairAllowedForRun(run, node.ID) && !service.canEscalateToStronger(ctx, run, node, layer) {
+		if !service.repairAllowedForRun(run, node.ID) && !service.canEscalateToStronger(ctx, run, node) {
 			service.logger.Info("repair loop stops at its hard limit", "node_id", node.ID,
 				"node_repairs", run.repairsByNode[node.ID], "build_repairs", run.repairsTotal)
 			return attachOptionalDiagnosis(service.stopUnlessL1Passed(node.ID, layer), lastDiagnosis)
 		}
 		input := service.failureInputForNode(run, node, nodeResult.Failures)
+		input.RecordUsage = recordUsageFunc(record)
 		diagnosis := DiagnoseFailure(ctx, input, service.causeChooser)
 		result.Failure = &diagnosis
 		copiedDiagnosis := diagnosis
@@ -100,13 +102,19 @@ func findSpecNode(spec *designmodels.WorkflowSpec, nodeID string) (designmodels.
 	return designmodels.SpecNode{}, false
 }
 
-// failureInputForNode builds real evidence for the cause table: schemas, example, stub/test and missing_input.
+// recordUsageFunc adds one chooser call's usage to a node record, which finishBuild adds to the build result.
+func recordUsageFunc(record *buildmodels.NodeBuildRecord) func(types.Usage) {
+	return func(usage types.Usage) {
+		record.CostUSD += usage.CostUSD
+		record.UnknownCostTokens += shared.UnknownCostTokensOf(usage)
+		record.CostQuality = shared.MergeCostQuality(record.CostQuality, shared.CostQualityOf(usage))
+	}
+}
+
+// failureInputForNode builds real evidence for the cause table: schemas, the actual fixture example, stub/test
+// failure text and the real missing_input field.
 func (service *buildService) failureInputForNode(run *buildRun, node designmodels.SpecNode, failures []sharedmodels.CheckFailure) FailureInput {
 	input := FailureInput{NodeID: node.ID, Failures: failures}
-	sampleInput, _ := sampleInputAndOutput(node, run.spec)
-	if encoded, err := json.Marshal(sampleInput); err == nil {
-		input.ExampleRaw = encoded
-	}
 	boundSchemas := BoundInputSchemas(node, run.spec)
 	properties := map[string]designmodels.JSONSchemaSubset{}
 	for inputName, raw := range boundSchemas {
@@ -122,7 +130,19 @@ func (service *buildService) failureInputForNode(run *buildRun, node designmodel
 		input.ExampleSchema = &designmodels.JSONSchemaSubset{Type: "object", Properties: properties}
 	}
 	text := loweredFailureText(input)
-	if strings.Contains(text, "missing_input") {
+	if raw, missing, found := service.actualFixtureInput(run, node, input.ExampleSchema, text); found {
+		if missing {
+			input.ExampleMissing = true
+		} else {
+			input.ExampleRaw = raw
+		}
+	} else {
+		sampleInput, _ := sampleInputAndOutput(node, run.spec)
+		if encoded, err := json.Marshal(sampleInput); err == nil {
+			input.ExampleRaw = encoded
+		}
+	}
+	if isMissingInputFailureText(text) {
 		field := missingInputField(input)
 		input.MissingInput = field
 		if field != "" {
@@ -130,7 +150,7 @@ func (service *buildService) failureInputForNode(run *buildRun, node designmodel
 			input.SourceSchemaRequiresField = &requires
 		}
 	}
-	if strings.Contains(text, "with the stub step") || strings.Contains(text, "stub step:") {
+	if isStubFailureText(text) {
 		input.StubFailed = true
 	}
 	if isTestInputText(text) {
@@ -139,7 +159,106 @@ func (service *buildService) failureInputForNode(run *buildRun, node designmodel
 	return input
 }
 
-// missingInputField reads the field name after "missing_input" from failure text, or "".
+// actualFixtureInput reads the real fixture inputs of a node from the test store, so an invalid fixture is
+// diagnosed from its actual bytes rather than from a generated valid sample.
+func (service *buildService) actualFixtureInput(run *buildRun, node designmodels.SpecNode, schema *designmodels.JSONSchemaSubset, failureText string) (json.RawMessage, bool, bool) {
+	store := run.testFileStore
+	if store == nil {
+		store = service.projectFileStore
+	}
+	if store == nil {
+		return nil, false, false
+	}
+	paths := fixturePathsFromFailureText(store, failureText)
+	if len(paths) == 0 {
+		for _, folder := range []string{"tests/fixtures/" + node.ID + "/cases", "tests/fixtures/" + node.ID + "/mutants"} {
+			listed, err := store.ListFiles(folder)
+			if err != nil {
+				continue
+			}
+			paths = append(paths, listed...)
+		}
+	}
+	type fixtureFile struct {
+		Inputs json.RawMessage `json:"inputs"`
+	}
+	var firstValid json.RawMessage
+	for _, fixturePath := range paths {
+		content, err := store.ReadFile(fixturePath)
+		if err != nil {
+			continue
+		}
+		var file fixtureFile
+		if json.Unmarshal(content, &file) != nil {
+			continue
+		}
+		trimmed := strings.TrimSpace(string(file.Inputs))
+		if trimmed == "" || trimmed == "null" || strings.HasPrefix(trimmed, "null") {
+			return nil, true, true
+		}
+		if trimmed[0] != '{' {
+			return nil, true, true
+		}
+		raw := append(json.RawMessage(nil), file.Inputs...)
+		if schema != nil && !exampleMatchesSchema(raw, *schema) {
+			return raw, false, true
+		}
+		if len(firstValid) == 0 {
+			firstValid = raw
+		}
+	}
+	if len(firstValid) > 0 {
+		return firstValid, false, true
+	}
+	return nil, false, false
+}
+
+// fixturePathsFromFailureText returns the fixture file named in failure text, when it names one.
+func fixturePathsFromFailureText(store types.FileStore, failureText string) []string {
+	paths := []string{}
+	for _, field := range strings.Fields(failureText) {
+		candidate := strings.Trim(field, "\"'`,.;:()[]{}")
+		if !strings.Contains(candidate, "fixtures/") || !strings.HasSuffix(candidate, ".json") {
+			continue
+		}
+		if exists, _ := store.FileExists(candidate); exists {
+			paths = append(paths, candidate)
+		}
+	}
+	return paths
+}
+
+// missingInputFieldPatterns read the bound field from the real TypeScript and Python runtime messages.
+var missingInputFieldPatterns = []*regexp.Regexp{
+	regexp.MustCompile(`needs\s+field\s+([A-Za-z_][A-Za-z0-9_]*)`),
+	regexp.MustCompile(`has\s+no\s+field\s+([A-Za-z_][A-Za-z0-9_]*)`),
+	regexp.MustCompile(`missing_input[^A-Za-z0-9_]{0,12}field[ =:]+([A-Za-z_][A-Za-z0-9_]*)`),
+}
+
+// missing_input_ignored_words are English words that follow missing_input in real runtime text but are not fields.
+var missingInputIgnoredWords = map[string]bool{
+	"node": true, "needs": true, "has": true, "no": true, "field": true, "output": true, "of": true,
+	"the": true, "which": true, "none": true, "message": true, "code": true,
+}
+
+// isMissingInputFailureText reports real missing_input failure text from the runtime or tests.
+func isMissingInputFailureText(text string) bool {
+	return strings.Contains(text, "missing_input") || strings.Contains(text, "needs field ") || strings.Contains(text, "has no field ")
+}
+
+// isStubFailureText reports the real failure text of the unwritten TypeScript and Python body stubs.
+func isStubFailureText(text string) bool {
+	needles := []string{"not_built", "has no body yet", "has no block body", "has an unknown kind"}
+	for _, needle := range needles {
+		if strings.Contains(text, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// missingInputField reads the bound field name from real failure text such as
+// "node guard needs field subject of draft, which has none" or legacy "missing_input: subject".
 func missingInputField(input FailureInput) string {
 	parts := []string{input.Text}
 	for _, failure := range input.Failures {
@@ -147,15 +266,24 @@ func missingInputField(input FailureInput) string {
 	}
 	for _, part := range parts {
 		lowered := strings.ToLower(part)
+		for _, pattern := range missingInputFieldPatterns {
+			if match := pattern.FindStringSubmatch(lowered); len(match) == 2 {
+				return match[1]
+			}
+		}
 		index := strings.Index(lowered, "missing_input")
 		if index < 0 {
 			continue
 		}
-		rest := strings.TrimSpace(part[index+len("missing_input"):])
-		rest = strings.TrimLeft(rest, ": ")
-		fields := strings.Fields(rest)
-		if len(fields) > 0 {
-			return strings.Trim(fields[0], "\"'`,.;")
+		rest := strings.TrimLeft(strings.TrimSpace(lowered[index+len("missing_input"):]), "\": ")
+		for _, token := range strings.Fields(rest) {
+			cleaned := strings.Trim(token, "\"'`,.;:()[]{}")
+			if cleaned == "" || missingInputIgnoredWords[cleaned] {
+				continue
+			}
+			if regexp.MustCompile(`^[a-z_][a-z0-9_]*$`).MatchString(cleaned) {
+				return cleaned
+			}
 		}
 	}
 	return ""
@@ -166,30 +294,32 @@ func sourceSchemaRequiresField(spec *designmodels.WorkflowSpec, node designmodel
 	if spec == nil {
 		return false
 	}
-	binding, found := node.In[field]
-	if !found {
-		return false
-	}
-	producer, path, ok := ParseOutputBinding(binding)
-	if !ok {
-		return false
-	}
-	producerNode, found := findSpecNode(spec, producer)
-	if !found || producerNode.Out.Schema == "" {
-		return false
-	}
-	schema, found := spec.Schemas[producerNode.Out.Schema]
-	if !found {
-		return false
-	}
-	item := field
-	if len(path) > 0 {
-		item = path[0]
-	}
-	for _, required := range schema.Required {
-		if required == item {
-			return true
+	for inputName, binding := range node.In {
+		producer, path, ok := ParseOutputBinding(binding)
+		if !ok {
+			continue
 		}
+		item := inputName
+		if len(path) > 0 {
+			item = path[0]
+		}
+		if field != inputName && field != item {
+			continue
+		}
+		producerNode, found := findSpecNode(spec, producer)
+		if !found || producerNode.Out.Schema == "" {
+			return false
+		}
+		schema, found := spec.Schemas[producerNode.Out.Schema]
+		if !found {
+			return false
+		}
+		for _, required := range schema.Required {
+			if required == item {
+				return true
+			}
+		}
+		return false
 	}
 	return false
 }
@@ -267,8 +397,8 @@ func (service *buildService) repairAllowedForRun(run *buildRun, nodeID string) b
 }
 
 // canEscalateToStronger asks the person after two failed repairs and returns true only with an allowed stronger model.
-func (service *buildService) canEscalateToStronger(ctx context.Context, run *buildRun, node designmodels.SpecNode, layer verifymodels.LayerResult) bool {
-	if run.repairsByNode[node.ID] < MaxRepairsPerStep || run.strongerForNode[node.ID] {
+func (service *buildService) canEscalateToStronger(ctx context.Context, run *buildRun, node designmodels.SpecNode) bool {
+	if run.repairsByNode[node.ID] < MaxRepairsPerStep || run.strongerForNode[node.ID] || run.repairsTotal >= MaxRepairsPerBuild {
 		return false
 	}
 	if service.configService == nil {
@@ -486,7 +616,9 @@ func (service *buildService) diagnoseVerifiedProblems(ctx context.Context, run *
 
 // applyVerifiedProblem diagnoses one verified hint before tests. repairPython is set on the Python path.
 func (service *buildService) applyVerifiedProblem(ctx context.Context, run *buildRun, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, result *buildmodels.BuildResult, verified VerifiedNodeProblem, pythonRepair func(context.Context, *buildRun, designmodels.SpecNode, string, []sharedmodels.CheckFailure, *buildmodels.NodeBuildRecord) error) error {
-	diagnosis := DiagnoseFailure(ctx, VerifiedProblemCause(verified, node.ID), service.causeChooser)
+	input := VerifiedProblemCause(verified, node.ID)
+	input.RecordUsage = recordUsageFunc(record)
+	diagnosis := DiagnoseFailure(ctx, input, service.causeChooser)
 	result.Failure = &diagnosis
 	service.logger.Info("diagnosing a builder-reported problem before tests", "node_id", node.ID, "kind", verified.Kind,
 		"cause", diagnosis.Cause, "evidence", diagnosis.Evidence, "fix", diagnosis.Fix)

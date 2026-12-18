@@ -158,11 +158,11 @@ func (service *fixLoopService) RunFixLoop(ctx context.Context, request types.Fix
 		return loop.outcome(), err
 	}
 
-	// 6b. The fix loop repairs TypeScript node bodies only; other frameworks get a clear blocked report.
-	if framework, frameworkErr := intake.FrameworkOf(loop.intent); frameworkErr != nil || framework != intakemodels.FrameworkTypeScript {
+	// 6b. The fix loop repairs TypeScript node bodies (typescript and agent-sdk); other frameworks get a blocked report.
+	if framework, frameworkErr := intake.FrameworkOf(loop.intent); frameworkErr != nil || (framework != intakemodels.FrameworkTypeScript && framework != intakemodels.FrameworkAgentSDK) {
 		target, _, _ := PickFixTarget(loop.latest.Report, loop.spec, loop.intent)
 		outcome, err := service.fixSaveBlocked(loop, verifymodels.BlockedStopNotFixable, target,
-			"the verify fix loop repairs TypeScript projects only; framework "+framework+" is not supported")
+			"the verify fix loop repairs TypeScript projects only (typescript and agent-sdk); framework "+framework+" is not supported")
 		return outcome, err
 	}
 

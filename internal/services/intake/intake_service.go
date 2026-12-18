@@ -1109,7 +1109,7 @@ func buildIntakePrompt(task string, data any, taskRules string, card string, log
 		return "", err
 	}
 	lines := []string{"Task: " + task + ".", intakePromptDataWarning, dataBlock,
-		`<forge-data name="task_rules">` + taskRules + `</forge-data>`, intakePromptLastLine}
+		`<rules name="task_rules">` + taskRules + `</rules>`, intakePromptLastLine}
 	prompt := shared.PrependTaskCard(card, strings.Join(lines, "\n")+"\n")
 	return shared.DropNamedPromptBlocks(shared.PromptTokenLimitIntake, prompt, []string{"task_rules", "intake_data", "task_card_requirements"}, logger).Text, nil
 }

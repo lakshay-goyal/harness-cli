@@ -202,3 +202,11 @@ repair events/caps for every applied cause, the production closed-list cause cho
 policy from the bench pass table, spec reload after repair, real problem verification on TS and Python paths, a
 brace/indent-aware hiding-error scanner, schema-aware examples, repair `ReadAllowlist`, `/models` chat command, and the
 bench repair measure. The live 80% bench repair proof stays `NOT_RUN` with the owner command in `slices/30-help-small-models.md`.
+
+## Slice 30 fix round 2 note
+
+Round 2 fixed the production cause chooser sink/run-id/model_call/cost path, real runtime missing_input/stub/fixture
+evidence, Python traceback environment classification, answer-size enforcement (plain split, structured retry, never cut
+JSON), Python builder prompt logging and stronger escalation/caps, build-cap escalation guard, string-safe hiding scan,
+agent-sdk fix-loop scope, intake task rules outside forge-data, and event-populated bench repair counts. The live 80% bench
+repair proof stays `NOT_RUN` with the owner command in `slices/30-help-small-models.md`.
