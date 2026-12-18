@@ -264,6 +264,10 @@ func TestSlice28FocusedResearcherReadsPageCopiesQuoteAndSharesOnePageList(t *tes
 	if answers[0].Place != researchmodels.LookupPlaceOfficialPage || answers[0].Paragraph != 2 || answers[0].URL != pageURL {
 		t.Errorf("expected official page answer with paragraph and url, got %+v", answers[0])
 	}
+	officialURLs := assets.FrameworkOfficialURLs("crewai")
+	if len(officialURLs) == 0 {
+		t.Fatal("expected official URLs for crewai")
+	}
 	for index, request := range fixture.core.requests {
 		if request.ResumeSessionID != "" {
 			t.Errorf("question %d: expected a fresh context with no session resume, got %q", index, request.ResumeSessionID)
@@ -273,6 +277,14 @@ func TestSlice28FocusedResearcherReadsPageCopiesQuoteAndSharesOnePageList(t *tes
 		}
 		if !strings.Contains(request.Prompt, questions[index].Text) || !strings.Contains(request.Prompt, questions[index].Decides) {
 			t.Errorf("question %d prompt misses its own question or decision: %q", index, request.Prompt)
+		}
+		for _, officialURL := range officialURLs {
+			if !strings.Contains(request.Prompt, officialURL) {
+				t.Errorf("question %d prompt misses official URL %s: %q", index, officialURL, request.Prompt)
+			}
+		}
+		if !strings.Contains(request.Prompt, "<official_urls>") || !strings.Contains(request.Prompt, "</official_urls>") {
+			t.Errorf("question %d prompt must fence official URLs as data: %q", index, request.Prompt)
 		}
 	}
 }
