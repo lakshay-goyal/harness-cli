@@ -10,6 +10,11 @@
 - Plain Python has no agent loop of its own; use `code.custom` or the framework exports for tool use.
 - All values cross steps as JSON-serialisable data.
 
+## Official links
+Version: 1 · Checked: 2026-12-18
+- https://docs.python.org/3.11/ — Python 3.11 documentation
+- https://openrouter.ai/docs — OpenRouter API documentation
+
 ## Step mapping
 - `trigger.schedule`: trigger window fields come from `forge_runtime.trigger_window`.
 - `action`: `run_action_node` calls a connector; writes pass through the effect gate and idempotency store.

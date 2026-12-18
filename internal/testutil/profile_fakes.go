@@ -28,6 +28,8 @@ func TestToolCatalog() sharedmodels.ToolCatalog {
 			{Name: "Grep", Effect: sharedmodels.EffectRead, PathField: "path", PathOptional: true, PatternFields: []string{"glob"}},
 			{Name: "WebSearch", Effect: sharedmodels.EffectRead},
 			{Name: "WebFetch", Effect: sharedmodels.EffectRead},
+			{Name: "read_page", Effect: sharedmodels.EffectRead},
+			{Name: "search_web", Effect: sharedmodels.EffectRead},
 			{Name: "Write", Effect: sharedmodels.EffectWrite, PathField: "file_path"},
 			{Name: "Edit", Effect: sharedmodels.EffectWrite, PathField: "file_path"},
 			{Name: "NotebookEdit", Effect: sharedmodels.EffectWrite, PathField: "notebook_path"},

@@ -152,6 +152,6 @@ test("every S09 transcript the host supports replays exactly", { timeout: 20000 
 
     const skipped = await conformanceReplayAll(withoutSdk as never, sdkLoadFor, announced);
 
-    assert.deepEqual(skipped, ["agent_run_with_events", "gate_deny", "gate_error_denies", "agent_abort", "agent_run_session_models", "agent_abort_usage", "agent_run_reported_cost", "agent_run_thinking_level"]);
+    assert.deepEqual(skipped, ["agent_run_with_events", "gate_deny", "gate_error_denies", "agent_abort", "agent_run_session_models", "agent_abort_usage", "agent_run_reported_cost", "agent_run_thinking_level", "tool_call"]);
   });
 });

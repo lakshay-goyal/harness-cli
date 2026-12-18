@@ -1,0 +1,275 @@
+package research
+
+import (
+	"strings"
+	"unicode"
+
+	"harness_cli/internal/assets"
+	"harness_cli/internal/models/researchmodels"
+)
+
+// notFoundAnswer is the honest answer when no place yields a fact (S10 step 1).
+const notFoundAnswer = "not found"
+
+// LookupPlan, ResearchQuestion and ResearchAnswer are aliases so callers of the research service find the spec names.
+type LookupPlan = researchmodels.LookupPlan
+type ResearchQuestion = researchmodels.ResearchQuestion
+type ResearchAnswer = researchmodels.ResearchAnswer
+
+// LookupSources holds the places 1 to 3 Go can answer from: tested blocks, framework pages and cached answers.
+type LookupSources struct {
+	Blocks         []researchmodels.LookupBlock
+	FrameworkPages map[string]string
+	Cache          map[string]researchmodels.ResearchAnswer
+}
+
+// BuildLookupPlans fills a search plan per question in Go, drops questions without a decision, and keeps at most 5.
+func BuildLookupPlans(questions []researchmodels.ResearchQuestion, framework string) []researchmodels.LookupPlan {
+	plans := []researchmodels.LookupPlan{}
+	for _, question := range questions {
+		if strings.TrimSpace(question.Text) == "" || strings.TrimSpace(question.Decides) == "" {
+			continue
+		}
+		if len(plans) >= researchmodels.MaxResearchQuestions {
+			break
+		}
+		questionFramework := question.Framework
+		if strings.TrimSpace(questionFramework) == "" {
+			questionFramework = framework
+		}
+		plans = append(plans, BuildLookupPlan(question, questionFramework))
+	}
+	return plans
+}
+
+// BuildLookupPlan fills one search plan: five places in nearest-first order, the framework's official URLs and
+// MaxWebCalls 3.
+func BuildLookupPlan(question researchmodels.ResearchQuestion, framework string) researchmodels.LookupPlan {
+	return researchmodels.LookupPlan{
+		QuestionID: question.ID,
+		Question:   question.Text,
+		Decides:    question.Decides,
+		Places: []string{
+			researchmodels.LookupPlaceBlocks,
+			researchmodels.LookupPlaceFrameworkPage,
+			researchmodels.LookupPlaceCache,
+			researchmodels.LookupPlaceOfficialPage,
+			researchmodels.LookupPlaceWebSearch,
+		},
+		OfficialURLs: assets.FrameworkOfficialURLs(framework),
+		MaxWebCalls:  researchmodels.DefaultLookupMaxWebCalls,
+	}
+}
+
+// OfficialURLsForFramework returns the official links of one framework page.
+func OfficialURLsForFramework(framework string) []string {
+	return assets.FrameworkOfficialURLs(framework)
+}
+
+// AnswerFromGo tries places 1 to 3 without a model or a web call and stops at the first answer.
+// When no place answers, the answer is unknown "not found"; Forge never guesses.
+func (sources LookupSources) AnswerFromGo(plan researchmodels.LookupPlan, question researchmodels.ResearchQuestion) (researchmodels.ResearchAnswer, bool) {
+	notFound := researchmodels.ResearchAnswer{
+		QuestionID: plan.QuestionID, Status: researchmodels.ResearchAnswerUnknown,
+		Answer: notFoundAnswer, Decides: question.Decides,
+	}
+	if answer, found := sources.answerFromBlocks(plan, question); found {
+		return answer, true
+	}
+	if answer, found := sources.answerFromFrameworkPage(plan, question); found {
+		return answer, true
+	}
+	if answer, found := sources.answerFromCache(plan, question); found {
+		return answer, true
+	}
+	return notFound, false
+}
+
+// answerFromBlocks answers from a tested block when the decision names that block.
+func (sources LookupSources) answerFromBlocks(plan researchmodels.LookupPlan, question researchmodels.ResearchQuestion) (researchmodels.ResearchAnswer, bool) {
+	blockName := blockNameFromDecision(question.Decides)
+	if blockName == "" {
+		return researchmodels.ResearchAnswer{}, false
+	}
+	for _, block := range sources.Blocks {
+		if block.Name != blockName && !strings.Contains(question.Decides, block.Name) {
+			continue
+		}
+		answerText := strings.TrimSpace(block.Says)
+		if answerText == "" {
+			continue
+		}
+		if len(block.Settings) > 0 && questionMentionsWords(question.Text, block.Settings) {
+			answerText = block.Name + " uses settings: " + strings.Join(block.Settings, ", ") + ". " + answerText
+		}
+		return researchmodels.ResearchAnswer{
+			QuestionID: plan.QuestionID, Question: question.Text, Framework: question.Framework,
+			Status:  researchmodels.ResearchAnswerAnswered,
+			Answer:  TruncateAnswerWords(answerText, researchmodels.MaxResearchAnswerWords),
+			Decides: question.Decides, Place: researchmodels.LookupPlaceBlocks,
+		}, true
+	}
+	return researchmodels.ResearchAnswer{}, false
+}
+
+// blockNameFromDecision reads the block name from a decision like block:email.send.settings.subject.
+func blockNameFromDecision(decides string) string {
+	trimmed, found := strings.CutPrefix(strings.TrimSpace(decides), "block:")
+	if !found {
+		return ""
+	}
+	parts := strings.Split(trimmed, ".")
+	if len(parts) < 2 {
+		return ""
+	}
+	return parts[0] + "." + parts[1]
+}
+
+// questionMentionsWords reports whether the question text contains any of the words.
+func questionMentionsWords(question string, words []string) bool {
+	lowered := strings.ToLower(question)
+	for _, word := range words {
+		if strings.Contains(lowered, strings.ToLower(word)) {
+			return true
+		}
+	}
+	return false
+}
+
+// answerFromFrameworkPage finds the best matching line of the framework page that shares enough question words.
+func (sources LookupSources) answerFromFrameworkPage(plan researchmodels.LookupPlan, question researchmodels.ResearchQuestion) (researchmodels.ResearchAnswer, bool) {
+	framework := question.Framework
+	if framework == "" {
+		return researchmodels.ResearchAnswer{}, false
+	}
+	page, found := sources.FrameworkPages[framework]
+	if !found {
+		page = assets.FrameworkPage(framework)
+	}
+	if strings.TrimSpace(page) == "" {
+		return researchmodels.ResearchAnswer{}, false
+	}
+	questionWords := meaningfulLookupWords(question.Text)
+	if len(questionWords) == 0 {
+		return researchmodels.ResearchAnswer{}, false
+	}
+	bestLine, bestScore := "", 0
+	for _, line := range strings.Split(page, "\n") {
+		candidate := cleanFrameworkLine(line)
+		if candidate == "" || strings.HasPrefix(candidate, "Version:") || strings.HasPrefix(candidate, "http") {
+			continue
+		}
+		score := sharedWordCount(candidate, questionWords)
+		if score > bestScore {
+			bestLine, bestScore = candidate, score
+		}
+	}
+	if bestScore < 3 || bestScore*2 < len(questionWords) {
+		return researchmodels.ResearchAnswer{}, false
+	}
+	return researchmodels.ResearchAnswer{
+		QuestionID: plan.QuestionID, Question: question.Text, Framework: question.Framework,
+		Status:  researchmodels.ResearchAnswerAnswered,
+		Answer:  TruncateAnswerWords(bestLine, researchmodels.MaxResearchAnswerWords),
+		Decides: question.Decides, Place: researchmodels.LookupPlaceFrameworkPage,
+	}, true
+}
+
+// cleanFrameworkLine removes markdown bullets and heading markers from one framework page line.
+func cleanFrameworkLine(line string) string {
+	trimmed := strings.TrimSpace(line)
+	if strings.HasPrefix(trimmed, "#") || strings.Contains(trimmed, "```") {
+		return ""
+	}
+	trimmed = strings.TrimSpace(strings.TrimPrefix(trimmed, "- "))
+	return trimmed
+}
+
+// meaningfulLookupWords lists the unique lower-case question words with three or more letters, minus stop words.
+func meaningfulLookupWords(text string) []string {
+	stopWords := map[string]bool{"the": true, "and": true, "for": true, "how": true, "does": true, "what": true,
+		"are": true, "with": true, "you": true, "this": true, "that": true, "from": true, "which": true, "who": true, "when": true, "each": true}
+	seen := map[string]bool{}
+	words := []string{}
+	for _, field := range strings.FieldsFunc(strings.ToLower(text), func(character rune) bool {
+		return !unicode.IsLetter(character) && !unicode.IsDigit(character)
+	}) {
+		if len(field) < 3 || stopWords[field] || seen[field] {
+			continue
+		}
+		seen[field] = true
+		words = append(words, field)
+	}
+	return words
+}
+
+// sharedWordCount counts how many of the words appear in the candidate text.
+func sharedWordCount(candidate string, words []string) int {
+	candidateWords := map[string]bool{}
+	for _, field := range strings.FieldsFunc(strings.ToLower(candidate), func(character rune) bool {
+		return !unicode.IsLetter(character) && !unicode.IsDigit(character)
+	}) {
+		candidateWords[field] = true
+	}
+	count := 0
+	for _, word := range words {
+		if candidateWords[word] {
+			count++
+		}
+	}
+	return count
+}
+
+// lookupCacheKey names one cached answer by framework, question id and normalized question text.
+func lookupCacheKey(framework string, questionID string, question string) string {
+	return strings.ToLower(strings.TrimSpace(framework)) + "\x00" + strings.TrimSpace(questionID) + "\x00" + normalizeLookupQuestion(question)
+}
+
+// answerFromCache returns an answer saved earlier only when framework, question id and normalized text all match.
+// It accepts the run's composite key and a normalized-question-text key, validating the stored fields either way.
+func (sources LookupSources) answerFromCache(plan researchmodels.LookupPlan, question researchmodels.ResearchQuestion) (researchmodels.ResearchAnswer, bool) {
+	if sources.Cache == nil {
+		return researchmodels.ResearchAnswer{}, false
+	}
+	normalizedQuestion := normalizeLookupQuestion(question.Text)
+	for _, key := range []string{lookupCacheKey(question.Framework, plan.QuestionID, question.Text), normalizedQuestion} {
+		cached, found := sources.Cache[key]
+		if !found || cached.Status != researchmodels.ResearchAnswerAnswered {
+			continue
+		}
+		if strings.TrimSpace(cached.Question) != "" && normalizeLookupQuestion(cached.Question) != normalizedQuestion {
+			continue
+		}
+		if strings.TrimSpace(cached.QuestionID) != "" && strings.TrimSpace(cached.QuestionID) != strings.TrimSpace(plan.QuestionID) {
+			continue
+		}
+		if strings.TrimSpace(cached.Framework) != "" && strings.TrimSpace(question.Framework) != "" &&
+			!strings.EqualFold(strings.TrimSpace(cached.Framework), strings.TrimSpace(question.Framework)) {
+			continue
+		}
+		cached.Question, cached.QuestionID, cached.Framework = question.Text, plan.QuestionID, question.Framework
+		cached.Decides = question.Decides
+		cached.Place = researchmodels.LookupPlaceCache
+		return cached, true
+	}
+	return researchmodels.ResearchAnswer{}, false
+}
+
+// normalizeLookupQuestion lower-cases question text and collapses spaces.
+func normalizeLookupQuestion(text string) string {
+	return strings.Join(strings.Fields(strings.ToLower(text)), " ")
+}
+
+// TruncateAnswerWords cuts text to at most maxWords words.
+func TruncateAnswerWords(text string, maxWords int) string {
+	words := strings.Fields(text)
+	if len(words) <= maxWords {
+		return strings.TrimSpace(text)
+	}
+	return strings.Join(words[:maxWords], " ")
+}
+
+// AnswerWordCount counts the words of an answer.
+func AnswerWordCount(text string) int {
+	return len(strings.Fields(text))
+}

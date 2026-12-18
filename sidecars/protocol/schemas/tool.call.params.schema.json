@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forge.local/sidecar/protocol/1/tool.call.params.schema.json",
+  "title": "tool.call params (sidecar → Forge): run one Forge tool such as read_page or search_web",
+  "type": "object",
+  "required": ["run_id", "tool_name", "input_json"],
+  "properties": {
+    "run_id": {"type": "string", "minLength": 1},
+    "tool_name": {"type": "string", "minLength": 1},
+    "input_json": {"type": "object"}
+  }
+}

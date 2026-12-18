@@ -59,6 +59,8 @@ class HostServices:
     shutdown_wait_seconds: float = 1.0
     # Where an administrator's settings are; None when this system has a place Forge cannot read.
     policy_places: PolicyPlaces | None = field(default_factory=policy_places_of_system)
+    # Rejects pending Forge requests of one run when that run ends; None in direct handler tests.
+    reject_run_requests: Callable[[str], None] | None = None
 
 
 def request_run_abort(handle: RunHandle, abort_reason: str, gate_deny_reason: str) -> bool:

@@ -7,6 +7,8 @@ tools:
   - {name: Grep,         effect: read,  path_field: path, path_optional: true, pattern_fields: [glob]}
   - {name: WebSearch,    effect: read}
   - {name: WebFetch,     effect: read}
+  - {name: read_page,    effect: read}
+  - {name: search_web,   effect: read}
   - {name: Write,        effect: write, path_field: file_path}
   - {name: Edit,         effect: write, path_field: file_path}
   - {name: NotebookEdit, effect: write, path_field: notebook_path}

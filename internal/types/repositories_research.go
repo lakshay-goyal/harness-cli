@@ -25,7 +25,14 @@ type ResearchRepository interface {
 	SaveBrief(markdown []byte) error
 }
 
-// PageCacheRepository loads and saves extracted page text and the URL each page was finally fetched from.
+// PageCacheMetadata is the optional title, extractor and heading links saved beside a cached page.
+type PageCacheMetadata struct {
+	Title        string        `json:"title,omitempty"`
+	Extractor    string        `json:"extractor,omitempty"`
+	HeadingLinks []HeadingLink `json:"heading_links,omitempty"`
+}
+
+// PageCacheRepository loads and saves extracted page text, metadata and the URL each page was finally fetched from.
 // Nothing else.
 type PageCacheRepository interface {
 	// FindPageText returns the cached text. The error matches fs.ErrNotExist when the page is not cached.
@@ -37,4 +44,22 @@ type PageCacheRepository interface {
 	FindPageFinalURL(pageURL string) (string, error)
 	// SavePageFinalURL records the URL the page was finally fetched from, after redirects, beside its text.
 	SavePageFinalURL(pageURL string, finalURL string) error
+	// FindPageMetadata returns the saved title, extractor and heading links; found is false when none was saved.
+	FindPageMetadata(pageURL string) (PageCacheMetadata, bool, error)
+	// SavePageMetadata writes the bounded, redacted metadata beside the cached page text.
+	SavePageMetadata(pageURL string, metadata PageCacheMetadata) error
+}
+
+// ResearchAnswerRepository saves and loads the focused researcher's answer JSON lines and unanswered list.
+type ResearchAnswerRepository interface {
+	// FindAnswers reads research/answers.jsonl; a missing file returns an empty list.
+	FindAnswers() ([]researchmodels.ResearchAnswer, error)
+	// AppendAnswer appends one answer immediately, so a stop never loses finished answers.
+	AppendAnswer(answer researchmodels.ResearchAnswer) error
+	// FindUnanswered reads research/unanswered.json; a missing file returns an empty list.
+	FindUnanswered() ([]researchmodels.ResearchAnswer, error)
+	// SaveUnanswered replaces research/unanswered.json with the unknown items for design.
+	SaveUnanswered(answers []researchmodels.ResearchAnswer) error
+	// ClearAnswers deletes answers.jsonl and unanswered.json so the next run starts from scratch.
+	ClearAnswers() error
 }
