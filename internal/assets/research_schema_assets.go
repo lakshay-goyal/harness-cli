@@ -11,3 +11,8 @@ var FacetClaimsSchemaJSON []byte
 //
 //go:embed schemas/research_answer.schema.json
 var ResearchAnswerSchemaJSON []byte
+
+// ResearchQuestionsSchemaJSON is the JSON Schema draft-07 the one small open-question call must match (S04 step 2).
+//
+//go:embed schemas/research_questions.schema.json
+var ResearchQuestionsSchemaJSON []byte

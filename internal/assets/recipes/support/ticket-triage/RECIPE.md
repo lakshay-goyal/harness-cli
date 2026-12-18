@@ -5,6 +5,11 @@ version: v1.0.0
 title: Support ticket triage
 description: Read new support requests, label their category and urgency, route them to the right queue and draft a suggested reply for a person to approve. Use when the goal is to triage, sort, label or route support tickets, helpdesk requests or a support inbox.
 keywords: [triage, triaging, ticket triage, support ticket, support tickets, helpdesk, help desk, support inbox, support requests, customer support]
+trigger: [schedule, webhook]
+source: [email, helpdesk]
+output: [email, queue]
+processing: [classify, approval]
+framework: all
 slots:
   - {id: ticket_source, question: "Where do support requests arrive?", options: [shared inbox, helpdesk tool, web form, chat tool, other], default: "", leverage: 86, required: true, intent_field: ""}
   - {id: ticket_categories, question: "Which categories and queues should tickets be sorted into?", options: [], default: "", leverage: 84, required: true, intent_field: ""}

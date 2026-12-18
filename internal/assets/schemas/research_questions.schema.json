@@ -1,0 +1,24 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["questions"],
+  "properties": {
+    "questions": {
+      "type": "array",
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id", "framework", "text", "decides", "answered_by"],
+        "properties": {
+          "id": {"type": "string", "minLength": 1, "maxLength": 40},
+          "framework": {"type": "string", "minLength": 1, "maxLength": 40},
+          "text": {"type": "string", "minLength": 1, "maxLength": 300},
+          "decides": {"type": "string", "minLength": 1, "maxLength": 200},
+          "answered_by": {"type": "string", "enum": ["block", "framework_page", "cache", "web"]}
+        }
+      }
+    }
+  }
+}
