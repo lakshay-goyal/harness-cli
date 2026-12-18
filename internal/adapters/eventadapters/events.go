@@ -36,7 +36,7 @@ const (
 	EventTypeRepair          = "repair"
 	EventTypeWaitingForUser  = "waiting_for_user"
 	EventTypeFrameworkCheck  = "framework_check"
-	// Nothing writes the next type yet: the tool limits come later in feature 012.
+	// EventTypeToolLimit marks a tool call or round refused by Forge's tool budget.
 	EventTypeToolLimit = "tool_limit"
 )
 

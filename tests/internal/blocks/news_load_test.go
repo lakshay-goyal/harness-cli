@@ -57,7 +57,8 @@ func TestNewsEmailCompiledProjectsLoad(t *testing.T) {
 				t.Fatalf("compile: %v", err)
 			}
 			if tc.name == "ts" || tc.name == "agent-sdk" {
-				cmd := exec.CommandContext(t.Context(), "node", "src/main.ts", "--check")
+				nodeCommand := typeScriptNodeCommandForBlocks(t)
+				cmd := exec.CommandContext(t.Context(), nodeCommand, "src/main.ts", "--check")
 				cmd.Dir = dir
 				out, err := cmd.CombinedOutput()
 				if err != nil {
@@ -66,7 +67,8 @@ func TestNewsEmailCompiledProjectsLoad(t *testing.T) {
 				t.Logf("node check: %s", out)
 			}
 			if tc.name == "python" {
-				cmd := exec.CommandContext(t.Context(), "python3", "main.py", "--check")
+				pythonCommand := pythonCommandForBlocks(t)
+				cmd := exec.CommandContext(t.Context(), pythonCommand, "main.py", "--check")
 				cmd.Dir = dir
 				out, err := cmd.CombinedOutput()
 				if err != nil {
