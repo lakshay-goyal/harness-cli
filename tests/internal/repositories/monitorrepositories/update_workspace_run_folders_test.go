@@ -1,9 +1,11 @@
 package monitorrepositories_test
 
 import (
+	"path/filepath"
 	"testing"
 
 	monitorrepositories "harness_cli/internal/repositories/monitorrepositories"
+	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/storage"
 )
 
@@ -66,5 +68,39 @@ func TestUpdateWorkspaceCopiesAndInstallsRealRunWork(t *testing.T) {
 	}
 	if got := updateWorkspaceTestRead(t, forgeStore, "runs/"+runID+"/work/data_handling.json"); got != `{"schema_version":1,"changed":true}` {
 		t.Errorf("live data handling = %q, want candidate copy", got)
+	}
+}
+
+// The candidate keeps the live runs/index.jsonl order, so a work file's newest run is the run that wrote it last
+// even when two run ids share one second and the random suffix sorts the newer run first.
+func TestUpdateWorkspaceCopyLiveKeepsRunIndexOrderForNewestWorkFile(t *testing.T) {
+	root := t.TempDir()
+	forgeStore := storage.NewLocalFileStore(filepath.Join(root, ".forge"))
+	projectStore := storage.NewLocalFileStore(filepath.Join(root, "project"))
+	earlierRunID := "run-20261201T090000-zzzzzz"
+	laterRunID := "run-20261201T090000-aaaaaa"
+	updateWorkspaceTestWrite(t, forgeStore, "state.json", `{"schema_version":2}`)
+	updateWorkspaceTestWrite(t, forgeStore, "intent.yaml", "intent: live")
+	updateWorkspaceTestWrite(t, forgeStore, "spec.yaml", "id: live")
+	updateWorkspaceTestWrite(t, forgeStore, "runs/index.jsonl", earlierRunID+"\n"+laterRunID+"\n")
+	updateWorkspaceTestWrite(t, forgeStore, "runs/"+earlierRunID+"/work/research/gaps.json", `{"schema_version":1,"gaps":[{"id":"G1","decision":"pending"}]}`)
+	updateWorkspaceTestWrite(t, forgeStore, "runs/"+laterRunID+"/work/research/gaps.json", `{"schema_version":1,"gaps":[{"id":"G1","decision":"adopted"}]}`)
+	workspace := updateWorkspaceTestCandidate()
+	repository := monitorrepositories.NewUpdateWorkspaceRepository(forgeStore, projectStore)
+
+	if _, err := repository.CopyLive(workspace, nil); err != nil {
+		t.Fatalf("CopyLive: %v", err)
+	}
+	candidateStore := storage.NewLocalFileStore(filepath.Join(root, ".forge", workspace.ForgeDirectory))
+	savedIndex, err := candidateStore.ReadFile("runs/index.jsonl")
+	if err != nil || string(savedIndex) != earlierRunID+"\n"+laterRunID+"\n" {
+		t.Fatalf("candidate runs/index.jsonl = %q (%v), want the live index order", savedIndex, err)
+	}
+	gapList, err := researchrepositories.NewResearchRepository(candidateStore, "run-20261201T100000-ffffff").FindGaps()
+	if err != nil {
+		t.Fatalf("FindGaps in the candidate: %v", err)
+	}
+	if len(gapList.Gaps) != 1 || gapList.Gaps[0].Decision != "adopted" {
+		t.Fatalf("candidate gaps = %+v, want the later run's adopted gap", gapList.Gaps)
 	}
 }

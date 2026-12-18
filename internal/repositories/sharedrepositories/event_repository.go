@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"sort"
 	"strings"
+	"sync"
 
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -36,6 +37,23 @@ type eventRepository struct {
 	fileStore     types.LastLineFileStore
 	baseFileStore types.FileStore
 	storageRunID  string
+
+	// cacheMutex guards the two caches below. They let one process find the last number without opening every
+	// unchanged log for every event it writes; a log whose size changed, or a new log in the run index, is read again.
+	cacheMutex       sync.Mutex
+	sequenceByLog    map[string]lastSequenceAtSize
+	registeredRunIDs map[string]bool
+}
+
+// lastSequenceAtSize is the last sequence read from one event log of a store that can tell a file's size.
+type lastSequenceAtSize struct {
+	size int64
+	seq  int64
+}
+
+// fileSizer is implemented by LocalFileStore. A store without it reads every log's last line, as before.
+type fileSizer interface {
+	FileSize(relativePath string) (int64, error)
 }
 
 // NewEventRepository creates an EventRepository on top of any FileStore. The optional run id is the invocation
@@ -63,7 +81,7 @@ func (repository *eventRepository) AppendEvent(event types.Event) error {
 		return &fs.PathError{Op: "append event", Path: storageRunID, Err: fs.ErrInvalid}
 	}
 	// The index lets readers see this run in recorded order; ListRunIDs merges it with the folders under runs/.
-	if err := RegisterRunID(repository.baseFileStore, storageRunID); err != nil {
+	if err := repository.registerRunID(storageRunID); err != nil {
 		return sharederrors.NewErrSavingEvent(err)
 	}
 	eventPath := runEventLogFile(storageRunID)
@@ -229,22 +247,97 @@ func (repository *eventRepository) readLines(fileName string) ([]string, error) 
 	return lines, nil
 }
 
+// registerRunID records the run id the first time this repository writes an event for it. The index holds every
+// run once for the life of the process, so reading it again for every event is not needed.
+func (repository *eventRepository) registerRunID(runID string) error {
+	repository.cacheMutex.Lock()
+	if repository.registeredRunIDs[runID] {
+		repository.cacheMutex.Unlock()
+		return nil
+	}
+	repository.cacheMutex.Unlock()
+	if err := RegisterRunID(repository.baseFileStore, runID); err != nil {
+		return err
+	}
+	repository.cacheMutex.Lock()
+	if repository.registeredRunIDs == nil {
+		repository.registeredRunIDs = map[string]bool{}
+	}
+	repository.registeredRunIDs[runID] = true
+	repository.cacheMutex.Unlock()
+	return nil
+}
+
 // sequenceLogFiles lists the logs whose last lines give the next sequence. Every invocation has its own run log,
 // so the next event must follow the highest sequence of all indexed logs, not only the current invocation's log.
 func (repository *eventRepository) sequenceLogFiles() ([]string, error) {
-	return repository.eventLogFiles()
+	paths := []string{}
+	legacyExists, err := repository.baseFileStore.FileExists(eventLogFileName)
+	if err != nil {
+		return nil, err
+	}
+	if legacyExists {
+		paths = append(paths, eventLogFileName)
+	}
+	runIDs, err := ListRunIDs(repository.baseFileStore)
+	if err != nil {
+		return nil, err
+	}
+	for _, runID := range runIDs {
+		paths = append(paths, runEventLogFile(runID))
+	}
+	return paths, nil
+}
+
+// cachedLastSequence returns the sequence remembered for a log of this size.
+func (repository *eventRepository) cachedLastSequence(eventPath string, size int64) (int64, bool) {
+	repository.cacheMutex.Lock()
+	defer repository.cacheMutex.Unlock()
+	entry, found := repository.sequenceByLog[eventPath]
+	if !found || entry.size != size {
+		return 0, false
+	}
+	return entry.seq, true
+}
+
+// rememberLastSequence keeps the last sequence of a log at the size it had before the last line was read.
+func (repository *eventRepository) rememberLastSequence(eventPath string, size int64, sequence int64) {
+	repository.cacheMutex.Lock()
+	defer repository.cacheMutex.Unlock()
+	if repository.sequenceByLog == nil {
+		repository.sequenceByLog = map[string]lastSequenceAtSize{}
+	}
+	repository.sequenceByLog[eventPath] = lastSequenceAtSize{size: size, seq: sequence}
 }
 
 // FindLastSequence returns the highest seq of all event logs. It reads only the last line of each log, unless a
 // last line has no seq (an older Forge wrote it) or is only half there; then it looks through the log once.
+// A store that reports file sizes skips reading a log whose size did not change since its last line was read.
 func (repository *eventRepository) FindLastSequence() (int64, error) {
 	paths, err := repository.sequenceLogFiles()
 	if err != nil {
 		return 0, err
 	}
+	sizer, canSize := repository.baseFileStore.(fileSizer)
 	highestSequence := int64(0)
 	mustScan := false
 	for _, eventPath := range paths {
+		var size int64
+		knownSize := false
+		if canSize {
+			fileSize, sizeErr := sizer.FileSize(eventPath)
+			if errors.Is(sizeErr, fs.ErrNotExist) {
+				continue
+			}
+			if sizeErr != nil {
+				return 0, sizeErr
+			}
+			size, knownSize = fileSize, true
+			if cachedSequence, found := repository.cachedLastSequence(eventPath, size); found {
+				highestSequence = max(highestSequence, cachedSequence)
+				continue
+			}
+		}
 		lastLine, readErr := repository.fileStore.ReadLastLine(eventPath)
 		if errors.Is(readErr, fs.ErrNotExist) {
 			continue
@@ -255,6 +348,9 @@ func (repository *eventRepository) FindLastSequence() (int64, error) {
 		var lastEvent types.Event
 		if err := json.Unmarshal(lastLine, &lastEvent); err == nil && lastEvent.Seq > 0 {
 			highestSequence = max(highestSequence, lastEvent.Seq)
+			if knownSize {
+				repository.rememberLastSequence(eventPath, size, lastEvent.Seq)
+			}
 			continue
 		}
 		mustScan = true
