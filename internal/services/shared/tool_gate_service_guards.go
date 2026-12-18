@@ -223,7 +223,9 @@ func checkReadDenylist(toolName string, profile sharedmodels.AgentProfile, targe
 		matches := MatchPathPattern(pattern, target.patternPath, true)
 		coversDeniedFolder := isFolderAbovePattern(target.patternPath, pattern)
 		if matches || coversDeniedFolder {
-			return denyDecision(sharedmodels.RuleReadDenied, toolName+" of "+target.patternPath+" is denied by read_denylist "+pattern), true
+			reason := toolName + " of " + target.patternPath + " is denied by read_denylist " + pattern +
+				". Search a folder instead: `src/`, `prompts/`, `tests/`."
+			return denyDecision(sharedmodels.RuleReadDenied, reason), true
 		}
 	}
 	return sharedmodels.ToolCallDecision{}, false
@@ -252,6 +254,19 @@ func isFolderAbovePattern(patternPath string, pattern string) bool {
 		}
 	}
 	return true
+}
+
+// checkRequestReadAllowlist denies a read outside the per-request read allowlist patterns.
+func checkRequestReadAllowlist(request sharedmodels.ToolCallRequest, effect string, target toolTarget) (sharedmodels.ToolCallDecision, bool) {
+	if effect != sharedmodels.EffectRead || len(request.ReadAllowlist) == 0 {
+		return sharedmodels.ToolCallDecision{}, false
+	}
+	for _, pattern := range request.ReadAllowlist {
+		if MatchPathPattern(pattern, target.patternPath, false) {
+			return sharedmodels.ToolCallDecision{}, false
+		}
+	}
+	return denyDecision(sharedmodels.RuleReadNotAllowlisted, request.ToolName+" of "+target.patternPath+" is not in this repair's Read allowlist"), true
 }
 
 // decideByEffect allows a read that passed every earlier check, and sends a write through the write rules.

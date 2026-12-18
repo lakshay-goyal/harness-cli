@@ -248,6 +248,7 @@ type FixLoopDependencies struct {
 	Clock                   func() time.Time
 	RandomSource            io.Reader // run id suffix; crypto/rand.Reader in wiring
 	Logger                  *slog.Logger
+	ConfigService           ProjectConfigService // reads models block / stronger model policy; nil skips
 }
 
 // AgentTrajectorySource records or loads the trajectories of one agent node.

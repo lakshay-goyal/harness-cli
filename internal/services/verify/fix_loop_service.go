@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"strings"
 	"time"
 
+	compiletarget "harness_cli/compile-target"
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/builderrors"
@@ -66,6 +68,7 @@ type fixLoopService struct {
 	clock                   func() time.Time
 	randomSource            io.Reader
 	logger                  *slog.Logger
+	configService           types.ProjectConfigService
 	settings                types.FixLoopSettings
 }
 
@@ -89,6 +92,7 @@ func NewFixLoopService(dependencies types.FixLoopDependencies, settings types.Fi
 		clock:                   dependencies.Clock,
 		randomSource:            dependencies.RandomSource,
 		logger:                  dependencies.Logger,
+		configService:           dependencies.ConfigService,
 		settings:                settings,
 	}, nil
 }
@@ -110,6 +114,8 @@ type fixLoopRun struct {
 	systemPrompt    string
 	writer          *build.NodeBodyWriter
 	raiseAsked      bool
+	strongerAsked   bool
+	strongerModel   string
 }
 
 // VerifyUntilGreen runs RunFixLoop with the configured tries and returns the last report, the blocked report
@@ -151,6 +157,14 @@ func (service *fixLoopService) RunFixLoop(ctx context.Context, request types.Fix
 	// 6. Load the spec, the intent, the builder profile, its system prompt and the body writer once.
 	if err := service.fixLoadInputs(loop); err != nil {
 		return loop.outcome(), err
+	}
+
+	// 6b. The fix loop repairs TypeScript node bodies (typescript and agent-sdk); other frameworks get a blocked report.
+	if framework, frameworkErr := intake.FrameworkOf(loop.intent); frameworkErr != nil || (framework != intakemodels.FrameworkTypeScript && framework != intakemodels.FrameworkAgentSDK) {
+		target, _, _ := PickFixTarget(loop.latest.Report, loop.spec, loop.intent)
+		outcome, err := service.fixSaveBlocked(loop, verifymodels.BlockedStopNotFixable, target,
+			"the verify fix loop repairs TypeScript projects only (typescript and agent-sdk); framework "+framework+" is not supported")
+		return outcome, err
 	}
 
 	// 7. Go round until a round ends the loop.
@@ -198,12 +212,66 @@ func (service *fixLoopService) fixRunRound(ctx context.Context, loop *fixLoopRun
 		outcome, err = service.fixSaveBlocked(loop, verifymodels.BlockedStopRepeatedFix, target, "")
 		return outcome, true, err
 	}
-	if loop.usage.TriesUsed >= fixRaiseAfterFailedTries && !loop.raiseAsked {
-		if err := service.fixAskToRaiseThinking(loop); err != nil {
+	if loop.usage.TriesUsed >= fixRaiseAfterFailedTries {
+		if err := service.fixAskStrongerModel(loop); err != nil {
 			return loop.outcome(), true, err
+		}
+		if !loop.raiseAsked {
+			if err := service.fixAskToRaiseThinking(loop); err != nil {
+				return loop.outcome(), true, err
+			}
 		}
 	}
 	return types.FixLoopOutcome{}, false, nil
+}
+
+// fixAskStrongerModel asks once after two failed repairs to use the stronger model, only when it passed the S08
+// bench pass table. A yes is recorded in config.json; a headless run needs the explicit setting and a recorded yes.
+func (service *fixLoopService) fixAskStrongerModel(loop *fixLoopRun) error {
+	if loop.strongerAsked || service.configService == nil {
+		return nil
+	}
+	loop.strongerAsked = true
+	config, err := service.configService.LoadConfig()
+	if err != nil || config == nil {
+		return nil
+	}
+	table, err := shared.LoadBenchPassTable(service.projectFileStore)
+	if err != nil {
+		return nil
+	}
+	suggestion := shared.StrongerModelSuggestion(config, table)
+	if suggestion == "" {
+		return nil
+	}
+	headless := !prompteradapters.AsksPerson(loop.prompter)
+	if headless {
+		if shared.StrongerModelAllowed(config, true, os.Getenv) {
+			loop.strongerModel = suggestion
+		}
+		return nil
+	}
+	if shared.StrongerModelAllowed(config, false, nil) {
+		loop.strongerModel = suggestion
+		return nil
+	}
+	question := sharedmodels.Question{
+		ID: shared.StrongerModelDecisionID, Kind: sharedmodels.QuestionKindConfirm,
+		Text:    "Two repairs failed. Use the stronger model " + suggestion + " for the next repair?",
+		Why:     "The stronger model passed the bench and is used only after two failed repairs with your yes.",
+		Default: sharedmodels.ConfirmAnswerNo, Recommended: sharedmodels.ConfirmAnswerNo,
+	}
+	answer, err := loop.prompter.Ask(question)
+	if err != nil || !isConfirmRaiseThinkingAnswer(answer) {
+		return nil
+	}
+	if err := service.configService.RecordDecision(sharedmodels.ConfigDecision{
+		ID: shared.StrongerModelDecisionID, Slot: "confirm", Question: question.Text, Values: []string{sharedmodels.ConfirmAnswerYes},
+	}); err != nil {
+		return err
+	}
+	loop.strongerModel = suggestion
+	return nil
 }
 
 // fixAskToRaiseThinking asks the person once after two failed repairs whether to raise thinking one level.
@@ -318,8 +386,17 @@ func (service *fixLoopService) fixLoadInputs(loop *fixLoopRun) error {
 	}
 	loop.spec, loop.specHash, loop.intent = spec, specHash, intent
 	loop.profile, loop.systemPrompt = profile, systemPrompt
-	loop.writer = build.NewNodeBodyWriter(service.projectFileStore, profile.WriteAllowlist)
+	loop.writer = fixLoopWriterFor(service.projectFileStore, profile.WriteAllowlist, intent)
 	return nil
+}
+
+// fixLoopWriterFor picks the node-body writer of the framework: Agent SDK lives under exports/agent-sdk,
+// while TypeScript lives at the project root.
+func fixLoopWriterFor(projectFileStore types.FileStore, writeAllowlist []string, intent *intakemodels.IntentContract) *build.NodeBodyWriter {
+	if framework, err := intake.FrameworkOf(intent); err == nil && framework == intakemodels.FrameworkAgentSDK {
+		return build.NewPrefixedNodeBodyWriter(projectFileStore, writeAllowlist, compiletarget.ExportDirectoryOf(framework))
+	}
+	return build.NewNodeBodyWriter(projectFileStore, writeAllowlist)
 }
 
 // fixRunTry is one try on the target: ask the builder, judge its answer, write it and verify again.
@@ -405,10 +482,11 @@ func (service *fixLoopService) fixRunBuilder(ctx context.Context, loop *fixLoopR
 		service.logger.Error("the builder may not write the node's files", "node_id", node.ID, "error", err)
 		return types.AgentRunResult{}, "", err
 	}
-	prompt := build.BuildNodePrompt(types.NodePromptInput{
+	prompt := build.BuildNodePromptWithLogger(types.NodePromptInput{
 		Node: node, Spec: loop.spec, Intent: loop.intent, CurrentBody: currentBody, CurrentPrompt: currentPrompt,
 		EarlierFailures: append(FixEvidenceFor(target), FixAttemptNotes(loop.attempts)...), AnswerProblem: loop.answerProblem,
-	})
+		Repair: true,
+	}, service.logger)
 	isFirstCall := true // a call that is sent again after a failure is the same repair
 	for {
 		runID, err := service.fixNewRunID(node.ID)
@@ -461,13 +539,18 @@ func (service *fixLoopService) fixNewRunID(nodeID string) (string, error) {
 // fixBuilderRequest is S46's builder request (read-only tools, the node's own paths, the node_body schema, a fresh
 // session) with a token budget that never goes past what the loop has left.
 func (service *fixLoopService) fixBuilderRequest(loop *fixLoopRun, runID string, prompt string, allowedPaths []string) types.AgentRunRequest {
+	model := loop.profile.Model
+	if loop.strongerModel != "" {
+		model = loop.strongerModel
+	}
 	request := types.AgentRunRequest{
 		RunID:            runID,
 		ProfileName:      sharedmodels.ProfileBuilder,
 		SystemPrompt:     loop.systemPrompt,
 		Prompt:           prompt,
-		Model:            loop.profile.Model,
+		Model:            model,
 		WriteAllowlist:   allowedPaths,
+		ReadAllowlist:    append([]string{}, allowedPaths...),
 		TokenBudget:      FixTokensForTry(loop.budget, loop.usage, loop.profile.TokenBudget),
 		OutputSchemaJSON: assets.NodeBodySchemaJSON,
 		WorkingDirectory: service.settings.ProjectDirectory,

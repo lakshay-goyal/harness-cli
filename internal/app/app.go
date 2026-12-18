@@ -785,7 +785,7 @@ func addAgentServices(application *App, builtRepositories RepositorySet) error {
 	application.LoginModel = savedLoginModel(builtRepositories.credentialsRepository)
 	application.ProfileService = shared.NewLoginModelProfileService(shared.NewForgeIndexProfileService(
 		shared.NewProfileService(builtRepositories.profileRepository, application.Logger),
-		application.ForgeIndexService, application.Logger), builtRepositories.credentialsRepository)
+		application.ForgeIndexService, application.Logger), builtRepositories.credentialsRepository, application.ConfigService)
 	application.ToolGateService = shared.NewToolGateService(application.ProfileService, toolGateSettings,
 		shared.ResolveExistingPath, application.Logger)
 	return nil
@@ -1459,7 +1459,13 @@ func addBuildService(application *App, builtRepositories RepositorySet, projectD
 		ProductEnvironmentService: application.ProductEnvironmentService,
 		PythonRunner:              pythonRunner,
 		NodeRunner:                application.NodeRunner,
+		SpecRepairService:         application.DesignService,
+		RepairPrompter:            shared.NoPersonPrompter{},
+		ConfigService:             application.ConfigService,
 	}
+	buildDependencies.CauseChooser = build.NewSmallModelCauseChooser(application.CoreAdapter, application.ProfileService, projectDirectory, application.Logger,
+		build.SmallModelCauseChooserOptions{EventSink: application.EventLogService, PhaseService: application.PhaseService,
+			CurrentTime: application.CurrentTime, RandomSource: rand.Reader})
 	buildDependencies.BuildStrategies = build.NewBuildStrategies(buildDependencies, buildSettings, application.Logger, application.CurrentTime)
 	application.BuildService = build.NewBuildService(buildDependencies, buildSettings, application.Logger, application.CurrentTime)
 }
@@ -1825,6 +1831,7 @@ func newFixLoopDependencies(application *App, builtRepositories RepositorySet,
 		BlockedReportRepository: builtRepositories.blockedReportRepository,
 		DeploymentRepository:    builtRepositories.deploymentRepository,
 		Clock:                   application.CurrentTime, RandomSource: rand.Reader, Logger: application.Logger,
+		ConfigService: application.ConfigService,
 	}
 }
 
