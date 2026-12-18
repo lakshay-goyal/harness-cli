@@ -54,33 +54,33 @@ func (discardWriter) Write(data []byte) (int, error) { return len(data), nil }
 func (service *templateMatchService) MatchTemplates(ctx context.Context, intent *intakemodels.IntentContract,
 	target *sharedmodels.ProductTarget) ([]researchmodels.TemplateMatch, error) {
 	if intent == nil {
-		return nil, sharederrors.NewErrInvalidInput("intent", "is required")
+		return nil, service.logMatchError(sharederrors.NewErrInvalidInput("intent", "is required"))
 	}
 	if target == nil {
 		target = intent.Target
 	}
 	if target == nil {
-		return nil, sharederrors.NewErrInvalidInput("target", "is required")
+		return nil, service.logMatchError(sharederrors.NewErrInvalidInput("target", "is required"))
 	}
 	framework := strings.ToLower(strings.TrimSpace(target.Framework))
 	if !intakeKnowsFramework(framework) {
-		return nil, sharederrors.NewErrUnknownFramework(framework, intakemodels.FrameworkOptions())
+		return nil, service.logMatchError(sharederrors.NewErrUnknownFramework(framework, intakemodels.FrameworkOptions()))
 	}
 	profile := buildIntentTagProfile(intent, framework)
 	matches := []researchmodels.TemplateMatch{}
 	templateMatches, err := service.matchTemplates(intent, target, framework, profile)
 	if err != nil {
-		return nil, err
+		return nil, service.logMatchError(err)
 	}
 	matches = append(matches, templateMatches...)
 	recipeMatches, err := service.matchRecipes(intent, framework, profile)
 	if err != nil {
-		return nil, err
+		return nil, service.logMatchError(err)
 	}
 	matches = append(matches, recipeMatches...)
 	workflowMatches, err := service.matchEarlierWorkflows(intent, target, framework, profile)
 	if err != nil {
-		return nil, err
+		return nil, service.logMatchError(err)
 	}
 	matches = append(matches, workflowMatches...)
 	sort.SliceStable(matches, func(left int, right int) bool {
@@ -92,7 +92,13 @@ func (service *templateMatchService) MatchTemplates(ctx context.Context, intent 
 	return matches, nil
 }
 
-// MatchTemplate returns the best match, or nil when nothing matched.
+// logMatchError records a returned template-matching failure and returns it unchanged.
+func (service *templateMatchService) logMatchError(err error) error {
+	service.logger.Error("template matching failed", "error", err)
+	return err
+}
+
+// MatchTemplate returns the best strong match, or nil when no source reaches the strong threshold.
 func (service *templateMatchService) MatchTemplate(ctx context.Context, intent *intakemodels.IntentContract,
 	target *sharedmodels.ProductTarget) (*researchmodels.TemplateMatch, error) {
 	matches, err := service.MatchTemplates(ctx, intent, target)
@@ -100,6 +106,9 @@ func (service *templateMatchService) MatchTemplate(ctx context.Context, intent *
 		return nil, err
 	}
 	best := matches[0]
+	if best.Score < researchmodels.StrongMatchThreshold {
+		return nil, nil
+	}
 	return &best, nil
 }
 
