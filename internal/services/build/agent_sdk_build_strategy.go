@@ -138,7 +138,7 @@ func (service *buildService) buildEveryNodeWithWriter(ctx context.Context, run *
 			service.emitBuildProgress(index+1, len(run.spec.Nodes))
 			continue
 		}
-		if nodeError := service.buildOneNode(ctx, run, node, &result.Nodes[index]); nodeError != nil {
+		if nodeError := service.buildOneNode(ctx, run, node, &result.Nodes[index], result); nodeError != nil {
 			result.FailedNodeID = node.ID
 			return nodeError
 		}

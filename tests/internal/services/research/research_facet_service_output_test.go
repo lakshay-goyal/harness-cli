@@ -108,7 +108,11 @@ func TestFacetPromptKeepsIntentTextInsideDataBlock(t *testing.T) {
 		if !hasCard {
 			t.Fatalf("%s: expected a blank line after the task card", facet)
 		}
-		lines := strings.Split(strings.TrimRight(promptAfterCard, "\n"), "\n")
+		if !strings.HasSuffix(strings.TrimRight(promptAfterCard, "\n"), "\nTASK: research_question: answer one question from one page about "+facet) {
+			t.Errorf("%s: expected the task repeated as the last prompt line", facet)
+		}
+		bodyPrompt, _, _ := strings.Cut(promptAfterCard, "\n\nTASK: ")
+		lines := strings.Split(strings.TrimRight(bodyPrompt, "\n"), "\n")
 		expectedLines := []string{
 			shared.ProductLine("typescript"),
 			"Research facet: " + facet + ". Objective: " + researchFacetObjectives()[facet],

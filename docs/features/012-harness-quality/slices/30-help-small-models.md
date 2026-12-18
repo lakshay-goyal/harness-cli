@@ -33,3 +33,41 @@ Spec: S07 steps 1, 3, 5, 6, 7, 2 (order 1,3,4,5 then 6,7,2; step 4 done in slice
 
 ## Out of scope
 Slice 12 format values (done), slices 16/17/19-22 engines, slice 24 intake, slice 27 thinking, bench 9 live numbers, real email.
+
+## Implemented (slice 30)
+
+- Builder prompts: `BuildNodePrompt`/`BuildPythonNodePrompt` now include `input_example`, `output_example`,
+  `allowed_imports`, `tests` (and `python_context_api` for python/langgraph/crewai), one language per framework
+  (TypeScript for typescript/agent-sdk, Python for python/langgraph/crewai, n8n settings/prompt/code for code.custom,
+  no framework wiring). New builder steps get no tools; repairs get `Read` only.
+- Failure diagnosis and repair: `internal/services/build/failure_cause.go` maps all 8 evidence rows to
+  `FailureDiagnosis{cause,node_id,evidence,fix}` with a closed-list `CauseChooser` for unknown. Build (TypeScript,
+  Agent SDK and direct Python) runs `repairUntilL1Passed`/`testPythonNode`: missing example regenerated with zero
+  builder calls, environment failures stop without code edits (process start/timeout/network retry once), only code
+  repairs call the builder, spec repairs call `repair_spec` with the person's yes, hard caps 2 per step/6 per build,
+  same failure unchanged stops early, and each repair emits a repair event while builder cost stays on the result and
+  model_call event.
+- Builder notes/hiding errors: `node_body.schema.json` and the Go decoders accept optional `problems` hints
+  (`missing_file|unclear_rule|impossible_input|other` with `detail`); `VerifyNodeProblems` checks files really are
+  missing and inputs really impossible; empty `catch {}`, `except: pass`/bare `except` and normal returns from error
+  blocks without a spec rule are found with line numbers, sent back once, then reported in result warnings.
+- Models per job: `.forge/config.json` has an optional `models` block (`default`, `design`, `build`, `review`,
+  `stronger`); blank falls back to default then login model; old config files load and save without it. Profile lookup
+  uses the job model, stronger model helper requires two failed repairs plus a recorded yes (headless needs
+  `FORGE_STRONGER_MODEL=yes`), suggestion comes only from the S08 `model_table.json` pass table, and the start header
+  shows `Reviews: Codex` when codex is installed.
+- Prompt rules: task first and last on every task-card prompt; stable text before changing data; builder/intake/design/
+  research prompts fit 6000/4000/15000/15000 token limits; `FitPromptToLimit`/`DropNamedPromptBlocks` drop least
+  important whole blocks, log the drop and never cut JSON; answers over ~1500 tokens flagged for split; wrong-shape
+  feedback carries field+reason only.
+- Tool gate step 2: the Agent SDK has no proven hook to strip denied search results, so wide searches above
+  `.forge/judge/**` stay denied and the denial text now suggests `src/`, `prompts/`, `tests/`; judge stays hidden.
+- Bench metric: `bench.RepairedWithoutPersonMeasure` scores the 80% failed-steps-repaired-without-person target.
+  Live bench proof is `NOT_RUN`: run `forge bench run --filter ten --repetitions 3 --models <models> --max-cost <usd>`,
+  score it, and check `failed_steps_repaired_without_person` (owner action).
+
+## Tests run (slice 30)
+
+- `go test ./tests/internal/services/shared ./tests/internal/services/build ./tests/internal/services/design ./tests/internal/services/intake ./tests/internal/services/research ./tests/internal/cli/agentcommands ./tests/internal/services/bench -count=1` (build package full run 148 s) — PASS.
+- Targeted prompt/fix tests in verify, monitor, adopt, agent and CLI packages — PASS.
+- Not run: `make verify`, `golangci-lint` (coordinator gate), live bench (`NOT_RUN` above), sidecar/runtime suites (no sidecar files changed).

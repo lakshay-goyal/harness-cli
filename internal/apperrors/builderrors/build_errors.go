@@ -209,6 +209,24 @@ func (e *ErrExampleRun) Unwrap() error     { return e.Err }
 func (e *ErrExampleRun) ExitCode() int     { return sharederrors.ExitCodeInternalError }
 func (e *ErrExampleRun) ErrorCode() string { return "check_example_run_failed" }
 
+// ErrBuildForgeBug means the same failure happens with the stub step, so the template or harness is wrong.
+type ErrBuildForgeBug struct {
+	NodeID   string
+	Evidence string
+}
+
+// NewErrBuildForgeBug creates an ErrBuildForgeBug.
+func NewErrBuildForgeBug(nodeID string, evidence string) error {
+	return &ErrBuildForgeBug{NodeID: nodeID, Evidence: evidence}
+}
+
+func (e *ErrBuildForgeBug) Error() string {
+	return fmt.Sprintf("the build stopped at node %q: this is a Forge bug (template): %s", e.NodeID, e.Evidence)
+}
+
+func (e *ErrBuildForgeBug) ExitCode() int     { return sharederrors.ExitCodeInternalError }
+func (e *ErrBuildForgeBug) ErrorCode() string { return "build_forge_bug" }
+
 // ErrBuildNodeFailed means a node's L1 tests failed, so the build stopped at that node.
 type ErrBuildNodeFailed struct {
 	NodeID    string
