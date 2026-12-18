@@ -1,6 +1,6 @@
 # 012 · Better workflows from Forge, for every framework, also with cheaper models
 
-> Status: **draft specs, nothing built** · Decisions (all proposed): [`decisions.md`](decisions.md)
+> Status: **built and validated through slices 1–31** · Decisions (owner and accepted defaults): [`decisions.md`](decisions.md) · Evidence: [`progress.md`](progress.md), [`ledger.md`](ledger.md), [`handover.md`](handover.md)
 > Based on `forge-gap-report.html` (one demo run, 16 Dec 2026), compared with the source code of this repo.
 
 ## In short
@@ -42,8 +42,8 @@ to think, and S07 what happens after a failure.
 
 | Spec | TypeScript | Python | CrewAI | LangGraph | n8n | Agent SDK |
 |---|---|---|---|---|---|---|
-| S01 today | full path | converted, not tested | converted, not tested | converted, not tested | converted, mostly empty | one single agent only |
-| S01 after | direct | direct | direct | direct | direct | direct |
+| S01 before 012 | full path | converted, not tested | converted, not tested | converted, not tested | converted, mostly empty | one single agent only |
+| S01 after (built) | direct | direct | direct | direct | direct | direct |
 | S02 special part | model call | model call | named agents | real graph | native nodes | agents inside a fixed flow |
 | S03 extra question | none | install packages? | install packages? | install packages? | own server or Cloud? | install packages? |
 | S04, S10 sources | own page | own page | own page | own page | own page | own page |
@@ -75,7 +75,7 @@ to think, and S07 what happens after a failure.
 | The research, design, test and simulation code never reads the chosen framework | S01 |
 | A second `forge login` with Enter at the framework question silently changes the project to TypeScript | S01 |
 | The framework is stored in up to four places, so a manual change in `.forge` can have no effect | S01 |
-| The current CrewAI needs Python 3.10 to 3.13, but the default `python3` on this computer is 3.15. Fix in S01: Forge finds a fitting Python and uses it only inside the project | S01 |
+| The current CrewAI/LangGraph pins are tested with Python 3.11 to 3.13, while the default `python3` on this computer was 3.15. Fix in S01: Forge finds a fitting Python and uses it only inside the project | S01 |
 | Users are told to run `forge update`, but that command is hidden from them, and the chat cannot change a design | S05 |
 | The package of the AI helper is not installed in this copy of the repo, so the error of the setup audit appears here too | S11 |
 | Phase work has no thinking setting, and thinking is not recorded | S09 |
@@ -97,7 +97,7 @@ A second report describes a try to build a Hacker News email. Each point was che
 
 The audit says that the new installation fixed "the source repo". That was another copy: here, the package is missing.
 
-## Build order
+## Build order (historical plan; completed across slices 1–31; actual progress in `progress.md`)
 
 | Step | What | Why now |
 |---|---|---|
@@ -155,7 +155,7 @@ Three smaller points:
   this in `SETUP.md`.
 - **336 approvals per week** in the report should be 168: one per hour. Forge should show this number (S03).
 
-## Decisions needed from you
+## Decisions from spec writing (recorded in `decisions.md`; suggested defaults applied per runbook)
 
 1. **Build every framework directly?** This reverses your earlier choice in feature 005 (D1671): TypeScript is always
    built and tested, the others are exports. Suggested: yes. Three shared engines keep the work small (S01).
@@ -169,23 +169,17 @@ Three smaller points:
 
 Each spec ends with its own question and a suggested answer.
 
-## What was not verified
+## What was not verified (final state)
 
-- CrewAI, LangGraph and n8n are not installed here, and no product of any framework was run for these specs. How each
-  framework pauses, counts tokens and returns results must be confirmed with the pinned version.
-- Whether the Agent SDK and OpenRouter pass a thinking level on to Qwen. S09 starts with a small test.
-- How much of the output was thinking. Forge did not record it; the numbers in S09 are an estimate.
-- Whether the Agent SDK allows Forge's own `read_page` tool together with the gate (S10). **Slice 28:** both pinned SDKs expose in-process custom MCP tools (`tool`/`createSdkMcpServer`) and the PreToolUse hook covers MCP tools; Forge registers `read_page`/`search_web` with a `tool.call` bridge, normalizes `mcp__forge__*` in the gate, and records `sdk_web_fallback` when a host lacks custom tools. A live SDK run remains unproven offline.
-- The real OpenRouter cost, and the exact cause of the 12-minute gap (calculated from saved files).
-- Installing CrewAI with Python 3.12 was tried in a separate test folder, but the download was too slow to finish (about
-  5 KB per second). Python 3.12 itself was found on this computer through `uv`. The version limits come from PyPI.
-- The points for the number from 1 to 5 (S09) are a first proposal. Only the demo request was scored, by hand.
-- The session of the setup audit was not repeated. The causes were confirmed by reading the code, and the missing helper
-  package by starting the helper here.
-- The report covers one run. The baseline in S08 will show which problems are common.
-- No Forge code was changed and no tests were run.
-- These files were written directly, not with the repo's `feature-spec` skill. Run `/build-feature` with this folder as
-  input if you want the full set of requirement and test files.
+- Checkpoints A–D verified real CrewAI 1.15.52, LangGraph 1.3.4, Agent SDK 0.3.332 and the pinned n8n 2.50.14 container on the same news-email design: every proof row passes except real email (`not_done`); `framework_steps` is above zero where S01 asks. S02-107 is DONE. See `checkpoints/` and `handover.md`.
+- Real email sending is intentionally never run offline (the proof row says it needs one test email with explicit yes).
+- Live benchmark proofs remain `NOT_RUN`/owner actions in `ledger.md`: old-`main` baseline (probe failed in old design schema; see `baseline.md`), qwen 8/10 per framework, live thinking-token halving/pass-rate comparison, ten-request pass-rate comparison, live 80% failed-step repair, and live demo fact/web/time measurements. The owner rating of ten bench requests (S09-083/S09-094) is also pending.
+- Whether the Agent SDK and OpenRouter pass a thinking level on to Qwen in a live call remains unmeasured offline; both pinned SDKs expose the declared thinking budget fields tested here.
+- The real OpenRouter cost and the exact cause of the old 12-minute gap are recorded from saved files; the old baseline could not be re-run for 10 requests.
+- The points for the number from 1 to 5 (S09) are starting values to tune with the bench.
+- The original spec-writing session did not run Forge code or tests; later slices did (see `progress.md` and `ledger.md`).
+- These spec files were written directly, not with the repo's `feature-spec` skill; implementation followed the repo rules and slice notes.
+
 
 ## Data migrations
 
