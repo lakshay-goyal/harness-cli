@@ -82,7 +82,8 @@ forge ask_user / stages      → reads config.json and answers.json; every asked
 - When they differ, the chat and `forge resume` ask whether to sign again for the new framework. With yes, the
   contract is signed again and research, design and build run again; `exports/<old framework>/` stays. With no, and
   where nobody can be asked, Forge stops with `framework_mismatch` (exit 6) and changes nothing. Only a person can say
-  yes: an answer for `framework_change` in an `--answers` file does not count, and neither does an ended input.
+  yes: an answer for `framework_change` in an `--answers` file does not count, and neither does an ended input. A yes
+  piped to `forge -p` (for example `echo yes | forge -p ...`) counts as a person (D114).
 - `gaps --refresh`, `gaps decide`, `design pick`, a partial verify (`--node`, or `--layer` below L4) and an acceptance in
   a simulate phase that is already running start no stage, so they call the check themselves.
 - Steps that make something new (research to deploy) compare the hash of the contract too. A contract edited after

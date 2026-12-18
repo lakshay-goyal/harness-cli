@@ -27,8 +27,10 @@
   `SharedBlockCases` into passed/unavailable so unchecked shared cases never pass). `CheckProduct` is wired into
   `ProofService.RunProof` (levels 1 and 2, `SkipProof`) for block products; the proof sheet carries
   `ProductCheck`, and `SimulationService` records a `product_check` assertion and ledger row, so simulate, verify
-  and proof run the same checks for Node and Python. An omitted `PythonProgram` defaults to `python3` in level 2 and
-  level 3 (the proof-service fallback is `python3` when no product environment Python exists). The compile service
+  and proof run the same checks for Node and Python block products. `CheckProduct` runs levels 1 and 2 in
+  `ProofService.RunProof` only for non-n8n block products; n8n uses `n8nProofRunner`/`CheckN8nProduct`. An omitted
+  `PythonProgram` defaults to `python3` in level 2 and level 3 (the proof-service fallback checks the product's
+  `.venv` path via `pythonProgramFor` before falling back to `python3`). The compile service
   reports Python and Agent SDK products as not checked (`Checked=false`, `NotRunReason` starts `not checked:`) when
   their framework package is absent, `framework_available` is false, the environment is not ready, or the final
   environment turns not ready after the final Agent SDK compile. `T3` tests cover TypeScript/Python real products,
@@ -55,9 +57,10 @@
   switch-on/SETUP/actual steps for all templates and supported frameworks, and runs the real product repeat proof
   for TypeScript, Python and Agent SDK when the real package is present (first run sends, second sends nothing).
   CrewAI/LangGraph run when their real package is installed and skip with "not checked: <framework> is not
-  installed" only when absent. n8n has no product `--proof` runner: its repeat run is checked in the pinned container
-  through `CheckN8nProduct` and the proof sheet (import, test copy, shared cases), so the build repeat-proof helper
-  skips it with that fixed reason rather than claiming the container is unavailable. A missing package or fixed
+  installed" only when absent. n8n has no CLI `main.ts`/`main.py --proof` entry; its proof rows run through
+  `n8nProofRunner` (`internal/services/simulate/n8n_proof_runner.go`) using pinned-container import and a test copy
+  (shared cases). The generic build repeat-proof helper skips n8n with that fixed reason rather than claiming the
+  container is unavailable. A missing package or fixed
   reason never counts as passed. `TestT5FrameworkOptionsCompletenessLoop` fails if a framework misses its strategy, product
   program/entry, compile target, framework page, version entry, SETUP guide or template product.
   `shared.GuardFrameworkVersionUpdate` validates one exact pin syntax (rejects `latest`, ranges and spaces) and
@@ -69,7 +72,7 @@
   owner must run `qwen/qwen4-35b-a3b` for 10 tries per framework with S08 `forge bench` under the approved budget and
   record the tool/request numbers; the test notes this reason. S02-053 (Agent SDK tool-support bench) likewise stays
   **NOT_RUN** from slice 22.
-- Minor fixes: `SetupGuideFor` refuses a missing spec/unknown framework with `ErrInvalidInput` (not `ErrTemplateInvalid`); the template loader refuses placeholder settings including the prompt stub text; product file read errors fail level 1; level 1 skips `.forge` metadata and a symlinked `node_modules` entry. `n8n_container_runner.go` passes `HOME=/home/node` and `N8N_USER_FOLDER=/home/node` so the real pinned container can write its `.n8n` folder when running as the host user.
+- Minor fixes: `SetupGuideFor` refuses a missing spec/unknown framework with `ErrInvalidInput` (not `ErrTemplateInvalid`); the template loader refuses placeholder settings including the prompt stub text; product file read errors fail level 1; level 1 skips `.forge` metadata and a symlinked `node_modules` entry. `n8n_container_runner.go` runs with `--user uid:gid`, `HOME=/home/node`, `N8N_USER_FOLDER=/home/node`, the temporary `n8n-data` mounted at `/home/node/.n8n`, and `N8N_DIAGNOSTICS_ENABLED=false`, `N8N_TEMPLATES_ENABLED=false`, `N8N_RUNNERS_ENABLED=false`.
 - Docs/glossary: `docs/glossary.md` adds Template, Product check levels, Product check unavailable, SETUP.md and
   Framework version pin update rule; root `README.md` now says all six frameworks build directly with blocks,
   templates and `SETUP.md`.
@@ -85,5 +88,5 @@
 - `go test ./tests/internal/blocks ./tests/internal/adapters/processadapters -count=1` — passed (blocks × frameworks, L0-11, n8n/shared cases, container command flags).
 - `go test ./tests/internal/services/simulate -skip 'TestN8nPinnedContainer' -count=1` with `FORGE_REAL_AGENT_SDK_NODE_MODULES` set — passed (three check levels, proof-service and simulation pipeline product check assertions, strict check lines, omitted PythonProgram, local stand-in server per-endpoint hits, first-run sends and second-run-sends-nothing for TypeScript/Python and the real Agent SDK package, n8n shared cases, `.forge` metadata skip, symlinked `node_modules` skip, read errors; real CrewAI/LangGraph package subtests skip with "not checked: ... is not installed" in this environment).
 - `python3 -m pytest internal/assets/python/tests/test_product_modes.py -q` — 20 passed (proof product modes after adding the stand-in server support).
-- Real pinned n8n container: `TestN8nPinnedContainerImportCheck` passed (~271s) after passing `HOME=/home/node` and `N8N_USER_FOLDER=/home/node` to the container; `TestN8nPinnedContainerProofSheetIsNotCheckedWhenUnavailable` still failed against the real container because the real `n8n execute --rawData` output did not expose the test-copy output markers (`no output was captured`, send/approval markers missing). This is pre-existing slice 19 S02-107 real-container behavior, not introduced by this slice; it was not skipped or weakened.
+- Real pinned n8n container: resolved by `54f0e16b`/`26e5b434` and D136: the runner imports a workflow with an id then runs `n8n execute --id=<id> --rawOutput`, parses `data.resultData.runData`, and treats non-success/missing output/exit-0-with-error as failed, never passed; the test copy carries a documented `Forge Test Copy Trigger`. `TestN8nPinnedContainerImportCheck` and `TestN8nPinnedContainerProofSheetIsNotCheckedWhenUnavailable` pass against the real `n8nio/n8n:2.50.14` image (all proof rows except real email, ~7m16s); S02-107 is DONE.
 - Not run (as instructed for this slice): `make verify`, `golangci-lint`, full e2e suite, live bench/network calls.
