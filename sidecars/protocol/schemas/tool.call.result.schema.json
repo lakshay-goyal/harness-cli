@@ -1,0 +1,12 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://forge.local/sidecar/protocol/1/tool.call.result.schema.json",
+  "title": "tool.call result (Forge → sidecar): tool result text for the model",
+  "type": "object",
+  "required": ["text"],
+  "properties": {
+    "text": {"type": "string"},
+    "is_error": {"type": "boolean"}
+  },
+  "additionalProperties": false
+}

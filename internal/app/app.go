@@ -8,16 +8,19 @@ package app
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
 	compiletarget "harness_cli/compile-target"
 	agentsdk "harness_cli/compile-target/agent-sdk"
+	"harness_cli/compile-target/definitions"
 	"harness_cli/compile-target/n8n"
 	"harness_cli/compile-target/python"
 	"harness_cli/compile-target/typescript"
@@ -37,6 +40,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/program"
@@ -129,17 +133,18 @@ type App struct {
 	UsePolicyService         types.UsePolicyService // S24
 	AbsoluteProjectDirectory string                 // Config.ProjectDirectory made absolute (D11)
 	// Wave 4.
-	IntakeService        types.IntakeService        // S29
-	SavedAnswerService   types.SavedAnswerService   // .forge/answers.json, used by the intake and the agent
-	ResearchFacetService types.ResearchFacetService // S30, for S69 `forge research`
-	QuoteVerifierService types.QuoteVerifierService // S31, for S69
-	SpecReviewService    types.SpecReviewService    // S32, for S38 via S45
-	DesignScoringService types.DesignScoringService // S33, for S38 via S45
-	CompileService       types.CompileService       // S34
-	SpecBuildChecker     types.SpecBuildChecker     // the same compile service, for lint rule L0-17
-	NodeConfig           types.NodeConfig           // S34; shared with later waves
-	PythonConfig         types.PythonConfig         // framework exports (D1671): python, crewai, langgraph
-	PythonFinder         types.PythonFinder         // S01: the one finder of a fitting Python
+	IntakeService            types.IntakeService            // S29
+	SavedAnswerService       types.SavedAnswerService       // .forge/answers.json, used by the intake and the agent
+	ResearchFacetService     types.ResearchFacetService     // S30, for S69 `forge research`
+	FocusedResearcherService types.FocusedResearcherService // S10 one researcher over the search plan
+	QuoteVerifierService     types.QuoteVerifierService     // S31, for S69
+	SpecReviewService        types.SpecReviewService        // S32, for S38 via S45
+	DesignScoringService     types.DesignScoringService     // S33, for S38 via S45
+	CompileService           types.CompileService           // S34
+	SpecBuildChecker         types.SpecBuildChecker         // the same compile service, for lint rule L0-17
+	NodeConfig               types.NodeConfig               // S34; shared with later waves
+	PythonConfig             types.PythonConfig             // framework exports (D1671): python, crewai, langgraph
+	PythonFinder             types.PythonFinder             // S01: the one finder of a fitting Python
 	// ProductEnvironmentService installs a Python product's packages into exports/<framework>/.venv after one yes.
 	ProductEnvironmentService types.ProductEnvironmentService
 	NodeRunner                types.NodeRunner // S34; the one Node runner of the App
@@ -349,7 +354,8 @@ func addForgeAgentService(application *App, builtRepositories RepositorySet, for
 	toolbox := agent.NewToolbox(types.ToolboxDependencies{
 		ProjectService: application.ProjectService, PhaseService: application.PhaseService, PhaseRuns: application.PhaseRuns,
 		IntentService: application.IntentService, IntakeService: application.IntakeService,
-		ResearchFacetService: application.ResearchFacetService, ResearchRepository: builtRepositories.researchRepository,
+		ResearchFacetService: application.ResearchFacetService, FocusedResearcherService: application.FocusedResearcherService,
+		ResearchRepository:   builtRepositories.researchRepository,
 		QuoteVerifierService: application.QuoteVerifierService, GapService: application.GapService,
 		DesignService: application.DesignService, SpecService: application.SpecService,
 		SpecLintService: application.SpecLintService, SpecDiagramService: application.SpecDiagramService,
@@ -456,6 +462,7 @@ type RepositorySet struct {
 	// Wave 4: research progress and the page cache use the .forge store.
 	facetProgressRepository types.FacetProgressRepository
 	pageCacheRepository     types.PageCacheRepository
+	answerRepository        types.ResearchAnswerRepository
 	// Wave 5: design variants, eval sets and simulation output.
 	variantRepository    types.VariantRepository
 	evalRepository       types.EvalRepository
@@ -517,6 +524,7 @@ func NewRepositorySet(forgeFileStore types.FileStore, projectFileStore types.Fil
 
 		facetProgressRepository: researchrepositories.NewFacetProgressRepository(forgeFileStore, workRunID),
 		pageCacheRepository:     researchrepositories.NewPageCacheRepository(forgeFileStore),
+		answerRepository:        researchrepositories.NewResearchAnswerRepository(forgeFileStore, workRunID),
 
 		variantRepository:    designrepositories.NewVariantRepository(forgeFileStore, workRunID),
 		evalRepository:       verifyrepositories.NewEvalRepository(projectFileStore, forgeFileStore),
@@ -1129,21 +1137,58 @@ func projectStoreWithFullPaths(application *App) types.FileStore {
 	return openLocalFileStore(application.AbsoluteProjectDirectory)
 }
 
-// addResearchHelpers builds the facet researcher (S30) and the quote verifier (S31). No command uses them yet.
+// addResearchHelpers builds the facet researcher (S30), the focused researcher (S10) and the quote verifier (S31).
 func addResearchHelpers(application *App, builtRepositories RepositorySet, projectDirectory string) {
+	webFetcher := webadapters.NewWebFetcher(webadapters.DefaultWebFetcherSettings(version.Version))
+	textExtractor := webadapters.NewTextExtractor(nil) // D05: Go extractor until S69 wires the Python sidecar
+	redactor := scannerEventRedactor{scanner: application.SecretScanner}
+	pageReader := research.NewPageReader(webFetcher, textExtractor, builtRepositories.pageCacheRepository, redactor)
 	application.ResearchFacetService = research.NewResearchFacetService(types.ResearchFacetDependencies{
 		PhaseService: application.PhaseService, IntentService: application.IntentService,
 		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, ResearchRepository: builtRepositories.researchRepository,
+		AnswerRepository:        builtRepositories.answerRepository,
 		FacetProgressRepository: builtRepositories.facetProgressRepository,
 		ProductPythonGuard:      application.ProductEnvironmentService,
+		PageReader:              pageReader,
 	}, types.ResearchFacetSettings{WorkingDirectory: projectDirectory}, application.Logger, application.CurrentTime)
-	webFetcher := webadapters.NewWebFetcher(webadapters.DefaultWebFetcherSettings(version.Version))
-	textExtractor := webadapters.NewTextExtractor(nil) // D05: Go extractor until S69 wires the Python sidecar
+	application.FocusedResearcherService = research.NewFocusedResearcherService(types.FocusedResearcherDependencies{
+		PhaseService: application.PhaseService, IntentService: application.IntentService,
+		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
+		EventSink: application.EventLogService, ResearchRepository: builtRepositories.researchRepository,
+		AnswerRepository: builtRepositories.answerRepository, PageReader: pageReader,
+		ProductPythonGuard: application.ProductEnvironmentService, LookupBlocks: lookupBlocksFromCatalogue(),
+	}, types.FocusedResearcherSettings{WorkingDirectory: projectDirectory}, application.Logger, application.CurrentTime)
 	application.QuoteVerifierService = research.NewQuoteVerifierService(builtRepositories.researchRepository,
 		builtRepositories.pageCacheRepository, webFetcher, textExtractor, application.JudgeAdapter,
-		application.EventLogService, types.QuoteVerifierSettings{HelperModel: HelperModelName(application.LoginModel), Redactor: scannerEventRedactor{scanner: application.SecretScanner}},
+		application.EventLogService, types.QuoteVerifierSettings{HelperModel: HelperModelName(application.LoginModel), Redactor: redactor},
 		application.Logger, application.CurrentTime, application.promptContext())
+}
+
+// lookupBlocksFromCatalogue turns the embedded tested blocks into Go facts for lookup place 1.
+func lookupBlocksFromCatalogue() []researchmodels.LookupBlock {
+	catalogue, err := definitions.DefaultBlockCatalogue()
+	if err != nil {
+		return nil
+	}
+	blocks := []researchmodels.LookupBlock{}
+	for _, name := range catalogue.Names() {
+		definition, found := catalogue.Definition(name)
+		if !found {
+			continue
+		}
+		settings := []string{}
+		if properties, ok := definition.Settings["properties"].(map[string]any); ok {
+			for key := range properties {
+				settings = append(settings, key)
+			}
+			sort.Strings(settings)
+		}
+		defaults, _ := json.Marshal(definition.ExampleSettings)
+		blocks = append(blocks, researchmodels.LookupBlock{Name: name, Says: definition.Says,
+			Settings: settings, Defaults: string(defaults)})
+	}
+	return blocks
 }
 
 // addDesignHelpers builds the spec reviewer (S32) and the design scorer (S33).
@@ -2103,9 +2148,10 @@ func newPipelineDependencies(application *App, builtRepositories RepositorySet) 
 	return types.PipelineDependencies{
 		ProjectService: application.ProjectService, PhaseService: application.PhaseService,
 		IntentService: application.IntentService, IntakeService: application.IntakeService,
-		ResearchFacetService: application.ResearchFacetService,
-		ResearchRepository:   builtRepositories.researchRepository,
-		QuoteVerifierService: application.QuoteVerifierService, GapService: application.GapService,
+		ResearchFacetService:     application.ResearchFacetService,
+		FocusedResearcherService: application.FocusedResearcherService,
+		ResearchRepository:       builtRepositories.researchRepository,
+		QuoteVerifierService:     application.QuoteVerifierService, GapService: application.GapService,
 		DesignService: application.DesignService, BuildService: application.BuildService,
 		FixLoopService: application.FixLoopService, SimulationService: application.SimulationService,
 		AcceptanceService: application.AcceptanceService, EventLog: application.EventLogService,

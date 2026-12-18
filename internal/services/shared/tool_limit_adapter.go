@@ -66,6 +66,17 @@ func lastAnswerRequest(request types.AgentRunRequest, result types.AgentRunResul
 	return lastRequest
 }
 
+// SupportsCustomTools forwards the wrapped core's hello custom-tools capability; older cores are treated as supporting them.
+func (adapter *toolLimitCoreAdapter) SupportsCustomTools(ctx context.Context) bool {
+	reporter, canReport := adapter.inner.(interface {
+		SupportsCustomTools(context.Context) bool
+	})
+	if !canReport {
+		return true
+	}
+	return reporter.SupportsCustomTools(ctx)
+}
+
 // Fork starts a new session from an existing one, like the wrapped core.
 func (adapter *toolLimitCoreAdapter) Fork(ctx context.Context, sessionID string) (string, error) {
 	return adapter.inner.Fork(ctx, sessionID)

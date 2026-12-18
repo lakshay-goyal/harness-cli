@@ -13,6 +13,10 @@
 - Model calls run through the shared OpenRouter client, not a framework-specific chat model (used tokens stay unknown).
 - Each graph node is one workflow step; never put several spec steps into one graph node.
 
+## Official links
+Version: 1 · Checked: 2026-12-18
+- https://docs.langchain.com/oss/python/langgraph/overview — LangChain LangGraph documentation
+
 ## Step mapping
 - `flow.condition`: a graph node whose output chooses conditional edges to `true_node` or `false_node`.
 - Check and any step with `on_fail: route(x)`: conditional edges route success and the failure step.

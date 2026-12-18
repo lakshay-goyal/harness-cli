@@ -76,6 +76,9 @@ async def run_agent(params: AgentRunParams, services: HostServices, handle: RunH
     gate = ToolGate(services, run.run_id, params["phase"], params["profile_name"], run.send_event)
     handle.deny_pending_gate_asks = gate.deny_pending
     options = to_query_options(params, gate, services.logger)
+    options, fallback_notice = add_custom_tools(options, params, run)
+    if fallback_notice:
+        await run.send_event("assistant_text", {"text": fallback_notice, "notice": True})
     # 2. Listen for the calls the SDK makes on its own, so Forge can ask what they cost.
     telemetry_receiver = start_telemetry_receiver(os.environ, services.policy_places)
     if telemetry_receiver is not None:
@@ -205,3 +208,44 @@ def budget_message(usage_tracker: UsageTracker) -> str:
     if usage_tracker.is_over_budget():
         return f"token budget exceeded: {usage_tracker.used_tokens()} > {usage_tracker.token_budget}"
     return "budget exceeded"
+
+
+FORGE_TOOL_NAMES = ("read_page", "search_web")
+
+
+def add_custom_tools(options, params: AgentRunParams, run: "AgentRun"):
+    """Registers Forge's in-process read_page/search_web tools, or returns the SDK fallback notice."""
+    requested = [name for name in params.get("allowed_tools", []) if name in FORGE_TOOL_NAMES]
+    if not requested:
+        return options, ""
+    sdk_module = getattr(run.services.agent_sdk, "sdk_module", None)
+    if sdk_module is None or not hasattr(sdk_module, "tool") or not hasattr(sdk_module, "create_sdk_mcp_server"):
+        fallback = []
+        for name in options.tools:
+            if name == "read_page":
+                fallback.append("WebFetch")
+            elif name == "search_web":
+                fallback.append("WebSearch")
+            else:
+                fallback.append(name)
+        return replace(options, tools=fallback), "Research tools: sdk_web_fallback (SDK lacks custom tools)"
+    schemas = {
+        "read_page": ({"url": str, "question": str}, "Read one public page and return 3 to 5 numbered paragraphs word for word plus related heading links."),
+        "search_web": ({"query": str}, "Search the web and return at most 5 results with title, link and short text, official sites first."),
+    }
+    tools = []
+    for name in requested:
+        schema, description = schemas[name]
+        async def handler(args, tool_name=name):
+            try:
+                result = await run.services.ask_forge(
+                    "tool.call", {"run_id": run.run_id, "tool_name": tool_name, "input_json": args}
+                )
+                text = result.get("text", "") if isinstance(result, dict) else str(result)
+                is_error = bool(result.get("is_error", False)) if isinstance(result, dict) else False
+                return {"content": [{"type": "text", "text": text}], "is_error": is_error}
+            except Exception as error:
+                return {"content": [{"type": "text", "text": str(error)}], "is_error": True}
+        tools.append(sdk_module.tool(name, description, schema)(handler))
+    server = sdk_module.create_sdk_mcp_server(name="forge", version="1.0.0", tools=tools)
+    return replace(options, tools=[name for name in options.tools if name not in FORGE_TOOL_NAMES], mcp_servers={"forge": server}), ""

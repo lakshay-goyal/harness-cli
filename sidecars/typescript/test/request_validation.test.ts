@@ -134,6 +134,7 @@ test("validateAgentRunParams checks number limits, array items, schema shape, se
     { name: "token_budget 1e3", params: requestValidationParams({ token_budget: 1e3 }) },
     { name: "empty allowed_tools", params: requestValidationParams({ allowed_tools: [] }) },
     { name: "every supported tool", params: requestValidationParams({ allowed_tools: ["Read", "Write", "Edit", "NotebookEdit", "Glob", "Grep", "WebSearch", "WebFetch"] }) },
+    { name: "Forge custom tools", params: requestValidationParams({ allowed_tools: ["read_page", "search_web"] }) },
     { name: "empty write_allowlist", params: requestValidationParams({ write_allowlist: [] }) },
     { name: "null output_schema_json", params: requestValidationParams({ output_schema_json: null }) },
     { name: "object output_schema_json", params: requestValidationParams({ output_schema_json: { type: "object" } }) },

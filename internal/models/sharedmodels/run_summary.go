@@ -25,6 +25,10 @@ type RunSummary struct {
 	Tokens          RunTokenCounts `json:"tokens"`
 	Questions       int            `json:"questions"`
 	WebCalls        int            `json:"web_calls"`
+	CallsByTool     map[string]int `json:"calls_by_tool"`
+	RepeatsAvoided  int            `json:"repeats_avoided"`
+	RefusedCalls    int            `json:"refused_calls"`
+	AnswersByPlace  map[string]int `json:"answers_by_place"`
 	FactsUsed       int            `json:"facts_used"`
 	FactsKept       int            `json:"facts_kept"`
 	DeniedCalls     int            `json:"denied_calls"`

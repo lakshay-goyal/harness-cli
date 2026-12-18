@@ -11,6 +11,10 @@
 - Configure MCP servers in `connectors.json`; an unconfigured connector fails closed.
 - A cheap model must support tools for `agent.task`; test it once per model with the bench and pick a tool-capable model until then.
 
+## Official links
+Version: 1 · Checked: 2026-12-18
+- https://docs.claude.com/en/api/agent-sdk/overview — Anthropic Agent SDK documentation
+
 ## Step mapping
 - `text.write` / `agent.task`: an agent run with no tools or with the listed MCP tools.
 - `code.custom`: TypeScript source in the Node engine.

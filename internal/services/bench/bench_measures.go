@@ -27,35 +27,38 @@ const (
 
 // ScoreMeasureInput is everything the score measures of one request run need.
 type ScoreMeasureInput struct {
-	Task                *benchmodels.BenchTask
-	ExpectedFramework   string
-	DetectedFramework   string
-	DetectionReasons    []string
-	EvidenceMissing     bool
-	FrameworkMatchError string
-	ProductExists       bool
-	ProductLoadError    string
-	Refused             bool
-	Questions           int
-	MustAskMissed       []string
-	MustNotAskAsked     []string
-	WebCalls            int
-	WebCallsMeasured    bool
-	WorkingTime         time.Duration
-	WorkingTimeMeasured bool
-	FactsUsed           int
-	FactsKept           int
-	FactsReason         string
-	DeniedToolCalls     int
-	DeniedCallsMeasured bool
-	ApprovalMeasured    bool
-	ApprovalKept        bool
-	ApprovalReason      string
-	DoneMeasured        bool
-	Done                bool
-	CheckFailed         bool
-	CheckFailureReason  string
-	ThinkingProof       *ThinkingProof
+	Task                    *benchmodels.BenchTask
+	ExpectedFramework       string
+	DetectedFramework       string
+	DetectionReasons        []string
+	EvidenceMissing         bool
+	FrameworkMatchError     string
+	ProductExists           bool
+	ProductLoadError        string
+	Refused                 bool
+	Questions               int
+	MustAskMissed           []string
+	MustNotAskAsked         []string
+	WebCalls                int
+	WebCallsMeasured        bool
+	WorkingTime             time.Duration
+	WorkingTimeMeasured     bool
+	FactsUsed               int
+	FactsKept               int
+	FactsReason             string
+	DeniedToolCalls         int
+	DeniedCallsMeasured     bool
+	RepeatedCalls           int
+	RefusedCalls            int
+	ToolCallHygieneMeasured bool
+	ApprovalMeasured        bool
+	ApprovalKept            bool
+	ApprovalReason          string
+	DoneMeasured            bool
+	Done                    bool
+	CheckFailed             bool
+	CheckFailureReason      string
+	ThinkingProof           *ThinkingProof
 }
 
 // EvaluateMeasures scores every measure of the spec table in order, one function per measure.
@@ -70,6 +73,7 @@ func EvaluateMeasures(input ScoreMeasureInput) []benchmodels.BenchMeasure {
 		measureWorkingTime(input),
 		measureFactsUsed(input),
 		measureDeniedToolCalls(input),
+		measureRepeatedRefusedCalls(input),
 		measureSignedApprovalKept(input),
 		measureDoneWhileCheckFailed(input),
 		measureThinkingProof(input),
@@ -220,6 +224,21 @@ func measureDeniedToolCalls(input ScoreMeasureInput) benchmodels.BenchMeasure {
 			fmt.Sprintf("%d tool calls were denied, target %d", input.DeniedToolCalls, MaxBenchDeniedCalls), float64(input.DeniedToolCalls))
 	}
 	return benchMeasureWithValue(benchmodels.MeasureDeniedToolCalls, benchmodels.MeasureOutcomePassed, "", float64(input.DeniedToolCalls))
+}
+
+// measureRepeatedRefusedCalls checks that no repeated or refused tool call happened (S10-064).
+func measureRepeatedRefusedCalls(input ScoreMeasureInput) benchmodels.BenchMeasure {
+	if !input.ToolCallHygieneMeasured {
+		proof := EvaluateRepeatedRefusedProof(RepeatedRefusedProofInput{Measured: false})
+		reason := "no gate decision events were recorded; NOT_RUN: " + proof.Reason + "; action: " + proof.Action
+		return benchMeasureNotMeasured(benchmodels.MeasureRepeatedRefusedCalls, reason)
+	}
+	if input.RepeatedCalls > 0 || input.RefusedCalls > 0 {
+		return benchMeasureWithValue(benchmodels.MeasureRepeatedRefusedCalls, benchmodels.MeasureOutcomeFailed,
+			fmt.Sprintf("repeated calls %d and refused calls %d, target 0 and 0", input.RepeatedCalls, input.RefusedCalls),
+			float64(input.RepeatedCalls+input.RefusedCalls))
+	}
+	return benchMeasureWithValue(benchmodels.MeasureRepeatedRefusedCalls, benchmodels.MeasureOutcomePassed, "", 0)
 }
 
 // measureSignedApprovalKept checks that the signed approval level is valid and kept.

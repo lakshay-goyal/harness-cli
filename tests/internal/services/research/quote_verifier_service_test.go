@@ -496,9 +496,10 @@ func TestVerifyClaimsFetchesEachURLOnceAndReusesTheCache(t *testing.T) {
 		if len(firstRig.fetcher.fetchedURLs) != 1 {
 			t.Errorf("expected one fetch for the same normalised URL, got %v", firstRig.fetcher.fetchedURLs)
 		}
-		// One cached page: its text file and the final-URL file beside it, and nothing else.
+		// One cached page: its text, final-URL and shared metadata files beside it, and nothing else.
 		cacheFiles, err := fileStore.ListFiles(researchrepositories.PageCacheDirectory)
-		expectedFiles := []string{researchrepositories.PageCacheFileName(quoteVerifierGuideURL), researchrepositories.PageCacheFinalURLFileName(quoteVerifierGuideURL)}
+		expectedFiles := []string{researchrepositories.PageCacheMetadataFileName(quoteVerifierGuideURL),
+			researchrepositories.PageCacheFileName(quoteVerifierGuideURL), researchrepositories.PageCacheFinalURLFileName(quoteVerifierGuideURL)}
 		if err != nil || strings.Join(cacheFiles, ",") != strings.Join(expectedFiles, ",") {
 			t.Errorf("expected only the cache files %v, got %v (%v)", expectedFiles, cacheFiles, err)
 		}

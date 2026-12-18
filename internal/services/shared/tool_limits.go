@@ -146,16 +146,67 @@ func ToolsForTask(task string, profileTools []string) []string {
 
 // ToolsForTaskForFramework is ToolsForTask for a named framework. S10's table is the same for all six frameworks.
 func ToolsForTaskForFramework(framework string, task string, profileTools []string) []string {
-	return ToolsForTask(task, profileTools)
+	return ToolsForTaskForMode(framework, task, profileTools, true, true)
 }
 
-// neededToolsForTask lists the SDK tools the table names for a task, in table order.
+// ToolsForTaskForMode returns the task's tools with the S10 step 4 fallback: when the SDK cannot run Forge's own
+// custom tools, the research tasks keep WebSearch and WebFetch; without a search provider they keep WebSearch
+// and read_page.
+func ToolsForTaskForMode(framework string, task string, profileTools []string, customToolsAvailable bool, searchProviderAvailable bool) []string {
+	needed := neededToolsForTask(task)
+	if isResearchTask(task) {
+		if !customToolsAvailable {
+			if task == TaskResearchWithOfficialLink {
+				needed = []string{ToolBudgetWebFetchTool}
+			} else {
+				needed = []string{ToolBudgetWebSearchTool, ToolBudgetWebFetchTool}
+			}
+		} else if task == TaskResearchWithoutOfficialLink && !searchProviderAvailable {
+			needed = []string{ToolBudgetWebSearchTool, ToolBudgetProductReadTool}
+		}
+	}
+	tools := []string{}
+	for _, toolName := range needed {
+		if listContainsText(profileTools, toolName) {
+			tools = append(tools, toolName)
+		}
+	}
+	return tools
+}
+
+// ResearchToolInstruction returns the tool line that matches the selected research tools, so prompts never
+// name a tool the model was not given.
+func ResearchToolInstruction(hasOfficialLink bool, customToolsAvailable bool, searchProviderAvailable bool) string {
+	if !customToolsAvailable {
+		if hasOfficialLink {
+			return "Use WebFetch on the official link to read one page and answer only this question from it."
+		}
+		return "Use WebSearch to find sources and WebFetch to read them."
+	}
+	if hasOfficialLink {
+		return "Use read_page on the official link to read one page and answer only this question from it."
+	}
+	if !searchProviderAvailable {
+		return "Use WebSearch to find sources and read_page to read them."
+	}
+	return "Use search_web to find sources and read_page to read them."
+}
+
+// ResearchToolMode names which research tool mode a run used, so a fallback is recorded.
+func ResearchToolMode(customToolsAvailable bool) string {
+	if customToolsAvailable {
+		return "custom_tools"
+	}
+	return "sdk_web_fallback"
+}
+
+// neededToolsForTask lists the tools the S10 step 2 table names for a task, in table order.
 func neededToolsForTask(task string) []string {
 	switch task {
 	case TaskResearchWithOfficialLink:
-		return []string{ToolBudgetWebFetchTool}
+		return []string{ToolBudgetProductReadTool}
 	case TaskResearchWithoutOfficialLink:
-		return []string{ToolBudgetWebSearchTool, ToolBudgetWebFetchTool}
+		return []string{ToolBudgetProductSearchTool, ToolBudgetProductReadTool}
 	case TaskBuilderRepair:
 		return []string{"Read"}
 	}
@@ -217,21 +268,27 @@ func taskHasToolDefaults(task string) bool {
 
 // TaskPolicyOptions applies the task tool list, the rounds + 2 max_turns and the tool budget to a request.
 type TaskPolicyOptions struct {
-	Task         string
-	Role         string
-	Question     string
-	Profile      sharedmodels.AgentProfile
-	DeepResearch bool
-	SharedWeb    *WebCallLimiter
-	InitialState ToolBudgetState
+	Task               string
+	Role               string
+	Question           string
+	Profile            sharedmodels.AgentProfile
+	DeepResearch       bool
+	SharedWeb          *WebCallLimiter
+	InitialState       ToolBudgetState
+	FallbackToSDKTools bool
+	NoSearchProvider   bool
 }
 
 // ApplyTaskPolicy sets a request's tools and max_turns = rounds + 2, and attaches a fresh ToolBudget.
 func ApplyTaskPolicy(request *types.AgentRunRequest, options TaskPolicyOptions) *ToolBudget {
 	limits := EffectiveTaskLimits(options.Task, options.Profile, options.DeepResearch)
-	request.AllowedTools = ToolsForTask(options.Task, options.Profile.AllowedTools)
+	request.AllowedTools = ToolsForTaskForMode("", options.Task, options.Profile.AllowedTools,
+		!options.FallbackToSDKTools, !options.NoSearchProvider)
 	request.MaxTurns = limits.MaxRounds + 2
-	budget := NewTaskToolBudget(TaskBudgetOptions(options))
+	budget := NewTaskToolBudget(TaskBudgetOptions{
+		Task: options.Task, Role: options.Role, Question: options.Question, Profile: options.Profile,
+		DeepResearch: options.DeepResearch, SharedWeb: options.SharedWeb, InitialState: options.InitialState,
+	})
 	request.ToolBudget = budget
 	return budget
 }

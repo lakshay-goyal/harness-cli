@@ -12,6 +12,10 @@
 - Retry policies, idempotency keys and data egress lists are reported as notes, not enforced by n8n.
 - Approval uses Gmail `sendAndWait`; approving every email means two emails each run (approval and final). Forge can send directly instead only if the user agrees.
 
+## Official links
+Version: 1 · Checked: 2026-12-18
+- https://docs.n8n.io/ — n8n documentation
+
 ## Step mapping
 - `trigger.schedule` -> `scheduleTrigger`; `trigger.webhook` -> `webhook`.
 - `feed.read` -> `rssFeedRead`; `http.read` -> `httpRequest`.

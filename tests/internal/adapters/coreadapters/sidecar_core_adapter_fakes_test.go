@@ -82,6 +82,7 @@ type sidecarCoreFakeClient struct {
 	abortError       error
 	closeError       error
 	closeCount       int
+	customTools      bool
 	closed           bool
 	calls            []sidecarCoreFakeCall
 	answers          []sidecarCoreFakeAnswer
@@ -119,7 +120,8 @@ func (client *sidecarCoreFakeClient) Capabilities() []string {
 
 // Hello returns a TypeScript hello answer with the announced methods.
 func (client *sidecarCoreFakeClient) Hello() types.HelloResult {
-	return types.HelloResult{ProtocolVersion: sidecar.ProtocolVersion, Language: sidecar.LanguageTypeScript, Capabilities: client.Capabilities()}
+	return types.HelloResult{ProtocolVersion: sidecar.ProtocolVersion, Language: sidecar.LanguageTypeScript,
+		Capabilities: client.Capabilities(), CustomTools: client.customTools}
 }
 
 // Close counts the call, marks the fake closed and returns closeError.

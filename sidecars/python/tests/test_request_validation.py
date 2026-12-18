@@ -127,6 +127,8 @@ def test_validate_agent_run_params_rejects_each_bad_field(case_name, params, exp
         ("allowed_tools empty name", changed_run_params(allowed_tools=[""]), "allowed_tools"),
         ("allowed_tools every supported tool", changed_run_params(
             allowed_tools=["Read", "Write", "Edit", "NotebookEdit", "Glob", "Grep", "WebSearch", "WebFetch"]), None),
+        ("allowed_tools Forge read_page and search_web", changed_run_params(
+            allowed_tools=["read_page", "search_web"]), None),
         ("output_schema_json empty object", changed_run_params(output_schema_json={}), None),
         ("output_schema_json array", changed_run_params(output_schema_json=[]), "output_schema_json"),
         ("working_directory with dot dot", changed_run_params(working_directory="/home/a/../b"), None),
