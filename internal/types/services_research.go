@@ -155,6 +155,7 @@ type FocusedResearcherSettings struct {
 	TokenBudget            int           // 0 means the researcher profile's TokenBudget
 	CustomToolsUnavailable bool          // true records the WebSearch fallback when the SDK lacks custom tools
 	PulseInterval          time.Duration // how often a progress event is sent while a model call waits; 0 means 10 seconds
+	HelperModel            string        // small helper model for the open-question call; empty means claude-haiku-5-5
 }
 
 // ResearchFacetDependencies groups what the service uses (all required).

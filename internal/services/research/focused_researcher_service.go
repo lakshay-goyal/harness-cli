@@ -67,27 +67,31 @@ func (service *focusedResearcherService) RunResearch(ctx context.Context, intent
 	if err != nil {
 		return nil, err
 	}
-	// 2. Match a template or recipe in Go before any web call; a strong match becomes the base design for design.
-	match, err := service.matchTemplate(ctx, intent, framework)
+	// 2. One shared 120-second budget covers template matching, the question call and the focused questions.
+	budgetContext, cancelBudget := context.WithTimeout(ctx, service.totalTimeout())
+	defer cancelBudget()
+	// 3. Match a template or recipe in Go before any web call; a strong match becomes the base design for design.
+	match, err := service.matchTemplate(budgetContext, intent, framework)
 	if err != nil {
 		return nil, err
 	}
 	service.emitTemplateMatchNotice(match, framework)
-	// 3. Build the open questions in Go plus one small model call (at most five in total).
-	questions, err := service.buildResearchQuestions(ctx, intent, framework, match)
+	// 4. Build the open questions in Go plus one small model call (at most five in total).
+	questions, err := service.buildResearchQuestions(budgetContext, intent, framework, match)
 	if err != nil {
 		return nil, err
 	}
-	// 4. One focused researcher answers them one at a time, saving each answer immediately.
-	answers, runErr := service.runQuestions(ctx, intent, questions, match)
+	remaining := service.remainingResearchBudget(budgetContext)
+	// 5. One focused researcher answers them one at a time, saving each answer after the end framework check.
+	answers, runErr := service.runQuestionsWithBudget(ctx, intent, questions, match, remaining)
 	if runErr != nil {
 		return nil, runErr
 	}
-	// 5. Check the framework again before saving the match and the claims.
-	if err := service.guardResearchFramework(ctx, intake.FrameworkCheckEnd); err != nil {
-		return nil, err
-	}
+	// 6. Check the framework again before every durable save: the template match and the claims.
 	if match != nil {
+		if err := service.guardResearchFramework(ctx, intake.FrameworkCheckEnd); err != nil {
+			return nil, err
+		}
 		if saveErr := service.dependencies.ResearchRepository.SaveTemplateMatch(match); saveErr != nil {
 			return nil, researcherrors.NewErrSavingResearch("research/template_match.json", saveErr)
 		}
@@ -95,11 +99,17 @@ func (service *focusedResearcherService) RunResearch(ctx context.Context, intent
 	now := service.currentTime().UTC()
 	retrievedDate := now.Format(ResearchDateLayout)
 	claims := append(FactsFromTemplateMatch(match, now), ClaimsFromAnswers(answers, retrievedDate)...)
-	savedClaims, err := AppendClaimsWithIDs(service.dependencies.ResearchRepository, claims)
-	if err != nil {
-		return nil, err
+	if len(claims) > 0 {
+		if err := service.guardResearchFramework(ctx, intake.FrameworkCheckEnd); err != nil {
+			return nil, err
+		}
+		savedClaims, err := AppendClaimsWithIDs(service.dependencies.ResearchRepository, claims)
+		if err != nil {
+			return nil, err
+		}
+		return savedClaims, nil
 	}
-	return savedClaims, nil
+	return []researchmodels.Claim{}, nil
 }
 
 // RunFocusedOrFacets runs the focused sequential researcher when it is wired, and falls back to the legacy
@@ -324,7 +334,7 @@ func (service *focusedResearcherService) RunQuestions(ctx context.Context, inten
 	if err := service.guardResearchFramework(ctx, intake.FrameworkCheckStart); err != nil {
 		return nil, err
 	}
-	answers, err := service.runQuestions(ctx, intent, questions, nil)
+	answers, err := service.runQuestionsWithBudget(ctx, intent, questions, nil, service.totalTimeout())
 	if err != nil {
 		return answers, err
 	}
@@ -334,9 +344,9 @@ func (service *focusedResearcherService) RunQuestions(ctx context.Context, inten
 	return answers, nil
 }
 
-// runQuestions is the shared body of RunQuestions and RunResearch without the outer framework check.
-func (service *focusedResearcherService) runQuestions(ctx context.Context, intent *intakemodels.IntentContract,
-	questions []researchmodels.ResearchQuestion, match *researchmodels.TemplateMatch) ([]researchmodels.ResearchAnswer, error) {
+// runQuestionsWithBudget is the shared body of RunQuestions and RunResearch with an explicit remaining budget.
+func (service *focusedResearcherService) runQuestionsWithBudget(ctx context.Context, intent *intakemodels.IntentContract,
+	questions []researchmodels.ResearchQuestion, match *researchmodels.TemplateMatch, budget time.Duration) ([]researchmodels.ResearchAnswer, error) {
 	// 1. Only a signed intent of the picked framework may be researched.
 	if err := service.guardFocusedIntentSigned(intent); err != nil {
 		return nil, err
@@ -354,6 +364,7 @@ func (service *focusedResearcherService) runQuestions(ctx context.Context, inten
 		return nil, err
 	}
 	questions = FilterResearchQuestions(questions, framework, intent)
+	questions = service.validateQuestionsForRun(questions, framework, intent)
 	plans := BuildLookupPlans(questions, framework)
 	if len(plans) == 0 {
 		return []researchmodels.ResearchAnswer{}, nil
@@ -373,7 +384,10 @@ func (service *focusedResearcherService) runQuestions(ctx context.Context, inten
 	for _, question := range questions {
 		questionByID[question.ID] = question
 	}
-	runContext, cancelRun := context.WithTimeout(ctx, service.totalTimeout())
+	if budget <= 0 {
+		budget = 0
+	}
+	runContext, cancelRun := context.WithTimeout(ctx, budget)
 	defer cancelRun()
 	for index, plan := range plans {
 		if err := ctx.Err(); err != nil {
@@ -395,13 +409,13 @@ func (service *focusedResearcherService) runQuestions(ctx context.Context, inten
 		answer.Framework = framework
 		answer.QuestionID = question.ID
 		answer.Decides = question.Decides
-		if err := run.saveAnswer(answer); err != nil {
+		if err := run.saveAnswer(ctx, answer); err != nil {
 			return answers, err
 		}
 		answers = append(answers, answer)
 	}
 	// 5. Save the unanswered list for design; must-have unknown questions become questions to the user.
-	if err := run.finishUnanswered(answers); err != nil {
+	if err := run.finishUnanswered(ctx, answers); err != nil {
 		return answers, err
 	}
 	return answers, nil
@@ -492,8 +506,8 @@ func (run *focusedResearcherRun) answerQuestion(ctx context.Context, index int, 
 		return researchmodels.ResearchAnswer{}, err
 	}
 	if answer.Status == researchmodels.ResearchAnswerAnswered {
-		if saveErr := run.saveSharedCacheAnswer(question, answer); saveErr != nil && run.service.logger != nil {
-			run.service.logger.Warn("saving a shared cache answer failed", "error", saveErr)
+		if saveErr := run.saveSharedCacheAnswer(ctx, question, answer); saveErr != nil {
+			return researchmodels.ResearchAnswer{}, saveErr
 		}
 	}
 	run.emitProgressAndAnswer(index, total, question, answer)
@@ -700,8 +714,8 @@ func (run *focusedResearcherRun) placeOfAnswer(answerURL string) string {
 
 // sharedCacheAnswer reads a fresh shared cache answer for this framework and version before any web call.
 func (run *focusedResearcherRun) sharedCacheAnswer(question researchmodels.ResearchQuestion) (researchmodels.ResearchAnswer, bool) {
-	answer, found := LookupSharedCachedAnswer(run.service.dependencies.SharedCache, run.framework, run.cacheVersion,
-		question.Text, run.intent, run.service.currentTime().UTC())
+	answer, found := LookupSharedCachedAnswerForQuestion(run.service.dependencies.SharedCache, run.framework, run.cacheVersion,
+		question, run.intent, run.service.currentTime().UTC())
 	if !found {
 		return researchmodels.ResearchAnswer{}, false
 	}
@@ -713,13 +727,58 @@ func (run *focusedResearcherRun) sharedCacheAnswer(question researchmodels.Resea
 	return answer, true
 }
 
-// saveSharedCacheAnswer stores an answered public platform fact for reuse by the same framework and version.
-func (run *focusedResearcherRun) saveSharedCacheAnswer(question researchmodels.ResearchQuestion, answer researchmodels.ResearchAnswer) error {
-	if run.service.dependencies.SharedCache == nil {
+// saveSharedCacheAnswer checks the framework, then stores an answered public platform fact for the same framework/version.
+func (run *focusedResearcherRun) saveSharedCacheAnswer(ctx context.Context, question researchmodels.ResearchQuestion, answer researchmodels.ResearchAnswer) error {
+	if run.service.dependencies.SharedCache == nil || !IsPublicPlatformQuestion(question) {
 		return nil
 	}
-	return SaveSharedCachedAnswer(run.service.dependencies.SharedCache, run.framework, run.cacheVersion,
-		question.Text, run.intent, answer, run.service.currentTime().UTC())
+	if err := run.guardBeforeSave(ctx); err != nil {
+		return err
+	}
+	return SaveSharedCachedAnswerForQuestion(run.service.dependencies.SharedCache, run.framework, run.cacheVersion,
+		question, run.intent, answer, run.service.currentTime().UTC())
+}
+
+// validateQuestionsForRun checks every preset non-web answered_by place against actual local sources and the
+// shared cache, reclassifying misses as web so the researcher can answer them (S04 step 2).
+func (service *focusedResearcherService) validateQuestionsForRun(questions []researchmodels.ResearchQuestion,
+	framework string, intent *intakemodels.IntentContract) []researchmodels.ResearchQuestion {
+	sources := service.lookupSourcesForQuestions(framework)
+	version := CacheVersionForTarget(framework, intent.Target)
+	now := service.currentTime().UTC()
+	result := make([]researchmodels.ResearchQuestion, 0, len(questions))
+	for _, question := range questions {
+		if question.AnsweredBy == "" || question.AnsweredBy == researchmodels.AnsweredByWeb {
+			question.AnsweredBy = researchmodels.AnsweredByWeb
+			result = append(result, question)
+			continue
+		}
+		plan := BuildLookupPlan(question, framework)
+		if answer, found := sources.AnswerFromGo(plan, question); found {
+			question.AnsweredBy = answeredByForPlace(answer.Place)
+			result = append(result, question)
+			continue
+		}
+		if question.AnsweredBy == researchmodels.AnsweredByCache {
+			if _, found := LookupSharedCachedAnswerForQuestion(service.dependencies.SharedCache, framework, version,
+				question, intent, now); found {
+				result = append(result, question)
+				continue
+			}
+		}
+		question.AnsweredBy = researchmodels.AnsweredByWeb
+		result = append(result, question)
+	}
+	return result
+}
+
+// remainingResearchBudget returns how much of the shared research budget is left.
+func (service *focusedResearcherService) remainingResearchBudget(ctx context.Context) time.Duration {
+	deadline, hasDeadline := ctx.Deadline()
+	if !hasDeadline {
+		return service.totalTimeout()
+	}
+	return time.Until(deadline)
 }
 
 // questionAnsweredInGo reports whether the question names a Go place, so a miss must not start a web researcher.
@@ -796,8 +855,16 @@ func unknownAnswer(question researchmodels.ResearchQuestion, text string) resear
 		Status: researchmodels.ResearchAnswerUnknown, Answer: text, Decides: question.Decides, Place: "unknown"}
 }
 
-// saveAnswer appends one answer immediately, so a stop never loses finished answers.
-func (run *focusedResearcherRun) saveAnswer(answer researchmodels.ResearchAnswer) error {
+// guardBeforeSave runs the end framework check before any durable answer or unanswered write.
+func (run *focusedResearcherRun) guardBeforeSave(ctx context.Context) error {
+	return run.service.guardResearchFramework(ctx, intake.FrameworkCheckEnd)
+}
+
+// saveAnswer checks the framework, then appends one answer immediately so a stop never loses finished answers.
+func (run *focusedResearcherRun) saveAnswer(ctx context.Context, answer researchmodels.ResearchAnswer) error {
+	if err := run.guardBeforeSave(ctx); err != nil {
+		return err
+	}
 	if run.answerRepo == nil {
 		return nil
 	}
@@ -843,7 +910,7 @@ func placeWords(place string) string {
 }
 
 // finishUnanswered saves unknown items for design and asks the user about must-have unknown questions.
-func (run *focusedResearcherRun) finishUnanswered(answers []researchmodels.ResearchAnswer) error {
+func (run *focusedResearcherRun) finishUnanswered(ctx context.Context, answers []researchmodels.ResearchAnswer) error {
 	unanswered := []researchmodels.ResearchAnswer{}
 	answeredCount := 0
 	for _, answer := range answers {
@@ -854,6 +921,9 @@ func (run *focusedResearcherRun) finishUnanswered(answers []researchmodels.Resea
 		answeredCount++
 	}
 	if run.answerRepo != nil && len(unanswered) > 0 {
+		if err := run.guardBeforeSave(ctx); err != nil {
+			return err
+		}
 		if err := run.answerRepo.SaveUnanswered(unanswered); err != nil {
 			return researcherrors.NewErrSavingResearch(researchrepositories.ResearchUnansweredFile, err)
 		}

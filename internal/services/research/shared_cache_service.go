@@ -3,6 +3,7 @@ package research
 import (
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -19,7 +20,6 @@ const (
 	SharedCacheReuseDays       = 30
 	sharedCacheFallbackVersion = "v1"
 	sharedCacheDateLayout      = "2006-01-02"
-	sharedCachePlaceholder     = "project"
 )
 
 var (
@@ -33,57 +33,49 @@ func CacheVersionForTarget(framework string, target *sharedmodels.ProductTarget)
 		return strings.TrimSpace(target.Version)
 	}
 	if info, found := assets.FrameworkPageInfoOf(framework); found && info.Version > 0 {
-		return "v" + itoaSimple(info.Version)
+		return "v" + strconv.Itoa(info.Version)
 	}
 	return sharedCacheFallbackVersion
 }
 
-// itoaSimple writes a small positive integer without importing strconv in this file.
-func itoaSimple(number int) string {
-	if number <= 0 {
-		return "0"
-	}
-	digits := []byte{}
-	for number > 0 {
-		digits = append([]byte{byte('0' + number%10)}, digits...)
-		number /= 10
-	}
-	return string(digits)
+// IsPublicPlatformQuestion reports whether a question is a public framework or block platform question, the only
+// kind of question the shared research cache may hold (S04 step 6).
+func IsPublicPlatformQuestion(question researchmodels.ResearchQuestion) bool {
+	decides := strings.ToLower(strings.TrimSpace(question.Decides))
+	return strings.HasPrefix(decides, "framework:") || strings.HasPrefix(decides, "block:")
 }
 
-// SanitizeQuestionForCache removes project values from question and reports whether it may be cached at all.
-// A question that contains an email address or URL from the intent is never cached (S04 step 6).
+// looksLikePublicPlatformQuestionText is the text-only platform gate of the direct question-string cache calls.
+func looksLikePublicPlatformQuestionText(question string) bool {
+	lowered := strings.ToLower(question)
+	for _, marker := range []string{"typescript", "python", "n8n", "crewai", "langgraph", "agent sdk", "agent-sdk",
+		"framework", "block", "node", "connector", "approval", "trigger", "schedule", "email.send", "feed.read",
+		"http.read", "text.write", "list.", "flow."} {
+		if strings.Contains(lowered, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// SanitizeQuestionForCache returns the normalized question key and whether the question is safe to cache.
+// A question holding any email, URL or project value from the intent is never cached (S04 step 6).
 func SanitizeQuestionForCache(question string, intent *intakemodels.IntentContract) (string, bool) {
 	trimmed := strings.TrimSpace(question)
 	if trimmed == "" {
 		return "", false
 	}
-	projectValues, intentEmails, intentURLs := projectCacheData(intent)
-	loweredQuestion := strings.ToLower(trimmed)
-	for _, email := range intentEmails {
-		if strings.Contains(loweredQuestion, strings.ToLower(email)) {
-			return "", false
-		}
-	}
-	for _, url := range intentURLs {
-		if strings.Contains(loweredQuestion, strings.ToLower(url)) {
-			return "", false
-		}
-	}
-	sanitized := trimmed
-	for _, value := range projectValues {
-		sanitized = replaceFold(sanitized, value, sharedCachePlaceholder)
-	}
-	sanitized = sharedCacheEmailPattern.ReplaceAllString(sanitized, "email")
-	sanitized = sharedCacheURLPattern.ReplaceAllString(sanitized, "url")
-	if sharedCacheEmailPattern.MatchString(sanitized) || sharedCacheURLPattern.MatchString(sanitized) {
+	if sharedCacheEmailPattern.MatchString(trimmed) || sharedCacheURLPattern.MatchString(trimmed) {
 		return "", false
 	}
-	sanitized = strings.Join(strings.Fields(strings.ToLower(sanitized)), " ")
-	if sanitized == "" {
+	if sharedCacheTextHasProjectValue(trimmed, intent) {
 		return "", false
 	}
-	return sanitized, true
+	normalized := strings.Join(strings.Fields(strings.ToLower(trimmed)), " ")
+	if normalized == "" {
+		return "", false
+	}
+	return normalized, true
 }
 
 // SharedCacheQuestionHash returns the sha256 key for a cacheable question, and false when it may not be cached.
@@ -95,42 +87,35 @@ func SharedCacheQuestionHash(question string, intent *intakemodels.IntentContrac
 	return researchrepositories.QuestionHash(key), true
 }
 
-// projectCacheData collects the project values, emails and URLs of the intent that must never reach the cache.
-func projectCacheData(intent *intakemodels.IntentContract) ([]string, []string, []string) {
+// projectCacheValues collects every project value of the intent, including source names and policy/rubric text.
+func projectCacheValues(intent *intakemodels.IntentContract) []string {
 	if intent == nil {
-		return nil, nil, nil
+		return nil
 	}
-	values := []string{intent.Goal}
-	appendProjectValue(&values, intent.OwnerTimezone)
-	appendProjectValue(&values, intent.RegulatedDomain)
+	values := []string{intent.Goal, intent.OwnerTimezone, intent.RegulatedDomain, intent.RecipeID}
 	values = append(values, intent.Constraints...)
 	for _, criterion := range intent.SuccessCriteria {
-		appendProjectValue(&values, criterion.Text)
-		appendProjectValue(&values, criterion.Evidence)
+		values = append(values, criterion.ID, criterion.Text, criterion.Evidence, criterion.Rubric)
 	}
 	for _, source := range append(append([]intakemodels.NamedSource{}, intent.Inputs...), intent.Outputs...) {
-		appendProjectValue(&values, source.Value)
+		values = append(values, source.Name, source.Value)
 		appendProjectSettings(&values, source.Settings)
 	}
 	for _, assumption := range intent.Assumptions {
-		appendProjectValue(&values, assumption.Value)
+		values = append(values, assumption.Slot, assumption.Value)
 	}
-	values = uniqueNonEmptyProjectValues(values)
-	allText := intentText(intent)
-	emails := uniqueMatchesLower(sharedCacheEmailPattern.FindAllString(allText, -1))
-	urls := uniqueMatchesLower(sharedCacheURLPattern.FindAllString(allText, -1))
-	return values, emails, urls
+	values = append(values, intent.FailurePolicy.Notify)
+	values = append(values, intent.FailurePolicy.On...)
+	for _, action := range intent.IrreversibleActions {
+		values = append(values, action.Action)
+	}
+	if intent.Target != nil {
+		values = append(values, intent.Target.Hosting)
+	}
+	return uniqueNonEmptyProjectValues(values)
 }
 
-// appendProjectValue adds a trimmed value when it is long enough to identify project data.
-func appendProjectValue(values *[]string, value string) {
-	trimmed := strings.TrimSpace(value)
-	if len([]rune(trimmed)) >= 3 {
-		*values = append(*values, trimmed)
-	}
-}
-
-// appendProjectSettings walks a settings map and adds its string values.
+// appendProjectSettings adds every string or nested value of a settings map, not its generic keys.
 func appendProjectSettings(values *[]string, settings map[string]any) {
 	if len(settings) == 0 {
 		return
@@ -144,7 +129,7 @@ func appendProjectSettings(values *[]string, settings map[string]any) {
 func appendProjectSettingValue(values *[]string, value any) {
 	switch typed := value.(type) {
 	case string:
-		appendProjectValue(values, typed)
+		*values = append(*values, typed)
 	case []any:
 		for _, item := range typed {
 			appendProjectSettingValue(values, item)
@@ -154,7 +139,7 @@ func appendProjectSettingValue(values *[]string, value any) {
 	}
 }
 
-// uniqueNonEmptyProjectValues sorts and deduplicates values, longest first so a full goal is replaced before a word.
+// uniqueNonEmptyProjectValues deduplicates project values, longest first.
 func uniqueNonEmptyProjectValues(values []string) []string {
 	seen := map[string]bool{}
 	result := []string{}
@@ -171,40 +156,15 @@ func uniqueNonEmptyProjectValues(values []string) []string {
 	return result
 }
 
-// uniqueMatchesLower returns unique lower-case strings in input order.
-func uniqueMatchesLower(values []string) []string {
-	seen := map[string]bool{}
-	result := []string{}
-	for _, value := range values {
-		lowered := strings.ToLower(strings.TrimSpace(value))
-		if lowered == "" || seen[lowered] {
-			continue
+// sharedCacheTextHasProjectValue reports whether text contains any non-empty project value of the intent.
+func sharedCacheTextHasProjectValue(text string, intent *intakemodels.IntentContract) bool {
+	lowered := strings.ToLower(text)
+	for _, value := range projectCacheValues(intent) {
+		if strings.Contains(lowered, strings.ToLower(value)) {
+			return true
 		}
-		seen[lowered] = true
-		result = append(result, lowered)
 	}
-	return result
-}
-
-// replaceFold replaces every case-insensitive occurrence of oldText with newText.
-func replaceFold(text string, oldText string, newText string) string {
-	if oldText == "" {
-		return text
-	}
-	loweredText := strings.ToLower(text)
-	loweredOld := strings.ToLower(oldText)
-	result := strings.Builder{}
-	for {
-		index := strings.Index(loweredText, loweredOld)
-		if index < 0 {
-			result.WriteString(text)
-			return result.String()
-		}
-		result.WriteString(text[:index])
-		result.WriteString(newText)
-		text = text[index+len(oldText):]
-		loweredText = loweredText[index+len(loweredOld):]
-	}
+	return false
 }
 
 // SharedCacheEntryFresh reports whether a cached answer is at most 30 days old for the given day.
@@ -237,8 +197,26 @@ func parseCacheDate(text string) (time.Time, error) {
 	return time.Date(utc.Year(), utc.Month(), utc.Day(), 0, 0, 0, 0, time.UTC), nil
 }
 
-// LookupSharedCachedAnswer reads one fresh answer for the same framework and version before any web call.
+// LookupSharedCachedAnswerForQuestion reads one fresh answer for a public platform question (S04 step 6).
+func LookupSharedCachedAnswerForQuestion(repository types.SharedResearchCacheRepository, framework string, version string,
+	question researchmodels.ResearchQuestion, intent *intakemodels.IntentContract, now time.Time) (researchmodels.ResearchAnswer, bool) {
+	if !IsPublicPlatformQuestion(question) {
+		return researchmodels.ResearchAnswer{}, false
+	}
+	return lookupSharedCachedAnswer(repository, framework, version, question.Text, intent, now)
+}
+
+// LookupSharedCachedAnswer is the question-text entry point; it accepts only public platform question text.
 func LookupSharedCachedAnswer(repository types.SharedResearchCacheRepository, framework string, version string,
+	question string, intent *intakemodels.IntentContract, now time.Time) (researchmodels.ResearchAnswer, bool) {
+	if !looksLikePublicPlatformQuestionText(question) {
+		return researchmodels.ResearchAnswer{}, false
+	}
+	return lookupSharedCachedAnswer(repository, framework, version, question, intent, now)
+}
+
+// lookupSharedCachedAnswer reads and validates one cache entry.
+func lookupSharedCachedAnswer(repository types.SharedResearchCacheRepository, framework string, version string,
 	question string, intent *intakemodels.IntentContract, now time.Time) (researchmodels.ResearchAnswer, bool) {
 	if repository == nil {
 		return researchmodels.ResearchAnswer{}, false
@@ -248,10 +226,7 @@ func LookupSharedCachedAnswer(repository types.SharedResearchCacheRepository, fr
 		return researchmodels.ResearchAnswer{}, false
 	}
 	entry, err := repository.FindSharedAnswer(framework, version, questionHash)
-	if err != nil || entry == nil {
-		return researchmodels.ResearchAnswer{}, false
-	}
-	if !SharedCacheEntryFresh(entry, now) {
+	if err != nil || entry == nil || !SharedCacheEntryFresh(entry, now) {
 		return researchmodels.ResearchAnswer{}, false
 	}
 	if entry.Framework != "" && !strings.EqualFold(entry.Framework, framework) {
@@ -273,8 +248,26 @@ func LookupSharedCachedAnswer(repository types.SharedResearchCacheRepository, fr
 	return answer, true
 }
 
-// SaveSharedCachedAnswer stores only a public platform fact, never project data or an address from the intent.
+// SaveSharedCachedAnswerForQuestion stores a public platform answer only (S04 step 6).
+func SaveSharedCachedAnswerForQuestion(repository types.SharedResearchCacheRepository, framework string, version string,
+	question researchmodels.ResearchQuestion, intent *intakemodels.IntentContract, answer researchmodels.ResearchAnswer, now time.Time) error {
+	if !IsPublicPlatformQuestion(question) {
+		return nil
+	}
+	return saveSharedCachedAnswer(repository, framework, version, question.Text, intent, answer, now)
+}
+
+// SaveSharedCachedAnswer is the question-text entry point; it stores only public platform answers.
 func SaveSharedCachedAnswer(repository types.SharedResearchCacheRepository, framework string, version string,
+	question string, intent *intakemodels.IntentContract, answer researchmodels.ResearchAnswer, now time.Time) error {
+	if !looksLikePublicPlatformQuestionText(question) {
+		return nil
+	}
+	return saveSharedCachedAnswer(repository, framework, version, question, intent, answer, now)
+}
+
+// saveSharedCachedAnswer writes one answer after the question and answer pass every privacy gate.
+func saveSharedCachedAnswer(repository types.SharedResearchCacheRepository, framework string, version string,
 	question string, intent *intakemodels.IntentContract, answer researchmodels.ResearchAnswer, now time.Time) error {
 	if repository == nil || answer.Status != researchmodels.ResearchAnswerAnswered {
 		return nil
@@ -295,24 +288,24 @@ func SaveSharedCachedAnswer(repository types.SharedResearchCacheRepository, fram
 	return repository.SaveSharedAnswer(framework, version, questionHash, entry)
 }
 
-// sharedCacheAnswerLeaksProjectData reports whether an answer or quote holds an email, URL or value from the intent.
+// sharedCacheAnswerLeaksProjectData rejects an answer, quote or source holding any email, URL in the text, or
+// any project value of the intent (S04 step 6).
 func sharedCacheAnswerLeaksProjectData(answer researchmodels.ResearchAnswer, intent *intakemodels.IntentContract) bool {
-	projectValues, intentEmails, intentURLs := projectCacheData(intent)
-	combined := strings.ToLower(strings.Join([]string{answer.Answer, answer.Quote, answer.URL}, " "))
-	for _, email := range intentEmails {
-		if strings.Contains(combined, email) {
-			return true
-		}
+	if !strings.HasPrefix(strings.ToLower(strings.TrimSpace(answer.URL)), "http") {
+		return true
 	}
-	for _, url := range intentURLs {
-		if strings.Contains(combined, url) {
-			return true
-		}
+	if sharedCacheEmailPattern.MatchString(answer.Answer) || sharedCacheURLPattern.MatchString(answer.Answer) {
+		return true
 	}
-	for _, value := range projectValues {
-		if len([]rune(value)) >= 4 && strings.Contains(combined, strings.ToLower(value)) {
-			return true
-		}
+	if sharedCacheEmailPattern.MatchString(answer.Quote) || sharedCacheURLPattern.MatchString(answer.Quote) {
+		return true
+	}
+	if sharedCacheEmailPattern.MatchString(answer.URL) {
+		return true
+	}
+	if sharedCacheTextHasProjectValue(answer.Answer, intent) || sharedCacheTextHasProjectValue(answer.Quote, intent) ||
+		sharedCacheTextHasProjectValue(answer.URL, intent) {
+		return true
 	}
 	return false
 }

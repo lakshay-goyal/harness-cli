@@ -1170,7 +1170,8 @@ func addResearchHelpers(application *App, builtRepositories RepositorySet, proje
 		FrameworkChangeService: application.FrameworkChangeService, TemplateMatcher: templateMatcher,
 		RecipeRepository: builtRepositories.recipeRepository, EarlierWorkflowRepository: builtRepositories.earlierWorkflowRepository,
 		SharedCache: sharedResearchCache,
-	}, types.FocusedResearcherSettings{WorkingDirectory: projectDirectory}, application.Logger, application.CurrentTime)
+	}, types.FocusedResearcherSettings{WorkingDirectory: projectDirectory,
+		HelperModel: HelperModelName(application.LoginModel)}, application.Logger, application.CurrentTime)
 	application.QuoteVerifierService = research.NewQuoteVerifierService(builtRepositories.researchRepository,
 		builtRepositories.pageCacheRepository, webFetcher, textExtractor, application.JudgeAdapter,
 		application.EventLogService, types.QuoteVerifierSettings{HelperModel: HelperModelName(application.LoginModel), Redactor: redactor},
