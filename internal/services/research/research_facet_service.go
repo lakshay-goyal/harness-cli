@@ -82,6 +82,7 @@ type researchFacetService struct {
 	coreAdapter             types.CoreAdapter
 	eventSink               types.EventSink
 	researchRepository      types.ResearchRepository
+	answerRepository        types.ResearchAnswerRepository
 	facetProgressRepository types.FacetProgressRepository
 	productPythonGuard      types.ProductPythonGuard
 	pageReader              types.PageReader
@@ -160,6 +161,7 @@ func NewResearchFacetService(dependencies types.ResearchFacetDependencies, setti
 		coreAdapter:             dependencies.CoreAdapter,
 		eventSink:               dependencies.EventSink,
 		researchRepository:      dependencies.ResearchRepository,
+		answerRepository:        dependencies.AnswerRepository,
 		facetProgressRepository: dependencies.FacetProgressRepository,
 		productPythonGuard:      dependencies.ProductPythonGuard,
 		pageReader:              dependencies.PageReader,
@@ -298,7 +300,7 @@ func (service *researchFacetService) guardAndAppendStagedClaims(ctx context.Cont
 	return service.appendStagedClaims(progress)
 }
 
-// ResetFacets forgets all facet progress and claims, so the next RunFacets starts fresh.
+// ResetFacets forgets all facet progress, claims and focused answers, so the next research run starts fresh.
 func (service *researchFacetService) ResetFacets() error {
 	// 1. Delete facets.json and every staged output.
 	if err := service.facetProgressRepository.DeleteFacetProgress(); err != nil {
@@ -307,6 +309,12 @@ func (service *researchFacetService) ResetFacets() error {
 	// 2. Replace claims.jsonl with an empty file.
 	if err := service.researchRepository.ReplaceClaims([]researchmodels.Claim{}); err != nil {
 		return service.logResearchFailure(researcherrors.NewErrSavingResearch(researchrepositories.ClaimsLocation(service.researchRepository), err))
+	}
+	// 3. Clear focused answers so a from-scratch run does not replay old questions.
+	if service.answerRepository != nil {
+		if err := service.answerRepository.ClearAnswers(); err != nil {
+			return service.logResearchFailure(researcherrors.NewErrSavingResearch(researchrepositories.ResearchAnswersFile, err))
+		}
 	}
 	service.logger.Info("research facets reset")
 	return nil
@@ -627,7 +635,7 @@ func mergeEventToolCounts(state *shared.ToolBudgetState, events []types.Event) {
 
 // restoredSharedWebLimiter saves the shared cap of this run with the web actions already used by every facet.
 func (service *researchFacetService) restoredSharedWebLimiter(progress *researchmodels.FacetProgress, deepResearch bool) *shared.WebCallLimiter {
-	limiter := shared.NewResearchWebLimiter(len(progress.Facets), deepResearch)
+	limiter := shared.NewResearchWebLimiter(deepResearch)
 	used := 0
 	for _, record := range progress.Facets {
 		used += service.restoredToolBudgetState(record).WebCalls

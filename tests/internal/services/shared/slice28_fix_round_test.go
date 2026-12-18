@@ -9,7 +9,7 @@ import (
 
 // Fix major 9: five questions get 3 web calls each and the shared run total stays 12.
 func TestSlice28FixFiveQuestionsKeepThreeWebCallsEach(t *testing.T) {
-	limiter := shared.NewResearchWebLimiter(5, false)
+	limiter := shared.NewResearchWebLimiter(false)
 	if limiter.Total() != 12 || limiter.PerQuestion() != 3 {
 		t.Fatalf("expected total 12 and per-question 3 for five questions, got %d and %d", limiter.Total(), limiter.PerQuestion())
 	}

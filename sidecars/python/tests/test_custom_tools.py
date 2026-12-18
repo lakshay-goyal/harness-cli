@@ -109,3 +109,26 @@ def test_host_tool_call_round_trip_through_forge_request():
     assert "error" not in answer
     assert answer["result"]["stop_reason"] == "completed"
     assert FIXED_TIME_TEXT  # fixed clock imported for parity with agent tests
+
+
+def test_host_rejects_pending_tool_call_when_run_ends():
+    """A pending tool.call for a finished run is rejected and its late answer dropped."""
+    async def scenario():
+        sdk = FakeAgentSdk([FakeAgentSession([result_message(session_id="sess-1", result="Done")])])
+        under_test = build_test_host(sdk)
+        await under_test.host.handle_line(b'{"jsonrpc":"2.0","id":1,"method":"sidecar.hello","params":{"forge_version":"dev","protocol_version":1}}')
+        waiter = asyncio.create_task(
+            under_test.host.ask_forge("tool.call", {"run_id": RUN_ID, "tool_name": "read_page", "input_json": {}})
+        )
+        await under_test.writer.wait_for_request("tool.call")
+        under_test.host.reject_pending_answers_for_run(RUN_ID, "run ended before Forge answered")
+        try:
+            await asyncio.wait_for(waiter, 1)
+            raise AssertionError("expected the pending tool.call to fail")
+        except Exception as error:
+            assert "run ended" in str(error)
+        late = under_test.writer.requests_for("tool.call")[0]
+        await under_test.host.handle_line(f'{{"jsonrpc":"2.0","id":{late["id"]},"result":{{"text":"late"}}}}'.encode())
+        assert len(under_test.writer.frames) >= 2
+
+    asyncio.run(scenario())

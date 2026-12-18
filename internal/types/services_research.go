@@ -152,16 +152,17 @@ type FocusedResearcherSettings struct {
 
 // ResearchFacetDependencies groups what the service uses (all required).
 type ResearchFacetDependencies struct {
-	PhaseService            PhaseService            // S03: CurrentState (gate check)
-	IntentService           IntentService           // S04: IntentHash
-	ProfileService          ProfileService          // S08
-	CoreAdapter             CoreAdapter             // S07
-	EventSink               EventSink               // S07 EventLogService in production
-	ResearchRepository      ResearchRepository      // S06
-	FacetProgressRepository FacetProgressRepository // this spec
-	ProductPythonGuard      ProductPythonGuard      // checks the Python of the picked framework before any call; nil skips
-	PageReader              PageReader              // shared safe page reader for read_page; nil in old unit tests
-	WebSearcher             WebSearcher             // search provider for search_web; nil falls back to WebSearch
+	PhaseService            PhaseService             // S03: CurrentState (gate check)
+	IntentService           IntentService            // S04: IntentHash
+	AnswerRepository        ResearchAnswerRepository // optional: ResetFacets clears focused answers too
+	ProfileService          ProfileService           // S08
+	CoreAdapter             CoreAdapter              // S07
+	EventSink               EventSink                // S07 EventLogService in production
+	ResearchRepository      ResearchRepository       // S06
+	FacetProgressRepository FacetProgressRepository  // this spec
+	ProductPythonGuard      ProductPythonGuard       // checks the Python of the picked framework before any call; nil skips
+	PageReader              PageReader               // shared safe page reader for read_page; nil in old unit tests
+	WebSearcher             WebSearcher              // search provider for search_web; nil falls back to WebSearch
 }
 
 // ResearchFacetSettings are plain values from wiring.

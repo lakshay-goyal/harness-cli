@@ -89,6 +89,14 @@ func (repository *researchAnswerRepository) FindUnanswered() ([]researchmodels.R
 	return answers, nil
 }
 
+// ClearAnswers deletes answers.jsonl and unanswered.json; missing files are fine.
+func (repository *researchAnswerRepository) ClearAnswers() error {
+	if err := repository.fileStore.DeleteFile(repository.answersPath()); err != nil {
+		return err
+	}
+	return repository.fileStore.DeleteFile(repository.unansweredPath())
+}
+
 // SaveUnanswered replaces research/unanswered.json with the unknown items.
 func (repository *researchAnswerRepository) SaveUnanswered(answers []researchmodels.ResearchAnswer) error {
 	if answers == nil {

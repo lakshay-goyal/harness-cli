@@ -60,4 +60,6 @@ type ResearchAnswerRepository interface {
 	FindUnanswered() ([]researchmodels.ResearchAnswer, error)
 	// SaveUnanswered replaces research/unanswered.json with the unknown items for design.
 	SaveUnanswered(answers []researchmodels.ResearchAnswer) error
+	// ClearAnswers deletes answers.jsonl and unanswered.json so the next run starts from scratch.
+	ClearAnswers() error
 }

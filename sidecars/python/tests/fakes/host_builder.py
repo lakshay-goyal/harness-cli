@@ -91,6 +91,7 @@ def build_test_host(
             gate_timeout_seconds=gate_timeout_seconds,
             shutdown_wait_seconds=shutdown_wait_seconds,
             policy_places=NO_POLICY,
+            reject_run_requests=host.reject_pending_answers_for_run,
         )
         created_services.append(services)
         return services
