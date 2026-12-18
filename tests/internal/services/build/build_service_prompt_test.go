@@ -85,7 +85,7 @@ func TestBuildNodePromptQuotesEveryInputAsData(t *testing.T) {
 			t.Errorf("expected the fixed instruction after the card, got %q", promptAfterCard[:min(len(promptAfterCard), 300)])
 		}
 		prompt = promptAfterCard
-		blockNames := []string{"node", "output_schema", "criteria", "sample_io", "current_body", "current_prompt", "earlier_failures", "answer_problem"}
+		blockNames := []string{"node", "allowed_imports", "tests", "output_schema", "criteria", "input_example", "output_example", "sample_io", "current_body", "current_prompt", "earlier_failures", "answer_problem"}
 		lastIndex := -1
 		for _, blockName := range blockNames {
 			index := strings.Index(prompt, `<forge-data name="`+blockName+`">`)

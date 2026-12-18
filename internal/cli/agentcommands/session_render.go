@@ -12,6 +12,7 @@ import (
 
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/commands"
+	"harness_cli/internal/config"
 	"harness_cli/internal/types"
 )
 
@@ -42,11 +43,15 @@ var spinnerFrames = []string{"·", "✢", "✳", "✶", "✻", "✽", "✻", "�
 // workingVerbs are what the spinner line says while the agent works, picked by how long the turn has run.
 var workingVerbs = []string{"Forging", "Hammering", "Tempering", "Smelting", "Annealing", "Quenching"}
 
-// renderWelcome draws the header: the logo, the version, the model and the folder.
-func renderWelcome(styles sessionStyles, version string, model string, folder string, loggedIn bool) string {
+// renderWelcome draws the header: the logo, the version, the model, the folder and when reviews go to Codex.
+func renderWelcome(styles sessionStyles, version string, model string, folder string, loggedIn bool, reviewsCodex bool) string {
+	reviewLine := model + " · OpenRouter"
+	if reviewsCodex {
+		reviewLine += " · Reviews: Codex"
+	}
 	infoLines := []string{
 		styles.title.Render("Forge") + " " + styles.dim.Render(version),
-		styles.dim.Render(model + " · OpenRouter"),
+		styles.dim.Render(reviewLine),
 		styles.dim.Render(folder),
 	}
 	lines := []string{}
@@ -58,6 +63,23 @@ func renderWelcome(styles sessionStyles, version string, model string, folder st
 		header += "\n\n" + styles.warningText.Render("  Not logged in. Type /login to save your OpenRouter API key.")
 	}
 	return header + "\n"
+}
+
+// codexReviewsEnabled says whether the start header should show "Reviews: Codex": the configured judge is codex
+// and the process adapter finds its program. No env var or LookPath is read here directly.
+func codexReviewsEnabled(codexInstalled func() bool, runner types.ProcessRunner) bool {
+	judgeConfig, err := config.LoadJudgeConfig()
+	if err != nil || judgeConfig.Judge != config.JudgeCodex {
+		return false
+	}
+	if codexInstalled != nil {
+		return codexInstalled()
+	}
+	if runner == nil {
+		return false
+	}
+	_, err = runner.LookPath(judgeConfig.CodexCommand)
+	return err == nil
 }
 
 // renderUserPrompt draws what the user typed, on a grey band like other agent CLIs.

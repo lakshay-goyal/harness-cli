@@ -42,6 +42,7 @@ func (service *benchScorecardService) benchMeasureInput(request types.ScoreRunRe
 	service.fillWorkspaceMeasures(workspaceStore, request, task, &input)
 	fillFactMeasures(workspaceStore, evidence, &input)
 	fillEventMeasures(evidence, &input)
+	fillRepairMeasures(evidence, &input)
 	fillApprovalMeasures(workspaceStore, task, evidence, &input)
 	fillDoneMeasures(evidence, &input)
 	return input
@@ -275,6 +276,14 @@ func fillEventMeasures(evidence *scorecardTaskEvidence, input *ScoreMeasureInput
 	workingTime, known := workingTimeOfEvents(evidence.events)
 	input.WorkingTime = workingTime
 	input.WorkingTimeMeasured = known
+}
+
+// fillRepairMeasures fills the bench repair measure from the task's repair and failed-phase events.
+func fillRepairMeasures(evidence *scorecardTaskEvidence, input *ScoreMeasureInput) {
+	if len(evidence.events) == 0 {
+		return
+	}
+	input.FailedSteps, input.RepairedWithoutPerson = RepairCountsFromEvents(evidence.events)
 }
 
 // countWebToolCalls counts tool_call events that name a web, search, fetch or browse tool.

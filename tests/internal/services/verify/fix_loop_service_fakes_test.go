@@ -440,6 +440,7 @@ type fixLoopFixture struct {
 	clock          func() time.Time
 	logOutput      *bytes.Buffer
 	settings       types.FixLoopSettings
+	configService  types.ProjectConfigService
 }
 
 // newFixLoopFixture returns fakes for the x-posting project with draft's stub body and prompt on disk, a budget of
@@ -504,6 +505,7 @@ func (fixture *fixLoopFixture) dependencies() types.FixLoopDependencies {
 		Clock:                   fixture.clock,
 		RandomSource:            bytes.NewReader(fixLoopRandomBytes),
 		Logger:                  slog.New(slog.NewJSONHandler(fixture.logOutput, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		ConfigService:           fixture.configService,
 	}
 }
 

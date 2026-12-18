@@ -1,0 +1,83 @@
+package commands
+
+import (
+	"sort"
+	"strings"
+)
+
+// modelsHost is the optional screen capability /models uses. The session screen implements it.
+type modelsHost interface {
+	ModelJobs() map[string]string
+	SetModelJob(job string, model string) error
+}
+
+// modelJobNames is the closed list of models block jobs.
+var modelJobNames = []string{"default", "design", "build", "review", "stronger"}
+
+// newModelsCommand shows or sets the per-job models block in .forge/config.json (S07 step 6).
+func newModelsCommand() Command {
+	return Command{
+		Name:      "/models",
+		HelpLines: []string{"  /models [job] [id]  show or set a job model (default, design, build, review, stronger); a blank id resets to default"},
+		Run: func(host Host, arguments string) Result {
+			models, ok := host.(modelsHost)
+			if !ok {
+				host.PrintError("Models are not available in this session")
+				return Result{}
+			}
+			fields := strings.Fields(arguments)
+			if len(fields) == 0 {
+				current := models.ModelJobs()
+				lines := []string{"Models:"}
+				for _, job := range modelJobNames {
+					value := strings.TrimSpace(current[job])
+					if value == "" {
+						value = "(default)"
+					}
+					lines = append(lines, "  "+job+": "+value)
+				}
+				host.PrintNotice(strings.Join(lines, "\n"))
+				return Result{}
+			}
+			if len(fields) > 2 {
+				host.PrintError("Use /models [job] [model id]")
+				return Result{}
+			}
+			job := strings.ToLower(fields[0])
+			known := false
+			for _, name := range modelJobNames {
+				if name == job {
+					known = true
+				}
+			}
+			if !known {
+				host.PrintError("Model job must be one of: " + strings.Join(modelJobNames, ", "))
+				return Result{}
+			}
+			model := ""
+			if len(fields) == 2 {
+				model = strings.TrimSpace(fields[1])
+			}
+			if err := models.SetModelJob(job, model); err != nil {
+				host.PrintError(err.Error())
+				return Result{}
+			}
+			if model == "" {
+				host.PrintNotice("Model job " + job + " reset to default")
+			} else {
+				host.PrintNotice("Model job " + job + " set to " + model)
+			}
+			return Result{}
+		},
+	}
+}
+
+// SortedModelJobs is a helper for deterministic display in tests and screens.
+func SortedModelJobs(values map[string]string) []string {
+	keys := []string{}
+	for key := range values {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
+}

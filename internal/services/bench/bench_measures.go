@@ -59,6 +59,8 @@ type ScoreMeasureInput struct {
 	CheckFailed             bool
 	CheckFailureReason      string
 	ThinkingProof           *ThinkingProof
+	FailedSteps             int
+	RepairedWithoutPerson   int
 }
 
 // EvaluateMeasures scores every measure of the spec table in order, one function per measure.
@@ -77,6 +79,7 @@ func EvaluateMeasures(input ScoreMeasureInput) []benchmodels.BenchMeasure {
 		measureSignedApprovalKept(input),
 		measureDoneWhileCheckFailed(input),
 		measureThinkingProof(input),
+		RepairedWithoutPersonMeasure(input.FailedSteps, input.RepairedWithoutPerson),
 	}
 }
 

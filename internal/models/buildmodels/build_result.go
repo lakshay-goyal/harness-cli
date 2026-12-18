@@ -39,6 +39,8 @@ type BuildResult struct {
 	Export       FrameworkExport `json:"export"`             // the framework picked in intake (D1671)
 	Secrets      SecretEnvFiles  `json:"secrets"`            // the .env files the user fills in (feature 006)
 	Warnings     []string        `json:"warnings,omitempty"` // build check warnings the user must read; the build went on
+	// Failure is the diagnosis of the step that stopped the build, when there is one (S07 step 3).
+	Failure *FailureDiagnosis `json:"failure,omitempty"`
 	// TestedFolder and TestStatus say which product was tested and whether it was "tested" or "converted, not tested".
 	TestedFolder string `json:"tested_folder,omitempty"`
 	TestStatus   string `json:"test_status,omitempty"`
@@ -55,17 +57,26 @@ type NodeBuildRecord struct {
 	sharedmodels.CostQuality
 	L1Status sharedmodels.CheckStatus    `json:"l1_status,omitempty"`
 	Failures []sharedmodels.CheckFailure `json:"failures,omitempty"`
-	Files    []string                    `json:"files,omitempty"` // paths written by the builder in this run
+	Files    []string                    `json:"files,omitempty"`    // paths written by the builder in this run
+	Problems []NodeProblem               `json:"problems,omitempty"` // verified or reported builder problem hints
+	Warnings []string                    `json:"warnings,omitempty"` // for example a hiding error that stayed
 }
 
 // NodeBodyOutput is the builder's strict JSON answer (internal/assets/schemas/node_body.schema.json).
 type NodeBodyOutput struct {
-	NodeID   string `json:"node_id"`
-	BodyTS   string `json:"body_ts"`
-	PromptMD string `json:"prompt_md"`
-	Notes    string `json:"notes"`
-	Unknown  string `json:"unknown,omitempty"`
-	PlanJSON []byte `json:"-"`
+	NodeID   string        `json:"node_id"`
+	BodyTS   string        `json:"body_ts"`
+	PromptMD string        `json:"prompt_md"`
+	Notes    string        `json:"notes"`
+	Unknown  string        `json:"unknown,omitempty"`
+	Problems []NodeProblem `json:"problems,omitempty"`
+	PlanJSON []byte        `json:"-"`
+}
+
+// NodeProblem is one optional problem the builder reports as a hint (S07 step 5). Forge verifies it before acting.
+type NodeProblem struct {
+	Kind   string `json:"kind"` // missing_file | unclear_rule | impossible_input | other
+	Detail string `json:"detail"`
 }
 
 // FrameworkExport is what the build made for the framework the user picked in intake (D1671). Forge always builds,
@@ -90,8 +101,9 @@ type FrameworkExport struct {
 // PythonBodyOutput is the builder's strict JSON answer when it writes a Python body
 // (internal/assets/schemas/python_body.schema.json).
 type PythonBodyOutput struct {
-	NodeID   string `json:"node_id"`
-	BodyPy   string `json:"body_py"`
-	PromptMD string `json:"prompt_md,omitempty"`
-	Notes    string `json:"notes"`
+	NodeID   string        `json:"node_id"`
+	BodyPy   string        `json:"body_py"`
+	PromptMD string        `json:"prompt_md,omitempty"`
+	Notes    string        `json:"notes"`
+	Problems []NodeProblem `json:"problems,omitempty"`
 }

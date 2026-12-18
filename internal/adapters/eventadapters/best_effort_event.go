@@ -44,6 +44,11 @@ func EmitRepair(sink types.EventSink, runID string, cause string, attempt int) {
 	EmitBestEffort(sink, runID, EventTypeRepair, types.RepairData{Cause: cause, Attempt: attempt})
 }
 
+// EmitRepairWithCost sends one repair event with the repair's cost when known.
+func EmitRepairWithCost(sink types.EventSink, runID string, cause string, attempt int, costUSD *float64) {
+	EmitBestEffort(sink, runID, EventTypeRepair, types.RepairData{Cause: cause, Attempt: attempt, CostUSD: costUSD})
+}
+
 // ShortenRepairCause cuts a long cause in the data of a repair event. Data that is not a repair comes back as it is.
 func ShortenRepairCause(data json.RawMessage) json.RawMessage {
 	var repair types.RepairData
