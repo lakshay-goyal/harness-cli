@@ -128,8 +128,12 @@ func waveEightBuilderEntry(nodeID string, kind string, bodyTS string, sessionID 
 	if kind == "llm" {
 		promptText = "Write one post of at most 280 characters in the brand voice.\n" // llm nodes need a prompt
 	}
-	entry := waveFiveCoreEntry("builder", fmt.Sprintf("Write the body of workflow node %q (kind %s).", nodeID, kind),
-		"body written", sessionID, map[string]any{"node_id": nodeID, "body_ts": bodyTS, "prompt_md": promptText, "notes": "e2e fixture"})
+	entry := waveFiveCoreEntry("builder", fmt.Sprintf("TASK: small_function: write one function with a sample input and output for node %s", nodeID),
+		"body written", sessionID, map[string]any{"node_id": nodeID, "body_ts": bodyTS, "prompt_md": promptText, "notes": "e2e fixture",
+			"plan": map[string]any{
+				"plan":      []any{map[string]any{"step": "implement", "serves": []string{"R1", "R2", "R3"}, "because": "writes the one function"}},
+				"conflicts": []any{}, "missing": []any{},
+			}})
 	entry["max_uses"] = maxUses
 	return entry
 }
