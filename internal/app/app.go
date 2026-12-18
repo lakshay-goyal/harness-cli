@@ -8,19 +8,16 @@ package app
 import (
 	"context"
 	"crypto/rand"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
 	compiletarget "harness_cli/compile-target"
 	agentsdk "harness_cli/compile-target/agent-sdk"
-	"harness_cli/compile-target/definitions"
 	"harness_cli/compile-target/n8n"
 	"harness_cli/compile-target/python"
 	"harness_cli/compile-target/typescript"
@@ -463,6 +460,8 @@ type RepositorySet struct {
 	facetProgressRepository types.FacetProgressRepository
 	pageCacheRepository     types.PageCacheRepository
 	answerRepository        types.ResearchAnswerRepository
+	// Slice 29: the project's own earlier workflows for template matching.
+	earlierWorkflowRepository types.EarlierWorkflowRepository
 	// Wave 5: design variants, eval sets and simulation output.
 	variantRepository    types.VariantRepository
 	evalRepository       types.EvalRepository
@@ -522,9 +521,10 @@ func NewRepositorySet(forgeFileStore types.FileStore, projectFileStore types.Fil
 		recipeRepository:   intakerepositories.NewRecipeRepository(assets.RecipeFiles, assets.RecipeLibraryDirectory),
 		lockRepository:     sharedrepositories.NewLockRepository(projectFileStore),
 
-		facetProgressRepository: researchrepositories.NewFacetProgressRepository(forgeFileStore, workRunID),
-		pageCacheRepository:     researchrepositories.NewPageCacheRepository(forgeFileStore),
-		answerRepository:        researchrepositories.NewResearchAnswerRepository(forgeFileStore, workRunID),
+		facetProgressRepository:   researchrepositories.NewFacetProgressRepository(forgeFileStore, workRunID),
+		pageCacheRepository:       researchrepositories.NewPageCacheRepository(forgeFileStore),
+		answerRepository:          researchrepositories.NewResearchAnswerRepository(forgeFileStore, workRunID),
+		earlierWorkflowRepository: researchrepositories.NewEarlierWorkflowRepository(forgeFileStore),
 
 		variantRepository:    designrepositories.NewVariantRepository(forgeFileStore, workRunID),
 		evalRepository:       verifyrepositories.NewEvalRepository(projectFileStore, forgeFileStore),
@@ -1152,13 +1152,23 @@ func addResearchHelpers(application *App, builtRepositories RepositorySet, proje
 		ProductPythonGuard:      application.ProductEnvironmentService,
 		PageReader:              pageReader,
 	}, types.ResearchFacetSettings{WorkingDirectory: projectDirectory}, application.Logger, application.CurrentTime)
+	var sharedResearchCache types.SharedResearchCacheRepository
+	if globalForgeDirectory := config.LoadMemoryConfig().GlobalForgeDirectory; globalForgeDirectory != "" {
+		sharedResearchCache = researchrepositories.NewSharedResearchCacheRepository(storage.NewLocalFileStore(globalForgeDirectory))
+	}
+	templateMatcher := research.NewTemplateMatchService(builtRepositories.recipeRepository,
+		builtRepositories.earlierWorkflowRepository, application.Logger)
 	application.FocusedResearcherService = research.NewFocusedResearcherService(types.FocusedResearcherDependencies{
 		PhaseService: application.PhaseService, IntentService: application.IntentService,
 		ProfileService: application.ProfileService, CoreAdapter: application.CoreAdapter,
 		EventSink: application.EventLogService, ResearchRepository: builtRepositories.researchRepository,
 		AnswerRepository: builtRepositories.answerRepository, PageReader: pageReader,
 		ProductPythonGuard: application.ProductEnvironmentService, LookupBlocks: lookupBlocksFromCatalogue(),
-	}, types.FocusedResearcherSettings{WorkingDirectory: projectDirectory}, application.Logger, application.CurrentTime)
+		FrameworkChangeService: application.FrameworkChangeService, TemplateMatcher: templateMatcher,
+		RecipeRepository: builtRepositories.recipeRepository, EarlierWorkflowRepository: builtRepositories.earlierWorkflowRepository,
+		SharedCache: sharedResearchCache,
+	}, types.FocusedResearcherSettings{WorkingDirectory: projectDirectory,
+		HelperModel: HelperModelName(application.LoginModel)}, application.Logger, application.CurrentTime)
 	application.QuoteVerifierService = research.NewQuoteVerifierService(builtRepositories.researchRepository,
 		builtRepositories.pageCacheRepository, webFetcher, textExtractor, application.JudgeAdapter,
 		application.EventLogService, types.QuoteVerifierSettings{HelperModel: HelperModelName(application.LoginModel), Redactor: redactor},
@@ -1167,28 +1177,7 @@ func addResearchHelpers(application *App, builtRepositories RepositorySet, proje
 
 // lookupBlocksFromCatalogue turns the embedded tested blocks into Go facts for lookup place 1.
 func lookupBlocksFromCatalogue() []researchmodels.LookupBlock {
-	catalogue, err := definitions.DefaultBlockCatalogue()
-	if err != nil {
-		return nil
-	}
-	blocks := []researchmodels.LookupBlock{}
-	for _, name := range catalogue.Names() {
-		definition, found := catalogue.Definition(name)
-		if !found {
-			continue
-		}
-		settings := []string{}
-		if properties, ok := definition.Settings["properties"].(map[string]any); ok {
-			for key := range properties {
-				settings = append(settings, key)
-			}
-			sort.Strings(settings)
-		}
-		defaults, _ := json.Marshal(definition.ExampleSettings)
-		blocks = append(blocks, researchmodels.LookupBlock{Name: name, Says: definition.Says,
-			Settings: settings, Defaults: string(defaults)})
-	}
-	return blocks
+	return research.LookupBlocksFromCatalogue()
 }
 
 // addDesignHelpers builds the spec reviewer (S32) and the design scorer (S33).

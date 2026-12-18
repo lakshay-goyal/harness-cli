@@ -127,7 +127,7 @@ func TestSlice28FixSummaryLinesIncludeAnswersByPlace(t *testing.T) {
 	fixture := newFocusedResearcherTestFixture(t)
 	fixture.blocks = []researchmodels.LookupBlock{{Name: "email.send", Says: "Send one email through the configured mailbox."}}
 	questions := []researchmodels.ResearchQuestion{
-		{ID: "Q1", Framework: "crewai", Text: "What subject does email.send use?", Decides: "block:email.send.settings.subject"},
+		{ID: "Q1", Framework: "crewai", Text: "What does email.send do?", Decides: "block:email.send"},
 		{ID: "Q2", Framework: "crewai", Text: "How does an approval, a check or a send end the crew?", Decides: "block:approval.ask.resume"},
 	}
 	intent := researchFacetSignedIntent()

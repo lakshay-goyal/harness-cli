@@ -1,11 +1,16 @@
 package research
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
+	"time"
 	"unicode"
 
 	"harness_cli/internal/assets"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
+	"harness_cli/internal/types"
 )
 
 // notFoundAnswer is the honest answer when no place yields a fact (S10 step 1).
@@ -21,6 +26,34 @@ type LookupSources struct {
 	Blocks         []researchmodels.LookupBlock
 	FrameworkPages map[string]string
 	Cache          map[string]researchmodels.ResearchAnswer
+	// Optional shared cache lookup used by question classification (S04 step 6).
+	SharedCache          types.SharedResearchCacheRepository
+	SharedCacheFramework string
+	SharedCacheVersion   string
+	SharedCacheIntent    *intakemodels.IntentContract
+	SharedCacheNow       time.Time
+}
+
+// SharedCacheAnswer reports whether the shared research cache has a fresh answer for this question.
+func (sources LookupSources) SharedCacheAnswer(question researchmodels.ResearchQuestion, framework string) bool {
+	if sources.SharedCache == nil || !IsPublicPlatformQuestion(question) {
+		return false
+	}
+	cacheFramework := sources.SharedCacheFramework
+	if cacheFramework == "" {
+		cacheFramework = framework
+	}
+	version := sources.SharedCacheVersion
+	if version == "" {
+		version = CacheVersionForTarget(cacheFramework, nil)
+	}
+	now := sources.SharedCacheNow
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	_, found := LookupSharedCachedAnswerForQuestion(sources.SharedCache, cacheFramework, version, question,
+		sources.SharedCacheIntent, now)
+	return found
 }
 
 // BuildLookupPlans fills a search plan per question in Go, drops questions without a decision, and keeps at most 5.
@@ -85,15 +118,32 @@ func (sources LookupSources) AnswerFromGo(plan researchmodels.LookupPlan, questi
 	return notFound, false
 }
 
-// answerFromBlocks answers from a tested block when the decision names that block.
+// answerFromBlocks answers from a tested block when the decision names that block. A .settings. decision is
+// answered only by a real default value, never by the block's generic Says text (S04 step 2).
 func (sources LookupSources) answerFromBlocks(plan researchmodels.LookupPlan, question researchmodels.ResearchQuestion) (researchmodels.ResearchAnswer, bool) {
-	blockName := blockNameFromDecision(question.Decides)
+	blockName, settingName, isSetting := settingFromDecision(question.Decides)
+	if blockName == "" {
+		blockName = blockNameFromDecision(question.Decides)
+	}
 	if blockName == "" {
 		return researchmodels.ResearchAnswer{}, false
 	}
 	for _, block := range sources.Blocks {
 		if block.Name != blockName && !strings.Contains(question.Decides, block.Name) {
 			continue
+		}
+		if isSetting {
+			defaultValue := blockDefaultValue(block.Defaults, settingName)
+			if defaultValue == "" {
+				return researchmodels.ResearchAnswer{}, false
+			}
+			answerText := fmt.Sprintf("%s setting %s defaults to %s.", block.Name, settingName, defaultValue)
+			return researchmodels.ResearchAnswer{
+				QuestionID: plan.QuestionID, Question: question.Text, Framework: question.Framework,
+				Status:  researchmodels.ResearchAnswerAnswered,
+				Answer:  TruncateAnswerWords(answerText, researchmodels.MaxResearchAnswerWords),
+				Decides: question.Decides, Place: researchmodels.LookupPlaceBlocks,
+			}, true
 		}
 		answerText := strings.TrimSpace(block.Says)
 		if answerText == "" {
@@ -110,6 +160,39 @@ func (sources LookupSources) answerFromBlocks(plan researchmodels.LookupPlan, qu
 		}, true
 	}
 	return researchmodels.ResearchAnswer{}, false
+}
+
+// settingFromDecision reads block and setting names from block:<name>.settings.<setting>.
+func settingFromDecision(decides string) (string, string, bool) {
+	trimmed, found := strings.CutPrefix(strings.TrimSpace(decides), "block:")
+	if !found {
+		return "", "", false
+	}
+	blockName, settingName, found := strings.Cut(trimmed, ".settings.")
+	if !found || strings.TrimSpace(blockName) == "" || strings.TrimSpace(settingName) == "" {
+		return "", "", false
+	}
+	return strings.TrimSpace(blockName), strings.TrimSpace(settingName), true
+}
+
+// blockDefaultValue reads one non-blank real schema default from the block defaults JSON.
+func blockDefaultValue(defaultsJSON string, settingName string) string {
+	if strings.TrimSpace(defaultsJSON) == "" {
+		return ""
+	}
+	var values map[string]any
+	if err := json.Unmarshal([]byte(defaultsJSON), &values); err != nil {
+		return ""
+	}
+	value, found := values[settingName]
+	if !found || value == nil {
+		return ""
+	}
+	text := strings.TrimSpace(fmt.Sprint(value))
+	if text == "<nil>" || text == "" || text == "[]" || text == "map[]" {
+		return ""
+	}
+	return text
 }
 
 // blockNameFromDecision reads the block name from a decision like block:email.send.settings.subject.

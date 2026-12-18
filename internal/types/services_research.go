@@ -139,6 +139,12 @@ type FocusedResearcherDependencies struct {
 	WebSearcher        WebSearcher // nil means search_web falls back to WebSearch
 	ProductPythonGuard ProductPythonGuard
 	LookupBlocks       []researchmodels.LookupBlock
+	// Slice 29: template matching, open questions, shared cache and the framework check around research.
+	FrameworkChangeService    FrameworkChangeService
+	TemplateMatcher           TemplateMatchService
+	RecipeRepository          RecipeRepository
+	EarlierWorkflowRepository EarlierWorkflowRepository
+	SharedCache               SharedResearchCacheRepository
 }
 
 // FocusedResearcherSettings are plain values from wiring.
@@ -148,6 +154,8 @@ type FocusedResearcherSettings struct {
 	TotalTimeout           time.Duration // 0 means 2 minutes for all questions
 	TokenBudget            int           // 0 means the researcher profile's TokenBudget
 	CustomToolsUnavailable bool          // true records the WebSearch fallback when the SDK lacks custom tools
+	PulseInterval          time.Duration // how often a progress event is sent while a model call waits; 0 means 10 seconds
+	HelperModel            string        // small helper model for the open-question call; empty means claude-haiku-5-5
 }
 
 // ResearchFacetDependencies groups what the service uses (all required).
@@ -171,4 +179,12 @@ type ResearchFacetSettings struct {
 	FacetCallTimeout       time.Duration // 0 (or less) = defaultResearchFacetCallTimeout
 	FacetTokenBudget       int           // 0 = the researcher profile's TokenBudget
 	CustomToolsUnavailable bool          // recorded WebSearch fallback when the SDK lacks custom tools
+}
+
+// TemplateMatchService matches a signed intent and target against Forge templates, recipes and earlier workflows (S04 step 1).
+type TemplateMatchService interface {
+	// MatchTemplates returns every matching source, best score first, each with its score and differing parts.
+	MatchTemplates(ctx context.Context, intent *intakemodels.IntentContract, target *sharedmodels.ProductTarget) ([]researchmodels.TemplateMatch, error)
+	// MatchTemplate returns the best match, or nil when no source scored above zero.
+	MatchTemplate(ctx context.Context, intent *intakemodels.IntentContract, target *sharedmodels.ProductTarget) (*researchmodels.TemplateMatch, error)
 }

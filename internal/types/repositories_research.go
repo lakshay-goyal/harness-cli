@@ -23,6 +23,20 @@ type ResearchRepository interface {
 	SaveGaps(gapList *researchmodels.GapList) error
 	FindGaps() (*researchmodels.GapList, error)
 	SaveBrief(markdown []byte) error
+	SaveTemplateMatch(match *researchmodels.TemplateMatch) error
+	FindTemplateMatch() (*researchmodels.TemplateMatch, error)
+}
+
+// EarlierWorkflowRepository loads the project's own earlier workflows for template matching (S04 step 1).
+type EarlierWorkflowRepository interface {
+	FindEarlierWorkflows() ([]researchmodels.EarlierWorkflow, error)
+}
+
+// SharedResearchCacheRepository saves and loads answers in ~/.forge/cache/research/<target>-<version>/<hash>.json.
+// It stores only public platform facts: source, quote and date, never project data (S04 step 6).
+type SharedResearchCacheRepository interface {
+	FindSharedAnswer(framework string, version string, questionHash string) (*researchmodels.SharedResearchAnswer, error)
+	SaveSharedAnswer(framework string, version string, questionHash string, answer *researchmodels.SharedResearchAnswer) error
 }
 
 // PageCacheMetadata is the optional title, extractor and heading links saved beside a cached page.

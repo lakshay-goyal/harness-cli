@@ -9,3 +9,10 @@ output: [email]
 processing: [dedupe, summarise, approval]
 framework: all
 version: v1
+
+best_practice:
+  - Keep only items never seen before, keyed by a stable link.
+  - Summarise in at most three short bullets and ask for approval before sending.
+failure_modes:
+  - Duplicate digest items when the key is not stable.
+  - Sending an unapproved digest when approval is skipped.

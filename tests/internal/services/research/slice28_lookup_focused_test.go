@@ -25,7 +25,7 @@ import (
 // places 1 to 3 answer without any model call or web call.
 func TestSlice28LookupPlanGoAnswersPlacesOneToThreeWithoutModelOrWeb(t *testing.T) {
 	questions := []researchmodels.ResearchQuestion{
-		{ID: "Q1", Framework: "crewai", Text: "What subject does email.send use?", Decides: "block:email.send.settings.subject"},
+		{ID: "Q1", Framework: "crewai", Text: "What does email.send do?", Decides: "block:email.send"},
 		{ID: "Q2", Framework: "crewai", Text: "How does an approval, a check or a send end the crew?", Decides: "block:approval.ask.resume"},
 		{ID: "Q3", Framework: "crewai", Text: "What is the deployment freeze window?", Decides: "block:code.custom"},
 		{ID: "Q4", Framework: "crewai", Text: "What does a repo branch protect?", Decides: "block:code.custom"},
@@ -82,7 +82,7 @@ func TestSlice28FocusedAnswerFromBlockMakesZeroWebAndModelCalls(t *testing.T) {
 	fixture := newFocusedResearcherTestFixture(t)
 	fixture.blocks = []researchmodels.LookupBlock{{Name: "email.send", Says: "Send one email through the configured mailbox.", Settings: []string{"to", "subject", "body"}}}
 	questions := []researchmodels.ResearchQuestion{
-		{ID: "Q1", Framework: "crewai", Text: "What subject does email.send use?", Decides: "block:email.send.settings.subject"},
+		{ID: "Q1", Framework: "crewai", Text: "What does email.send do?", Decides: "block:email.send"},
 		{ID: "Q2", Framework: "crewai", Text: "How does an approval, a check or a send end the crew?", Decides: "block:approval.ask.resume"},
 	}
 	intent := researchFacetSignedIntent()

@@ -5,6 +5,11 @@ version: v1.0.0
 title: Follow-up emails to leads
 description: Send a follow-up email to each lead a set number of days after first contact, and stop when the lead replies or unsubscribes. Use when the goal is follow-up, outreach or sequence emails to leads from a sheet or CRM.
 keywords: [email, emails, follow up, followup, lead, leads, outreach, sequence, cold email]
+trigger: [schedule]
+source: [sheet]
+output: [email]
+processing: [fields, approval]
+framework: all
 slots:
   - {id: consent_basis, question: "How did these leads agree to hear from you?", options: [opted in, existing customers, other, not sure], default: "", leverage: 88, required: true, intent_field: ""}
   - {id: list_source, question: "Where do the leads live?", options: [google sheets, csv file, crm, other], default: "", leverage: 86, required: true, intent_field: ""}
