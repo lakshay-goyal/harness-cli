@@ -83,7 +83,7 @@ func (service *focusedResearcherService) RunResearch(ctx context.Context, intent
 	}
 	remaining := service.remainingResearchBudget(budgetContext)
 	// 5. One focused researcher answers them one at a time, saving each answer after the end framework check.
-	answers, runErr := service.runQuestionsWithBudget(ctx, intent, questions, match, remaining)
+	answers, runErr := service.runQuestionsWithBudget(ctx, intent, questions, remaining)
 	if runErr != nil {
 		return nil, runErr
 	}
@@ -334,7 +334,7 @@ func (service *focusedResearcherService) RunQuestions(ctx context.Context, inten
 	if err := service.guardResearchFramework(ctx, intake.FrameworkCheckStart); err != nil {
 		return nil, err
 	}
-	answers, err := service.runQuestionsWithBudget(ctx, intent, questions, nil, service.totalTimeout())
+	answers, err := service.runQuestionsWithBudget(ctx, intent, questions, service.totalTimeout())
 	if err != nil {
 		return answers, err
 	}
@@ -346,7 +346,7 @@ func (service *focusedResearcherService) RunQuestions(ctx context.Context, inten
 
 // runQuestionsWithBudget is the shared body of RunQuestions and RunResearch with an explicit remaining budget.
 func (service *focusedResearcherService) runQuestionsWithBudget(ctx context.Context, intent *intakemodels.IntentContract,
-	questions []researchmodels.ResearchQuestion, match *researchmodels.TemplateMatch, budget time.Duration) ([]researchmodels.ResearchAnswer, error) {
+	questions []researchmodels.ResearchQuestion, budget time.Duration) ([]researchmodels.ResearchAnswer, error) {
 	// 1. Only a signed intent of the picked framework may be researched.
 	if err := service.guardFocusedIntentSigned(intent); err != nil {
 		return nil, err
@@ -727,7 +727,8 @@ func (run *focusedResearcherRun) sharedCacheAnswer(question researchmodels.Resea
 	return answer, true
 }
 
-// saveSharedCacheAnswer checks the framework, then stores an answered public platform fact for the same framework/version.
+// saveSharedCacheAnswer checks the framework, then stores an answered public platform fact for the same
+// framework/version. A cache write failure is logged and never aborts research (S04 step 6).
 func (run *focusedResearcherRun) saveSharedCacheAnswer(ctx context.Context, question researchmodels.ResearchQuestion, answer researchmodels.ResearchAnswer) error {
 	if run.service.dependencies.SharedCache == nil || !IsPublicPlatformQuestion(question) {
 		return nil
@@ -735,15 +736,22 @@ func (run *focusedResearcherRun) saveSharedCacheAnswer(ctx context.Context, ques
 	if err := run.guardBeforeSave(ctx); err != nil {
 		return err
 	}
-	return SaveSharedCachedAnswerForQuestion(run.service.dependencies.SharedCache, run.framework, run.cacheVersion,
+	err := SaveSharedCachedAnswerForQuestion(run.service.dependencies.SharedCache, run.framework, run.cacheVersion,
 		question, run.intent, answer, run.service.currentTime().UTC())
+	if err != nil {
+		wrapped := researcherrors.NewErrSavingResearch(researchrepositories.SharedResearchCacheDirectory, err)
+		if run.service.logger != nil {
+			run.service.logger.Warn("saving a shared cache answer failed", "error", wrapped)
+		}
+	}
+	return nil
 }
 
 // validateQuestionsForRun checks every preset non-web answered_by place against actual local sources and the
 // shared cache, reclassifying misses as web so the researcher can answer them (S04 step 2).
 func (service *focusedResearcherService) validateQuestionsForRun(questions []researchmodels.ResearchQuestion,
 	framework string, intent *intakemodels.IntentContract) []researchmodels.ResearchQuestion {
-	sources := service.lookupSourcesForQuestions(framework)
+	sources := service.lookupSourcesForQuestions(framework, intent)
 	version := CacheVersionForTarget(framework, intent.Target)
 	now := service.currentTime().UTC()
 	result := make([]researchmodels.ResearchQuestion, 0, len(questions))
