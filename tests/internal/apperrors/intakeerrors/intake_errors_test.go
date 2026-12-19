@@ -31,7 +31,21 @@ func TestIntakeErrorsKeepTheirContract(t *testing.T) {
 			err:               intakeerrors.NewErrIntentAlreadySigned(intakeErrorsTestLocation),
 			expectedExitCode:  sharederrors.ExitCodeConflict,
 			expectedErrorCode: "intent_already_signed",
-			expectedMessage:   `the intent contract at /work/.forge/intent.yaml is already signed; edit it and run "forge intent sign" again, or delete it to start a new intake`,
+			expectedMessage:   "the intent contract at /work/.forge/intent.yaml is already signed and the request changes nothing in it; to change a requirement, call start_project with change_answers (or forget_answers): that reopens the contract, and it must then be signed again with sign_intent",
+		},
+		{
+			name:              "reopen blocked by a deployment",
+			err:               intakeerrors.NewErrIntentReopenBlockedByDeploy(intakeErrorsTestLocation, "workflow wf-1 is deployed (status live)"),
+			expectedExitCode:  sharederrors.ExitCodeConflict,
+			expectedErrorCode: "intent_reopen_blocked_by_deploy",
+			expectedMessage:   "the signed intent contract at /work/.forge/intent.yaml cannot be reopened because workflow wf-1 is deployed (status live); the deployed workflow runs what was signed, so nothing was changed. No tool of this session changes or removes a deployed workflow: tell the person the change was not made and the workflow keeps running as signed",
+		},
+		{
+			name:              "reopened draft incomplete",
+			err:               intakeerrors.NewErrReopenedIntakeDraftIncomplete(intakeErrorsTestLocation, "/work/.forge/intent/previous/abc.yaml", []string{"success_criteria: none drafted"}),
+			expectedExitCode:  sharederrors.ExitCodeGateNotPassed,
+			expectedErrorCode: "intake_draft_incomplete",
+			expectedMessage:   "the intent draft was saved to /work/.forge/intent.yaml but cannot be signed yet (1 problem(s)): success_criteria: none drafted. The signed contract was reopened for this change and is no longer signed (the signed version is kept at /work/.forge/intent/previous/abc.yaml); fix the problems with start_project, then sign it again with sign_intent",
 		},
 		{
 			name:              "draft incomplete",

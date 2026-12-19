@@ -505,7 +505,7 @@ func longerWindowAdvice(explicitWindow bool) string {
 	if !explicitWindow {
 		return ""
 	}
-	return " Use a longer window (--window) that holds a planned run."
+	return " Use a longer window that holds a planned run (the window of run_simulation)."
 }
 
 // describeFaultedRuns is "An injected fault made 3 more runs fail."

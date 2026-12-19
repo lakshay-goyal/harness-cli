@@ -71,6 +71,26 @@ func RequireModelIdentifier(field string, value string) error {
 	return nil
 }
 
+// RequireNoRefusedSuffix fails when the value ends in one of the refused suffixes after the last separator, such as
+// "model:batch" with separator ":" and refused suffix "batch" (compared without regard to case). The message gives
+// the reason and suggests the value without the suffix.
+func RequireNoRefusedSuffix(field string, value string, separator string, refusedSuffixes []string, reason string) error {
+	separatorIndex := strings.LastIndex(value, separator)
+	if separatorIndex < 0 {
+		return nil
+	}
+	suffix := strings.ToLower(value[separatorIndex+len(separator):])
+	for _, refusedSuffix := range refusedSuffixes {
+		if suffix != refusedSuffix {
+			continue
+		}
+		valueWithoutSuffix := value[:separatorIndex]
+		return sharederrors.NewErrInvalidInput(field, fmt.Sprintf(
+			"%s is not allowed: %s; use %s instead", value, reason, valueWithoutSuffix))
+	}
+	return nil
+}
+
 // RequireSingleLine fails when the value holds a line break or any other control character (such as the escape
 // character that starts a terminal sequence). Tabs are refused too, so the value is one plain line.
 func RequireSingleLine(field string, value string) error {

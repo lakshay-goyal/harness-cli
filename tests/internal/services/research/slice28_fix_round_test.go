@@ -176,10 +176,11 @@ func TestSlice28FixCapabilityNegotiationFallsBackToSDKToolsAndPrompt(t *testing.
 	question := researchmodels.ResearchQuestion{ID: "Q1", Framework: "crewai",
 		Text: "How does the CrewAI runtime return used tokens in its result object for each task?", Decides: "block:agent.task.cost"}
 	fixture.core.answer = func(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
-		if strings.Join(request.AllowedTools, ",") != "WebFetch" {
-			t.Errorf("expected SDK WebFetch fallback for an official-link question, got %v", request.AllowedTools)
+		if strings.Join(request.AllowedTools, ",") != "WebFetch,WebSearch" {
+			t.Errorf("expected SDK WebFetch and WebSearch fallback for an official-link question, got %v", request.AllowedTools)
 		}
-		if !strings.Contains(request.Prompt, "Use WebFetch on the official link") || strings.Contains(request.Prompt, "read_page") {
+		if !strings.Contains(request.Prompt, "use WebFetch to read the best one") || !strings.Contains(request.Prompt, "use WebSearch to find a better page") ||
+			strings.Contains(request.Prompt, "read_page") || strings.Contains(request.Prompt, "search_web") {
 			t.Errorf("expected prompt aligned with fallback tools, got:\n%s", request.Prompt)
 		}
 		return types.AgentRunResult{SessionID: "s", StopReason: coreadapters.StopReasonCompleted,

@@ -190,8 +190,8 @@ func TestRepairPromptQuotesProblemsAsJSONData(t *testing.T) {
 		t.Fatalf("expected one repair run, got %d", len(repairRequests))
 	}
 	repairPrompt := repairRequests[0].Prompt
-	if strings.Count(repairPrompt, "</data>") != 2 {
-		t.Errorf("expected the saved_spec and problems blocks' own closing tags, got:\n%s", repairPrompt)
+	if strings.Count(repairPrompt, "</data>") != 4 {
+		t.Errorf("expected only the saved_spec, problems, how_to_fix and block_settings blocks' own closing tags, got:\n%s", repairPrompt)
 	}
 	if !strings.Contains(repairPrompt, `<data name="saved_spec">`) {
 		t.Errorf("expected the saved spec block in the repair prompt, got:\n%s", repairPrompt)

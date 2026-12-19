@@ -153,7 +153,7 @@ func (repository *eventRepository) listEvents(readable bool) ([]types.Event, int
 		return nil, 0, err
 	}
 	if len(paths) == 0 {
-		if _, readErr := repository.readLines(eventLogFileName); readErr != nil {
+		if _, _, readErr := repository.readLines(eventLogFileName); readErr != nil {
 			return nil, 0, readErr
 		}
 	}
@@ -169,6 +169,30 @@ func (repository *eventRepository) ListEventsInRun(runID string) ([]types.Event,
 // ListReadableEventsInRun reads runs/<run-id>/events.jsonl only, leaves out bad lines and counts them.
 func (repository *eventRepository) ListReadableEventsInRun(runID string) ([]types.Event, int, error) {
 	return repository.listEventsInRun(runID, true)
+}
+
+// ListEventLogs reads every log as strictly as ListEvents, one entry per file in the same order, and reports an
+// unfinished last line instead of hiding it. Any other bad line is ErrEventLogCorrupt, as in ListEvents.
+func (repository *eventRepository) ListEventLogs() ([]types.EventLog, error) {
+	paths, err := repository.eventLogFiles()
+	if err != nil {
+		return nil, err
+	}
+	// Like listEvents: with no log found, read the old path once, so a store that cannot be read says so.
+	if len(paths) == 0 {
+		if _, _, readErr := repository.readLines(eventLogFileName); readErr != nil {
+			return nil, readErr
+		}
+	}
+	eventLogs := []types.EventLog{}
+	for _, eventPath := range paths {
+		eventLog, _, readErr := repository.decodeEventPath(eventPath, false)
+		if readErr != nil {
+			return nil, readErr
+		}
+		eventLogs = append(eventLogs, eventLog)
+	}
+	return eventLogs, nil
 }
 
 // listEventsInRun reads one run's log; readable drops bad lines and counts them, strict fails on the first.
@@ -192,36 +216,67 @@ func (repository *eventRepository) listEventsFromPaths(readable bool, paths []st
 	events := []types.Event{}
 	skippedLines := 0
 	for _, eventPath := range paths {
-		pathEvents, pathSkipped, readErr := repository.decodeEventPath(eventPath, readable)
+		eventLog, pathSkipped, readErr := repository.decodeEventPath(eventPath, readable)
 		if readErr != nil {
 			return nil, skippedLines, readErr
 		}
-		events = append(events, pathEvents...)
+		events = append(events, eventLog.Events...)
 		skippedLines += pathSkipped
 	}
 	sortEventsByTime(events)
 	return events, skippedLines, nil
 }
 
-func (repository *eventRepository) decodeEventPath(eventPath string, readable bool) ([]types.Event, int, error) {
-	lines, readErr := repository.readLines(eventPath)
+// decodeEventPath decodes one log and says how many lines the readable reader left out. A last line without its line
+// break that cannot be read is an append that never finished (a Forge was stopped while it wrote, or is writing it
+// now): the strict reader does not fail on it, but reports it in the EventLog, so a reader that proves what a run did
+// can tell that one of its events may be missing. The readable reader also counts it, so the services that log skipped
+// lines tell about it. Any other bad line stays an error for the strict reader, because it may be the event that fails
+// a check.
+func (repository *eventRepository) decodeEventPath(eventPath string, readable bool) (types.EventLog, int, error) {
+	lines, lastLineUnfinished, readErr := repository.readLines(eventPath)
 	if readErr != nil {
-		return nil, 0, readErr
+		return types.EventLog{}, 0, readErr
 	}
-	events := []types.Event{}
+	eventLog := types.EventLog{File: eventPath, Events: []types.Event{}}
 	skipped := 0
 	for lineIndex, line := range lines {
-		event, decodeErr := decodeEventLine(lineIndex+1, line)
+		event, decodeErr := decodeEventLine(eventPath, lineIndex+1, line)
 		if decodeErr == nil {
-			events = append(events, event)
+			eventLog.Events = append(eventLog.Events, event)
 			continue
 		}
-		if !readable {
-			return nil, skipped, decodeErr
+		isUnfinishedAppend := lastLineUnfinished && lineIndex == len(lines)-1
+		if !readable && !isUnfinishedAppend {
+			return types.EventLog{}, skipped, decodeErr
+		}
+		if isUnfinishedAppend {
+			eventLog.UnfinishedLine = lineIndex + 1
+			eventLog.UnfinishedRunID = runIDOfUnfinishedLine(line)
 		}
 		skipped++
 	}
-	return events, skipped, nil
+	if !readable {
+		return eventLog, 0, nil
+	}
+	return eventLog, skipped, nil
+}
+
+// unfinishedLineRunIDKey starts the run id of an event line; every event writes it right after "at".
+const unfinishedLineRunIDKey = `"run_id":"`
+
+// runIDOfUnfinishedLine returns the run id a half-written line names, or "" when the line was cut before its run id
+// ended. The first run_id key is the event's own: the data, which could hold the same text, comes after it.
+func runIDOfUnfinishedLine(line string) string {
+	_, afterKey, hasKey := strings.Cut(line, unfinishedLineRunIDKey)
+	if !hasKey {
+		return ""
+	}
+	runID, _, isClosed := strings.Cut(afterKey, `"`)
+	if !isClosed || !IsSafeRunID(runID) {
+		return ""
+	}
+	return runID
 }
 
 func sortEventsByTime(events []types.Event) {
@@ -246,21 +301,22 @@ func allEventsNumbered(events []types.Event) bool {
 	return len(events) > 0
 }
 
-// readLines returns the lines of one file, or none when there is no file yet.
-func (repository *eventRepository) readLines(fileName string) ([]string, error) {
+// readLines returns the lines of one file, or none when there is no file yet, and whether the last line has no line
+// break after it (every finished append ends with one).
+func (repository *eventRepository) readLines(fileName string) ([]string, bool, error) {
 	fileContent, err := repository.baseFileStore.ReadFile(fileName)
 	if errors.Is(err, fs.ErrNotExist) {
-		return []string{}, nil
+		return []string{}, false, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	lines := strings.Split(string(fileContent), eventLogLineSeparator)
 	// The piece after the final "\n" is empty and is not a line.
 	if lines[len(lines)-1] == "" {
-		lines = lines[:len(lines)-1]
+		return lines[:len(lines)-1], false, nil
 	}
-	return lines, nil
+	return lines, true, nil
 }
 
 // registerRunID records the run id the first time this repository writes an event for it. The index holds every
@@ -411,24 +467,24 @@ func (repository *eventRepository) highestReadableSequence(highestSequence int64
 	return highestSequence, nil
 }
 
-// decodeEventLine turns one line into an event, or ErrEventLogCorrupt naming the 1-based line number.
-func decodeEventLine(lineNumber int, line string) (types.Event, error) {
+// decodeEventLine turns one line into an event, or ErrEventLogCorrupt naming the log and the 1-based line number.
+func decodeEventLine(eventPath string, lineNumber int, line string) (types.Event, error) {
 	if strings.TrimSpace(line) == "" {
-		return types.Event{}, sharederrors.NewErrEventLogCorrupt(lineNumber, "line is blank", nil)
+		return types.Event{}, sharederrors.NewErrEventLogCorrupt(eventPath, lineNumber, "line is blank", nil)
 	}
 	if !json.Valid([]byte(line)) {
-		return types.Event{}, sharederrors.NewErrEventLogCorrupt(lineNumber, "not valid JSON", nil)
+		return types.Event{}, sharederrors.NewErrEventLogCorrupt(eventPath, lineNumber, "not valid JSON", nil)
 	}
 	if !eventadapters.IsJSONObject([]byte(line)) {
-		return types.Event{}, sharederrors.NewErrEventLogCorrupt(lineNumber, "not a JSON object", nil)
+		return types.Event{}, sharederrors.NewErrEventLogCorrupt(eventPath, lineNumber, "not a JSON object", nil)
 	}
 
 	var event types.Event
 	if err := json.Unmarshal([]byte(line), &event); err != nil {
-		return types.Event{}, sharederrors.NewErrEventLogCorrupt(lineNumber, "not a valid event", err)
+		return types.Event{}, sharederrors.NewErrEventLogCorrupt(eventPath, lineNumber, "not a valid event", err)
 	}
 	if !eventadapters.IsKnownEventSchemaVersion(event.SchemaVersion) {
-		return types.Event{}, sharederrors.NewErrEventLogCorrupt(lineNumber, "schema_version must be 1 or 2", nil)
+		return types.Event{}, sharederrors.NewErrEventLogCorrupt(eventPath, lineNumber, "schema_version must be 1 or 2", nil)
 	}
 	return markOldRunCostAsLegacy(event), nil
 }

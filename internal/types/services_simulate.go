@@ -121,3 +121,9 @@ type SimulationSettings struct {
 	// workspace; "" uses no fallback.
 	FallbackPythonProgram string
 }
+
+// N8nImageService offers, once per call, to download the pinned n8n image that verify and simulate check an n8n
+// workflow in, when it is missing and a person can answer.
+type N8nImageService interface {
+	OfferImageDownload(ctx context.Context, prompter Prompter) error
+}

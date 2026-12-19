@@ -221,7 +221,8 @@ export class SidecarHost {
     this.sendError(id, { code: errorCodeRunAborted, message: "run aborted", data: toAgentRunResult(null, runState) });
   }
 
-  // runAndAnswer runs the agent, writes its answer, and only then forgets the run.
+  // runAndAnswer runs the agent, forgets the run, and only then writes its answer: Forge may start a new run with the
+  // same run_id as soon as it reads the answer, and that run must never be refused as "already running".
   private async runAndAnswer(id: RequestId, request: AgentRunParams, runningRun: RunningRun): Promise<void> {
     let outcome: RunOutcome | null = null;
     try {
@@ -239,9 +240,9 @@ export class SidecarHost {
     } catch (error) {
       this.logger.error("run failed", { id, run_id: request.run_id, error: errorName(error) });
     }
-    this.sendRunAnswer(id, request.run_id, outcome);
     this.forgetForgeRequestsOfRun(request.run_id);
     this.runs.delete(request.run_id);
+    this.sendRunAnswer(id, request.run_id, outcome);
   }
 
   private sendRunAnswer(id: RequestId, runId: string, outcome: RunOutcome | null): void {

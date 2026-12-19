@@ -51,7 +51,7 @@ const (
 	emptyStderrDescription                = "the harness printed nothing on stderr"
 	simulationControlCharacterReplacement = '?'
 	simulationSpecPathForDefault          = ""
-	outdatedProjectNote                   = `the built project is older than this version of Forge and does not know its fault plan; run "forge build" again, then simulate again`
+	outdatedProjectNote                   = `the built project is older than this version of Forge and does not know its fault plan; build it again (run_build), then run the simulation again (run_simulation)`
 	nextRunSearchYears                    = 9 // a run on the 29th of February can be eight years away
 	untriedFaultsNote                     = "the faults 429 (too many requests) and timeout were not tried, because the time window has only one run; use a longer window to try them"
 	untriedFaultsAndKillNote              = "the faults 429 (too many requests), timeout and kill were not tried, because the time window has only one run and that run had no safe call left for the kill; use a longer window to try them"

@@ -31,23 +31,34 @@ func (e *ErrPythonEnvironmentFailed) ExitCode() int {
 }
 func (e *ErrPythonEnvironmentFailed) ErrorCode() string { return "python_environment_failed" }
 
+// The ways to be asked about an install again, for ErrPythonInstallNotAllowed.AgainRoute: a build asks it again, while
+// a deployed product gets its packages from an update, and a build must never be offered for it (D87).
+const (
+	InstallAgainByBuildRoute  = "Ask Forge in the chat to build again (run_build) and answer yes when it asks"
+	InstallAgainByUpdateRoute = "The workflow is deployed, so its packages are installed by an update of it, which is not " +
+		"available from the chat yet; start that update again and answer yes"
+)
+
 // ErrPythonInstallNotAllowed means the product's Python packages must be installed, and nobody said yes to that.
 // Nothing was installed or changed.
 type ErrPythonInstallNotAllowed struct {
 	Framework            string
 	EnvironmentDirectory string // for example exports/crewai/.venv
 	QuestionID           string // the install question, as config.json records it
+	AgainRoute           string // how the person runs the step that asked again, so they can answer yes there
 }
 
-// NewErrPythonInstallNotAllowed creates an ErrPythonInstallNotAllowed.
-func NewErrPythonInstallNotAllowed(framework string, environmentDirectory string, questionID string) error {
-	return &ErrPythonInstallNotAllowed{Framework: framework, EnvironmentDirectory: environmentDirectory, QuestionID: questionID}
+// NewErrPythonInstallNotAllowed creates an ErrPythonInstallNotAllowed. againRoute names the step that asked: a build
+// says to build again, while the update of a deployed product must never say so, because a deployed product refuses
+// a build (D87).
+func NewErrPythonInstallNotAllowed(framework string, environmentDirectory string, questionID string, againRoute string) error {
+	return &ErrPythonInstallNotAllowed{Framework: framework, EnvironmentDirectory: environmentDirectory, QuestionID: questionID,
+		AgainRoute: againRoute}
 }
 
 func (e *ErrPythonInstallNotAllowed) Error() string {
 	return fmt.Sprintf("the Python packages of %s must be installed into %s, and nobody said yes to that, so nothing was changed. "+
-		"Start the same command again in a terminal and answer yes, or without a person to ask add %s and start it again",
-		e.Framework, e.EnvironmentDirectory, RecordedYesText(e.QuestionID))
+		"%s; %s", e.Framework, e.EnvironmentDirectory, e.AgainRoute, HeadlessYesText(e.QuestionID))
 }
 
 func (e *ErrPythonInstallNotAllowed) ExitCode() int     { return sharederrors.ExitCodeBlocked }
@@ -68,10 +79,10 @@ func NewErrPythonEnvironmentIsLink(framework string, environmentDirectory string
 }
 
 func (e *ErrPythonEnvironmentIsLink) Error() string {
-	advice := "Remove the link, not the folder it points to, then start the same command again"
+	advice := "Remove the link, not the folder it points to, then ask Forge in the chat to build again (run_build)"
 	if e.LinkPath != e.EnvironmentDirectory {
 		advice = "Move the link away and put the real folder in its place, because the product's files may live in it, " +
-			"then start the same command again"
+			"then ask Forge in the chat to build again (run_build)"
 	}
 	return fmt.Sprintf("the Python packages of %s must be installed into %s (%s), but %s is a link, and Forge never empties or writes "+
 		"a folder through a link, so nothing was changed. %s", e.Framework, e.EnvironmentDirectory,
@@ -106,7 +117,13 @@ func (e *ErrPythonInstallRunning) ErrorCode() string { return "python_install_ru
 
 // RecordedYesText is the exact way to record a yes to one question without a person to ask.
 func RecordedYesText(questionID string) string {
-	return fmt.Sprintf(`{"id":%q,"values":["yes"]} to "decisions" in .forge/config.json`, questionID)
+	return fmt.Sprintf(`{"id":%q,"values":["yes"]} in "decisions" of .forge/config.json`, questionID)
+}
+
+// HeadlessYesText says where a run without a person to ask (a harness-started forge) finds the yes. A person never
+// needs it: the chat asks them.
+func HeadlessYesText(questionID string) string {
+	return "a run with no person to ask reads the yes from " + RecordedYesText(questionID)
 }
 
 // ErrBuiltNotRun means everything was written and loads, but the product cannot run yet. The build stays open: no gate
@@ -124,16 +141,14 @@ func NewErrBuiltNotRun(framework string, environmentDirectory string, questionID
 }
 
 func (e *ErrBuiltNotRun) Error() string {
+	install := "the install into " + e.EnvironmentDirectory
 	if e.Framework == "agent-sdk" {
-		return fmt.Sprintf("built, not run: the %s product cannot run yet (%s), so the build is not finished. "+
-			"To allow npm ci in %s, build again and answer yes, or without a person to ask add "+
-			"%s and build again; finished parts are not paid for twice",
-			e.Framework, printableCompileText(e.Reason), e.EnvironmentDirectory, RecordedYesText(e.QuestionID))
+		install = "npm ci in " + e.EnvironmentDirectory
 	}
 	return fmt.Sprintf("built, not run: the %s product cannot run yet (%s), so the build is not finished. "+
-		"To allow the install into %s, build again and answer yes, or without a person to ask add "+
-		"%s and build again; finished parts are not paid for twice",
-		e.Framework, printableCompileText(e.Reason), e.EnvironmentDirectory, RecordedYesText(e.QuestionID))
+		"To allow %s, ask Forge in the chat to build again (run_build) and answer yes when it asks; %s. "+
+		"Finished parts are not paid for twice",
+		e.Framework, printableCompileText(e.Reason), install, HeadlessYesText(e.QuestionID))
 }
 
 func (e *ErrBuiltNotRun) ExitCode() int     { return sharederrors.ExitCodeBlocked }
@@ -153,8 +168,8 @@ func NewErrPythonEnvironmentNotForges(framework string, environmentDirectory str
 
 func (e *ErrPythonEnvironmentNotForges) Error() string {
 	return fmt.Sprintf("the Python packages of %s must be installed into %s, but Forge did not make that folder, and an install empties it "+
-		"first. Nobody said yes to that, so nothing was changed. Move the folder away and start the same command again, "+
-		"or start it in a terminal and answer yes to let Forge empty it", e.Framework, e.EnvironmentDirectory)
+		"first. Nobody said yes to that, so nothing was changed. Move the folder away and ask Forge in the chat to build again "+
+		"(run_build), or ask Forge to build again and answer yes when it asks to empty it", e.Framework, e.EnvironmentDirectory)
 }
 
 func (e *ErrPythonEnvironmentNotForges) ExitCode() int { return sharederrors.ExitCodeBlocked }
@@ -180,9 +195,10 @@ func (e *ErrPythonInstallLockLeft) Error() string {
 	if e.ProcessID > 0 {
 		holder = fmt.Sprintf("process %d", e.ProcessID)
 	}
-	return fmt.Sprintf("another Forge takes over the install lock that %s left behind, so the install for %s did not start; try again now. "+
-		"If this message comes again, that Forge was killed too: check that %s is gone and that no other Forge installs into this project, "+
-		"then delete %s and try again", holder, e.Framework, holder, e.TakeoverFile)
+	return fmt.Sprintf("another Forge takes over the install lock that %s left behind, so the install for %s did not start; "+
+		"ask Forge in the chat to build again (run_build). If this message comes again, that Forge was killed too, and nothing in "+
+		"the chat can clear its lock: check that %s is gone and that no other Forge installs into this project, then delete %s "+
+		"yourself (it is only a lock) and ask Forge to build again", holder, e.Framework, holder, e.TakeoverFile)
 }
 
 func (e *ErrPythonInstallLockLeft) ExitCode() int     { return sharederrors.ExitCodeConflict }
@@ -224,7 +240,7 @@ func NewErrPythonPackagesNotAdded(framework string, environmentDirectory string,
 
 func (e *ErrPythonPackagesNotAdded) Error() string {
 	return fmt.Sprintf("could not add the missing packages of %s to %s: %s; the folder was not emptied, so the deployed product runs as before. "+
-		"Start the same command again, or delete that folder first to let Forge make it new",
+		"Ask Forge in the chat to build again (run_build), or delete that folder first to let Forge make it new",
 		e.Framework, e.EnvironmentDirectory, printableCompileText(e.Detail))
 }
 

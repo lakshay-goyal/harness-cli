@@ -35,6 +35,8 @@ class RunOptions:
     bodies: dict
     environment: dict = dataclasses.field(default_factory=dict)
     mode: str = "live"
+    # live_files is True only for the real --run-once path; only then file.write writes its real path.
+    live_files: bool = False
     decide_approval: object = None
     sample_stubs: bool = False
     stub_nodes: object = None
@@ -70,6 +72,7 @@ class NodeContext:
     decide_approval: object = None
     fetch_text: object = None
     resolve_host: object = None
+    live_files: bool = False
 
 
 def create_node_context(options, node_id, outputs, surroundings=None):
@@ -98,4 +101,5 @@ def create_node_context(options, node_id, outputs, surroundings=None):
         decide_approval=options.decide_approval,
         fetch_text=getattr(options, "fetch_text", None),
         resolve_host=getattr(options, "resolve_host", None),
+        live_files=getattr(options, "live_files", False) is True,
     )

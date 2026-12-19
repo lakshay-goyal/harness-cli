@@ -75,6 +75,7 @@ type sidecarCoreAdapter struct {
 // so the gate never trusts the host's claims about the phase or the profile.
 type activeRun struct {
 	runID, phase, profileName string
+	eventRunID                string // the run id every event of this run is saved under
 	allowedTools              []string
 	readAllowlist             []string
 	wantsStructuredOutput     bool // the run sent an output schema
@@ -346,6 +347,7 @@ func closeRefusedClient(ctx context.Context, client types.Client, refusal error)
 func newActiveRun(callContext context.Context, request types.AgentRunRequest, sink types.EventSink, cancelCall context.CancelFunc) *activeRun {
 	return &activeRun{
 		runID:                 request.RunID,
+		eventRunID:            EventRunIDOf(request),
 		phase:                 phaseForProfile(request.ProfileName),
 		profileName:           request.ProfileName,
 		allowedTools:          request.AllowedTools,
@@ -369,7 +371,7 @@ func (adapter *sidecarCoreAdapter) registerRun(run *activeRun, request types.Age
 	if err := guardRunIsNotActive(adapter.activeRuns, run.runID); err != nil {
 		return err
 	}
-	runStarted, err := eventadapters.NewEvent(run.runID, eventadapters.EventTypeRunStarted, types.RunStartedData{
+	runStarted, err := eventadapters.NewEvent(run.eventRunID, eventadapters.EventTypeRunStarted, types.RunStartedData{
 		ProfileName: request.ProfileName, Model: request.Model, ResumeSessionID: request.ResumeSessionID,
 	})
 	if err != nil {
@@ -646,7 +648,7 @@ func closingEvents(request types.AgentRunRequest, outcome runOutcome, abortError
 			SessionCostUSD: knownCostOrNil(outcome.result.Usage.SessionCostUSD, outcome.result.Usage.SessionCostSource),
 		}},
 	)
-	return eventsOf(request.RunID, payloads)
+	return eventsOf(EventRunIDOf(request), payloads)
 }
 
 // knownCostOrNil returns the cost Forge worked out, or nil (null in the event) when nobody knows it.
@@ -719,7 +721,7 @@ func (adapter *sidecarCoreAdapter) handleNotification(method string, params json
 	}
 
 	// 4. Forward the event, or emit one rejection error instead (R10, R12).
-	event, err := hostEventFor(run.runID, eventParams.Event)
+	event, err := hostEventFor(run.runID, run.eventRunID, eventParams.Event)
 	if err != nil {
 		stopRunAfterSinkFailure(run, err)
 		return
@@ -950,7 +952,7 @@ func observeBudgetEvent(budget types.ToolCallBudget, event agentWireEvent) []typ
 // emitToolLimitNotices records one tool_limit event for each notice. The caller holds stateMutex.
 func emitToolLimitNotices(run *activeRun, notices []types.ToolLimitData) error {
 	for _, notice := range notices {
-		event, err := eventadapters.NewEvent(run.runID, eventadapters.EventTypeToolLimit, notice)
+		event, err := eventadapters.NewEvent(run.eventRunID, eventadapters.EventTypeToolLimit, notice)
 		if err != nil {
 			stopRunAfterSinkFailure(run, err)
 			return err
@@ -970,7 +972,7 @@ func denyDecision(rule string, reason string) sharedmodels.ToolCallDecision {
 // emitGateDecision records the answer as one gate_decision event. The tool input is never put in the event.
 // The caller holds stateMutex.
 func emitGateDecision(run *activeRun, toolName string, decision sharedmodels.ToolCallDecision) error {
-	event, err := eventadapters.NewEvent(run.runID, eventadapters.EventTypeGateDecision, types.GateDecisionData{
+	event, err := eventadapters.NewEvent(run.eventRunID, eventadapters.EventTypeGateDecision, types.GateDecisionData{
 		ToolName: toolName, Decision: gateDecisionWord(decision), Reason: decision.Reason,
 	})
 	if err != nil {
@@ -991,19 +993,27 @@ func gateDecisionWord(decision sharedmodels.ToolCallDecision) string {
 	return gateDecisionDeny
 }
 
+// EventRunIDOf is the run id the events of a request are saved under: its EventRunID, or its RunID when blank.
+func EventRunIDOf(request types.AgentRunRequest) string {
+	if request.EventRunID != "" {
+		return request.EventRunID
+	}
+	return request.RunID
+}
+
 // hostEventFor returns the host event to forward, or the rejection error event that replaces it (R10, R12).
-// Missing or null data is forwarded as {}. The run id and a zero At come from Forge, not the host.
-func hostEventFor(runID string, wireEvent agentWireEvent) (types.Event, error) {
+// Missing or null data is forwarded as {}. The run id (the sidecar's runID is only matched, events carry eventRunID) and a zero At come from Forge, not the host.
+func hostEventFor(runID string, eventRunID string, wireEvent agentWireEvent) (types.Event, error) {
 	problem := hostEventProblem(runID, wireEvent)
 	if problem != "" {
 		message := fmt.Sprintf(rejectedEventMessageTemplate, firstRunes(wireEvent.Type, maxRejectedTypeRunes), problem)
-		return eventadapters.NewEvent(runID, eventadapters.EventTypeError, types.ErrorData{Message: message, Code: SidecarEventRejectedCode})
+		return eventadapters.NewEvent(eventRunID, eventadapters.EventTypeError, types.ErrorData{Message: message, Code: SidecarEventRejectedCode})
 	}
 	data := wireEvent.Data
 	if isMissingJSON(data) {
 		data = json.RawMessage("{}")
 	}
-	return types.Event{RunID: runID, Type: wireEvent.Type, Data: data}, nil
+	return types.Event{RunID: eventRunID, Type: wireEvent.Type, Data: data}, nil
 }
 
 // firstRunes cuts text to at most limit runes, so a long host value never floods the event log.

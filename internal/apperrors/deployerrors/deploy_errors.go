@@ -62,7 +62,8 @@ func NewErrDeployedWorkflowImmutable(action string, entryID string, status strin
 }
 
 func (e *ErrDeployedWorkflowImmutable) Error() string {
-	return fmt.Sprintf("%s would change the deployed workflow %s (status %s) in place; use forge update to change it, or forge undeploy first",
+	return fmt.Sprintf("%s would change the deployed workflow %s (status %s) in place, so nothing was changed. "+
+		"A deployed workflow is never changed in place, and changing it is not available from the chat yet",
 		e.Action, e.EntryID, e.Status)
 }
 

@@ -1,0 +1,84 @@
+{
+  "block": "file.write",
+  "cases": [
+    {
+      "name": "writes the text into the run sandbox, never the real path",
+      "settings": {
+        "path": "/data/report.md"
+      },
+      "inputs": {
+        "text": "hello\n"
+      },
+      "expect": {
+        "path": "/data/report.md",
+        "bytes_written": 6,
+        "sandboxed": true
+      }
+    },
+    {
+      "name": "counts bytes, not characters",
+      "settings": {
+        "path": "out/report.md",
+        "mode": "overwrite"
+      },
+      "inputs": {
+        "text": "héllo"
+      },
+      "expect": {
+        "path": "out/report.md",
+        "bytes_written": 6,
+        "sandboxed": true
+      }
+    },
+    {
+      "name": "overwrites, then appends to the same file",
+      "steps": [
+        {
+          "settings": {
+            "path": "/data/log.md"
+          },
+          "inputs": {
+            "text": "one\n"
+          },
+          "expect": {
+            "path": "/data/log.md",
+            "bytes_written": 4,
+            "sandboxed": true
+          }
+        },
+        {
+          "settings": {
+            "path": "/data/log.md",
+            "mode": "append"
+          },
+          "inputs": {
+            "text": "two\n"
+          },
+          "expect": {
+            "path": "/data/log.md",
+            "bytes_written": 4,
+            "sandboxed": true
+          }
+        }
+      ]
+    },
+    {
+      "name": "refuses a missing text",
+      "settings": {
+        "path": "/data/report.md"
+      },
+      "inputs": {},
+      "expect_error": "missing_input"
+    },
+    {
+      "name": "refuses a blank path",
+      "settings": {
+        "path": "  "
+      },
+      "inputs": {
+        "text": "hello"
+      },
+      "expect_error": "invalid_path"
+    }
+  ]
+}

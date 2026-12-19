@@ -51,8 +51,8 @@ func writeGapBriefTable(brief *strings.Builder, gaps *researchmodels.GapList) {
 	}
 }
 
-// writeGapBriefClaims writes a blank line and then one line per cited claim, with its first source. With no
-// claim it writes nothing, so the brief still ends with one newline (§4.6).
+// writeGapBriefClaims writes a blank line and then one line per cited claim, with its first source ("your own
+// answer" for a claim the person gave). With no claim it writes nothing, so the brief still ends with one newline (§4.6).
 func writeGapBriefClaims(brief *strings.Builder, claims []researchmodels.Claim) {
 	if len(claims) == 0 {
 		return
@@ -61,7 +61,9 @@ func writeGapBriefClaims(brief *strings.Builder, claims []researchmodels.Claim) 
 	for _, claim := range claims {
 		line := fmt.Sprintf("- %s (%s, %s): %s", EscapeGapBriefText(claim.ID), EscapeGapBriefText(claim.Facet),
 			EscapeGapBriefText(claim.Level), EscapeGapBriefText(claim.Fact))
-		if len(claim.Sources) > 0 {
+		if ClaimOrigin(claim) == personClaimSource {
+			line += " Source: your own answer"
+		} else if len(claim.Sources) > 0 {
 			line += " Source: " + EscapeGapBriefText(claim.Sources[0].URL)
 		}
 		brief.WriteString(line + "\n")

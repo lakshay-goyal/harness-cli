@@ -37,6 +37,7 @@ type ToolboxDependencies struct {
 	SecretEnvFileService      SecretEnvFileService
 	FixLoopService            FixLoopService
 	SimulationService         SimulationService
+	N8nImageService           N8nImageService // offers to download the pinned n8n image; nil skips the offer
 	AcceptanceService         AcceptanceService
 	ReportRenderService       ReportRenderService
 	RunQueryService           RunQueryService      // project_status shows a scheduled run that was stopped; nil shows none

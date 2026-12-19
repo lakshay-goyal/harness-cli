@@ -87,3 +87,24 @@ func TestInvalidSearchPatternNamesThePatternAndReachesTheCause(t *testing.T) {
 		t.Errorf("errors.Is does not reach the cause")
 	}
 }
+
+func TestIntentReopenUnfinishedNamesTheCopyAndKeepsTheCause(t *testing.T) {
+	cause := sharederrors.NewErrInvalidInput("goal", "too long")
+
+	err := agenterrors.NewErrIntentReopenUnfinished(".forge/intent/previous/abc.yaml", cause)
+
+	var unfinished *agenterrors.ErrIntentReopenUnfinished
+	if !errors.As(err, &unfinished) {
+		t.Fatalf("error %T is not an ErrIntentReopenUnfinished", err)
+	}
+	want := cause.Error() + ". The signed intent contract was reopened for this change and is no longer signed (the signed version is kept at .forge/intent/previous/abc.yaml); call start_project again to finish the changes, then sign_intent"
+	if unfinished.Error() != want {
+		t.Errorf("Error() = %q, want %q", unfinished.Error(), want)
+	}
+	if unfinished.ExitCode() != sharederrors.ExitCodeInvalidInput || unfinished.ErrorCode() != "intent_reopen_unfinished" {
+		t.Errorf("codes = %d %q, want the cause's exit code and intent_reopen_unfinished", unfinished.ExitCode(), unfinished.ErrorCode())
+	}
+	if !errors.Is(err, cause) {
+		t.Error("errors.Is does not reach the cause")
+	}
+}

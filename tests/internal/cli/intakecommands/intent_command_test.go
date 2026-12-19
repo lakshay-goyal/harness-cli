@@ -227,7 +227,7 @@ func TestIntentValidatePrintsOKOrProblems(t *testing.T) {
 		secondResult := clitest.RunCommand(t, intakecommands.NewIntentCommand(newTestIntentService(fileStore)), "", "validate")
 
 		expectedOutput := "goal: goal is required\nautonomy: autonomy must be one of L0, L1, L2, L3\n"
-		expectedError := "Error: the intent contract has 2 problem(s); fix them and run \"forge intent validate\" again\n"
+		expectedError := "Error: the intent contract has 2 problem(s); ask Forge in the chat to change the answers (start_project with change_answers), then sign again (sign_intent)\n"
 		if firstResult.ExitCode != sharederrors.ExitCodeInvalidInput {
 			t.Errorf("expected exit code %d, got %d", sharederrors.ExitCodeInvalidInput, firstResult.ExitCode)
 		}
@@ -302,7 +302,7 @@ func TestIntentCommandsExitCodesOnErrors(t *testing.T) {
 		expectedErrorPieces []string
 	}{
 		{name: "show with no file", fileStore: emptyStoreForCommandTest, arguments: []string{"show"},
-			expectedExitCode: sharederrors.ExitCodeNotFound, expectedErrorPieces: []string{"Error: no intent contract at ", "intent.yaml (run \"forge intake\" first)"}},
+			expectedExitCode: sharederrors.ExitCodeNotFound, expectedErrorPieces: []string{"Error: no intent contract at ", "intent.yaml; tell Forge your goal in the chat to write one (start_project)"}},
 		{name: "validate with no file", fileStore: emptyStoreForCommandTest, arguments: []string{"validate"},
 			expectedExitCode: sharederrors.ExitCodeNotFound, expectedErrorPieces: []string{"Error: no intent contract at "}},
 		{name: "show of a malformed file", fileStore: malformedStoreForCommandTest, arguments: []string{"show"},

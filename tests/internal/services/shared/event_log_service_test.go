@@ -203,7 +203,7 @@ func costsAreClose(actualCosts []float64, expectedCosts []float64) bool {
 // T01 (R26, Q07, edge case E73): every core error reports its exit code, error code and message; wrapping ones unwrap.
 func TestCoreErrorsReportTheirExitAndErrorCodes(t *testing.T) {
 	diskFullError := errors.New("disk full")
-	corruptLineError := sharederrors.NewErrEventLogCorrupt(4, "line is blank", nil)
+	corruptLineError := sharederrors.NewErrEventLogCorrupt("events.jsonl", 4, "line is blank", nil)
 	testCases := []struct {
 		name              string
 		err               error
@@ -222,13 +222,13 @@ func TestCoreErrorsReportTheirExitAndErrorCodes(t *testing.T) {
 		{name: "invalid event", err: sharederrors.NewErrInvalidEvent("type", `"chat" is not a known event type`),
 			expectedExitCode: 1, expectedErrorCode: "invalid_event", expectedMessage: `invalid event: type "chat" is not a known event type`},
 		{name: "event log corrupt", err: corruptLineError,
-			expectedExitCode: 1, expectedErrorCode: "event_log_corrupt", expectedMessage: "events.jsonl line 4 is corrupt: line is blank; remove that line and run the command again"},
-		{name: "event log corrupt keeps its cause", err: sharederrors.NewErrEventLogCorrupt(3, "not valid JSON", diskFullError),
+			expectedExitCode: 1, expectedErrorCode: "event_log_corrupt", expectedMessage: "line 4 of the event log .forge/events.jsonl is corrupt: line is blank; nothing in the chat can repair the event log, but you may move that line out of the file into a note of your own, then ask Forge in the chat to continue"},
+		{name: "event log corrupt keeps its cause", err: sharederrors.NewErrEventLogCorrupt("events.jsonl", 3, "not valid JSON", diskFullError),
 			expectedExitCode: 1, expectedErrorCode: "event_log_corrupt", wrappedCause: diskFullError},
 		{name: "saving event", err: sharederrors.NewErrSavingEvent(diskFullError),
 			expectedExitCode: 1, expectedErrorCode: "event_save_failed", expectedMessage: "could not save the event: disk full", wrappedCause: diskFullError},
 		{name: "loading events", err: sharederrors.NewErrLoadingEvents(corruptLineError),
-			expectedExitCode: 1, expectedErrorCode: "event_load_failed", expectedMessage: "could not load events: events.jsonl line 4 is corrupt: line is blank; remove that line and run the command again", wrappedCause: corruptLineError},
+			expectedExitCode: 1, expectedErrorCode: "event_load_failed", expectedMessage: "could not load events: line 4 of the event log .forge/events.jsonl is corrupt: line is blank; nothing in the chat can repair the event log, but you may move that line out of the file into a note of your own, then ask Forge in the chat to continue", wrappedCause: corruptLineError},
 		{name: "session not found", err: sharederrors.NewErrSessionNotFound("sess-1"),
 			expectedExitCode: 3, expectedErrorCode: "session_not_found", expectedMessage: `no session record for "sess-1"`},
 		{name: "saving session", err: sharederrors.NewErrSavingSession("sess-1", diskFullError),
@@ -271,7 +271,7 @@ func TestCoreWrappingErrorsWithoutACauseStillPrintAMessage(t *testing.T) {
 		name string
 		err  error
 	}{
-		{name: "event log corrupt", err: sharederrors.NewErrEventLogCorrupt(2, "line is blank", nil)},
+		{name: "event log corrupt", err: sharederrors.NewErrEventLogCorrupt("events.jsonl", 2, "line is blank", nil)},
 		{name: "saving event", err: sharederrors.NewErrSavingEvent(nil)},
 		{name: "loading events", err: sharederrors.NewErrLoadingEvents(nil)},
 		{name: "saving session", err: sharederrors.NewErrSavingSession("sess-1", nil)},

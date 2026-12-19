@@ -71,16 +71,18 @@ func TestSlice28SavedCopyAndSameSearchAreLoadedOnce(t *testing.T) {
 	}
 }
 
-// T4: a stale framework page is not used to answer in Go; Forge reads one official page instead.
+// T4: a stale framework page is not used to answer in Go; Forge starts from the official page instead, and may
+// search (WebSearch without a search_web provider) when that page does not answer (feature 012).
 func TestSlice28StaleFrameworkPageIsNotUsedForGoAnswer(t *testing.T) {
 	fixture := newFocusedResearcherTestFixture(t)
 	fixture.baseTime = time.Date(2027, 6, 1, 0, 0, 0, 0, time.UTC)
+	// The question names CrewAI, so it is a framework question that starts from the official links (feature 012).
 	questions := []researchmodels.ResearchQuestion{
-		{ID: "Q1", Framework: "crewai", Text: "How does an approval, a check or a send end the crew?", Decides: "block:approval.ask.resume"},
+		{ID: "Q1", Framework: "crewai", Text: "How does an approval, a check or a send end the CrewAI crew?", Decides: "block:approval.ask.resume"},
 	}
 	fixture.core.answer = func(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
-		if strings.Join(request.AllowedTools, ",") != "read_page" {
-			t.Errorf("expected the stale page question to use read_page, got %v", request.AllowedTools)
+		if strings.Join(request.AllowedTools, ",") != "read_page,WebSearch" {
+			t.Errorf("expected the stale page question to use read_page then WebSearch, got %v", request.AllowedTools)
 		}
 		return types.AgentRunResult{SessionID: "stale", StopReason: coreadapters.StopReasonCompleted,
 			StructuredOutputJSON: json.RawMessage(structuredAnswer("Q1", researchmodels.ResearchAnswerUnknown, "not found", 0, "", "block:approval.ask.resume"))}, nil
@@ -102,8 +104,8 @@ func TestSlice28CustomToolFallbackIsRecorded(t *testing.T) {
 	question := researchmodels.ResearchQuestion{ID: "Q1", Framework: "crewai",
 		Text: "How does the CrewAI runtime return used tokens in its result object for each task?", Decides: "block:agent.task.cost"}
 	fixture.core.answer = func(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
-		if strings.Join(request.AllowedTools, ",") != "WebFetch" {
-			t.Errorf("expected SDK WebFetch fallback for an official-link question, got %v", request.AllowedTools)
+		if strings.Join(request.AllowedTools, ",") != "WebFetch,WebSearch" {
+			t.Errorf("expected SDK WebFetch and WebSearch fallback for an official-link question, got %v", request.AllowedTools)
 		}
 		return types.AgentRunResult{SessionID: "fallback", StopReason: coreadapters.StopReasonCompleted,
 			StructuredOutputJSON: json.RawMessage(structuredAnswer("Q1", researchmodels.ResearchAnswerUnknown, "not found", 0, "", "block:agent.task.cost"))}, nil

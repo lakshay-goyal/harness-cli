@@ -21,7 +21,7 @@ func NewErrResearchIntentNotSigned(reason string) error {
 }
 
 func (e *ErrResearchIntentNotSigned) Error() string {
-	return fmt.Sprintf("research needs a signed intent contract (%s); run \"forge intent sign\" first", e.Reason)
+	return fmt.Sprintf("research needs a signed intent contract (%s); sign the intent first (sign_intent)", e.Reason)
 }
 
 func (e *ErrResearchIntentNotSigned) ExitCode() int     { return sharederrors.ExitCodeGateNotPassed }
@@ -57,7 +57,7 @@ func NewErrFacetProgressForOtherIntent(progressHash string, intentHash string) e
 }
 
 func (e *ErrFacetProgressForOtherIntent) Error() string {
-	return fmt.Sprintf("research/facets.json belongs to another intent (%s, signed intent is %s); reset the research to start again",
+	return fmt.Sprintf("research/facets.json belongs to another intent (%s, signed intent is %s); run the research from scratch (run_research with from_scratch), which asks the person first",
 		shortResearchHash(e.ProgressHash), shortResearchHash(e.IntentHash))
 }
 

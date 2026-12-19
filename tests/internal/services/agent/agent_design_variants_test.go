@@ -8,21 +8,24 @@ import (
 
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/agent"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
 )
 
 // designVariantFakeService records the variant count run_design asks for.
 type designVariantFakeService struct {
-	counts []int
+	counts    []int
+	guidances []string
 }
 
 func (service *designVariantFakeService) ProposeVariants(context.Context, int) ([]designmodels.DesignVariant, error) {
 	return nil, nil
 }
 
-func (service *designVariantFakeService) RunDesign(_ context.Context, count int, _ types.Prompter) (designmodels.DesignOutcome, error) {
+func (service *designVariantFakeService) RunDesign(ctx context.Context, count int, _ types.Prompter) (designmodels.DesignOutcome, error) {
 	service.counts = append(service.counts, count)
+	service.guidances = append(service.guidances, shared.DesignGuidance(ctx))
 	return designmodels.DesignOutcome{DesignRunID: "run-1"}, nil
 }
 
@@ -114,5 +117,22 @@ func TestRunDesignToolSchemaSaysOneIsTheDefault(t *testing.T) {
 	variants := parameters.Properties.Variants
 	if variants.Minimum != 1 || variants.Maximum != 3 || !strings.Contains(variants.Description, "default 1") {
 		t.Errorf("unexpected run_design variants schema %+v", variants)
+	}
+}
+
+// After a failed design the agent passes guidance; the design run receives it, and a guidance too long is refused.
+func TestRunDesignToolPassesGuidanceToTheDesignRun(t *testing.T) {
+	toolbox, designService := newDesignVariantToolbox(t)
+
+	result := toolbox.Run(context.Background(), types.ToolCall{ID: "call", Name: "run_design",
+		Arguments: `{"guidance":"no AI step; write the file with file.write"}`}, &testutil.FakeQuestionPrompter{})
+	tooLong := toolbox.Run(context.Background(), types.ToolCall{ID: "call-2", Name: "run_design",
+		Arguments: `{"guidance":"` + strings.Repeat("x", 1001) + `"}`}, &testutil.FakeQuestionPrompter{})
+
+	if result.IsError || len(designService.guidances) != 1 || designService.guidances[0] != "no AI step; write the file with file.write" {
+		t.Errorf("result = %+v, guidances = %q; want the guidance given to the design run", result, designService.guidances)
+	}
+	if !tooLong.IsError || !strings.Contains(tooLong.Text, "guidance") || len(designService.guidances) != 1 {
+		t.Errorf("result = %+v, want a guidance over 1000 characters refused before any design run", tooLong)
 	}
 }

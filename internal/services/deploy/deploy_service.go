@@ -101,7 +101,7 @@ const (
 	liveRunLockTakeoverRefusedReason = "the stale run lock could not be taken over"
 	liveRunLockBusyReason            = "the run lock kept changing while it was checked"
 	canaryGateNoteFormat             = "%d of %d canary runs succeeded"
-	undeployedPhaseReason            = "undeployed by forge undeploy before the canary passed; run forge deploy to deploy again"
+	undeployedPhaseReason            = "undeployed before the canary passed; deploying again is not available from the chat yet"
 	autoApprovalReasonFormat         = "auto-approved after the canary (%s)"
 	deployNodeNotFoundReason         = "not found on PATH"
 	// agentSDKPackageManifest is the file npm install writes for the Agent SDK in an agent-sdk export.

@@ -15,8 +15,8 @@ import (
 func TestSlice28ResearchToolsUseForgeToolsOrRecordedFallback(t *testing.T) {
 	allTools := []string{"Read", "Glob", "Grep", "WebSearch", "WebFetch", "read_page", "search_web", "Write", "Edit"}
 	for _, framework := range intakemodels.FrameworkOptions() {
-		if got := shared.ToolsForTaskForFramework(framework, shared.TaskResearchWithOfficialLink, allTools); !reflect.DeepEqual(got, []string{"read_page"}) {
-			t.Errorf("framework %s with official link: expected [read_page], got %v", framework, got)
+		if got := shared.ToolsForTaskForFramework(framework, shared.TaskResearchWithOfficialLink, allTools); !reflect.DeepEqual(got, []string{"read_page", "search_web"}) {
+			t.Errorf("framework %s with official link: expected [read_page search_web], got %v", framework, got)
 		}
 		if got := shared.ToolsForTaskForFramework(framework, shared.TaskResearchWithoutOfficialLink, allTools); !reflect.DeepEqual(got, []string{"search_web", "read_page"}) {
 			t.Errorf("framework %s without official link: expected [search_web read_page], got %v", framework, got)

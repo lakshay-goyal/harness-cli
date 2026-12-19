@@ -15,6 +15,7 @@ import (
 
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/verifyrepositories"
@@ -28,7 +29,9 @@ const (
 	MaximumPreviewRunes      = 500
 	MaximumStoredOutputBytes = 65536
 	TruncationSuffix         = " … (truncated)"
-	acceptanceTimeLayout     = "Mon 2006-01-02 15:04 MST"
+	// acceptanceDecisionQuestionID is the id and slot of the final accept question.
+	acceptanceDecisionQuestionID = "acceptance.decision"
+	acceptanceTimeLayout         = "Mon 2006-01-02 15:04 MST"
 )
 
 type acceptanceService struct {
@@ -86,10 +89,11 @@ func (service *acceptanceService) CollectAcceptance(ctx context.Context, simulat
 		return verifymodels.AcceptanceResult{}, err
 	}
 
-	// 3. Read the run, which must be a completed one, and the labels saved so far.
+	// 3. Read the run, which must be a completed one, and the labels saved so far. An n8n run is proved by its proof
+	//    sheet in the pinned container and writes no transcript to sample: the person accepts the proof.
 	outputs, err := service.loadCompletedRun(runID)
 	if err != nil {
-		return verifymodels.AcceptanceResult{}, err
+		return service.acceptProofOrFail(ctx, runID, err, prompter)
 	}
 	session, err := service.nextSessionNumber(runID)
 	if err != nil {
@@ -130,6 +134,71 @@ func (service *acceptanceService) CollectAcceptance(ctx context.Context, simulat
 
 	// 8. Check the framework again after a "yes", record the gate and finish or block the simulate phase.
 	return service.recordDecision(ctx, result, decision)
+}
+
+// acceptProofOrFail accepts an n8n run from its proof sheet when its transcript was not found, and returns the load
+// error for every other run.
+func (service *acceptanceService) acceptProofOrFail(ctx context.Context, runID string, loadErr error, prompter types.Prompter) (verifymodels.AcceptanceResult, error) {
+	if proof := service.proofOfRunWithoutTranscript(runID, loadErr); proof != nil {
+		return service.acceptProofOnlyRun(ctx, runID, proof, prompter)
+	}
+	return verifymodels.AcceptanceResult{}, loadErr
+}
+
+// proofOfRunWithoutTranscript returns the proof sheet of an n8n run whose transcript was not found (loadErr), read
+// from the run's own result.json, or nil for any other run or error.
+func (service *acceptanceService) proofOfRunWithoutTranscript(runID string, loadErr error) *verifymodels.ProofSheet {
+	var notFound *verifyerrors.ErrSimulationRunNotFound
+	if !errors.As(loadErr, &notFound) {
+		return nil
+	}
+	run, err := service.simulationOutputReader.FindRun(runID)
+	if err != nil || run == nil || run.Target == nil || run.Layer.Simulation == nil {
+		return nil
+	}
+	if !strings.EqualFold(run.Target.Framework, intakemodels.FrameworkN8n) {
+		return nil
+	}
+	return run.Layer.Simulation.Proof
+}
+
+// acceptProofOnlyRun asks the person once whether to accept an n8n run proved by its proof sheet, then records the
+// decision like any acceptance. There are no message samples to rate: the proof ran every scenario in the container.
+func (service *acceptanceService) acceptProofOnlyRun(ctx context.Context, runID string, proof *verifymodels.ProofSheet, prompter types.Prompter) (verifymodels.AcceptanceResult, error) {
+	if err := service.makeSureSimulatePhaseIsRunning(ctx); err != nil {
+		return verifymodels.AcceptanceResult{}, err
+	}
+	passed, total := proofRowCounts(proof)
+	recommended := sharedmodels.ConfirmAnswerNo
+	if passed == total {
+		recommended = sharedmodels.ConfirmAnswerYes
+	}
+	question := sharedmodels.Question{ID: acceptanceDecisionQuestionID, Slot: acceptanceDecisionQuestionID, Kind: sharedmodels.QuestionKindConfirm,
+		Text:    fmt.Sprintf("Accept simulation %s and allow deploy? The n8n workflow ran in the pinned n8n container: %d of %d proof checks passed.", runID, passed, total),
+		Default: sharedmodels.ConfirmAnswerNo, Recommended: recommended, Why: "Accepting passes the simulation_accepted gate."}
+	decision, err := askAcceptanceQuestion(prompter, question)
+	if err != nil {
+		return verifymodels.AcceptanceResult{}, err
+	}
+	if err := guardDecisionValue(decision); err != nil {
+		return verifymodels.AcceptanceResult{}, err
+	}
+	return service.recordDecision(ctx, newAcceptanceResult(runID, 1, nil), decision)
+}
+
+// proofRowCounts counts the passed rows and the rows that were checked (not "not done").
+func proofRowCounts(proof *verifymodels.ProofSheet) (int, int) {
+	passed, total := 0, 0
+	for _, row := range proof.Rows {
+		if row.Status == verifymodels.ProofStatusNotDone {
+			continue
+		}
+		total++
+		if row.Status == verifymodels.ProofStatusPassed {
+			passed++
+		}
+	}
+	return passed, total
 }
 
 // resolveRunID returns the given run id, or the L3 run id of the latest verify report when it is blank.
@@ -339,8 +408,8 @@ func (service *acceptanceService) askForDecision(ctx context.Context, runID stri
 		recommended = sharedmodels.ConfirmAnswerYes
 	}
 	question := sharedmodels.Question{
-		ID:   "acceptance.decision",
-		Slot: "acceptance.decision",
+		ID:   acceptanceDecisionQuestionID,
+		Slot: acceptanceDecisionQuestionID,
 		Text: fmt.Sprintf("Accept simulation %s (%d of %d thumbs up) and allow deploy?", runID, result.PassedCount, totalCount),
 		Kind: sharedmodels.QuestionKindConfirm, Default: sharedmodels.ConfirmAnswerNo, Recommended: recommended,
 		Why: "Accepting passes the simulation_accepted gate.",

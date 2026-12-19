@@ -171,7 +171,7 @@ func TestSpecCommandsExitCodesOnErrors(t *testing.T) {
 		expectedExitCode int
 		expectedError    string
 	}{
-		{"show with no file", emptySpecStore, []string{"show"}, sharederrors.ExitCodeNotFound, "no workflow spec at memory:///spec.yaml (run \"forge design\" first)"},
+		{"show with no file", emptySpecStore, []string{"show"}, sharederrors.ExitCodeNotFound, "no workflow spec at memory:///spec.yaml yet; run the design first (run_design)"},
 		{"validate with no file", emptySpecStore, []string{"validate"}, sharederrors.ExitCodeNotFound, "no workflow spec at memory:///spec.yaml"},
 		{"show malformed", specStoreWith("broken_unknown_field.yaml"), []string{"show"}, sharederrors.ExitCodeInvalidInput, "is not valid YAML for this Forge"},
 		{"validate malformed", specStoreWith("broken_empty.yaml"), []string{"validate"}, sharederrors.ExitCodeInvalidInput, "the file is empty"},

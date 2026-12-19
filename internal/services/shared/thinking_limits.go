@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"hash/fnv"
 	"log/slog"
 	"strings"
 	"sync"
@@ -23,11 +25,25 @@ var (
 	thinkingTimeLimits  = [5]int{20, 45, 90, 150, 240}
 )
 
+// minimumStructuredOutputLimit is the least time a call that answers through an output schema may take without
+// streamed text: the whole answer is written before any of it arrives.
+const minimumStructuredOutputLimit = 180 * time.Second
+
 // SmallerTaskPromptLine starts the one smaller retry after a thinking time limit.
 const SmallerTaskPromptLine = "SMALLER TASK: Return only the shortest complete answer that passes the schema."
 
 // PlanningDesignLabel is the progress label shown while the design plan is made.
 const PlanningDesignLabel = "Planning the design"
+
+// Every retry of a model call is a new run on the sidecar host, so it gets its own run id: the original id plus a
+// suffix that names the retry. After a time limit Forge stops waiting while the host is still winding the first run
+// down, and the host refuses a run id that is still running.
+const (
+	smallerTaskRetryRunSuffix = "-retry-smaller"
+	lowLevelRetryRunSuffix    = "-retry-low"
+	// maxRunIdentifierLength is the longest run id the core accepts (^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$).
+	maxRunIdentifierLength = 100
+)
 
 // clampThinkingNumber keeps a difficulty number between 1 and 5.
 func clampThinkingNumber(number int) int {
@@ -367,6 +383,7 @@ func runCoreAttemptWithLimit(ctx context.Context, coreAdapter types.CoreAdapter,
 	if limit <= 0 {
 		return coreAdapter.Run(ctx, request, sink)
 	}
+	limit = StructuredOutputTimeLimit(request, limit)
 	callContext, cancelCall := context.WithCancel(ctx)
 	defer cancelCall()
 	watchdog := startThinkingWatchdog(cancelCall, limit)
@@ -385,6 +402,17 @@ func runCoreAttemptWithLimit(ctx context.Context, coreAdapter types.CoreAdapter,
 		return result, sharederrors.NewErrThinkingLimitReached(task, seconds)
 	}
 	return result, runError
+}
+
+// StructuredOutputTimeLimit gives a call that answers through an output schema at least
+// minimumStructuredOutputLimit. Such an answer (a design spec, a research answer) arrives whole at the end, not as
+// streamed text, so the time the model spends writing it would otherwise count as silence and cut off a model that
+// is working. A call without an output schema keeps its limit.
+func StructuredOutputTimeLimit(request types.AgentRunRequest, limit time.Duration) time.Duration {
+	if len(request.OutputSchemaJSON) == 0 || limit >= minimumStructuredOutputLimit {
+		return limit
+	}
+	return minimumStructuredOutputLimit
 }
 
 // timeLimitForLevel returns the thinking time limit for a task, number and level.
@@ -428,7 +456,7 @@ func runCoreCallWithLimitAndFallback(ctx context.Context, coreAdapter types.Core
 	return result, callRequest, runError
 }
 
-// retryCoreCallAtLow retries a refused off-level core call once at low and saves the fallback.
+// retryCoreCallAtLow retries a refused off-level core call once at low, under its own run id, and saves the fallback.
 func retryCoreCallAtLow(ctx context.Context, coreAdapter types.CoreAdapter, callRequest types.AgentRunRequest,
 	model string, sink types.EventSink, task string, number int, phaseService types.PhaseService, logger *slog.Logger,
 	result types.AgentRunResult, runError error) (types.AgentRunRequest, types.AgentRunResult, error) {
@@ -436,6 +464,8 @@ func retryCoreCallAtLow(ctx context.Context, coreAdapter types.CoreAdapter, call
 		return callRequest, result, runError
 	}
 	retryLevel := string(ThinkingLevelLow)
+	callRequest.EventRunID = FirstEventRunIdentifier(callRequest.EventRunID, callRequest.RunID)
+	callRequest.RunID = RetryRunIdentifier(callRequest.RunID, lowLevelRetryRunSuffix)
 	callRequest.ThinkingLevel = retryLevel
 	callRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, ThinkingLevelLow)
 	result, runError = runCoreAttemptWithLimit(ctx, coreAdapter, callRequest, sink, task,
@@ -446,13 +476,42 @@ func retryCoreCallAtLow(ctx context.Context, coreAdapter types.CoreAdapter, call
 	return callRequest, result, runError
 }
 
-// smallerTaskRequest makes the one smaller retry after a time limit: same level, shortest answer, one turn.
+// smallerTaskRequest makes the one smaller retry after a time limit: same level, shortest answer, one turn, own run id.
 func smallerTaskRequest(request types.AgentRunRequest) types.AgentRunRequest {
+	request.EventRunID = FirstEventRunIdentifier(request.EventRunID, request.RunID)
+	request.RunID = RetryRunIdentifier(request.RunID, smallerTaskRetryRunSuffix)
 	request.Prompt = SmallerTaskPromptLine + "\n" + request.Prompt
 	if request.MaxTurns == 0 || request.MaxTurns > 1 {
 		request.MaxTurns = 1
 	}
 	return request
+}
+
+// FirstEventRunIdentifier is the run id a retry saves its events under: the id the first try saved them under.
+// A retry of a retry keeps it, so every attempt of one model call lands under one run id.
+func FirstEventRunIdentifier(eventRunID string, runID string) string {
+	if eventRunID != "" {
+		return eventRunID
+	}
+	return runID
+}
+
+// RetryRunIdentifier names the run of one retry: the original run id plus the retry's suffix. When the whole id
+// would be longer than the core allows, the original id is cut and a short hash of the full name is added before
+// the suffix, so two different retry chains never get the same id. The suffix always stays whole.
+// A blank run id stays blank, so the core's run id check names the same problem as for the first try.
+func RetryRunIdentifier(runID string, suffix string) string {
+	if runID == "" {
+		return ""
+	}
+	fullName := runID + suffix
+	if len(fullName) <= maxRunIdentifierLength {
+		return fullName
+	}
+	hash := fnv.New32a()
+	_, _ = hash.Write([]byte(fullName)) // a hash write never fails
+	hashPart := "-" + fmt.Sprintf("%08x", hash.Sum32())
+	return runID[:maxRunIdentifierLength-len(suffix)-len(hashPart)] + hashPart + suffix
 }
 
 // isThoughtTooLong reports whether an answer is empty with the length stop reason.

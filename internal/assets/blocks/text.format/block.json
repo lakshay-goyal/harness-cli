@@ -1,0 +1,56 @@
+{
+  "block": "text.format",
+  "kind": "transform",
+  "effects": "none",
+  "says": "Turn the list in.items into text with no model: item is a template such as \"- [{title}]({url})\" where {field} reads each item's field (a missing field is empty), joined by separator (default a new line) between header and footer.",
+  "settings": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "item"
+    ],
+    "properties": {
+      "item": {
+        "type": "string",
+        "minLength": 1
+      },
+      "header": {
+        "type": "string"
+      },
+      "footer": {
+        "type": "string"
+      },
+      "separator": {
+        "type": "string"
+      },
+      "max_items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 1000
+      }
+    }
+  },
+  "out": {
+    "type": "object",
+    "required": [
+      "text"
+    ],
+    "properties": {
+      "text": {
+        "type": "string"
+      }
+    }
+  },
+  "example_settings": {
+    "item": "- [{title}]({url}) ({score} points)",
+    "header": "# Top stories\n\n"
+  },
+  "example_out": {
+    "text": "# Top stories\n\n- [Example story](https://example.com/story) (100 points)"
+  },
+  "writers": [
+    "node",
+    "python",
+    "n8n"
+  ]
+}

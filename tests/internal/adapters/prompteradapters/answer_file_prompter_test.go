@@ -345,3 +345,28 @@ func TestNewAnswerFilePrompterReadsARelativePathWithSpaces(t *testing.T) {
 		t.Fatalf("expected pro, got %v and %v", answer, err)
 	}
 }
+
+func TestAnswerFilePrompterAcceptsATypedAnswerThatIsNoOptionWhenTheQuestionAllowsIt(t *testing.T) {
+	prompter := prompterFileLoad(t, prompterFileAnswersJSON(`{"account_tier": " enterprise plan "}`))
+	question := sharedmodels.Question{ID: "account_tier", Text: "Which account tier?", Kind: sharedmodels.QuestionKindSingleChoice,
+		Options: []sharedmodels.QuestionOption{{Value: "free"}, {Value: "pro"}}, AllowOther: true}
+
+	answer, err := prompter.Ask(question)
+
+	if err != nil || !reflect.DeepEqual(answer.Values, []string{"enterprise plan"}) || answer.UsedDefault {
+		t.Fatalf("expected the typed text as the answer, got %+v (%v)", answer, err)
+	}
+}
+
+func TestAnswerFilePrompterRefusesATextThatIsNoOptionWithoutTypedOther(t *testing.T) {
+	prompter := prompterFileLoad(t, prompterFileAnswersJSON(`{"account_tier": "enterprise plan"}`))
+	question := sharedmodels.Question{ID: "account_tier", Text: "Which account tier?", Kind: sharedmodels.QuestionKindSingleChoice,
+		Options: []sharedmodels.QuestionOption{{Value: "free"}, {Value: "pro"}}}
+
+	_, err := prompter.Ask(question)
+
+	var invalidAnswer *sharederrors.ErrInvalidAnswer
+	if !errors.As(err, &invalidAnswer) {
+		t.Fatalf("expected ErrInvalidAnswer, got %v", err)
+	}
+}

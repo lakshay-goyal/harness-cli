@@ -422,7 +422,7 @@ func TestRunNewPassesStepErrorsThroughUnchanged(t *testing.T) {
 		{name: "must gap rejected (E16)", phase: sharedmodels.PhaseResearch, finalStatus: sharedmodels.PhaseStatusBlocked,
 			stepError: researcherrors.NewErrMustGapRejected([]string{"G1"}), expectedExitCode: sharederrors.ExitCodeBlocked},
 		{name: "step error although the phase passed (EC39)", phase: sharedmodels.PhaseDesign, finalStatus: sharedmodels.PhaseStatusPassed,
-			stepError: designerrors.NewErrNoPickableVariant([]string{"a", "b"}), expectedExitCode: sharederrors.ExitCodeCheckFailed},
+			stepError: designerrors.NewErrNoPickableVariant([]string{"a", "b"}, nil), expectedExitCode: sharederrors.ExitCodeCheckFailed},
 		{name: "L1 failure in build (E18)", phase: sharedmodels.PhaseBuild, finalStatus: sharedmodels.PhaseStatusBlocked,
 			stepError: builderrors.NewErrBuildNodeFailed("draft_post", "A1", "expected one post"), expectedExitCode: sharederrors.ExitCodeCheckFailed},
 		{name: "Ctrl-C inside a step (E23)", phase: sharedmodels.PhaseBuild, finalStatus: sharedmodels.PhaseStatusRunning,

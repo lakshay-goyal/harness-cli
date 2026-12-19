@@ -25,6 +25,8 @@ type IntentRepository interface {
 	// FindIntent returns an fs.ErrNotExist error when there is no file, and an *IntentDecodeError when it is malformed.
 	FindIntent() (*intakemodels.IntentContract, error)
 	IntentExists() (bool, error)
+	// KeepPreviousIntent copies intent.yaml unchanged to intent/previous/<contentHash>.yaml and returns its full location.
+	KeepPreviousIntent(contentHash string) (string, error)
 	// StorageLocation is the full location of intent.yaml (used in messages).
 	StorageLocation() string
 }

@@ -19,6 +19,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/repositories/deployrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/requests"
@@ -611,6 +612,8 @@ func newTestIntakeService(t *testing.T, options intakeTestOptions) *intakeTestHa
 		RubricRepository: rubricRepository(options.withRubrics, fileStore),
 		PythonFinder:     options.pythonFinder,
 		LookPath:         options.lookPath,
+		// deployment.json is read only to refuse reopening a signed contract a deployed workflow runs.
+		DeploymentRepository: deployrepositories.NewDeploymentRepository(fileStore),
 	}, types.IntakeSettings{WorkingDirectory: intakeTestWorkingDirectory}, logger, clock)
 	return harness
 }

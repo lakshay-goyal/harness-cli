@@ -327,3 +327,99 @@ func TestResolvePersonAnswerTextsConfirmAcceptsUseNumber(t *testing.T) {
 		t.Errorf("expected use 9 to be refused")
 	}
 }
+
+// prompterRulesTypedOtherQuestion is the tier question that also takes a typed answer that is not an option.
+func prompterRulesTypedOtherQuestion() sharedmodels.Question {
+	question := prompterRulesChoiceQuestion()
+	question.AllowOther = true
+	return question
+}
+
+func TestResolveSingleChoiceWithTypedOtherStillMatchesOptionsByValueAndLabel(t *testing.T) {
+	question := prompterRulesTypedOtherQuestion()
+	paddedLabel := " Basic plan " // a label typed with spaces around it still matches
+	for text, expectedValue := range map[string]string{"PRO": "pro", paddedLabel: "basic", "basic": "basic"} {
+		values, err := prompteradapters.ResolveAnswerTexts(question, []string{text})
+		if err != nil || !reflect.DeepEqual(values, []string{expectedValue}) {
+			t.Fatalf("text %q: expected [%s], got %v (%v)", text, expectedValue, values, err)
+		}
+	}
+}
+
+func TestResolveSingleChoiceWithTypedOtherAcceptsTheTrimmedTypedText(t *testing.T) {
+	values, err := prompteradapters.ResolveAnswerTexts(prompterRulesTypedOtherQuestion(), []string{"  enterprise plan  "})
+
+	if err != nil || !reflect.DeepEqual(values, []string{"enterprise plan"}) {
+		t.Fatalf("expected the trimmed typed text as the value, got %v (%v)", values, err)
+	}
+}
+
+func TestResolveSingleChoiceWithoutTypedOtherRefusesATextThatIsNoOption(t *testing.T) {
+	_, err := prompteradapters.ResolveAnswerTexts(prompterRulesChoiceQuestion(), []string{"enterprise plan"})
+
+	var invalidAnswer *sharederrors.ErrInvalidAnswer
+	if !errors.As(err, &invalidAnswer) || !strings.Contains(invalidAnswer.Reason, "is not one of the options") {
+		t.Fatalf("expected ErrInvalidAnswer naming the options, got %v", err)
+	}
+}
+
+func TestResolveSingleChoiceWithTypedOtherRefusesABlankText(t *testing.T) {
+	_, err := prompteradapters.ResolveAnswerTexts(prompterRulesTypedOtherQuestion(), []string{"   "})
+
+	var invalidAnswer *sharederrors.ErrInvalidAnswer
+	if !errors.As(err, &invalidAnswer) || invalidAnswer.Reason != "this question needs an answer" {
+		t.Fatalf("expected ErrInvalidAnswer asking for an answer, got %v", err)
+	}
+}
+
+func TestCheckQuestionAcceptsATypedOtherDefaultAndRecommendation(t *testing.T) {
+	question := prompterRulesTypedOtherQuestion()
+	question.Default = "enterprise plan"
+	question.Recommended = "team plan"
+
+	if err := prompteradapters.CheckQuestion(question); err != nil {
+		t.Fatalf("expected the question to be valid, got %v", err)
+	}
+	defaultAnswer, hasDefault := prompteradapters.DefaultAnswer(question)
+	if !hasDefault || !reflect.DeepEqual(defaultAnswer.Values, []string{"enterprise plan"}) || !defaultAnswer.UsedDefault {
+		t.Fatalf("expected the typed default as the default answer, got %+v (%v)", defaultAnswer, hasDefault)
+	}
+	if recommended := prompteradapters.RecommendedValues(question); !reflect.DeepEqual(recommended, []string{"team plan"}) {
+		t.Fatalf("expected the typed recommendation, got %v", recommended)
+	}
+}
+
+func TestCheckQuestionStillRefusesANonOptionDefaultWithoutTypedOther(t *testing.T) {
+	question := prompterRulesChoiceQuestion()
+	question.Default = "enterprise plan"
+
+	var invalidQuestion *sharederrors.ErrInvalidQuestion
+	if err := prompteradapters.CheckQuestion(question); !errors.As(err, &invalidQuestion) {
+		t.Fatalf("expected ErrInvalidQuestion, got %v", err)
+	}
+}
+
+func TestCheckQuestionRefusesTypedOtherOnAQuestionThatIsNotSingleChoice(t *testing.T) {
+	for _, kind := range []string{sharedmodels.QuestionKindFreeText, sharedmodels.QuestionKindMultiChoice, sharedmodels.QuestionKindConfirm} {
+		question := prompterRulesQuestionOfKind(kind)
+		question.AllowOther = true
+
+		err := prompteradapters.CheckQuestion(question)
+
+		var invalidQuestion *sharederrors.ErrInvalidQuestion
+		if !errors.As(err, &invalidQuestion) || !strings.Contains(err.Error(), "allow_other is only for a single_choice question") {
+			t.Fatalf("kind %s: expected ErrInvalidQuestion about allow_other, got %v", kind, err)
+		}
+	}
+}
+
+func TestQuestionAllowOtherRoundTripsThroughJSONAndIsLeftOutWhenFalse(t *testing.T) {
+	encoded, err := json.Marshal(prompterRulesTypedOtherQuestion())
+	if err != nil || !strings.Contains(string(encoded), `"allow_other":true`) {
+		t.Fatalf("expected allow_other in the JSON, got %s (%v)", encoded, err)
+	}
+	plain, err := json.Marshal(prompterRulesChoiceQuestion())
+	if err != nil || strings.Contains(string(plain), "allow_other") {
+		t.Fatalf("expected no allow_other when false, got %s (%v)", plain, err)
+	}
+}

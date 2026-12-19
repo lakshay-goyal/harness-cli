@@ -18,8 +18,8 @@ const (
 	envAssignment            = "="
 	envInlineCommentStart    = " #"
 	EnvExampleHeader         = "# The secrets this workflow needs. Copy the names into .env and fill in the values there.\n" +
-		"# Forge never asks for them while it builds; run \"forge resume\" once .env is filled in.\n"
-	EnvFileHeader = "# Fill in every value, then run \"forge resume\". Forge keeps this file out of git.\n"
+		"# Forge never asks for them while it builds; once .env is filled in, tell Forge in the chat to continue (check_secrets).\n"
+	EnvFileHeader = "# Fill in every value, then tell Forge in the chat to continue (check_secrets). Forge keeps this file out of git.\n"
 )
 
 type secretEnvFileRepository struct {

@@ -421,3 +421,33 @@ func TestSaveIntentWritesTheSameBytesEveryTime(t *testing.T) {
 		t.Errorf("expected re-saving a loaded contract to give identical bytes\nfirst:\n%s\nthird:\n%s", firstBytes, thirdBytes)
 	}
 }
+
+func TestKeepPreviousIntentCopiesTheFileByteForByte(t *testing.T) {
+	store := storage.NewMemoryFileStore()
+	signedText := "# signed by the person\ngoal: post to X\n"
+	writeIntentFileForTest(t, store, signedText)
+	repository := intakerepositories.NewIntentRepository(store)
+
+	location, err := repository.KeepPreviousIntent("abc123")
+
+	if err != nil {
+		t.Fatalf("KeepPreviousIntent: %v", err)
+	}
+	copied, readError := store.ReadFile(intakemodels.PreviousSignedIntentFolder + "/abc123.yaml")
+	if readError != nil || string(copied) != signedText {
+		t.Errorf("copy = %q (err %v), want the signed bytes unchanged", copied, readError)
+	}
+	if !strings.HasSuffix(location, "/intent/previous/abc123.yaml") {
+		t.Errorf("location = %q, want the full location of the copy", location)
+	}
+}
+
+func TestKeepPreviousIntentWithoutAnIntentFileReturnsTheStorageError(t *testing.T) {
+	repository := intakerepositories.NewIntentRepository(storage.NewMemoryFileStore())
+
+	_, err := repository.KeepPreviousIntent("abc123")
+
+	if err == nil {
+		t.Fatal("err = nil, want the missing file reported")
+	}
+}

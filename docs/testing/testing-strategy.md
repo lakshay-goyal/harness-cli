@@ -31,6 +31,10 @@ has a test that fails when the change is removed.
   six-framework product runs, real package/container checks and remote-repository scenarios, so the
   suite takes far longer than Go's default 10-minute limit and longer than the old 30-minute budget.
   Raise the budget only with a reason; never shorten or skip tests to fit it.
+- **Unit time budget.** `make test`, `make test-race` and `make cover` pass `-timeout $(UNIT_TIMEOUT)`
+  (30 minutes, set in the `Makefile`). When the pinned n8n image is on the machine, the two real-container
+  tests in `tests/internal/services/simulate` run instead of skipping and take about 6.5 minutes together,
+  so that package no longer fits Go's default 10-minute limit. Same rule: raise it only with a reason.
 - A test that needs something missing (a container, an API key) must `t.Skip` with a reason. It must not pass silently.
 - Tests that need real git skip with `NOT RUN (git missing)`; report those as not run.
 

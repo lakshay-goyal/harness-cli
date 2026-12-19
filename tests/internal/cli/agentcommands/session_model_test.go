@@ -295,6 +295,14 @@ func TestSlashCommandsChangeTheSession(t *testing.T) {
 		{name: "model", line: "/model anthropic/claude-sonnet-5.5", check: func(model *agentcommands.SessionModel) bool {
 			return model.Session.Model == "anthropic/claude-sonnet-5.5"
 		}},
+		{name: "model with a chat variant", line: "/model deepseek/deepseek-r1:free", check: func(model *agentcommands.SessionModel) bool {
+			return model.Session.Model == "deepseek/deepseek-r1:free"
+		}},
+		{name: "batch model is refused and the model is kept", line: "/model z-ai/glm-5.3-flash:batch", check: func(model *agentcommands.SessionModel) bool {
+			return model.Session.Model != "z-ai/glm-5.3-flash:batch" &&
+				strings.Contains(printed(model), "does not serve this variant for chat") &&
+				strings.Contains(printed(model), "use z-ai/glm-5.3-flash instead")
+		}},
 		{name: "tools", line: "/tools", check: func(model *agentcommands.SessionModel) bool { return strings.Contains(printed(model), "run_build") }},
 		{name: "help", line: "/help", check: func(model *agentcommands.SessionModel) bool { return strings.Contains(printed(model), "/effort") }},
 		{name: "unknown", line: "/deploy", check: func(model *agentcommands.SessionModel) bool {

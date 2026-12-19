@@ -8,6 +8,7 @@ import (
 
 	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/assets"
 	"harness_cli/internal/models/buildmodels"
 )
 
@@ -48,6 +49,7 @@ const (
 	n8nNoteDataTableSetup     = "create the data table forge_failures_log with columns message and level in n8n"
 	n8nNoteOpenRouterSetup    = "connect OpenRouter in n8n with the openRouterApi credential"
 	n8nNoteCodePython         = "the n8n code node runs JavaScript; port the Python source"
+	n8nNoteCodeEmptyContext   = "in n8n the code gets input and inputs, but its context is empty (no clock, model or node id)"
 	n8nDefaultApprovalMessage = "Please approve this step."
 	n8nParamConditions        = "conditions"
 	n8nParamOperation         = "operation"
@@ -94,6 +96,8 @@ func buildN8nBlockNode(step BlockStep, definition definitions.BlockDefinition, s
 		return buildN8nListBlockNode(step, definition, settings)
 	case "email.send", "approval.ask", "log.write", "text.write", "code.custom":
 		return buildN8nActionBlockNode(step, definition, settings)
+	case "http.read_each", "text.format", "file.write":
+		return buildN8nEachTextFileBlockNode(step, definition, settings)
 	}
 	return N8nNodeOutput{}, builderrors.NewErrBlockNotForFramework(step.Node.Block, step.Framework, nil)
 }
@@ -124,7 +128,7 @@ func buildN8nSourceBlockNode(step BlockStep, definition definitions.BlockDefinit
 		if timeoutSeconds, ok := n8nNumberSetting(step.Node.Settings, "timeout_seconds"); ok {
 			timeoutMilliseconds = int(timeoutSeconds * 1000)
 		}
-		params := map[string]any{"method": method, "url": n8nSettingText(settings, "url"), "options": map[string]any{"timeout": timeoutMilliseconds}}
+		params := map[string]any{"method": method, "url": n8nSettingText(settings, "url"), n8nParamOptions: map[string]any{"timeout": timeoutMilliseconds}}
 		return blockN8nNode(step, definition, n8nTypeHTTPRequest, 4.2, params, nil, []string{n8nNoteSafeReadingPrefix}), nil
 	}
 	return N8nNodeOutput{}, builderrors.NewErrBlockNotForFramework(step.Node.Block, step.Framework, nil)
@@ -190,7 +194,7 @@ func buildN8nActionBlockNode(step BlockStep, definition definitions.BlockDefinit
 }
 
 func buildN8nEmailSendNode(step BlockStep, definition definitions.BlockDefinition, settings map[string]any) N8nNodeOutput {
-	params := map[string]any{n8nParamOperation: "send", "sendTo": n8nSettingText(settings, "to"), "subject": n8nSettingText(settings, "subject"), "emailType": "text", "message": n8nSettingText(settings, "body")}
+	params := map[string]any{n8nParamOperation: "send", "sendTo": n8nSettingText(settings, "to"), "subject": n8nSettingText(settings, "subject"), "emailType": n8nText, "message": n8nSettingText(settings, "body")}
 	credentials := map[string]string{n8nGmailCredentialType: "forge gmail"}
 	return blockN8nNode(step, definition, n8nTypeGmail, 2.2, params, credentials, []string{n8nNoteGmailSetup})
 }
@@ -204,7 +208,7 @@ func buildN8nApprovalAskNode(step BlockStep, definition definitions.BlockDefinit
 	if err != nil {
 		return N8nNodeOutput{}, err
 	}
-	params := map[string]any{n8nParamOperation: "sendAndWait", "sendTo": recipient, "subject": "Approval needed", "message": message, "responseType": "approval", "options": map[string]any{"limitWaitTime": true}}
+	params := map[string]any{n8nParamOperation: "sendAndWait", "sendTo": recipient, "subject": "Approval needed", "message": message, "responseType": "approval", n8nParamOptions: map[string]any{"limitWaitTime": true}}
 	credentials := map[string]string{n8nGmailCredentialType: "forge gmail"}
 	return blockN8nNode(step, definition, n8nTypeGmail, 2.2, params, credentials, []string{n8nNoteGmailSetup, n8nNoteApprovalDifference}), nil
 }
@@ -257,11 +261,18 @@ func buildN8nTextWriteNode(step BlockStep, definition definitions.BlockDefinitio
 
 func buildN8nCodeCustomNode(step BlockStep, definition definitions.BlockDefinition) N8nNodeOutput {
 	source, _ := step.Node.Settings["source"].(string)
-	notes := []string{}
+	notes := []string{n8nNoteCodeEmptyContext}
 	if language, _ := step.Node.Settings["language"].(string); language == "python" {
 		notes = append(notes, n8nNoteCodePython)
 	}
-	return blockN8nNode(step, definition, n8nTypeCode, 2, map[string]any{"jsCode": source}, nil, notes)
+	return blockN8nNode(step, definition, n8nTypeCode, 2, map[string]any{"jsCode": N8nCodeCustomSource(source)}, nil, notes)
+}
+
+// N8nCodeCustomSource wraps a code.custom source for an n8n Code node, so it gets input and inputs as in the Node
+// and Python runtimes and its result becomes n8n items; a source written for n8n ($input, [{json}]) still runs.
+// The wrapper is the embedded asset blocks/code.custom/n8n_wrapper.js.
+func N8nCodeCustomSource(source string) string {
+	return strings.Replace(assets.N8nCodeCustomWrapperJS, assets.N8nCodeCustomSourceMarker, source, 1)
 }
 
 // blockN8nNode builds the main node and report entry for a block.

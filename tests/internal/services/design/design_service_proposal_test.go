@@ -230,7 +230,7 @@ func TestProposeVariantsRepairsABadProposalOnceInTheSameSession(t *testing.T) {
 	if !bytes.Equal(repairRequest.OutputSchemaJSON, assets.VariantProposalSchemaJSON) {
 		t.Errorf("expected the repair to use the proposal schema")
 	}
-	expectedStart := shared.ProductLine("typescript") + "\nvariant: b · repair\nYour proposal for variant b was rejected. The problems are listed as data below. Return a corrected proposal through the output schema.\n"
+	expectedStart := shared.ProductLine("typescript") + "\nvariant: b · repair\nYour proposal for variant b was rejected. The problems are listed as data below, each with how to fix it, and block_settings lists the settings each block takes. Return a corrected proposal through the output schema.\n"
 	_, repairAfterCard, hasRepairCard := strings.Cut(repairRequest.Prompt, "\n\n")
 	if !hasRepairCard || !strings.HasPrefix(repairRequest.Prompt, "TASK: plan_design:") || !strings.HasPrefix(repairAfterCard, expectedStart) {
 		t.Errorf("expected the task card then repair prompt starting with %q, got %q", expectedStart, repairRequest.Prompt)
@@ -260,13 +260,13 @@ func TestProposeVariantsFailsWhenTheRepairIsAlsoBad(t *testing.T) {
 				proposal.Tradeoffs = []string{"1", "2", "3", "4", "5", "6"}
 			},
 			expectedProblems: []string{`style must be "cheapest"`, "tradeoffs must have 1 to 5 entries"},
-			expectedMessage:  `the architect gave no usable proposal for variant "b" (cheapest) after 2 attempts: style must be "cheapest" (and 1 more)`,
+			expectedMessage:  `the architect gave no usable proposal for variant "b" (cheapest) after its repairs: style must be "cheapest" (and 1 more)`,
 		},
 		{
 			name:             "one problem",
 			repairProposal:   func(proposal *designmodels.VariantProposal) { proposal.Title = "" },
 			expectedProblems: []string{"title must be 1 to 80 characters"},
-			expectedMessage:  `the architect gave no usable proposal for variant "b" (cheapest) after 2 attempts: title must be 1 to 80 characters`,
+			expectedMessage:  `the architect gave no usable proposal for variant "b" (cheapest) after its repairs: title must be 1 to 80 characters`,
 		},
 	}
 

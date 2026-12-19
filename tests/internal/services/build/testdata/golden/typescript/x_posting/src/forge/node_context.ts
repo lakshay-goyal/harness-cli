@@ -63,6 +63,8 @@ export interface NodeContext {
   readonly clock: Clock;
   readonly stateDirectory: string;
   readonly projectDirectory: string;
+  // liveFiles is true only for the real run-once path: only then file.write writes its real path.
+  readonly liveFiles?: boolean;
   readonly version: string;
   readonly llm: LlmClient;
   readonly connectors: ConnectorRegistry;
@@ -100,6 +102,8 @@ export interface NodeContextOptions {
   clock: Clock;
   stateDirectory: string;
   projectDirectory: string;
+  // Set to true only by the real run-once path; every other run keeps file.write in the sandbox.
+  liveFiles?: boolean;
   version: string;
   llm: LlmClient;
   connectors: ConnectorRegistry;
@@ -130,6 +134,7 @@ export function createNodeContext(options: NodeContextOptions, nodeId: string, o
     clock: options.clock,
     stateDirectory: options.stateDirectory,
     projectDirectory: options.projectDirectory,
+    liveFiles: options.liveFiles === true,
     version: options.version,
     llm: options.llm,
     connectors: options.connectors,

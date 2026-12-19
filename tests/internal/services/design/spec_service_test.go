@@ -165,7 +165,7 @@ func TestSpecServiceReturnsNotFoundWhenThereIsNoSpec(t *testing.T) {
 		if notFoundError.Location != "memory:///spec.yaml" {
 			t.Errorf("expected location memory:///spec.yaml, got %q", notFoundError.Location)
 		}
-		if err.Error() != "no workflow spec at memory:///spec.yaml (run \"forge design\" first)" {
+		if err.Error() != "no workflow spec at memory:///spec.yaml yet; run the design first (run_design)" {
 			t.Errorf("unexpected message %q", err.Error())
 		}
 		assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeNotFound, "spec_not_found")
@@ -447,7 +447,7 @@ func TestSpecErrorsHaveTheirExitCodesCodesAndMessages(t *testing.T) {
 		expectedCause     error
 	}{
 		{"not found", designerrors.NewErrSpecNotFound("memory:///spec.yaml"), sharederrors.ExitCodeNotFound, "spec_not_found",
-			`no workflow spec at memory:///spec.yaml (run "forge design" first)`, nil},
+			`no workflow spec at memory:///spec.yaml yet; run the design first (run_design)`, nil},
 		{"loading", designerrors.NewErrLoadingSpec(diskFullError), sharederrors.ExitCodeInternalError, "spec_load_failed",
 			"could not load the workflow spec: disk full", diskFullError},
 		{"saving", designerrors.NewErrSavingSpec(diskFullError), sharederrors.ExitCodeInternalError, "spec_save_failed",

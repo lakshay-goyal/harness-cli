@@ -759,3 +759,26 @@ func TestScriptedRefusedToolCallHasNoToolCallOrResultEvent(t *testing.T) {
 		t.Errorf("expected tool_call and tool_result only for the allowed call, got %d and %d", toolCalls, toolResults)
 	}
 }
+
+// A retry has its own run id but saves its events under the first try's id (EventRunIDOf), scripted tool and gate
+// events included.
+func TestScriptedCoreSavesEventsUnderEventRunID(t *testing.T) {
+	core := loadCore(t, fixturePath("core_pipeline.json"))
+	sink := &testutil.RecordingEventSink{}
+	request := coreRequest("researcher", legalResearchPrompt)
+	request.RunID = "run-1-retry-smaller"
+	request.EventRunID = "run-1"
+
+	if _, err := core.Run(context.Background(), request, sink); err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+
+	if len(sink.Events) == 0 {
+		t.Fatal("expected events")
+	}
+	for _, event := range sink.Events {
+		if event.RunID != "run-1" {
+			t.Errorf("event %s saved under %q, want the event run id run-1", event.Type, event.RunID)
+		}
+	}
+}

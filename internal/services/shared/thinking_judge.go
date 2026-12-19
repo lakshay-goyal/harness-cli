@@ -75,7 +75,7 @@ func (adapter *thinkingFallbackJudge) prepareJudgeRequest(request types.JudgeReq
 	return callRequest, model, number
 }
 
-// retryRefusedOff retries a refused off-level judge call once at low and saves the fallback.
+// retryRefusedOff retries a refused off-level judge call once at low, under its own run id, and saves the fallback.
 func (adapter *thinkingFallbackJudge) retryRefusedOff(ctx context.Context, callRequest types.JudgeRequest, model string,
 	task string, number int, result types.JudgeResult, judgeError error) (types.JudgeRequest, types.JudgeResult, error) {
 	var refused *verifyerrors.ErrThinkingLevelRefused
@@ -83,6 +83,8 @@ func (adapter *thinkingFallbackJudge) retryRefusedOff(ctx context.Context, callR
 		return callRequest, result, judgeError
 	}
 	retryLevel := string(ThinkingLevelLow)
+	callRequest.EventRunID = FirstEventRunIdentifier(callRequest.EventRunID, callRequest.RunID)
+	callRequest.RunID = RetryRunIdentifier(callRequest.RunID, lowLevelRetryRunSuffix)
 	callRequest.ThinkingLevel = retryLevel
 	callRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, ThinkingLevelLow)
 	result, judgeError = runJudgeAttemptWithLimit(ctx, adapter.inner, callRequest, task,
@@ -93,7 +95,7 @@ func (adapter *thinkingFallbackJudge) retryRefusedOff(ctx context.Context, callR
 	return callRequest, result, judgeError
 }
 
-// retrySmallerJudgeTask retries a judge call once with a smaller task after a thinking time limit.
+// retrySmallerJudgeTask retries a judge call once with a smaller task, under its own run id, after a thinking time limit.
 func retrySmallerJudgeTask(ctx context.Context, inner types.JudgeAdapter, callRequest types.JudgeRequest, task string,
 	number int, result types.JudgeResult, judgeError error) (types.JudgeResult, error) {
 	var limitError *sharederrors.ErrThinkingLimitReached
@@ -101,6 +103,8 @@ func retrySmallerJudgeTask(ctx context.Context, inner types.JudgeAdapter, callRe
 		return result, judgeError
 	}
 	smaller := callRequest
+	smaller.EventRunID = FirstEventRunIdentifier(callRequest.EventRunID, callRequest.RunID)
+	smaller.RunID = RetryRunIdentifier(callRequest.RunID, smallerTaskRetryRunSuffix)
 	smaller.TaskCard = SmallerTaskPromptLine + "\n" + smaller.TaskCard
 	result, judgeError = runJudgeAttemptWithLimit(ctx, inner, smaller, task,
 		effectiveThinkingTimeLimit(ctx, number, levelOf(callRequest.ThinkingLevel)))

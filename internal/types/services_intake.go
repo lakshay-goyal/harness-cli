@@ -135,6 +135,9 @@ type IntakeDependencies struct {
 	RubricRepository RubricRepository             // optional: creates a rubric file when a judge criterion is accepted
 	PythonFinder     PythonFinder                 // optional: framework fit check for CrewAI/LangGraph during intake
 	LookPath         func(string) (string, error) // optional: checks whether n8n is installed during intake
+	// DeploymentRepository refuses to reopen a signed contract while a workflow built from it is deployed; nil skips
+	// that check (the deploy phase status is still checked).
+	DeploymentRepository DeploymentRepository
 }
 
 // IntakeSettings are plain values from wiring.

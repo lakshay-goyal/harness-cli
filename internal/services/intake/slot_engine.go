@@ -24,6 +24,10 @@ const RoundOneQuestionBudget = 5
 // slotAnswerSeparator joins several answer values into one recorded assumption value.
 const slotAnswerSeparator = ", "
 
+// SlotOptionOther is the slot option that means "something else": the question then lists the other options and
+// lets the person type their own answer instead of picking the word "other".
+const SlotOptionOther = "other"
+
 type slotEngine struct {
 	baseSlots  []intakemodels.RecipeSlot // converted from the catalog, catalog order
 	vagueTerms [][]string                // each term split into lower-case words
@@ -357,8 +361,12 @@ func buildQuestion(state intakemodels.SlotState) sharedmodels.Question {
 	}
 	if len(slot.Options) > 0 {
 		question.Kind = sharedmodels.QuestionKindSingleChoice
+		question.AllowOther = SlotTakesOtherValue(slot)
 	}
 	for _, option := range slot.Options {
+		if strings.EqualFold(strings.TrimSpace(option), SlotOptionOther) {
+			continue // the text box under the options takes the person's own answer
+		}
 		if isOneOfIgnoringCase(option, optionValuesOf(question.Options)) {
 			continue // a repeated option would make the question malformed
 		}
@@ -370,8 +378,9 @@ func buildQuestion(state intakemodels.SlotState) sharedmodels.Question {
 	} else if !slot.Required {
 		question.Why = slotWhyOptional
 	}
-	// A default or recommendation that is not one of the options would be rejected by the prompter.
-	if len(question.Options) > 0 {
+	// A default or recommendation that is not one of the options would be rejected by the prompter, unless the
+	// person may type their own answer.
+	if len(question.Options) > 0 && !question.AllowOther {
 		question.Default = keepWhenAnOption(question.Default, question.Options)
 		question.Recommended = keepWhenAnOption(question.Recommended, question.Options)
 	}

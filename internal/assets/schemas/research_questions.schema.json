@@ -16,7 +16,8 @@
           "framework": {"type": "string", "minLength": 1, "maxLength": 40},
           "text": {"type": "string", "minLength": 1, "maxLength": 300},
           "decides": {"type": "string", "minLength": 1, "maxLength": 200},
-          "answered_by": {"type": "string", "enum": ["block", "framework_page", "cache", "web"]}
+          "answered_by": {"type": "string", "enum": ["block", "framework_page", "cache", "web", "person"]},
+          "options": {"type": "array", "maxItems": 4, "items": {"type": "string", "minLength": 1, "maxLength": 120}}
         }
       }
     }

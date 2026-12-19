@@ -41,7 +41,7 @@ func (runner *n8nProofRunner) RunOnce(ctx context.Context, scenario ProofScenari
 		return *failure, nil
 	}
 	runs := n8nProofRunCount(scenario)
-	execution, failure := n8nExecuteProof(ctx, runner.container, testCopyJSON, runs)
+	execution, failure := n8nExecuteProof(ctx, runner.container, testCopyJSON, runs, scenario)
 	if failure != nil {
 		return *failure, nil
 	}
@@ -111,7 +111,7 @@ func n8nProofRunCount(scenario ProofScenario) int {
 }
 
 // n8nExecuteProof runs the encoded test copy in the pinned container, returning a non-passing outcome on failure.
-func n8nExecuteProof(ctx context.Context, container types.N8nContainerRunner, testCopyJSON []byte, runs int) (*types.N8nContainerRun, *ProofOutcome) {
+func n8nExecuteProof(ctx context.Context, container types.N8nContainerRunner, testCopyJSON []byte, runs int, scenario ProofScenario) (*types.N8nContainerRun, *ProofOutcome) {
 	execution, err := container.ExecuteWorkflow(ctx, testCopyJSON, runs)
 	if err != nil {
 		outcome := n8nNotDoneOutcome("the n8n container did not start: " + err.Error())
@@ -121,11 +121,23 @@ func n8nExecuteProof(ctx context.Context, container types.N8nContainerRunner, te
 		outcome := n8nNotDoneOutcome(n8nUnavailableReason(execution))
 		return nil, &outcome
 	}
+	if isExpectedSourceFailure(scenario, execution) {
+		return &execution, nil // the run stopped on the source failure the scenario injected: that is judged
+	}
 	if reason := n8nExecutionFailureReason(execution, runs); reason != "" {
 		outcome := n8nNotDoneOutcome(reason)
 		return nil, &outcome
 	}
 	return &execution, nil
+}
+
+// isExpectedSourceFailure reports whether, in the source-fails scenario, the run stopped on the injected source
+// failure: a workflow without a failure-log step stops there, and that stop is the result the scenario judges.
+func isExpectedSourceFailure(scenario ProofScenario, execution types.N8nContainerRun) bool {
+	if scenario.ID != proofScenarioSourceFails {
+		return false
+	}
+	return strings.Contains(string(execution.Stderr)+string(execution.Stdout), n8nSourceFailedMarker)
 }
 
 // n8nExecutionFailureReason describes why a container execution result cannot be judged as a proof scenario run.
@@ -149,6 +161,9 @@ func n8nExecutionFailureReason(execution types.N8nContainerRun, expectedRuns int
 	return ""
 }
 
+// n8nSourceFailedMarker is the text the test copy's source stand-ins throw in the source-fails scenario.
+const n8nSourceFailedMarker = "forge_source_failed"
+
 // n8nNotDoneOutcome is the honest "not checked" outcome of an unavailable n8n check.
 func n8nNotDoneOutcome(reason string) ProofOutcome {
 	return ProofOutcome{Status: proofStatusNotDone, Framework: frameworkN8nName, Reason: "not done: not checked: " + strings.TrimSpace(reason)}
@@ -161,6 +176,7 @@ func n8nTestCopyOptionsForScenario(scenario ProofScenario) n8ntarget.N8nTestCopy
 		SampleLink:  ProofSampleNewsLink,
 		AIAnswer:    "Summary of " + ProofSampleNewsTitle,
 		Approval:    n8ntarget.N8nTestCopyApproved,
+		SampleHTTP:  true, // the proof container has no network, so web reads answer with sample data
 	}
 	switch scenario.ID {
 	case "empty_input":

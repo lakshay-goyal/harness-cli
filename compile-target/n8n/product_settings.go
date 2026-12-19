@@ -150,6 +150,8 @@ var n8nNodeSettingValidators = map[string]func(buildmodels.N8nNode) []string{
 	"@n8n/n8n-nodes-langchain.lmChatOpenRouter": findOpenRouterModelProblems,
 	"n8n-nodes-base.code":                       findCodeProblems,
 	"n8n-nodes-base.wait":                       findWaitProblems,
+	"n8n-nodes-base.convertToFile":              findConvertToFileProblems,
+	"n8n-nodes-base.readWriteFile":              findReadWriteFileProblems,
 }
 
 // findNodeSettingProblems validates one n8n node against the settings Forge's block writer emits for its type.
@@ -215,6 +217,14 @@ func findOpenRouterModelProblems(node buildmodels.N8nNode) []string {
 
 func findCodeProblems(node buildmodels.N8nNode) []string {
 	return findRequiredTextProblems(node, "jsCode")
+}
+
+func findConvertToFileProblems(node buildmodels.N8nNode) []string {
+	return findRequiredTextProblems(node, "operation", "sourceProperty", "binaryPropertyName")
+}
+
+func findReadWriteFileProblems(node buildmodels.N8nNode) []string {
+	return findRequiredTextProblems(node, "operation", "fileName", "dataPropertyName")
 }
 
 // findRequiredTextProblems requires each named parameter to be a non-blank string.

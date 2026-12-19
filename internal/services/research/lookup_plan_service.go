@@ -79,8 +79,8 @@ func BuildLookupPlans(questions []researchmodels.ResearchQuestion, framework str
 	return plans
 }
 
-// BuildLookupPlan fills one search plan: five places in nearest-first order, the framework's official URLs and
-// MaxWebCalls 3.
+// BuildLookupPlan fills one search plan: five places in nearest-first order, the official URLs the question may
+// start from (officialURLsForQuestion) and MaxWebCalls 3.
 func BuildLookupPlan(question researchmodels.ResearchQuestion, framework string) researchmodels.LookupPlan {
 	return researchmodels.LookupPlan{
 		QuestionID: question.ID,
@@ -93,9 +93,51 @@ func BuildLookupPlan(question researchmodels.ResearchQuestion, framework string)
 			researchmodels.LookupPlaceOfficialPage,
 			researchmodels.LookupPlaceWebSearch,
 		},
-		OfficialURLs: assets.FrameworkOfficialURLs(framework),
+		OfficialURLs: officialURLsForQuestion(question, framework),
 		MaxWebCalls:  researchmodels.DefaultLookupMaxWebCalls,
 	}
+}
+
+// officialURLsForQuestion gives a question the framework's official links to start from, except a web question
+// about something outside the framework: a question answered by web (or the person) that does not name the
+// framework (QuestionNamesFramework), such as "Which Hacker News API endpoint returns the top stories?". That
+// question starts with a search, because the framework docs cannot answer it. A question with no answered_by keeps
+// the links, because only the open-question step sets answered_by and older callers expect the framework links.
+func officialURLsForQuestion(question researchmodels.ResearchQuestion, framework string) []string {
+	answeredBy := strings.TrimSpace(question.AnsweredBy)
+	outsideQuestion := answeredBy == researchmodels.AnsweredByWeb || answeredBy == researchmodels.AnsweredByPerson
+	if outsideQuestion && !QuestionNamesFramework(question, framework) {
+		return []string{}
+	}
+	return assets.FrameworkOfficialURLs(framework)
+}
+
+// The decision prefixes of questions about the framework itself: a framework concern or one of Forge's blocks.
+const (
+	frameworkDecisionPrefix = "framework:"
+	blockDecisionPrefix     = "block:"
+)
+
+// QuestionNamesFramework reports whether a question is about the framework: its decision starts with framework:
+// or block:, or its text or decision names the framework as whole words, such as "n8n" or "agent sdk" for
+// agent-sdk ("n8nx" does not count).
+func QuestionNamesFramework(question researchmodels.ResearchQuestion, framework string) bool {
+	nameWords := lookupTextWords(framework)
+	if len(nameWords) == 0 {
+		return false
+	}
+	decides := strings.ToLower(strings.TrimSpace(question.Decides))
+	if strings.HasPrefix(decides, frameworkDecisionPrefix) || strings.HasPrefix(decides, blockDecisionPrefix) {
+		return true
+	}
+	return containsWordRun(lookupTextWords(question.Text+" "+question.Decides), nameWords)
+}
+
+// lookupTextWords splits text into lower-case words of letters and digits, in order.
+func lookupTextWords(text string) []string {
+	return strings.FieldsFunc(strings.ToLower(text), func(character rune) bool {
+		return !unicode.IsLetter(character) && !unicode.IsDigit(character)
+	})
 }
 
 // OfficialURLsForFramework returns the official links of one framework page.

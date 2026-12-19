@@ -328,7 +328,8 @@ func checkN8nRunLevel(ctx context.Context, product n8nProduct, container types.N
 	if container == nil {
 		return n8nNotCheckedLevel(level, "no n8n container runner is available")
 	}
-	testCopy, err := buildN8nTestCopy(product.mock, n8ntarget.N8nTestCopyOptions{})
+	// The check container has no network: web reads answer with sample data, like the proof's test copy.
+	testCopy, err := buildN8nTestCopy(product.mock, n8ntarget.N8nTestCopyOptions{SampleHTTP: true})
 	if err != nil {
 		return n8nFailedRunLevel(level, err.Error(), "test copy could not be made")
 	}

@@ -33,12 +33,14 @@ const (
 	MediaTypeHTML      = "text/html"
 	MediaTypeXHTML     = "application/xhtml+xml"
 	MediaTypePlainText = "text/plain"
-	charsetUTF8        = "utf-8"
-	charsetASCII       = "us-ascii"
-	charsetLatin1      = "iso-8859-1"
-	contentTypeHeader  = "Content-Type"
-	charsetParameter   = "charset"
-	replacementText    = "\uFFFD"
+	// MediaTypeMarkdown is read as plain text: documentation indexes such as llms.txt and their .md pages use it.
+	MediaTypeMarkdown = "text/markdown"
+	charsetUTF8       = "utf-8"
+	charsetASCII      = "us-ascii"
+	charsetLatin1     = "iso-8859-1"
+	contentTypeHeader = "Content-Type"
+	charsetParameter  = "charset"
+	replacementText   = "\uFFFD"
 )
 
 type webFetcher struct {
@@ -161,7 +163,8 @@ func refusalForURL(pageURL string, err error) error {
 	return researcherrors.NewErrPageFetchRefused(pageURL, refusedError.Reason, refusedError.Detail)
 }
 
-// checkPageResponse accepts only status 2xx, an HTML, XHTML or plain-text media type and a known charset (R05).
+// checkPageResponse accepts only status 2xx, an HTML, XHTML, plain-text or Markdown media type and a known charset
+// (R05). A Markdown page is returned as plain text.
 func checkPageResponse(pageURL string, response *http.Response) (string, string, error) {
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		return "", "", researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedHTTPStatus, strconv.Itoa(response.StatusCode))
@@ -173,6 +176,9 @@ func checkPageResponse(pageURL string, response *http.Response) (string, string,
 	if !isSupportedMediaType(mediaType) {
 		return "", "", researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedUnsupportedContent, "")
 	}
+	if mediaType == MediaTypeMarkdown {
+		mediaType = MediaTypePlainText
+	}
 	charset := strings.ToLower(parameters[charsetParameter])
 	if !isSupportedCharset(charset) {
 		return "", "", researcherrors.NewErrPageFetchRefused(pageURL, researcherrors.FetchRefusedUnsupportedContent, "")
@@ -180,9 +186,10 @@ func checkPageResponse(pageURL string, response *http.Response) (string, string,
 	return mediaType, charset, nil
 }
 
-// isSupportedMediaType reports whether a page may be HTML, XHTML or plain text.
+// isSupportedMediaType reports whether a page may be HTML, XHTML, plain text or Markdown.
 func isSupportedMediaType(mediaType string) bool {
-	return mediaType == MediaTypeHTML || mediaType == MediaTypeXHTML || mediaType == MediaTypePlainText
+	return mediaType == MediaTypeHTML || mediaType == MediaTypeXHTML || mediaType == MediaTypePlainText ||
+		mediaType == MediaTypeMarkdown
 }
 
 // isSupportedCharset reports whether a charset is absent, UTF-8, ASCII or ISO-8859-1.

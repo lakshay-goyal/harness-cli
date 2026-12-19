@@ -2,6 +2,7 @@ package intake_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"strings"
@@ -207,8 +208,12 @@ func TestRunIntakeVagueSourceGetsOneFollowUpAndBlocksSigning(t *testing.T) {
 			followUp = question
 		}
 	}
-	if len(followUp.Options) < 2 || len(followUp.Options) > 4 {
-		t.Errorf("follow-up options = %d, want 2 to 4", len(followUp.Options))
+	// Without valid model options the follow-up offers no canned choices: it is free text with examples and no default.
+	if len(followUp.Options) != 0 || followUp.Kind != sharedmodels.QuestionKindFreeText || followUp.Default != "" {
+		t.Errorf("follow-up = %+v, want free text without options or default", followUp)
+	}
+	if !strings.Contains(followUp.Text, "For example:") {
+		t.Errorf("follow-up text = %q, want examples in the text", followUp.Text)
 	}
 	saved := harness.savedIntent(t)
 	inputs := intakeFindAssumption(t, saved, "inputs")
@@ -253,11 +258,21 @@ func TestValidateFollowUpOptionsChecksCountLengthURLAndFeedList(t *testing.T) {
 		{slot: "outputs", check: "recipient"},
 		{slot: "schedule", check: "schedule"},
 	} {
-		for _, option := range intake.FollowUpDefaultOptions(testCase.slot) {
+		for _, example := range intake.FollowUpExamples(testCase.slot) {
+			if !intake.IsSpecificValue(testCase.check, example) {
+				t.Errorf("%s follow-up example %q must be a concrete specific value", testCase.slot, example)
+			}
+		}
+	}
+	for _, testCase := range []struct{ slot, check string }{{"outputs", "recipient"}, {"schedule", "schedule"}} {
+		for _, option := range intake.FollowUpDefaultOptions(testCase.slot, "") {
 			if !intake.IsSpecificValue(testCase.check, option) {
 				t.Errorf("default %s option %q must be a concrete specific value", testCase.slot, option)
 			}
 		}
+	}
+	if options := intake.FollowUpDefaultOptions("inputs", ""); len(options) != 0 {
+		t.Errorf("inputs follow-up default options = %v, want none", options)
 	}
 	for _, value := range []string{
 		"Google News search for the topic", "a feed address you give me", "suggest three feeds (not checked yet)",
@@ -424,8 +439,11 @@ func TestAssumptionScreenShowsOneQuestionAndChangesNamedAssumption(t *testing.T)
 		t.Fatalf("expected draft, got %v", err)
 	}
 	screen := harness.prompter.askedQuestion(t, "assumption_screen")
-	if !strings.Contains(screen.Text, "looks right") || !strings.Contains(screen.Text, "change") {
-		t.Errorf("assumption screen text = %q", screen.Text)
+	if !strings.HasPrefix(screen.Text, "I will assume: ") || screen.Kind != sharedmodels.QuestionKindSingleChoice || !screen.AllowOther {
+		t.Errorf("assumption screen = %+v, want a pick-one list of the assumptions that also takes typed text", screen)
+	}
+	if !questionHasOption(screen, "looks right") || !questionHasOption(screen, "change owner_timezone") {
+		t.Errorf("assumption screen options = %+v, want looks right and one change choice per assumption", screen.Options)
 	}
 	saved := harness.savedIntent(t)
 	zone := intakeFindAssumption(t, saved, "owner_timezone")
@@ -524,6 +542,10 @@ func TestCriteriaOriginEvidenceNumberRuleAndForgeAcceptance(t *testing.T) {
 		}
 		if harness.prompter.askCount("forge_criteria") != 1 {
 			t.Errorf("forge criteria must be shown separately once, got %d", harness.prompter.askCount("forge_criteria"))
+		}
+		asked := harness.prompter.askedQuestion(t, "forge_criteria")
+		if asked.Kind != sharedmodels.QuestionKindSingleChoice || !asked.AllowOther || optionValues(asked) != "accept all|drop" || asked.Default != "drop" {
+			t.Errorf("forge criteria question = %+v, want keep all / drop choices, drop as default, and typed accept <number>", asked)
 		}
 	})
 	t.Run("user accepts forge criterion", func(t *testing.T) {
@@ -970,11 +992,13 @@ func TestSpecificityFollowUpValidAnswerIsAcceptedAndSigns(t *testing.T) {
 		harness.prompter.answers["schedule"] = []string{"daily 09:00"}
 		harness.prompter.answers["outputs"] = []string{"me"}
 		harness.prompter.answers["inputs"] = []string{"news feed."}
+		modelOptions := []string{`Google News search for "AI news"`, `my Gmail inbox`}
+		harness.core.script(intakeTestTaskPropose, intakeReply(followUpOptionsProposalJSON(t, "inputs", modelOptions)))
 		prompter := &followUpDefaultPrompter{intakeScriptedPrompter: harness.prompter}
 		_, err := harness.service.RunIntake(context.Background(),
 			requests.IntakeRequest{Goal: "Every day at 9am, email me the news from a feed."}, prompter)
 		requireNoError(t, err, "RunIntake")
-		wantOption := intake.FollowUpDefaultOptions("inputs")[0]
+		wantOption := modelOptions[0]
 		inputs := intakeFindAssumption(t, harness.savedIntent(t), "inputs")
 		if inputs.Value != wantOption || inputs.Unresolved || inputs.Assumed {
 			t.Errorf("inputs = %+v, want chosen option %q as user answer", inputs, wantOption)
@@ -985,12 +1009,14 @@ func TestSpecificityFollowUpValidAnswerIsAcceptedAndSigns(t *testing.T) {
 	t.Run("outputs and schedule default options", func(t *testing.T) {
 		for _, testCase := range []struct {
 			slot, vague, want string
+			modelOptions      []string
 		}{
-			{slot: "outputs", vague: "someone", want: intake.FollowUpDefaultOptions("outputs")[0]},
-			{slot: "schedule", vague: "sometimes", want: intake.FollowUpDefaultOptions("schedule")[0]},
+			{slot: "outputs", vague: "someone", want: "me", modelOptions: []string{"me", "#alerts"}},
+			{slot: "schedule", vague: "sometimes", want: "daily 09:00", modelOptions: []string{"daily 09:00", "every 1 hours"}},
 		} {
 			t.Run(testCase.slot, func(t *testing.T) {
 				harness := newFixedFrameworkHarness(t, "typescript")
+				harness.core.script(intakeTestTaskPropose, intakeReply(followUpOptionsProposalJSON(t, testCase.slot, testCase.modelOptions)))
 				harness.prompter.answers["autonomy"] = []string{"L1"}
 				harness.prompter.answers["accounts"] = []string{"Gmail"}
 				if testCase.slot == "schedule" {
@@ -1083,6 +1109,18 @@ func TestContradictionOnlyMeResolutionUpdatesOutputs(t *testing.T) {
 }
 
 // followUpDefaultPrompter takes the default option on the source follow-up question.
+// followUpOptionsProposalJSON is a propose_questions reply that offers follow-up options for one slot.
+func followUpOptionsProposalJSON(t *testing.T, slot string, options []string) string {
+	t.Helper()
+	proposal := map[string]any{
+		"prefills":  []any{},
+		"questions": []map[string]any{{"slot": slot, "text": "Which one do you mean?", "options": options}},
+	}
+	encoded, err := json.Marshal(proposal)
+	requireNoError(t, err, "encoding the proposal")
+	return string(encoded)
+}
+
 type followUpDefaultPrompter struct {
 	*intakeScriptedPrompter
 }
@@ -1136,6 +1174,8 @@ func TestScheduleAnswerIsNormalizedAndStored(t *testing.T) {
 		t.Run(testCase.answer, func(t *testing.T) {
 			harness := newTestIntakeService(t, intakeTestOptions{})
 			harness.prompter.answers["schedule"] = []string{testCase.answer}
+			// The goal says "every day at 9am"; the user keeps the schedule they answered.
+			harness.prompter.answers["contradiction.goal_schedule"] = []string{"answer"}
 
 			_, err := harness.runIntake(intakeTestRequest())
 			requireNoError(t, err, "RunIntake")
@@ -1332,4 +1372,14 @@ func TestInteractiveAcceptedUntestableForgeCriterionStillBlocksSigning(t *testin
 	if !errors.As(signErr, new(*intakeerrors.ErrIntentNotSignable)) {
 		t.Errorf("expected signing refused for accepted forge criterion, got %v", signErr)
 	}
+}
+
+// questionHasOption reports whether one of the question's options has the value.
+func questionHasOption(question sharedmodels.Question, value string) bool {
+	for _, option := range question.Options {
+		if option.Value == value {
+			return true
+		}
+	}
+	return false
 }

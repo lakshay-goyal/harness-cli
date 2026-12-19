@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -496,9 +497,19 @@ func (service *UpdateServiceImpl) prepareForPythonInstall(ctx context.Context, d
 		return nil
 	}
 	if err := service.Dependencies.ProductEnvironmentService.AllowInstall(ctx, framework, prompter); err != nil {
-		return err
+		return withUpdateInstallRoute(err)
 	}
 	return service.keepLivePython(ctx, deployment)
+}
+
+// withUpdateInstallRoute makes a missing yes say to start the update again: the product is deployed, so a build,
+// the route of a first install, is refused for it (D87).
+func withUpdateInstallRoute(err error) error {
+	var notAllowed *builderrors.ErrPythonInstallNotAllowed
+	if errors.As(err, &notAllowed) {
+		notAllowed.AgainRoute = builderrors.InstallAgainByUpdateRoute
+	}
+	return err
 }
 
 // keepLivePython saves the Python the live product uses now, before anything is installed. A deployment from before

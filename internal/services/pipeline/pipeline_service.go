@@ -484,7 +484,8 @@ func (service *pipelineService) runResearchStep(ctx context.Context, run *pipeli
 	if err != nil {
 		return err
 	}
-	if err := research.RunFocusedOrFacets(shared.WithPersonRequest(ctx, prompteradapters.AsksPerson(run.prompter)),
+	researchContext := shared.WithPrompter(shared.WithPersonRequest(ctx, prompteradapters.AsksPerson(run.prompter)), run.prompter)
+	if err := research.RunFocusedOrFacets(researchContext,
 		service.dependencies.FocusedResearcherService, service.dependencies.ResearchFacetService, intent); err != nil {
 		return err
 	}

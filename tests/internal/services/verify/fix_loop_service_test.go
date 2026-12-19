@@ -320,8 +320,8 @@ func TestRunFixLoopNeverRepairsADeployedWorkflowInPlace(t *testing.T) {
 			if !testCase.expectedRefused {
 				return
 			}
-			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeConflict || !strings.Contains(err.Error(), "forge update") {
-				t.Errorf("expected exit 4 pointing to forge update, got %d: %v", sharederrors.ExitCodeFor(err), err)
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeConflict || !strings.Contains(err.Error(), "changing it is not available from the chat yet") {
+				t.Errorf("expected exit 4 saying the chat cannot change it yet, got %d: %v", sharederrors.ExitCodeFor(err), err)
 			}
 			if len(fixture.coreAdapter.requests) != 0 || len(fixture.projectStore.writtenPaths) != 0 {
 				t.Errorf("expected no builder run and no write, got %d runs and %v", len(fixture.coreAdapter.requests), fixture.projectStore.writtenPaths)

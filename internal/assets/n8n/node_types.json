@@ -131,6 +131,26 @@
         "dedupeValue"
       ]
     },
+    "convert_to_file": {
+      "type": "n8n-nodes-base.convertToFile",
+      "type_version": 1.1,
+      "docs": "https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.converttofile/",
+      "required_settings": [
+        "operation",
+        "sourceProperty",
+        "binaryPropertyName"
+      ]
+    },
+    "read_write_file": {
+      "type": "n8n-nodes-base.readWriteFile",
+      "type_version": 1,
+      "docs": "https://docs.n8n.io/integrations/builtin/core-nodes/n8n-nodes-base.readwritefiles/",
+      "required_settings": [
+        "operation",
+        "fileName",
+        "dataPropertyName"
+      ]
+    },
     "openrouter_chat_model": {
       "type": "@n8n/n8n-nodes-langchain.lmChatOpenRouter",
       "type_version": 1,

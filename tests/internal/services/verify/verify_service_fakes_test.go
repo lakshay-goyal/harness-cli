@@ -341,7 +341,7 @@ func (service *verifyLadderSpecHashFailingService) SpecHash(spec *designmodels.W
 	return "", service.err
 }
 
-// verifyLadderCountingEventRepository is the real event repository that counts its ListEvents calls.
+// verifyLadderCountingEventRepository is the real event repository that counts how often the whole log is listed.
 type verifyLadderCountingEventRepository struct {
 	types.EventRepository
 	listCount int
@@ -351,6 +351,12 @@ type verifyLadderCountingEventRepository struct {
 func (repository *verifyLadderCountingEventRepository) ListEvents() ([]types.Event, error) {
 	repository.listCount++
 	return repository.EventRepository.ListEvents()
+}
+
+// ListEventLogs counts the call and lists the real logs one file at a time.
+func (repository *verifyLadderCountingEventRepository) ListEventLogs() ([]types.EventLog, error) {
+	repository.listCount++
+	return repository.EventRepository.ListEventLogs()
 }
 
 // verifyLadderReadFailingStore is a memory store whose reads fail with ErrDiskFull (not "not found").

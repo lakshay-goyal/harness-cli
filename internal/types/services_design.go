@@ -162,6 +162,9 @@ type TraceabilityEvidence struct {
 	NodeTests  *verifymodels.LayerResult // L1 (S42): Nodes
 	Simulation *verifymodels.LayerResult // L3 (S44)
 	Judge      *verifymodels.LayerResult // holistic judge (S48): Criteria
+	// SimulationTestsNodes is true for a framework without an L1 layer (n8n): its L3 proof runs every node of the
+	// workflow in the pinned container, so that proof is each node's test.
+	SimulationTestsNodes bool
 }
 
 // GapCheck is the L4 re-check of one adopted or pending research gap.

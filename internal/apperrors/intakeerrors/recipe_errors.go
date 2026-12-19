@@ -17,7 +17,7 @@ func NewErrRecipeNotFound(recipeID string) error {
 }
 
 func (e *ErrRecipeNotFound) Error() string {
-	return fmt.Sprintf("recipe %q not found (run \"forge recipes list\")", e.ID)
+	return fmt.Sprintf("no recipe is named %q", e.ID)
 }
 
 func (e *ErrRecipeNotFound) ExitCode() int     { return sharederrors.ExitCodeNotFound }

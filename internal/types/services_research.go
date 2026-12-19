@@ -75,6 +75,10 @@ type GapDependencies struct {
 	// FrameworkChangeService refuses a gap step when config.json names another framework than the signed contract;
 	// required: nil makes every use an error.
 	FrameworkChangeService FrameworkChangeService
+	// AnswerRepository and FacetProgressRepository are optional: with both, the "no verified claims" error says
+	// how many research questions stayed unanswered and how many web actions were made.
+	AnswerRepository        ResearchAnswerRepository
+	FacetProgressRepository FacetProgressRepository
 }
 
 // GapSettings are plain values from wiring.
@@ -187,4 +191,14 @@ type TemplateMatchService interface {
 	MatchTemplates(ctx context.Context, intent *intakemodels.IntentContract, target *sharedmodels.ProductTarget) ([]researchmodels.TemplateMatch, error)
 	// MatchTemplate returns the best match, or nil when no source scored above zero.
 	MatchTemplate(ctx context.Context, intent *intakemodels.IntentContract, target *sharedmodels.ProductTarget) (*researchmodels.TemplateMatch, error)
+}
+
+// NoVerifiedClaimsDetails is what research did, as the gap service read it from the saved research files. The
+// "no verified claims" error is built from it.
+type NoVerifiedClaimsDetails struct {
+	ClaimCount              int // claims research saved, none of them verified
+	UnansweredQuestionCount int
+	WebActionsKnown         bool // true when research progress shows facets that ran
+	WebActionCount          int
+	UnansweredQuestions     []string
 }

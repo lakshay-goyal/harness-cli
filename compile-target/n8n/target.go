@@ -57,6 +57,7 @@ const (
 	n8nPositionStartY   = 300
 	n8nPositionStepY    = 300
 	n8nModelNodeOffsetY = 150
+	n8nBeforeNodeOffset = 150
 )
 
 // Notes the report gives for the trigger, the time zone, verification and secrets.
@@ -75,11 +76,13 @@ type n8nTarget struct {
 	hashSpec func(*designmodels.WorkflowSpec) (string, error)
 }
 
-// n8nMappedNode is one spec node after mapping: its n8n node, an optional chat-model sub-node and its report entry.
+// n8nMappedNode is one spec node after mapping: its n8n node, an optional chat-model sub-node, an optional helper
+// node that runs just before the main node (it takes the step's inputs) and its report entry.
 type n8nMappedNode struct {
-	mainNode  buildmodels.N8nNode
-	modelNode *buildmodels.N8nNode
-	report    buildmodels.N8nNodeReport
+	mainNode   buildmodels.N8nNode
+	modelNode  *buildmodels.N8nNode
+	beforeNode *buildmodels.N8nNode
+	report     buildmodels.N8nNodeReport
 }
 
 // NewTarget builds the n8n compile target from the embedded node-type catalog.
@@ -349,6 +352,10 @@ func (target *n8nTarget) mapN8nBlockNode(spec *designmodels.WorkflowSpec, node d
 		model := *produced.Model
 		mapped.modelNode = &model
 	}
+	if produced.Before != nil {
+		before := *produced.Before
+		mapped.beforeNode = &before
+	}
 	return mapped, nil
 }
 
@@ -444,18 +451,9 @@ func n8nUUIDFromText(text string) string {
 func (target *n8nTarget) assembleWorkflow(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, triggerName string, mappedNodes []n8nMappedNode) buildmodels.N8nWorkflow {
 	rootNames := findN8nRoots(spec)
 	positions := assignN8nPositions(spec, triggerName, rootNames)
-	nodes := []buildmodels.N8nNode{}
-	for _, mapped := range mappedNodes {
-		mainNode := mapped.mainNode
-		mainNode.Position = positions[mainNode.Name]
-		nodes = append(nodes, mainNode)
-		if mapped.modelNode != nil {
-			modelNode := *mapped.modelNode
-			modelNode.Position = [2]int{mainNode.Position[0], mainNode.Position[1] + n8nModelNodeOffsetY}
-			nodes = append(nodes, modelNode)
-		}
-	}
+	nodes := placeN8nNodes(mappedNodes, positions)
 	connections := buildN8nConnections(spec, triggerName, rootNames)
+	routeN8nInputsThroughBeforeNodes(connections, mappedNodes)
 	for _, mapped := range mappedNodes {
 		if mapped.modelNode == nil {
 			continue
@@ -470,6 +468,53 @@ func (target *n8nTarget) assembleWorkflow(spec *designmodels.WorkflowSpec, inten
 		Nodes:       nodes,
 		Connections: connections,
 		Settings:    buildmodels.N8nSettings{Timezone: findN8nTimezone(spec, intent)},
+	}
+}
+
+// placeN8nNodes lists every n8n node with its canvas position: a helper node sits just before and above its main
+// node, a chat-model sub-node just below it.
+func placeN8nNodes(mappedNodes []n8nMappedNode, positions map[string][2]int) []buildmodels.N8nNode {
+	nodes := []buildmodels.N8nNode{}
+	for _, mapped := range mappedNodes {
+		mainNode := mapped.mainNode
+		mainNode.Position = positions[mainNode.Name]
+		if mapped.beforeNode != nil {
+			beforeNode := *mapped.beforeNode
+			beforeNode.Position = [2]int{mainNode.Position[0] - n8nBeforeNodeOffset, mainNode.Position[1] - n8nBeforeNodeOffset}
+			nodes = append(nodes, beforeNode)
+		}
+		nodes = append(nodes, mainNode)
+		if mapped.modelNode != nil {
+			modelNode := *mapped.modelNode
+			modelNode.Position = [2]int{mainNode.Position[0], mainNode.Position[1] + n8nModelNodeOffsetY}
+			nodes = append(nodes, modelNode)
+		}
+	}
+	return nodes
+}
+
+// routeN8nInputsThroughBeforeNodes sends every main connection that reached a main node to its helper node instead,
+// then connects the helper node to the main node. The main node keeps its own outputs and failure route.
+func routeN8nInputsThroughBeforeNodes(connections map[string]buildmodels.N8nNodeConnections, mappedNodes []n8nMappedNode) {
+	for _, mapped := range mappedNodes {
+		if mapped.beforeNode == nil {
+			continue
+		}
+		for _, nodeConnections := range connections {
+			retargetN8nMainOutputs(nodeConnections[buildmodels.N8nConnectionMain], mapped.mainNode.Name, mapped.beforeNode.Name)
+		}
+		addN8nMainConnection(connections, mapped.beforeNode.Name, mapped.mainNode.Name, 0)
+	}
+}
+
+// retargetN8nMainOutputs points every connection to oldTarget at newTarget.
+func retargetN8nMainOutputs(outputs [][]buildmodels.N8nConnection, oldTarget string, newTarget string) {
+	for _, output := range outputs {
+		for index := range output {
+			if output[index].Node == oldTarget {
+				output[index].Node = newTarget
+			}
+		}
 	}
 }
 

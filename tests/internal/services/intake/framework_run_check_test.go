@@ -130,19 +130,21 @@ func TestARunWithoutASignedContractIsNotCompared(t *testing.T) {
 	requireNoError(t, newRunCheckService(harness).CheckFrameworkBeforeRun("n8n"), "the run check")
 }
 
-// A spec.yaml from before the target existed cannot be set back by hand: the message says to make the design again.
+// A spec.yaml whose target is missing or another one is never set back by hand (spec.yaml is not a file a person
+// edits): both messages say to run the design again in the chat.
 func TestASpecWithoutATargetMustBeDesignedAgain(t *testing.T) {
 	harness, _ := signedN8nProject(t)
 	saveSpecForTarget(t, harness, nil)
 
 	err := newRunCheckService(harness).CheckSpecTarget()
 
-	if err == nil || !strings.Contains(err.Error(), "Run the design again") || strings.Contains(err.Error(), "Set the target") {
+	if err == nil || !strings.Contains(err.Error(), "run the design again (run_design)") || strings.Contains(err.Error(), "Set the target") {
 		t.Errorf("err = %v, want only the advice to run the design again", err)
 	}
 	saveSpecForTarget(t, harness, &sharedmodels.ProductTarget{Framework: "crewai", Hosting: sharedmodels.HostingThisComputer})
-	if err := newRunCheckService(harness).CheckSpecTarget(); err == nil || !strings.Contains(err.Error(), "Set the target") {
-		t.Errorf("err = %v, want the advice to set the target back", err)
+	err = newRunCheckService(harness).CheckSpecTarget()
+	if err == nil || !strings.Contains(err.Error(), "run the design again (run_design)") || strings.Contains(err.Error(), "Set the target") {
+		t.Errorf("err = %v, want only the advice to run the design again", err)
 	}
 }
 

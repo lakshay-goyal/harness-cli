@@ -14,12 +14,14 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	compiletargetdefs "harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/cron"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/intakerepositories"
@@ -37,13 +39,36 @@ const (
 // Shared slot specificity words and simple slot answers.
 const (
 	slotSpecificSource   = "source"
+	slotInputs           = "inputs"
 	slotSpecificSchedule = "schedule"
 	slotAnswerUpdates    = "updates"
 	slotAnswerOnlyMe     = "only_me"
 )
 
+// exampleSentencePattern opens the example sentence a free-text question carries; a question with choices drops it.
+var exampleSentencePattern = regexp.MustCompile(`(?i)for example`)
+
+// reasonOpeners are the characters that start a reason written after a recommended choice.
+const reasonOpeners = "-–—:,;(."
+
+// sentenceBreak ends a sentence inside a question text.
+const sentenceBreak = ". "
+
 // minIntakeEvidenceLength is the fewest runes a prefill's evidence may have.
 const minIntakeEvidenceLength = 3
+
+// minInventedPhraseWords is the fewest words an evidence quote needs before a quote that is not the person's words
+// makes the whole prefill suspect.
+const minInventedPhraseWords = 2
+
+// How a prefill's evidence is split into quotes: parts between ";", a leading slot label, and quote marks.
+const (
+	evidenceQuoteSeparator = ";"
+	evidenceQuoteMarks     = "\"'“”‘’ "
+)
+
+// evidenceLabelPattern is a leading slot label in an evidence quote, such as `inputs:` or `goal:`.
+var evidenceLabelPattern = regexp.MustCompile(`^[A-Za-z_ ]{1,30}:\s*`)
 
 // intakeBudgetSuffixes are the trailing words a budget answer may carry; they are dropped in this order.
 var intakeBudgetSuffixes = []string{"per month", "/month", "USD", "usd"}
@@ -137,31 +162,121 @@ func withoutFrameworkChanges(changes []requests.IntakeAnswerChange) []requests.I
 	return kept
 }
 
-// guardIntentNotSigned stops the intake when intent.yaml is already signed. A malformed file counts as
-// unsigned and is replaced at the end; a file that cannot be read stops the intake (ErrLoadingIntent).
-func (service *intakeService) guardIntentNotSigned() error {
+// findSignedIntent returns the saved contract when it carries a signature, else nil. A missing or malformed file
+// counts as unsigned (a malformed one is replaced at the end); a file that cannot be read stops the intake
+// (ErrLoadingIntent).
+func (service *intakeService) findSignedIntent() (*intakemodels.IntentContract, error) {
 	intentRepository := service.dependencies.IntentRepository
 	exists, err := intentRepository.IntentExists()
 	if err != nil {
 		service.logger.Error("checking for the intent contract failed", "error", err)
-		return intakeerrors.NewErrLoadingIntent(err)
+		return nil, intakeerrors.NewErrLoadingIntent(err)
 	}
 	if !exists {
-		return nil
+		return nil, nil
 	}
 	intent, err := intentRepository.FindIntent()
 	var decodeError *intakerepositories.IntentDecodeError
 	if errors.As(err, &decodeError) || errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return nil, nil
 	}
 	if err != nil {
 		service.logger.Error("loading the intent contract failed", "error", err)
-		return intakeerrors.NewErrLoadingIntent(err)
+		return nil, intakeerrors.NewErrLoadingIntent(err)
 	}
-	if intent.Signature != nil {
-		return intakeerrors.NewErrIntentAlreadySigned(intentRepository.StorageLocation())
+	if intent.Signature == nil {
+		return nil, nil
 	}
-	return nil
+	return intent, nil
+}
+
+// guardSignedIntentChangeRequested refuses to touch a signed contract when the request neither changes nor forgets an
+// answer: a new interview without a change never replaces what the person signed.
+func (service *intakeService) guardSignedIntentChangeRequested(request requests.IntakeRequest) error {
+	if len(request.ChangeAnswers) > 0 || len(request.ForgetAnswers) > 0 {
+		return nil
+	}
+	return intakeerrors.NewErrIntentAlreadySigned(service.dependencies.IntentRepository.StorageLocation())
+}
+
+// guardSignedIntentChangesSomething runs the checks the interview runs on the changes (known slots, readable
+// schedules) before a signed contract is touched, and refuses with ErrIntentAlreadySigned when nothing would change:
+// every changed value equals the signed one and no forgotten slot has a saved answer.
+func (service *intakeService) guardSignedIntentChangesSomething(signedIntent *intakemodels.IntentContract, goal string, recipe *intakemodels.Recipe, request requests.IntakeRequest) error {
+	draft := &intakemodels.IntentContract{SchemaVersion: intakemodels.CurrentIntentSchemaVersion, Goal: goal, RecipeID: intakeRecipeID(recipe)}
+	slotsByID := openSlotsByID(service.dependencies.SlotEngine.OpenSlots(draft, recipeWithEverySlot(recipe)))
+	changedValues, err := guardAnswerChangesHaveKnownSlots(request.ChangeAnswers, slotsByID)
+	if err != nil {
+		return err
+	}
+	if err := guardScheduleChangesAreReadable(request.ChangeAnswers, slotsByID); err != nil {
+		return err
+	}
+	for _, change := range request.ChangeAnswers {
+		if !isSignedValue(signedIntent, slotsByID[change.Slot], changedValues[change.Slot]) {
+			return nil
+		}
+	}
+	hasSavedAnswer, err := service.hasSavedAnswerForSlots(request.ForgetAnswers)
+	if err != nil || hasSavedAnswer {
+		return err
+	}
+	return intakeerrors.NewErrIntentAlreadySigned(service.dependencies.IntentRepository.StorageLocation())
+}
+
+// isSignedValue reports whether the changed values equal the slot's value in the signed contract, ignoring case and
+// surrounding spaces. A schedule is compared in its normalized form.
+func isSignedValue(signedIntent *intakemodels.IntentContract, slot intakemodels.RecipeSlot, values []string) bool {
+	signedAnswer, isRecorded := FindAssumption(signedIntent, slot.ID)
+	if !isRecorded {
+		return false
+	}
+	changedValue := strings.Join(normalizeScheduleValues(slot, values), slotAnswerSeparator)
+	return strings.EqualFold(strings.TrimSpace(changedValue), strings.TrimSpace(signedAnswer.Value))
+}
+
+// hasSavedAnswerForSlots reports whether any of the slots has a saved answer that forgetting would remove.
+func (service *intakeService) hasSavedAnswerForSlots(slotIDs []string) (bool, error) {
+	if len(slotIDs) == 0 {
+		return false, nil
+	}
+	savedAnswers, err := service.dependencies.SavedAnswers.LoadSavedAnswers()
+	if err != nil {
+		return false, err
+	}
+	for _, savedAnswer := range savedAnswers.Answers {
+		if shared.IsOneOf(savedAnswer.Slot, slotIDs) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// guardSignedIntentNotDeployed refuses to reopen the signed contract while the deploy phase is running or passed, or
+// a canary or live deployment exists: the deployed workflow runs what was signed. An undeployed workflow passes.
+func (service *intakeService) guardSignedIntentNotDeployed(state *sharedmodels.ProjectState) error {
+	location := service.dependencies.IntentRepository.StorageLocation()
+	deployStatus := state.Phases[sharedmodels.PhaseDeploy].Status
+	if deployStatus == sharedmodels.PhaseStatusRunning || deployStatus == sharedmodels.PhaseStatusPassed {
+		service.logger.Error("refused to reopen the signed intent contract", "deploy_phase", deployStatus)
+		return intakeerrors.NewErrIntentReopenBlockedByDeploy(location, fmt.Sprintf("the deploy phase is %s", deployStatus))
+	}
+	deploymentRepository := service.dependencies.DeploymentRepository
+	if deploymentRepository == nil {
+		return nil
+	}
+	deployment, err := deploymentRepository.FindDeployment()
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return shared.LoadingDeployFilesError(service.logger, err)
+	}
+	if deployment.Status == deploymodels.DeploymentStatusUndeployed {
+		return nil
+	}
+	service.logger.Error("refused to reopen the signed intent contract", "deployment_status", deployment.Status)
+	return intakeerrors.NewErrIntentReopenBlockedByDeploy(location, fmt.Sprintf("workflow %s is deployed (status %s)", deployment.EntryID, deployment.Status))
 }
 
 // startIntakePhase starts the intake phase, or resumes it when an earlier run left it running.
@@ -169,15 +284,16 @@ func (service *intakeService) startIntakePhase() error {
 	return service.dependencies.PhaseService.StartPhase(sharedmodels.PhaseIntake)
 }
 
-// checkUsePolicy classifies the goal. A refusal blocks the intake phase and is returned unchanged;
-// any other error (classifier failed, cancelled) is returned unchanged and leaves the phase running.
-func (service *intakeService) checkUsePolicy(ctx context.Context, goal string) (sharedmodels.PolicyVerdict, error) {
+// checkUsePolicy classifies the goal. A refusal is returned unchanged and, when blockOnRefusal is true, blocks the
+// running intake phase; a change to a signed contract leaves its passed phase as it is. Any other error (classifier
+// failed, cancelled) is returned unchanged and leaves the phase as it is.
+func (service *intakeService) checkUsePolicy(ctx context.Context, goal string, blockOnRefusal bool) (sharedmodels.PolicyVerdict, error) {
 	verdict, err := service.dependencies.UsePolicyService.ClassifyRequest(ctx, goal)
 	if err == nil {
 		return verdict, nil
 	}
 	var refusal *sharederrors.ErrRequestRefused
-	if !errors.As(err, &refusal) {
+	if !errors.As(err, &refusal) || !blockOnRefusal {
 		return sharedmodels.PolicyVerdict{}, err
 	}
 	reason := fmt.Sprintf("the use policy refused the request (%s)", refusal.Category)
@@ -256,9 +372,11 @@ func isIntakeTimezoneValid(value string) bool {
 	return err == nil
 }
 
-// isPrefillAllowed checks a prefill's slot and evidence: never a high-leverage slot, never twice, and
-// the evidence (at least 3 runes) must appear in the goal after both are normalised.
-func (service *intakeService) isPrefillAllowed(slotID string, evidence string, normalizedGoal string, progress *intakeProgress) bool {
+// isPrefillAllowed checks a prefill's slot and evidence: never a high-leverage slot, never twice, and the
+// evidence must quote the person's own words. The evidence may hold several quotes separated by ";": at least one
+// (3 runes or more, after normalising) must appear in the goal or in an answer the person gave, and no quote of two
+// words or more may be missing from them.
+func (service *intakeService) isPrefillAllowed(slotID string, evidence string, personWords []string, progress *intakeProgress) bool {
 	if shared.IsOneOf(slotID, intakeNeverPrefilledSlots) {
 		return false
 	}
@@ -269,12 +387,186 @@ func (service *intakeService) isPrefillAllowed(slotID string, evidence string, n
 	if progress.plainSlots[slotID] {
 		return false
 	}
-	normalizedEvidence := normalizeIntakeEvidence(evidence)
-	if len([]rune(normalizedEvidence)) < minIntakeEvidenceLength {
+	foundQuote := false
+	for _, quote := range EvidenceQuotes(evidence) {
+		isPersonWords := len([]rune(quote)) >= minIntakeEvidenceLength && isQuotedFromPersonWords(quote, personWords)
+		// An invented phrase is a sign the value is invented too, so every quote of two words or more must be the
+		// person's words; a one-word note the model adds (such as "UTC") is not evidence and is not held against it.
+		if !isPersonWords && len(strings.Fields(quote)) >= minInventedPhraseWords {
+			return false
+		}
+		foundQuote = foundQuote || isPersonWords
+	}
+	return foundQuote
+}
+
+// EvidenceQuotes splits a prefill's evidence into its normalised quotes: the parts between ";", each without a
+// leading slot label (such as `inputs:`) and without its quote marks.
+func EvidenceQuotes(evidence string) []string {
+	quotes := []string{}
+	for _, part := range strings.Split(evidence, evidenceQuoteSeparator) {
+		quote := strings.TrimSpace(part)
+		quote = evidenceLabelPattern.ReplaceAllString(quote, "")
+		quote = strings.Trim(quote, evidenceQuoteMarks)
+		if normalized := normalizeIntakeEvidence(quote); normalized != "" {
+			quotes = append(quotes, normalized)
+		}
+	}
+	return quotes
+}
+
+// isQuotedFromPersonWords reports whether the normalised quote appears in one of the normalised texts.
+func isQuotedFromPersonWords(quote string, personWords []string) bool {
+	for _, text := range personWords {
+		if strings.Contains(text, quote) {
+			return true
+		}
+	}
+	return false
+}
+
+// isAnswerChoiceUsable reports whether a choice may be offered for the slot: clean text of at most 120 runes, no
+// credential, not already offered, and a value the slot would accept if the person typed it. A choice that would
+// only trigger the "too vague" follow-up is never offered.
+func (service *intakeService) isAnswerChoiceUsable(slot intakemodels.RecipeSlot, choice string, offered []string) bool {
+	runeCount := len([]rune(choice))
+	if runeCount < 1 || runeCount > maxAnswerChoiceLength || AsksForCredential(choice) {
 		return false
 	}
-	return strings.Contains(normalizedGoal, normalizedEvidence)
+	if isOneOfIgnoringCase(choice, offered) || !service.slotAcceptsValue(slot, choice) {
+		return false
+	}
+	if slot.Specific != "" && !IsSpecificValue(slot.Specific, choice) {
+		return false
+	}
+	return followUpOptionURLsAreValid(slot.ID, choice)
 }
+
+// slotAcceptsValue reports whether the slot would keep the value if the person typed it: its value rules, its
+// intent field's rules, and its fixed options unless one of them is "other".
+func (service *intakeService) slotAcceptsValue(slot intakemodels.RecipeSlot, value string) bool {
+	if service.checkSlotValue(slot.ID, []string{value}) != "" {
+		return false
+	}
+	if slot.IntentField != intentFieldNone && checkIntentFieldValue(slot.IntentField, value) != "" {
+		return false
+	}
+	return len(slot.Options) == 0 || SlotTakesOtherValue(slot) || isOneOfIgnoringCase(value, slot.Options)
+}
+
+// MatchingChoice returns the choice the recommendation names: the same text, or a choice followed by a reason after
+// a dash, colon, comma, semicolon, bracket or full stop (the interviewer may write "No comparison - the goal asks
+// for this week only"). A choice equal to the text wins over a shorter one it starts with. "previous period is not
+// needed" names no choice. It returns "" when none is named.
+func MatchingChoice(recommendation string, choices []string) string {
+	cleaned := strings.ToLower(strings.TrimSpace(recommendation))
+	if cleaned == "" {
+		return ""
+	}
+	if exact := ExactChoice(recommendation, choices); exact != "" {
+		return exact
+	}
+	for _, choice := range choices {
+		lowerChoice := strings.ToLower(strings.TrimSpace(choice))
+		rest, hasPrefix := strings.CutPrefix(cleaned, lowerChoice)
+		if hasPrefix && startsWithReason(rest) {
+			return choice
+		}
+	}
+	return ""
+}
+
+// ExactChoice returns the choice that equals the text, ignoring case and outer spaces, or "".
+func ExactChoice(text string, choices []string) string {
+	for _, choice := range choices {
+		if strings.EqualFold(strings.TrimSpace(choice), strings.TrimSpace(text)) {
+			return choice
+		}
+	}
+	return ""
+}
+
+// startsWithReason reports whether the text after a choice is empty or opens a reason with punctuation.
+func startsWithReason(rest string) bool {
+	trimmed := strings.TrimLeft(rest, " ")
+	if trimmed == "" {
+		return true
+	}
+	firstCharacter, _ := utf8.DecodeRuneInString(trimmed)
+	return strings.ContainsRune(reasonOpeners, firstCharacter)
+}
+
+// WithoutExampleSentence drops the "For example: ..." sentence from a question that now lists its choices, and
+// keeps any sentence after it (such as "Type none if nothing.").
+func WithoutExampleSentence(text string) string {
+	location := exampleSentencePattern.FindStringIndex(text)
+	if len(location) < 2 || location[0] == 0 {
+		return text
+	}
+	start := location[0]
+	before := strings.TrimSpace(text[:start])
+	sentenceEnd := strings.Index(text[start:], sentenceBreak)
+	if sentenceEnd < 0 {
+		return before
+	}
+	return strings.TrimSpace(before + " " + strings.TrimSpace(text[start+sentenceEnd+len(sentenceBreak):]))
+}
+
+// recipeSlotsSameAsBaseSlot names the recipe slots that ask what a base slot already asks, and that base slot.
+var recipeSlotsSameAsBaseSlot = map[string]string{"data_sources": slotInputs, "delivery_channel": "outputs"}
+
+// waitsForBaseSlot reports whether the slot repeats a base slot that has no answer from the person yet: it is
+// asked, if still needed, after that base slot, whose answer usually fills it.
+func waitsForBaseSlot(intent *intakemodels.IntentContract, slotID string) bool {
+	baseSlotID, isSameAs := recipeSlotsSameAsBaseSlot[slotID]
+	if !isSameAs {
+		return false
+	}
+	_, hasValue := personAnswerOf(intent, baseSlotID)
+	return !hasValue
+}
+
+// personAnswerOf returns the person's own answer to a slot: not assumed by Forge, not unresolved, not blank and not
+// "none".
+func personAnswerOf(intent *intakemodels.IntentContract, slotID string) (string, bool) {
+	assumption, isRecorded := FindAssumption(intent, slotID)
+	if !isRecorded || assumption.Assumed || assumption.Unresolved || IsBlank(assumption.Value) {
+		return "", false
+	}
+	if strings.EqualFold(strings.TrimSpace(assumption.Value), "none") {
+		return "", false
+	}
+	return assumption.Value, true
+}
+
+// mayAssumeRecommendation reports whether a slot that was not asked may take the interviewer's recommendation:
+// only an optional slot. A required slot keeps its fixed default (recipes put conservative permissions there, such
+// as read-only access or drafts for approval), as do safety slots, a slot the person forgot or changed, and every
+// slot of an --answers file run, whose file alone answers.
+func mayAssumeRecommendation(slot intakemodels.RecipeSlot, progress *intakeProgress) bool {
+	if slot.Required || progress.answersRun {
+		return false
+	}
+	return !shared.IsOneOf(slot.ID, intakeNeverPrefilledSlots) && slot.Ask != SlotAskNever && !progress.plainSlots[slot.ID]
+}
+
+// storedResultWords are words that say a result is kept somewhere a check can look at.
+var storedResultWords = []string{"file", "sheet", "spreadsheet", "database", "folder", "document"}
+
+// namesAStoredResult reports whether an outputs answer names a stored result: a file path or file name, or one of
+// storedResultWords.
+func namesAStoredResult(outputs string) bool {
+	for _, word := range strings.Fields(strings.ToLower(outputs)) {
+		cleaned := strings.Trim(word, filePathWordTrim)
+		if isFilePathWord(cleaned) || shared.IsOneOf(cleaned, storedResultWords) {
+			return true
+		}
+	}
+	return false
+}
+
+// fallbackAnswerChoices are choices Forge adds itself when a slot has an answer most goals share.
+var fallbackAnswerChoices = map[string][]string{"accounts": {"none"}}
 
 // isModelTextAcceptable is true for cleaned model text of 1 to 300 runes.
 func (service *intakeService) isModelTextAcceptable(text string) bool {
@@ -361,9 +653,11 @@ var criterionNumberPattern = regexp.MustCompile(`[0-9]+(?:\.[0-9]+)?`)
 // criterionNumbersAreProved checks the number rule: each number in the criterion occurs in the evidence or derives
 // from the schedule (for example "1 per day" with a daily schedule).
 func criterionNumbersAreProved(criterionText string, evidence string, trigger intakemodels.IntentTrigger, now time.Time) bool {
-	evidenceNumbers := criterionNumberPattern.FindAllString(normalizeIntakeEvidence(evidence), -1)
+	evidenceText := wholeHourMinutesPattern.ReplaceAllString(normalizeIntakeEvidence(evidence), "$1")
+	evidenceNumbers := withoutLeadingZeros(criterionNumberPattern.FindAllString(evidenceText, -1))
+	criterionText = wholeHourMinutesPattern.ReplaceAllString(withoutScheduleExpression(criterionText, trigger), "$1")
 	for _, number := range criterionNumberPattern.FindAllString(criterionText, -1) {
-		if shared.IsOneOf(number, evidenceNumbers) {
+		if shared.IsOneOf(withoutLeadingZero(number), evidenceNumbers) {
 			continue
 		}
 		if numberDerivesFromSchedule(number, criterionText, trigger, now) {
@@ -372,6 +666,38 @@ func criterionNumbersAreProved(criterionText string, evidence string, trigger in
 		return false
 	}
 	return true
+}
+
+// wholeHourMinutesPattern finds a whole-hour time such as "09:00", whose ":00" is no number the person wrote.
+var wholeHourMinutesPattern = regexp.MustCompile(`\b([0-9]{1,2}):00\b`)
+
+// withoutLeadingZeros writes each number without leading zeros, so "09" and "9" are the same number.
+func withoutLeadingZeros(numbers []string) []string {
+	cleaned := []string{}
+	for _, number := range numbers {
+		cleaned = append(cleaned, withoutLeadingZero(number))
+	}
+	return cleaned
+}
+
+// withoutLeadingZero drops the leading zeros of a whole number ("09" is "9", "0" stays "0").
+func withoutLeadingZero(number string) string {
+	trimmed := strings.TrimLeft(number, "0")
+	if trimmed == "" || strings.HasPrefix(trimmed, ".") {
+		return "0" + trimmed
+	}
+	return trimmed
+}
+
+// withoutScheduleExpression removes the person's own schedule expression (such as "0 9 * * 1") from a criterion
+// text: a criterion that quotes the signed schedule restates it and invents no number.
+func withoutScheduleExpression(criterionText string, trigger intakemodels.IntentTrigger) string {
+	for _, expression := range []string{trigger.Every, trigger.Cron} {
+		if trimmed := strings.TrimSpace(expression); trimmed != "" {
+			criterionText = strings.ReplaceAll(criterionText, trimmed, " ")
+		}
+	}
+	return criterionText
 }
 
 // numberDerivesFromSchedule says whether the number equals the schedule's fire count for the criterion's period.
@@ -536,6 +862,26 @@ func guardAnswerChangesHaveKnownSlots(changes []requests.IntakeAnswerChange, slo
 	return changedValues, nil
 }
 
+// intakeAcceptedScheduleForms lists the schedule forms Forge reads, for the refusal of a schedule it cannot read.
+const intakeAcceptedScheduleForms = `"every 15 minutes", "every 2 hours", "hourly", "daily 09:00", "every day at 9am", ` +
+	`"weekdays at 08:00", "every monday at 9am", "mondays 17:30", "weekly", or five cron fields such as "0 9 * * 1"`
+
+// guardScheduleChangesAreReadable refuses a changed schedule answer Forge cannot read, at once, so it is not saved
+// and asked again later.
+func guardScheduleChangesAreReadable(changes []requests.IntakeAnswerChange, slotsByID map[string]intakemodels.RecipeSlot) error {
+	for _, change := range changes {
+		if !isScheduleSlot(slotsByID[change.Slot]) {
+			continue
+		}
+		if _, isReadable := NormalizeSchedule(change.Answer); isReadable {
+			continue
+		}
+		reason := fmt.Sprintf("Forge cannot read the schedule %q; use one of: %s", strings.TrimSpace(change.Answer), intakeAcceptedScheduleForms)
+		return sharederrors.NewErrInvalidInput("change_answers.answer", reason)
+	}
+	return nil
+}
+
 // sortedSlotIDs returns the slot ids in alphabetical order.
 func sortedSlotIDs(slotsByID map[string]intakemodels.RecipeSlot) []string {
 	slotIDs := []string{}
@@ -586,6 +932,16 @@ var namedSourceSystems = []string{
 	"gmail", "slack", "sheet", "sheets", "notion", "github", "email", "inbox", "calendar", "drive",
 	"jira", "linear", "rss", "atom", "youtube", "reddit", "twitter", "x.com", "database", "folder",
 	"website", "blog", "api", "ats", "job alerts", "alerts", "mailbox", "substack", "discord",
+}
+
+// namedPublicSites are public sites a request can read from when it also says what to read there. They are
+// matched as whole words (a name with a dot, such as "dev.to", as one whole token), so "medium" or "dev to" in
+// ordinary text does not match.
+var namedPublicSites = []string{
+	"hacker news", "news.ycombinator.com", "ycombinator", "hn front page", "product hunt",
+	"producthunt", "stack overflow", "stackoverflow", "wikipedia", "arxiv", "lobsters", "lobste.rs", "dev.to",
+	"medium.com", "techcrunch", "the verge", "hackernoon", "github trending", "bbc", "nytimes", "new york times",
+	"the guardian", "reuters", "bloomberg",
 }
 
 // IsSpecificValue says whether an answer passes the named specificity check (source, recipient or schedule).
@@ -677,6 +1033,39 @@ func namesSystemAndContent(text string, words []string) bool {
 			return true
 		}
 	}
+	return namesPublicSite(text)
+}
+
+// namesPublicSite reports whether the text names one of the known public sites as whole words.
+func namesPublicSite(text string) bool {
+	for _, site := range namedPublicSites {
+		if textNamesSource(text, site) {
+			return true
+		}
+	}
+	return false
+}
+
+// textNamesSource reports whether the text holds a source name as whole words (a name with a dot, such as
+// "dev.to", as one whole token).
+func textNamesSource(text string, name string) bool {
+	if strings.Contains(name, ".") {
+		return hasSiteToken(text, name)
+	}
+	paddedWords := " " + strings.Join(strings.FieldsFunc(text, isNotLetterOrDigit), " ") + " "
+	nameWords := " " + strings.Join(strings.FieldsFunc(name, isNotLetterOrDigit), " ") + " "
+	return strings.Contains(paddedWords, nameWords)
+}
+
+// hasSiteToken reports whether a site name with a dot ("dev.to") is one whole token of the text, alone or as the
+// start of a path ("dev.to/top").
+func hasSiteToken(text string, site string) bool {
+	for _, token := range strings.Fields(text) {
+		cleaned := strings.Trim(token, ",;:!?\"'()")
+		if cleaned == site || strings.HasPrefix(cleaned, site+"/") {
+			return true
+		}
+	}
 	return false
 }
 
@@ -707,7 +1096,19 @@ func isSpecificRecipient(value string) bool {
 	if containsAny(text, []string{"#", "channel", "slack", "discord", "telegram"}) || isRecipientOwnerReference(text) {
 		return true
 	}
+	if namesAStoredResult(value) {
+		return true
+	}
 	return containsAny(text, []string{"gmail", "inbox", "email", "mail", "slack", "sheet", "notion", "x.com", "twitter", "page", "draft", "message", "file", "log"})
+}
+
+// noAIGoalPattern finds goal words that say the person wants no AI step, as whole words only: "no AI", "without
+// AI", "no LLM", "without an LLM", "no language model" ("no air" or "casino aid" do not match).
+var noAIGoalPattern = regexp.MustCompile(`(?i)\b(no|without(\s+an?)?)\s+(ai|llm|language\s+model)\b`)
+
+// GoalAsksForNoAI reports whether the goal says, in whole words, that the person wants no AI step.
+func GoalAsksForNoAI(goal string) bool {
+	return noAIGoalPattern.MatchString(goal)
 }
 
 // isRecipientOwnerReference reports whether the text names the account owner as recipient.
@@ -737,16 +1138,36 @@ func isSpecificSchedule(value string) bool {
 	return err == nil
 }
 
+// The schedule words whose time Forge fills in itself (daily and weekly run at 09:00).
+const (
+	scheduleWordDaily     = "daily"
+	scheduleWordEveryDay  = "every day"
+	scheduleWordWeekly    = "weekly"
+	scheduleWordEveryWeek = "every week"
+)
+
+// weeklyScheduleDefault is bare "weekly": once a week, Monday at 09:00 (not "weekday", which is Monday to Friday).
+const weeklyScheduleDefault = "0 9 * * 1"
+
+// scheduleTrailingNotePattern matches a trailing note in brackets, such as "(UTC)" in "every monday at 9am (UTC)".
+var scheduleTrailingNotePattern = regexp.MustCompile(`\s*\([^()]*\)\s*$`)
+
+// scheduleTrailingZonePattern matches a trailing "UTC" or "GMT", as in "every monday at 9:00 UTC"; like the note in
+// brackets it is dropped from the schedule; personTimezone reads it into owner_timezone.
+var scheduleTrailingZonePattern = regexp.MustCompile(`\s+(utc|gmt)$`)
+
 // normalizeScheduleText turns a few common phrases into the forms internal/cron reads.
 func normalizeScheduleText(text string) string {
 	lower := strings.ToLower(strings.TrimSpace(text))
+	lower = strings.TrimSpace(strings.TrimRight(scheduleTrailingNotePattern.ReplaceAllString(lower, ""), ".!"))
+	lower = strings.TrimSpace(scheduleTrailingZonePattern.ReplaceAllString(lower, ""))
 	switch lower {
 	case "hourly", "every hour":
 		return "every 1 hours"
-	case "daily", "every day":
+	case scheduleWordDaily, scheduleWordEveryDay:
 		return "daily 09:00"
-	case "weekly", "every week":
-		return "weekday 09:00"
+	case scheduleWordWeekly, scheduleWordEveryWeek:
+		return weeklyScheduleDefault
 	}
 	cleaned := strings.Join(strings.Fields(strings.ReplaceAll(lower, " at ", " ")), " ")
 	switch {
@@ -760,7 +1181,140 @@ func normalizeScheduleText(text string) string {
 	if converted, ok := convert12HourSchedule(cleaned); ok {
 		return converted
 	}
+	if weekly, ok := convertWeeklySchedule(cleaned); ok {
+		return weekly
+	}
 	return addMissingTimeMinutes(cleaned)
+}
+
+// NormalizeSchedule turns a schedule phrase into the form internal/cron reads. It returns false when the phrase
+// cannot be read, so the caller asks again instead of saving it.
+func NormalizeSchedule(text string) (string, bool) {
+	if IsBlank(text) {
+		return "", false
+	}
+	normalized := normalizeScheduleText(text)
+	if _, err := cron.Parse(normalized); err == nil {
+		return normalized, true
+	}
+	trimmed := strings.TrimSpace(text)
+	if _, err := cron.Parse(trimmed); err == nil {
+		return trimmed, true
+	}
+	return "", false
+}
+
+// weeklyDayNumbers maps full and short English day names to cron day-of-week numbers (Sunday is 0).
+var weeklyDayNumbers = map[string]int{
+	"sunday": 0, "sun": 0, "monday": 1, "mon": 1, "tuesday": 2, "tue": 2, "tues": 2,
+	"wednesday": 3, "wed": 3, "thursday": 4, "thu": 4, "thur": 4, "thurs": 4,
+	"friday": 5, "fri": 5, "saturday": 6, "sat": 6,
+}
+
+// weeklyFillerWords are the words a weekly phrase may hold that change nothing about when it runs.
+var weeklyFillerWords = map[string]bool{
+	"every": true, "each": true, "on": true, "at": true, "and": true, "&": true, scheduleWordWeekly: true, "week": true,
+	"the": true, "of": true,
+}
+
+// weeklyTimePattern is one time of day: "9", "09:00", "9am" or "9:30pm".
+var weeklyTimePattern = regexp.MustCompile(`^([0-9]{1,2})(?::([0-9]{2}))?(am|pm)?$`)
+
+// weeklyPeriodSpacePattern joins "9 am" into "9am", so the time is one word.
+var weeklyPeriodSpacePattern = regexp.MustCompile(`([0-9]) (am|pm)\b`)
+
+// weeklySchedule is what a weekly phrase says: the days it runs and one time of day.
+type weeklySchedule struct {
+	days    map[int]bool
+	hour    int
+	minute  int
+	hasTime bool
+	// dayBeforeTime is true when a day came before the time, so a later day word would start a second schedule.
+	dayBeforeTime bool
+}
+
+// convertWeeklySchedule turns "monday 9am", "mondays 09:00", "weekly on monday 9:30" or "every mon and thu 8am"
+// into a 5-field cron line such as "0 9 * * 1". It needs at least one day and exactly one time: a missing time is
+// never guessed. Any other word makes the phrase unreadable.
+func convertWeeklySchedule(text string) (string, bool) {
+	joined := weeklyPeriodSpacePattern.ReplaceAllString(strings.ReplaceAll(text, ",", " "), "$1$2")
+	schedule := weeklySchedule{days: map[int]bool{}}
+	for _, word := range strings.Fields(joined) {
+		if !readWeeklyWord(&schedule, word) {
+			return "", false
+		}
+	}
+	if len(schedule.days) == 0 || !schedule.hasTime {
+		return "", false
+	}
+	dayTexts := []string{}
+	for day := 0; day <= 6; day++ {
+		if schedule.days[day] {
+			dayTexts = append(dayTexts, strconv.Itoa(day))
+		}
+	}
+	return fmt.Sprintf("%d %d * * %s", schedule.minute, schedule.hour, strings.Join(dayTexts, ",")), true
+}
+
+// readWeeklyWord adds one word of a weekly phrase to the schedule. It returns false for a word it cannot read.
+func readWeeklyWord(schedule *weeklySchedule, word string) bool {
+	if weeklyFillerWords[word] {
+		return true
+	}
+	if day, isDay := weeklyDayNumber(word); isDay {
+		if schedule.hasTime && schedule.dayBeforeTime {
+			return false
+		}
+		schedule.days[day] = true
+		return true
+	}
+	if schedule.hasTime {
+		return false
+	}
+	hour, minute, isTime := parseWeeklyTime(word)
+	if !isTime {
+		return false
+	}
+	schedule.hour, schedule.minute, schedule.hasTime = hour, minute, true
+	schedule.dayBeforeTime = len(schedule.days) > 0
+	return true
+}
+
+// weeklyDayNumber reads a day name, full or short. Only a full name has a plural ("mondays"): "thus" is not "thu".
+func weeklyDayNumber(word string) (int, bool) {
+	if day, isDay := weeklyDayNumbers[word]; isDay {
+		return day, true
+	}
+	if !isFullDayName(strings.TrimSuffix(word, "s")) || !strings.HasSuffix(word, "s") {
+		return 0, false
+	}
+	return weeklyDayNumbers[strings.TrimSuffix(word, "s")], true
+}
+
+// isFullDayName says whether the word is a full day name such as "monday" (every full name ends in "day").
+func isFullDayName(word string) bool {
+	_, isDay := weeklyDayNumbers[word]
+	return isDay && strings.HasSuffix(word, "day")
+}
+
+// parseWeeklyTime reads one time of day in 24-hour ("17:00") or 12-hour ("9am", "9:30pm") form.
+func parseWeeklyTime(word string) (int, int, bool) {
+	matches := weeklyTimePattern.FindStringSubmatch(word)
+	if matches == nil {
+		return 0, 0, false
+	}
+	hour, hourErr := strconv.Atoi(matches[1])
+	minute, minuteOK := parseScheduleMinute(matches[2])
+	if hourErr != nil || !minuteOK {
+		return 0, 0, false
+	}
+	if matches[3] == "" {
+		return hour, minute, hour <= 23
+	}
+	if hour < 1 || hour > 12 {
+		return 0, 0, false
+	}
+	return to24Hour(hour, matches[3]), minute, true
 }
 
 var schedule12HourPattern = regexp.MustCompile(`^(daily|weekday) ([0-9]{1,2})(?::([0-9]{2}))? ?(am|pm)$`)
@@ -852,15 +1406,16 @@ func addMissingTimeMinutes(schedule string) string {
 	return schedule
 }
 
-// FollowUpDefaultOptions are the choices a follow-up always offers when the model gave none or bad ones.
-func FollowUpDefaultOptions(slotID string) []string {
+// FollowUpExamples are the example answers a follow-up without choices (the source follow-up) shows in its text.
+// They only show the shape of a good answer and are never offered as choices.
+func FollowUpExamples(slotID string) []string {
 	switch slotID {
 	case "inputs":
-		return []string{`Google News search for "AI news"`, `my Gmail inbox`, `https://news.google.com/rss/search?q=%22AI+agents%22`}
+		return []string{`https://example.com/feed.xml`, `my Gmail inbox, label "invoices"`, `Wikipedia, new articles in the Go category`}
 	case "outputs":
 		return []string{`me`, `#alerts`, `me@example.com`}
 	case slotSpecificSchedule:
-		return []string{`daily 09:00`, `every 1 hours`, `weekday 08:00`}
+		return []string{`daily 09:00`, `every 1 hours`, `every monday at 9am`}
 	}
 	return []string{`yes`, `no`}
 }
@@ -907,12 +1462,38 @@ func followUpOptionURLsAreValid(slotID string, option string) bool {
 	return true
 }
 
-// FollowUpOptions picks the model's options when Go accepts them, else the default choices.
-func FollowUpOptions(slotID string, modelOptions []string) []string {
+// FollowUpOptions picks the model's options, which it wrote for this goal, when Go accepts them. Otherwise the
+// schedule and recipient follow-ups offer generic choices with a default, and the source follow-up returns none: a
+// canned data source unrelated to the goal would be saved by a single Enter.
+func FollowUpOptions(slotID string, modelOptions []string, goal string) []string {
 	if validOptions, ok := ValidateFollowUpOptions(slotID, modelOptions); ok {
 		return validOptions
 	}
-	return FollowUpDefaultOptions(slotID)
+	return FollowUpDefaultOptions(slotID, goal)
+}
+
+// FollowUpDefaultOptions are the generic choices a schedule or recipient follow-up offers when the model gave none
+// or bad ones. The schedule choices start with the schedule the goal states, if Forge can read one. A source
+// follow-up has none.
+func FollowUpDefaultOptions(slotID string, goal string) []string {
+	switch slotID {
+	case "outputs":
+		return []string{`me`, `#alerts`, `me@example.com`}
+	case slotSpecificSchedule:
+		options := []string{`daily 09:00`, `every 1 hours`, `weekday 08:00`}
+		_, goalSchedule, found := GoalSchedulePhrase(goal)
+		if !found {
+			return options
+		}
+		choices := []string{goalSchedule}
+		for _, option := range options {
+			if !isSameSchedule(goalSchedule, option) {
+				choices = append(choices, option)
+			}
+		}
+		return choices
+	}
+	return nil
 }
 
 // knownFeedAddresses collects feed URLs from embedded blocks and recipes.
@@ -988,6 +1569,187 @@ func GuardWindowLongerThanInterval(intent *intakemodels.IntentContract) *sharedm
 	}
 }
 
+// goalScheduleQuestionID is the id and slot of the question asked when the goal and the schedule answer differ.
+const goalScheduleQuestionID = "contradiction.goal_schedule"
+
+// The answers of the goal-schedule question.
+const (
+	goalScheduleChoiceGoal   = "goal"
+	goalScheduleChoiceAnswer = "answer"
+)
+
+// maxGoalSchedulePhraseWords is the longest schedule phrase looked for in a goal ("every mon and thu at 8am").
+const maxGoalSchedulePhraseWords = 7
+
+// GuardScheduleAgainstGoal asks which schedule the user wants when the goal names one schedule Forge can read and
+// the schedule answer is another, for example "Every Monday at 9am" in the goal and "every 1 hours" as answer.
+func GuardScheduleAgainstGoal(intent *intakemodels.IntentContract) *sharedmodels.Question {
+	goalPhrase, goalSchedule, found := GoalSchedulePhrase(intent.Goal)
+	answered := strings.TrimSpace(intent.Trigger.Every)
+	if !found || answered == "" || isSameSchedule(goalSchedule, answered) {
+		return nil
+	}
+	return &sharedmodels.Question{
+		ID:   goalScheduleQuestionID,
+		Slot: goalScheduleQuestionID,
+		Text: fmt.Sprintf("Your goal says %q but the schedule answer is %q. Which one?", goalPhrase, answered),
+		Kind: sharedmodels.QuestionKindSingleChoice,
+		Options: []sharedmodels.QuestionOption{
+			{Value: goalScheduleChoiceGoal, Label: goalPhrase, Description: "from your goal; runs as " + goalSchedule},
+			{Value: goalScheduleChoiceAnswer, Label: answered, Description: "your schedule answer"},
+		},
+		Default: goalScheduleChoiceGoal, Recommended: goalScheduleChoiceGoal,
+	}
+}
+
+// goalClauseBreakPattern ends a clause of the goal: a comma, semicolon, ! ? or a full stop before a space or the end.
+var goalClauseBreakPattern = regexp.MustCompile(`[,;!?]|\.(?:\s|$)`)
+
+// goalExplicitTimePattern is a time that cannot be mistaken for a count: "9am", "9:30pm" or "17:00".
+var goalExplicitTimePattern = regexp.MustCompile(`^[0-9]{1,2}(?::[0-9]{2})?(?:am|pm)$|^[0-9]{1,2}:[0-9]{2}$`)
+
+// goalBareHourPattern is a bare hour, which counts as a time only right after "at" ("at 9").
+var goalBareHourPattern = regexp.MustCompile(`^[0-9]{1,2}$`)
+
+// goalPhraseStartWords are the words a schedule phrase in a goal may begin with (besides a full day name).
+var goalPhraseStartWords = []string{"every", "each", "on", scheduleWordDaily, "weekdays", scheduleWordWeekly}
+
+// goalIntervalFollowWords may follow "every 2 hours" in a goal; any other word ("every 2 hours of video") means
+// the numbers are not a schedule.
+var goalIntervalFollowWords = []string{"at", "from", "starting", "until", "between"}
+
+// goalPhraseMatch is one schedule phrase found in a clause of the goal.
+type goalPhraseMatch struct {
+	phrase     string
+	schedule   string
+	wordCount  int
+	endsInTime bool
+	endIndex   int
+}
+
+// GoalSchedulePhrase finds the schedule phrase the goal states, and its normalized form. A time counts only when it
+// is explicit (9am, 9:30, 17:00, "at 9"), so "top 10 every Monday" or "on Monday 10 photos" is no schedule. A goal
+// that names two different schedules has no single phrase.
+func GoalSchedulePhrase(goal string) (string, string, bool) {
+	foundPhrase, foundSchedule := "", ""
+	for _, clause := range goalClauseBreakPattern.Split(goal, -1) {
+		words := strings.Fields(clause)
+		match, found := bestSchedulePhraseInClause(words)
+		if !found {
+			continue
+		}
+		if mentionsFullDayName(words[match.endIndex:]) {
+			return "", "", false
+		}
+		if foundPhrase != "" && !isSameSchedule(foundSchedule, match.schedule) {
+			return "", "", false
+		}
+		if foundPhrase == "" {
+			foundPhrase, foundSchedule = match.phrase, match.schedule
+		}
+	}
+	return foundPhrase, foundSchedule, foundPhrase != ""
+}
+
+// bestSchedulePhraseInClause returns the readable phrase that ends in a time, then the one with the most words.
+func bestSchedulePhraseInClause(words []string) (goalPhraseMatch, bool) {
+	best, hasBest := goalPhraseMatch{}, false
+	for start := range words {
+		if !startsGoalSchedulePhrase(words[start]) {
+			continue
+		}
+		for length := 1; length <= maxGoalSchedulePhraseWords && start+length <= len(words); length++ {
+			match, readable := readGoalSchedulePhrase(words, start, start+length)
+			if readable && (!hasBest || isBetterGoalPhrase(match, best)) {
+				best, hasBest = match, true
+			}
+		}
+	}
+	return best, hasBest
+}
+
+// isBetterGoalPhrase prefers a phrase that ends in a time, then more words.
+func isBetterGoalPhrase(candidate goalPhraseMatch, best goalPhraseMatch) bool {
+	if candidate.endsInTime != best.endsInTime {
+		return candidate.endsInTime
+	}
+	return candidate.wordCount > best.wordCount
+}
+
+// startsGoalSchedulePhrase says whether a schedule phrase in a goal may begin with this word.
+func startsGoalSchedulePhrase(word string) bool {
+	lower := strings.ToLower(strings.Trim(word, ".,;:!?\"'()"))
+	return shared.IsOneOf(lower, goalPhraseStartWords) || isFullDayName(strings.TrimSuffix(lower, "s"))
+}
+
+// readGoalSchedulePhrase reads words[start:end] as a schedule with the stricter goal rules.
+func readGoalSchedulePhrase(words []string, start int, end int) (goalPhraseMatch, bool) {
+	phrase := strings.Trim(strings.Join(words[start:end], " "), ".,;:!?\"'")
+	schedule, isReadable := NormalizeSchedule(phrase)
+	if !isReadable {
+		return goalPhraseMatch{}, false
+	}
+	match := goalPhraseMatch{phrase: phrase, schedule: schedule, wordCount: end - start, endIndex: end}
+	if strings.HasPrefix(schedule, "every ") {
+		match.endsInTime = true
+		return match, intervalPhraseEndsCleanly(words, end)
+	}
+	tokens := goalTimeTokens(phrase)
+	match.endsInTime = len(tokens) > 0 && isGoalTimeAt(tokens, len(tokens)-1)
+	for index := range tokens {
+		if isGoalTimeAt(tokens, index) {
+			return match, true
+		}
+	}
+	return goalPhraseMatch{}, false
+}
+
+// intervalPhraseEndsCleanly says whether the words after "every 2 hours" leave it a schedule.
+func intervalPhraseEndsCleanly(words []string, end int) bool {
+	if end >= len(words) {
+		return true
+	}
+	next := strings.ToLower(strings.Trim(words[end], ".,;:!?\"'()"))
+	return shared.IsOneOf(next, goalIntervalFollowWords)
+}
+
+// goalTimeTokens lower-cases the phrase, drops a trailing note such as "(UTC)" and joins "9 am" into "9am".
+func goalTimeTokens(phrase string) []string {
+	lower := strings.ToLower(scheduleTrailingNotePattern.ReplaceAllString(phrase, ""))
+	return strings.Fields(weeklyPeriodSpacePattern.ReplaceAllString(lower, "$1$2"))
+}
+
+// isGoalTimeAt says whether the token is an explicit time: 9am, 9:30, 17:00, or a bare hour right after "at".
+func isGoalTimeAt(tokens []string, index int) bool {
+	if goalExplicitTimePattern.MatchString(tokens[index]) {
+		return true
+	}
+	return index > 0 && tokens[index-1] == "at" && goalBareHourPattern.MatchString(tokens[index])
+}
+
+// mentionsFullDayName says whether any word is a full day name, in which case a second schedule may follow.
+func mentionsFullDayName(words []string) bool {
+	for _, word := range words {
+		lower := strings.ToLower(strings.Trim(word, ".,;:!?\"'()"))
+		if isFullDayName(strings.TrimSuffix(lower, "s")) {
+			return true
+		}
+	}
+	return false
+}
+
+// isSameSchedule reports whether two readable schedules fire at the same times; an unreadable one never matches.
+func isSameSchedule(first string, second string) bool {
+	firstNormalized, firstReadable := NormalizeSchedule(first)
+	secondNormalized, secondReadable := NormalizeSchedule(second)
+	if !firstReadable || !secondReadable {
+		return false
+	}
+	firstSchedule, firstErr := cron.Parse(firstNormalized)
+	secondSchedule, secondErr := cron.Parse(secondNormalized)
+	return firstErr == nil && secondErr == nil && firstSchedule.Canonical == secondSchedule.Canonical
+}
+
 // intakeGoalWindowDays reads simple look-back windows such as "past year", "365 days" or "last 12 months".
 func intakeGoalWindowDays(goal string) (float64, string) {
 	lower := strings.ToLower(goal)
@@ -1031,7 +1793,23 @@ func intakeScheduleIntervalHours(trigger intakemodels.IntentTrigger) (float64, s
 			return hours, expression
 		}
 	}
+	if hours, isWeekly := weeklyIntervalHours(schedule); isWeekly {
+		return hours, expression
+	}
 	return float64(24 / len(schedule.Hours)), expression
+}
+
+// weeklyIntervalHours is the average hours between runs of a cron line that runs on some days of the week only,
+// such as "0 9 * * 1" (168 hours). The weekday shorthand and day-of-month lines keep the daily reading.
+func weeklyIntervalHours(schedule types.Schedule) (float64, bool) {
+	if schedule.Form != cron.FormCron || !schedule.DayOfWeekRestricted || schedule.DayOfMonthRestricted {
+		return 0, false
+	}
+	runsPerWeek := len(schedule.DaysOfWeek) * len(schedule.Hours)
+	if runsPerWeek == 0 {
+		return 0, false
+	}
+	return float64(7*24) / float64(runsPerWeek), true
 }
 
 // parseScheduleForInterval parses the shorthand form first, then the raw expression.
@@ -1266,4 +2044,374 @@ func goalNeedsAI(lowerGoal string) bool {
 		"summar", "draft", "write", "classif", "translat", "extract", "generate", "analy", "agent",
 		"rewrite", "score", "judge", "describe", "reply", "assistant",
 	})
+}
+
+// goalSourceQuestionID is the id and slot of the question asked when the goal names a source the answer does not.
+const goalSourceQuestionID = "contradiction.goal_source"
+
+// Names used in more than one source list.
+const (
+	sourceNameGmail   = "gmail"
+	sourceNameSlack   = "slack"
+	sourceNameReddit  = "reddit"
+	sourceWordEmail   = "email"
+	sourceWordInbox   = "inbox"
+	sourceNameTwitter = "twitter"
+	sourceNameYouTube = "youtube"
+	sourceNameXDotCom = "x.com"
+)
+
+// distinctiveGoalSourceSystems are the systems a goal can name as a source. Words such as "email", "folder",
+// "api" or "alerts" are left out: in a goal they are rarely the source itself. Many of these systems are also
+// outputs, so a name counts only in a read context (see namesSourceInReadContext).
+var distinctiveGoalSourceSystems = []string{
+	sourceNameGmail, sourceNameSlack, "notion", "github", "jira", "linear", sourceNameYouTube, sourceNameReddit, "substack",
+	"discord", "rss feed", sourceNameTwitter, "google sheets", sourceNameXDotCom, "youtu.be",
+}
+
+// sourceAliasGroups lists names of one and the same source; the first name of a group is the one shown.
+var sourceAliasGroups = [][]string{
+	{"hacker news", "news.ycombinator.com", "ycombinator", "hn front page"},
+	{"product hunt", "producthunt"},
+	{"stack overflow", "stackoverflow"},
+	{"lobsters", "lobste.rs"},
+	{"new york times", "nytimes"},
+	{sourceNameTwitter, sourceNameXDotCom},
+	{sourceNameYouTube, "youtu.be"},
+}
+
+// sourceInputOnlyAliases are words that show an answer reads from a system, though they are too common to
+// name that system in a goal.
+var sourceInputOnlyAliases = map[string][]string{
+	sourceNameGmail: {sourceWordInbox, "mailbox", sourceWordEmail},
+}
+
+// sourceInputPrefixAliases are word starts that show an answer reads from a system: "r/golang", "#alerts".
+var sourceInputPrefixAliases = map[string][]string{
+	sourceNameReddit: {"r/"},
+	sourceNameSlack:  {"#"},
+}
+
+// sourceDisplayNames are the names as their owners write them; other names are shown with capital letters.
+var sourceDisplayNames = map[string]string{
+	"github": "GitHub", "bbc": "BBC", "rss feed": "RSS feed", "hacker news": "Hacker News", sourceNameYouTube: "YouTube",
+	"github trending": "GitHub trending", "arxiv": "arXiv", "nytimes": "NYTimes", sourceNameXDotCom: "X", "dev.to": "DEV",
+	"google sheets": "Google Sheets", "stackoverflow": "Stack Overflow", "lobste.rs": "Lobsters",
+}
+
+// goalOutputVerbs are verbs that put something somewhere: a name after them is a destination, not a source.
+var goalOutputVerbs = strings.Fields("post send save append write add create open publish notify share upload push log put store export forward copy record notified notify alert alerts ping")
+
+// goalOutputPrepositions come between an output verb and its destination.
+var goalOutputPrepositions = strings.Fields("to into in on")
+
+// goalOutputNounsAfter follow a destination name ("slack message", "jira ticket").
+var goalOutputNounsAfter = strings.Fields("message messages channel channels page pages ticket tickets notification notifications dm")
+
+// goalReadWordsBefore are words right before a name that show the goal reads from it.
+var goalReadWordsBefore = strings.Fields("from of read reads fetch watch monitor check summarize summarise scrape pull get collect track grab parse poll search scan watching monitoring when whenever if after")
+
+// goalReadWordsAfter are words right after a name that show the goal reads its content.
+var goalReadWordsAfter = strings.Fields("stories posts issues feed inbox top front trending newest latest new videos threads comments mentions tweets releases launches papers articles headlines emails prs commits")
+
+// goalNameFillers may stand between a preposition and a name ("to my Slack", "from the Reddit").
+var goalNameFillers = strings.Fields("the my our your a an this that its their")
+
+// maxGoalOutputVerbDistance is how many words before a preposition an output verb may stand ("post it to Slack").
+const maxGoalOutputVerbDistance = 4
+
+// maxGoalReadWordDistance is how many words before a name a read word may stand ("read my rss feed").
+const maxGoalReadWordDistance = 3
+
+// GoalNamedSources lists the known sites and systems the goal reads from, each once, in lower case. A name that is
+// a destination ("post it to Slack") or that stands in no read context is left out: when it is unclear, nothing
+// is asked.
+func GoalNamedSources(goal string) []string {
+	tokens := goalTokens(goal)
+	found := []string{}
+	for _, name := range append(append([]string{}, namedPublicSites...), distinctiveGoalSourceSystems...) {
+		if !namesSourceInReadContext(tokens, name) {
+			continue
+		}
+		canonical := canonicalSourceName(name)
+		if !shared.IsOneOf(canonical, found) {
+			found = append(found, canonical)
+		}
+	}
+	return withoutContainedSourceNames(found)
+}
+
+// goalTokens splits the goal into lower-case words; dots and slashes inside a word stay ("dev.to", "r/golang").
+func goalTokens(goal string) []string {
+	words := strings.FieldsFunc(strings.ToLower(goal), func(character rune) bool {
+		return isNotLetterOrDigit(character) && character != '.' && character != '/' && character != '#'
+	})
+	tokens := []string{}
+	for _, word := range words {
+		word = strings.Trim(word, ".")
+		if word != "" {
+			tokens = append(tokens, word)
+		}
+	}
+	return tokens
+}
+
+// findSourceName returns the token index where the whole-word name starts, or -1.
+func findSourceName(tokens []string, name string) (int, int) {
+	nameTokens := strings.Fields(name)
+	for start := 0; start+len(nameTokens) <= len(tokens); start++ {
+		if isNameAt(tokens, start, nameTokens) {
+			return start, start + len(nameTokens)
+		}
+	}
+	return -1, -1
+}
+
+// isNameAt reports whether the name's words are the tokens from start on; a dotted name may continue as a path.
+func isNameAt(tokens []string, start int, nameTokens []string) bool {
+	for offset, nameToken := range nameTokens {
+		token := tokens[start+offset]
+		if token == nameToken {
+			continue
+		}
+		if strings.Contains(nameToken, ".") && strings.HasPrefix(token, nameToken+"/") {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// namesSourceInReadContext reports whether the name is in the goal as a place to read from. Public sites count
+// unless they are a destination; systems count only after a read word or before a word about their content.
+func namesSourceInReadContext(tokens []string, name string) bool {
+	start, end := findSourceName(tokens, name)
+	if start < 0 {
+		return false
+	}
+	if isGoalDestination(tokens, start, end) {
+		return false
+	}
+	if shared.IsOneOf(name, namedPublicSites) {
+		return true
+	}
+	return hasGoalReadWordAround(tokens, start, end)
+}
+
+// isGoalDestination reports whether the name follows an output verb and a preposition, or is followed by a word
+// such as "message" or "ticket".
+func isGoalDestination(tokens []string, start int, end int) bool {
+	if end < len(tokens) && shared.IsOneOf(tokens[end], goalOutputNounsAfter) && !hasGoalReadWordBefore(tokens, start) {
+		return true
+	}
+	return followsOutputVerbAndPreposition(tokens, start)
+}
+
+// followsOutputVerbAndPreposition reports whether the name comes after "<output verb> ... to/into/in/on".
+func followsOutputVerbAndPreposition(tokens []string, start int) bool {
+	index := start - 1
+	for index >= 0 && shared.IsOneOf(tokens[index], goalNameFillers) {
+		index--
+	}
+	if index < 0 || !shared.IsOneOf(tokens[index], goalOutputPrepositions) {
+		return false
+	}
+	for distance := 1; distance <= maxGoalOutputVerbDistance && index-distance >= 0; distance++ {
+		if shared.IsOneOf(tokens[index-distance], goalOutputVerbs) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasGoalReadWordBefore reports whether a read word stands within a few words before the name.
+func hasGoalReadWordBefore(tokens []string, start int) bool {
+	for distance := 1; distance <= maxGoalReadWordDistance && start-distance >= 0; distance++ {
+		if shared.IsOneOf(tokens[start-distance], goalReadWordsBefore) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasGoalReadWordAround reports whether a read word stands just before the name, or a content word just after.
+func hasGoalReadWordAround(tokens []string, start int, end int) bool {
+	if hasGoalReadWordBefore(tokens, start) {
+		return true
+	}
+	return end < len(tokens) && shared.IsOneOf(tokens[end], goalReadWordsAfter)
+}
+
+// canonicalSourceName maps a name to the first name of its alias group.
+func canonicalSourceName(name string) string {
+	for _, group := range sourceAliasGroups {
+		if shared.IsOneOf(name, group) {
+			return group[0]
+		}
+	}
+	return name
+}
+
+// withoutContainedSourceNames drops a name that is a whole part of a longer found name ("github" in "github trending").
+func withoutContainedSourceNames(names []string) []string {
+	kept := []string{}
+	for _, name := range names {
+		isContained := false
+		for _, other := range names {
+			if other != name && textNamesSource(other, name) {
+				isContained = true
+			}
+		}
+		if !isContained {
+			kept = append(kept, name)
+		}
+	}
+	return kept
+}
+
+// namesAnyGoalSource reports whether the text mentions one of the sources or an alias of it.
+func namesAnyGoalSource(answer string, namedSources []string) bool {
+	text := strings.ToLower(answer)
+	for _, name := range namedSources {
+		for _, alias := range sourceAliases(name) {
+			if textNamesSource(text, alias) {
+				return true
+			}
+		}
+		if hasAnyPrefixToken(text, sourceInputPrefixAliases[name]) {
+			return true
+		}
+	}
+	return false
+}
+
+// sourceAliases lists the name, the names of its alias group and the words that show an answer reads from it.
+func sourceAliases(name string) []string {
+	aliases := []string{name}
+	for _, group := range sourceAliasGroups {
+		if group[0] == name {
+			aliases = group
+		}
+	}
+	return append(append([]string{}, aliases...), sourceInputOnlyAliases[name]...)
+}
+
+// hasAnyPrefixToken reports whether a word of the text starts with one of the prefixes.
+func hasAnyPrefixToken(text string, prefixes []string) bool {
+	for _, token := range strings.Fields(text) {
+		for _, prefix := range prefixes {
+			if strings.HasPrefix(strings.Trim(token, ",;:!?\"'()"), prefix) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// goalSourceAnswer is the source answer of the intent: its inputs, or the resolved inputs assumption.
+func goalSourceAnswer(intent *intakemodels.IntentContract) string {
+	values := []string{}
+	for _, input := range intent.Inputs {
+		values = append(values, input.Value)
+	}
+	if len(values) == 0 {
+		if assumption, found := FindAssumption(intent, slotInputs); found && !assumption.Unresolved {
+			values = append(values, assumption.Value)
+		}
+	}
+	return strings.TrimSpace(strings.Join(values, "; "))
+}
+
+// goalReadSources are the goal's named sources minus the ones the outputs name: a place the goal writes to is
+// never the place it reads from.
+func goalReadSources(intent *intakemodels.IntentContract) []string {
+	outputs := []string{}
+	for _, output := range intent.Outputs {
+		outputs = append(outputs, output.Value)
+	}
+	if assumption, found := FindAssumption(intent, "outputs"); found {
+		outputs = append(outputs, assumption.Value)
+	}
+	outputText := strings.Join(outputs, " ")
+	sources := []string{}
+	for _, name := range GoalNamedSources(intent.Goal) {
+		if !namesAnyGoalSource(outputText, []string{name}) {
+			sources = append(sources, name)
+		}
+	}
+	return sources
+}
+
+// GuardSourceAgainstGoal asks which source the user wants when the goal reads from a known site or system and the
+// source answer names none of them, for example "Hacker News" in the goal and a Google News search as answer.
+func GuardSourceAgainstGoal(intent *intakemodels.IntentContract) *sharedmodels.Question {
+	namedSources := goalReadSources(intent)
+	answered := goalSourceAnswer(intent)
+	if len(namedSources) == 0 || answered == "" || isNoSourceAnswer(strings.ToLower(answered)) {
+		return nil
+	}
+	if namesAnyGoalSource(answered, namedSources) {
+		return nil
+	}
+	goalSource := goalSourceFromGoal(intent.Goal, namedSources[0])
+	shownNames := strings.Join(displaySourceNames(namedSources), ", ")
+	return &sharedmodels.Question{
+		ID:   goalSourceQuestionID,
+		Slot: goalSourceQuestionID,
+		Text: fmt.Sprintf("Your goal reads from %s but the source answer is %s. Which one?", shownNames, answered),
+		Kind: sharedmodels.QuestionKindSingleChoice,
+		Options: []sharedmodels.QuestionOption{
+			{Value: goalSource, Label: shownNames, Description: "from your goal; reads " + goalSource},
+			{Value: answered, Label: answered, Description: "your source answer"},
+		},
+		Default: goalSource, Recommended: goalSource,
+	}
+}
+
+// goalSourceFromGoal builds a specific source from the goal's clause that names the site: the clause up to the
+// first " and " or " then " after the name. It falls back to "<Site>, as described in the goal".
+func goalSourceFromGoal(goal string, namedSource string) string {
+	nameShape := regexp.MustCompile(`(^|[^a-z0-9])` + regexp.QuoteMeta(namedSource) + `($|[^a-z0-9])`)
+	for _, clause := range goalClauseBreakPattern.Split(goal, -1) {
+		clause = strings.TrimSpace(clause)
+		lowerClause := strings.ToLower(clause)
+		location := nameShape.FindStringSubmatchIndex(lowerClause)
+		if location == nil || len(lowerClause) != len(clause) {
+			continue
+		}
+		clause = cutClauseAfterName(clause, location[4])
+		if IsSpecificValue(slotSpecificSource, clause) {
+			return clause
+		}
+	}
+	return displaySourceNames([]string{namedSource})[0] + ", as described in the goal"
+}
+
+// cutClauseAfterName ends the clause at the first " and " or " then " after the name's end.
+func cutClauseAfterName(clause string, nameEnd int) string {
+	lowerClause := strings.ToLower(clause)
+	for _, joiner := range []string{" and ", " then "} {
+		if cut := strings.Index(lowerClause[nameEnd:], joiner); cut >= 0 {
+			clause = strings.TrimSpace(clause[:nameEnd+cut])
+			lowerClause = strings.ToLower(clause)
+		}
+	}
+	return clause
+}
+
+// displaySourceNames shows each source name as its owner writes it, or with a capital letter on every word.
+func displaySourceNames(names []string) []string {
+	shown := []string{}
+	for _, name := range names {
+		if display, found := sourceDisplayNames[name]; found {
+			shown = append(shown, display)
+			continue
+		}
+		words := strings.Fields(name)
+		for index, word := range words {
+			words[index] = strings.ToUpper(word[:1]) + word[1:]
+		}
+		shown = append(shown, strings.Join(words, " "))
+	}
+	return shown
 }

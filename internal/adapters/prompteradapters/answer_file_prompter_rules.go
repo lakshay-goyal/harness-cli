@@ -15,21 +15,22 @@ const MaxAnswerTextBytes = 65536
 
 // Reason texts shown to the user when an answer is not valid.
 const (
-	reasonNeedsAnAnswer       = "this question needs an answer"
-	reasonPickOneOptionOnly   = "pick one option only"
-	reasonLeaveNoEmptyItem    = "leave no empty item between commas"
-	reasonAnswerYesOrNo       = "answer yes or no"
-	reasonGiveOneAnswerOnly   = "give one answer only"
-	ReasonTextIsTooLong       = "is longer than 65536 bytes"
-	reasonChoiceNeedsOption   = "a choice question needs at least one option"
-	reasonNotOneOfTheOptions  = "\"%s\" is not one of the options"
-	reasonKindIsNotKnown      = "kind %q is not single_choice, multi_choice, free_text or confirm"
-	reasonOptionHasBlankValue = "option %d has a blank value"
-	reasonOptionValueTwice    = "option value %q appears twice"
-	reasonOptionValueComma    = "option value %q contains a comma"
-	reasonKindCannotHaveOpts  = "a %s question cannot have options"
-	reasonDefaultNotValid     = "default %q is not a valid answer: %s"
-	reasonRecommendedNotValid = "recommended %q is not a valid answer: %s"
+	reasonNeedsAnAnswer         = "this question needs an answer"
+	reasonPickOneOptionOnly     = "pick one option only"
+	reasonLeaveNoEmptyItem      = "leave no empty item between commas"
+	reasonAnswerYesOrNo         = "answer yes or no"
+	reasonGiveOneAnswerOnly     = "give one answer only"
+	ReasonTextIsTooLong         = "is longer than 65536 bytes"
+	reasonChoiceNeedsOption     = "a choice question needs at least one option"
+	reasonNotOneOfTheOptions    = "\"%s\" is not one of the options"
+	reasonKindIsNotKnown        = "kind %q is not single_choice, multi_choice, free_text or confirm"
+	reasonOptionHasBlankValue   = "option %d has a blank value"
+	reasonOptionValueTwice      = "option value %q appears twice"
+	reasonOptionValueComma      = "option value %q contains a comma"
+	reasonKindCannotHaveOpts    = "a %s question cannot have options"
+	reasonDefaultNotValid       = "default %q is not a valid answer: %s"
+	reasonRecommendedNotValid   = "recommended %q is not a valid answer: %s"
+	reasonOnlySingleChoiceTyped = "allow_other is only for a single_choice question, not a %s question"
 )
 
 // CheckQuestion returns ErrInvalidQuestion when the question breaks a rule of the spec (§4.4).
@@ -58,6 +59,32 @@ func MatchQuestionOption(question sharedmodels.Question, text string) (string, b
 		}
 	}
 	return "", false
+}
+
+// OptionAtTypedPosition returns the option that a typed whole number picks by its position (1 to the number of
+// options), and true. A text that matches an option value or label is that option, not a position. When an option
+// value is itself a whole number (3, 5, 10 days) and the question takes a typed answer, a typed number is never a
+// position: the person means the value. A closed question keeps reading a number no value matches as a position.
+func OptionAtTypedPosition(question sharedmodels.Question, text string) (string, bool) {
+	trimmed := strings.TrimSpace(text)
+	if _, matches := MatchQuestionOption(question, trimmed); matches || (question.AllowOther && hasWholeNumberOption(question)) {
+		return "", false
+	}
+	position, err := strconv.Atoi(trimmed)
+	if err != nil || position < 1 || position > len(question.Options) {
+		return "", false
+	}
+	return question.Options[position-1].Value, true
+}
+
+// hasWholeNumberOption reports whether one option value is a whole number.
+func hasWholeNumberOption(question sharedmodels.Question) bool {
+	for _, option := range question.Options {
+		if _, err := strconv.Atoi(strings.TrimSpace(option.Value)); err == nil {
+			return true
+		}
+	}
+	return false
 }
 
 // ResolveAnswerTexts turns typed texts into normalised answer values, or returns ErrInvalidAnswer.
@@ -151,6 +178,9 @@ func firstBrokenQuestionRule(question sharedmodels.Question) string {
 	if !isQuestionKindKnown(question.Kind) {
 		return fmt.Sprintf(reasonKindIsNotKnown, question.Kind)
 	}
+	if question.AllowOther && question.Kind != sharedmodels.QuestionKindSingleChoice {
+		return fmt.Sprintf(reasonOnlySingleChoiceTyped, question.Kind)
+	}
 	if reason := brokenOptionRule(question); reason != "" {
 		return reason
 	}
@@ -196,7 +226,8 @@ func brokenOptionRule(question sharedmodels.Question) string {
 	return ""
 }
 
-// brokenDefaultOrRecommendedRule checks rules 9 and 10.
+// brokenDefaultOrRecommendedRule checks rules 9 and 10. A single_choice question with AllowOther takes any
+// non-blank text as an answer, so its default and recommendation need not be options.
 func brokenDefaultOrRecommendedRule(question sharedmodels.Question) string {
 	if strings.TrimSpace(question.Default) != "" {
 		_, err := ResolveAnswerTexts(question, SplitQuestionText(question, question.Default))
@@ -231,7 +262,9 @@ func OptionLabel(option sharedmodels.QuestionOption) string {
 	return label
 }
 
-// resolveSingleChoiceTexts checks one text against the options.
+// resolveSingleChoiceTexts checks one text against the options. A text that matches an option gives that option's
+// value; any other text is refused, unless the question allows a typed answer (AllowOther): then the trimmed text
+// itself is the value.
 func resolveSingleChoiceTexts(question sharedmodels.Question, texts []string) ([]string, error) {
 	if len(texts) > 1 {
 		return nil, sharederrors.NewErrInvalidAnswer(question.ID, strings.Join(texts, ", "), reasonPickOneOptionOnly)
@@ -240,10 +273,13 @@ func resolveSingleChoiceTexts(question sharedmodels.Question, texts []string) ([
 		return nil, sharederrors.NewErrInvalidAnswer(question.ID, "", reasonNeedsAnAnswer)
 	}
 	value, found := MatchQuestionOption(question, texts[0])
-	if !found {
-		return nil, questionNotOneOfTheOptions(question, texts[0])
+	if found {
+		return []string{value}, nil
 	}
-	return []string{value}, nil
+	if question.AllowOther {
+		return []string{strings.TrimSpace(texts[0])}, nil
+	}
+	return nil, questionNotOneOfTheOptions(question, texts[0])
 }
 
 // resolveMultiChoiceTexts checks several texts against the options and returns them in option order.

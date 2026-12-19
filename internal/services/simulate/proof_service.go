@@ -299,7 +299,10 @@ func RunProofScenarios(ctx context.Context, spec *designmodels.WorkflowSpec, int
 	agentProofChecked := false
 	agentProofPassed := true
 	for _, base := range scenarios {
-		scenario := prepareProofScenario(spec, base)
+		scenario, err := prepareProofScenario(spec, base)
+		if err != nil {
+			return nil, err
+		}
 		if framework == intakemodels.FrameworkN8n && scenario.ID == "hours_24" {
 			scenario.ExpectedRuns = 2
 		}
@@ -338,17 +341,21 @@ func newProofSheet(framework string) *verifymodels.ProofSheet {
 }
 
 // prepareProofScenario fills the spec-specific case and expected run count of one shared scenario.
-func prepareProofScenario(spec *designmodels.WorkflowSpec, base ProofScenario) ProofScenario {
+func prepareProofScenario(spec *designmodels.WorkflowSpec, base ProofScenario) (ProofScenario, error) {
 	scenario := base
 	if scenario.SampleContent == "" {
 		scenario.SampleContent = ProofSampleNewsTitle
 	}
-	scenario.Case = proofScenarioCase(spec, scenario)
+	scenarioCase, err := proofScenarioCase(spec, scenario)
+	if err != nil {
+		return ProofScenario{}, err
+	}
+	scenario.Case = scenarioCase
 	if scenario.ID == proofScenarioHours24 {
 		scenario.ExpectedRuns = countProof24HourRuns(spec)
 		scenario.ScheduleRuns = scenario.ExpectedRuns
 	}
-	return scenario
+	return scenario, nil
 }
 
 // runOneProofScenario runs and judges one scenario, recording its result. It returns a not-done reason when the
@@ -884,11 +891,11 @@ func judgeProofScenario(framework string, spec *designmodels.WorkflowSpec, scena
 	case proofScenarioEmptyInput:
 		return judgeProofEmpty(runs)
 	case proofScenarioSourceFails:
-		return judgeProofSourceFails(runs, outcome.FailureLogs)
+		return judgeProofSourceFails(runs, outcome.FailureLogs, specHasFailureLog(spec))
 	case proofScenarioOutputRefused:
-		return judgeProofOutputRefused(runs, outcome.FailureLogs)
+		return judgeProofOutputRefusedForSpec(spec, runs, outcome.FailureLogs)
 	case proofScenarioApprovalRejected, proofScenarioApprovalTimedOut:
-		return judgeProofApproval(runs)
+		return judgeProofApprovalForSpec(spec, runs)
 	case proofScenarioHours24:
 		return judgeProof24Hours(framework, scenario, runs, outcome.ScheduleRuns)
 	}
@@ -1008,7 +1015,7 @@ func judgeProofEmpty(runs []ProofRunOutcome) (bool, string) {
 	return true, "nothing sent"
 }
 
-func judgeProofSourceFails(runs []ProofRunOutcome, failureLogs int) (bool, string) {
+func judgeProofSourceFails(runs []ProofRunOutcome, failureLogs int, hasFailureLog bool) (bool, string) {
 	for _, run := range runs {
 		if run.Status == proofStatusSucceeded {
 			return false, "the run succeeded although the source failed"
@@ -1017,10 +1024,70 @@ func judgeProofSourceFails(runs []ProofRunOutcome, failureLogs int) (bool, strin
 			return false, "something was sent although the source failed"
 		}
 	}
+	// A workflow without a failure-log step stops on the failed source, writes and sends nothing, and the failed run
+	// is how the person is told (failure_policy): that is the right handling.
+	if !hasFailureLog && failureLogs == 0 {
+		return true, "the run stopped on the failed source; nothing was written or sent"
+	}
 	if failureLogs != 1 {
 		return false, fmt.Sprintf("the failure was logged %d times", failureLogs)
 	}
 	return true, "failure logged once, nothing sent"
+}
+
+// judgeProofOutputRefusedForSpec passes a workflow that sends nothing (no send can be refused), else judges the run.
+func judgeProofOutputRefusedForSpec(spec *designmodels.WorkflowSpec, runs []ProofRunOutcome, failureLogs int) (bool, string) {
+	if !specSendsSomething(spec) {
+		return true, "the workflow sends nothing, so no send can be refused"
+	}
+	return judgeProofOutputRefused(runs, failureLogs)
+}
+
+// judgeProofApprovalForSpec passes a workflow that sends nothing and has no approval step, else judges the run.
+func judgeProofApprovalForSpec(spec *designmodels.WorkflowSpec, runs []ProofRunOutcome) (bool, string) {
+	if !specSendsSomething(spec) && !specHasApproval(spec) {
+		return true, "the workflow sends nothing and has no approval step, so nothing waits for approval"
+	}
+	return judgeProofApproval(runs)
+}
+
+// specSendsSomething reports whether the workflow sends to the outside world (an external_write step or email.send).
+func specSendsSomething(spec *designmodels.WorkflowSpec) bool {
+	if spec == nil {
+		return true
+	}
+	for _, node := range spec.Nodes {
+		if node.Effects == designmodels.NodeEffectExternalWrite || node.Block == "email.send" {
+			return true
+		}
+	}
+	return false
+}
+
+// specHasApproval reports whether the workflow has an approval step (a human node or approval.ask).
+func specHasApproval(spec *designmodels.WorkflowSpec) bool {
+	if spec == nil {
+		return true
+	}
+	for _, node := range spec.Nodes {
+		if node.Kind == designmodels.NodeKindHuman || node.Block == "approval.ask" {
+			return true
+		}
+	}
+	return false
+}
+
+// specHasFailureLog reports whether the workflow has a failure-log step (block log.write).
+func specHasFailureLog(spec *designmodels.WorkflowSpec) bool {
+	if spec == nil {
+		return false
+	}
+	for _, node := range spec.Nodes {
+		if node.Block == "log.write" {
+			return true
+		}
+	}
+	return false
 }
 
 func judgeProofOutputRefused(runs []ProofRunOutcome, failureLogs int) (bool, string) {
@@ -1140,12 +1207,16 @@ func countSucceededRuns(runs []ProofRunOutcome) int {
 }
 
 // proofScenarioCase builds the shared case JSON one framework product receives for a scenario.
-func proofScenarioCase(spec *designmodels.WorkflowSpec, scenario ProofScenario) map[string]any {
+func proofScenarioCase(spec *designmodels.WorkflowSpec, scenario ProofScenario) (map[string]any, error) {
 	baseMoment := proofBaseMoment()
+	feeds, err := proofFeedAnswers(spec, scenario.ID)
+	if err != nil {
+		return nil, err
+	}
 	answers := map[string]any{
 		"connectors": proofConnectorAnswers(spec, scenario.ID),
 		"models":     map[string]any{"*": proofModelAnswers(spec, scenario.ID)},
-		"feeds":      proofFeedAnswers(scenario.ID),
+		"feeds":      feeds,
 		"approval":   "approved",
 	}
 	if scenario.ID == proofScenarioOutputRefused {
@@ -1184,7 +1255,7 @@ func proofScenarioCase(spec *designmodels.WorkflowSpec, scenario ProofScenario) 
 		caseDocument["run_id"] = proofRunID(baseMoment, 1)
 		caseDocument["now"] = baseMoment.Format(time.RFC3339)
 	}
-	return caseDocument
+	return caseDocument, nil
 }
 
 func proofBaseMoment() time.Time {
@@ -1203,14 +1274,21 @@ func proofFeedXML(items bool) string {
 		`</title><link>` + ProofSampleNewsLink + `</link><pubDate>Mon, 04 Jan 2027 09:00:00 GMT</pubDate></item></channel></rss>`
 }
 
-func proofFeedAnswers(scenarioID string) map[string]any {
+// proofFeedAnswers answers every read of a scenario: the sample feed, an empty feed or a failure for every URL, plus
+// the JSON list and item answers of each http.read_each step (except when the source fails, so every read fails).
+func proofFeedAnswers(spec *designmodels.WorkflowSpec, scenarioID string) (map[string]any, error) {
 	if scenarioID == proofScenarioSourceFails {
-		return map[string]any{"*": map[string]any{"fails": map[string]any{"code": "fetch_failed", "message": "news source is down"}}}
+		return map[string]any{"*": map[string]any{"fails": map[string]any{"code": "fetch_failed", "message": "news source is down"}}}, nil
 	}
-	return map[string]any{"*": map[string]any{
+	feeds, err := definitions.ReadEachSampleFeeds(spec, scenarioID == proofScenarioEmptyInput)
+	if err != nil {
+		return nil, err
+	}
+	feeds["*"] = map[string]any{
 		"status": 200, "headers": map[string]any{"content-type": "application/rss+xml"},
 		"body": proofFeedXML(scenarioID != proofScenarioEmptyInput),
-	}}
+	}
+	return feeds, nil
 }
 
 func proofConnectorAnswers(spec *designmodels.WorkflowSpec, scenarioID string) map[string]any {

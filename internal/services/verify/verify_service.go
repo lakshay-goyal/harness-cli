@@ -577,17 +577,18 @@ func (service *verifyService) loadAgentEvalCases(node designmodels.SpecNode) ([]
 // recordedAgentEvalRunIDs returns every run id in the event log. The log is listed once per verify run, by the
 // first agent node that needs it, and kept on the run; a failed listing is tried again by the next agent node.
 // This is strict, like the trajectory check that reads the same log later: that check would stop at a line that cannot
-// be read, so stop before the missing evals are paid for.
+// be read, so stop before the missing evals are paid for. A run whose last event may be missing (its log ends with an
+// unfinished line) is not recorded, so it runs again.
 func (service *verifyService) recordedAgentEvalRunIDs(run *verifyRun) (map[string]bool, error) {
 	if run.recordedRunIDs != nil {
 		return run.recordedRunIDs, nil
 	}
-	events, err := service.dependencies.EventRepository.ListEvents()
+	recorded, err := readRecordedAgentEvalEvents(service.dependencies.EventRepository)
 	if err != nil {
 		return nil, err
 	}
 	runIDs := map[string]bool{}
-	for _, event := range events {
+	for _, event := range recorded.events {
 		runIDs[event.RunID] = true
 	}
 	run.recordedRunIDs = runIDs
@@ -738,7 +739,8 @@ func (service *verifyService) runIntentLayer(ctx context.Context, run *verifyRun
 	}
 	nodeLayer := run.layers[verifymodels.LayerL1]
 	simulationLayer := run.layers[verifymodels.LayerL3]
-	evidence := types.TraceabilityEvidence{NodeTests: &nodeLayer, Simulation: &simulationLayer, Judge: &judgeOutcome.Layer}
+	evidence := types.TraceabilityEvidence{NodeTests: &nodeLayer, Simulation: &simulationLayer, Judge: &judgeOutcome.Layer,
+		SimulationTestsNodes: run.runtime == shared.RuntimeN8n}
 	traceabilityOutcome, err := service.dependencies.TraceabilityService.ScoreMatrix(ctx, evidence)
 	intentLayer := traceabilityOutcome.Layer
 	if err != nil {

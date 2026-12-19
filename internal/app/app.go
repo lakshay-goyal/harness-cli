@@ -154,6 +154,7 @@ type App struct {
 	L1RunnerService       types.L1RunnerService       // S42, for S46, S54
 	EdgeTestService       types.EdgeTestService       // S43, for S54
 	SimulationService     types.SimulationService     // S44
+	N8nImageService       types.N8nImageService       // offers to download the pinned n8n image before verify/simulate
 	SecretEnvFileService  types.SecretEnvFileService  // feature 006: .env and .env.example instead of asking for secrets
 	// Wave 6.
 	BuildService         types.BuildService         // S46
@@ -392,6 +393,7 @@ func addForgeAgentService(application *App, builtRepositories RepositorySet, for
 		SpecLintService: application.SpecLintService, SpecDiagramService: application.SpecDiagramService,
 		BuildService: application.BuildService, SecretEnvFileService: application.SecretEnvFileService,
 		FixLoopService: application.FixLoopService, SimulationService: application.SimulationService,
+		N8nImageService:   application.N8nImageService,
 		AcceptanceService: application.AcceptanceService, ReportRenderService: application.ReportRenderService,
 		RunQueryService:    application.RunQueryService,
 		SavedAnswerService: application.SavedAnswerService, ConfigService: application.ConfigService,
@@ -1116,6 +1118,7 @@ func addIntakeInterviewer(application *App, builtRepositories RepositorySet, pro
 		EventSink: application.EventLogService, SavedAnswers: application.SavedAnswerService,
 		Config: application.ConfigService, RubricRepository: builtRepositories.rubricRepository,
 		PythonFinder: application.PythonFinder, LookPath: application.ProcessRunner.LookPath,
+		DeploymentRepository: builtRepositories.deploymentRepository,
 	}, types.IntakeSettings{WorkingDirectory: projectDirectory}, application.Logger, application.CurrentTime)
 }
 
@@ -1353,6 +1356,7 @@ func newGapDependencies(application *App, builtRepositories RepositorySet) types
 		ResearchRepository: builtRepositories.researchRepository, ProfileService: application.ProfileService,
 		CoreAdapter: application.CoreAdapter, EventSink: application.EventLogService,
 		FrameworkChangeService: application.FrameworkChangeService,
+		AnswerRepository:       builtRepositories.answerRepository, FacetProgressRepository: builtRepositories.facetProgressRepository,
 	}
 }
 
@@ -1429,6 +1433,8 @@ func addSimulationService(application *App, builtRepositories RepositorySet, pro
 	}
 	n8nImage := processadapters.DescribeN8nImage(n8nVersion.Version)
 	n8nContainer := processadapters.NewN8nContainerRunner(application.ProcessRunner, n8nImage)
+	application.N8nImageService = simulate.NewN8nImageService(processadapters.NewN8nImageInstaller(application.ProcessRunner, n8nImage),
+		application.IntentService, application.Logger)
 	proofService := simulate.NewProofService(types.ProofDependencies{
 		SpecService: application.SpecService, IntentService: application.IntentService,
 		NodeRunner: application.NodeRunner, ProductEnvironmentChecker: application.ProductEnvironmentService,

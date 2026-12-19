@@ -24,6 +24,8 @@ const (
 	AnsweredByFrameworkPage = "framework_page"
 	AnsweredByCache         = "cache"
 	AnsweredByWeb           = "web"
+	// AnsweredByPerson marks a choice only the person can make, such as which source to use.
+	AnsweredByPerson = "person"
 )
 
 // TemplateFact is one known fact of a matched template: a node setting or a template limit.

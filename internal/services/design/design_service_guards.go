@@ -60,7 +60,33 @@ func guardSomeVariantPassesLint(variants []designmodels.DesignVariant) error {
 		}
 		letters = append(letters, variant.Record.Letter)
 	}
-	return designerrors.NewErrNoPickableVariant(letters)
+	return designerrors.NewErrNoPickableVariant(letters, firstLintProblems(variants))
+}
+
+// firstLintProblems lists the first lint errors of the variants, at most maxReportedLintProblems, each once.
+func firstLintProblems(variants []designmodels.DesignVariant) []string {
+	problems := []string{}
+	for _, variant := range variants {
+		for _, problem := range lintErrorProblems(variant.Lint) {
+			if len(problems) == maxReportedLintProblems {
+				return problems
+			}
+			if !containsProblem(problems, problem) {
+				problems = append(problems, problem)
+			}
+		}
+	}
+	return problems
+}
+
+// containsProblem reports whether the problem is already listed.
+func containsProblem(problems []string, problem string) bool {
+	for _, listed := range problems {
+		if listed == problem {
+			return true
+		}
+	}
+	return false
 }
 
 // guardSomeVariantPickable refuses to ask the pick question when no variant can be picked (R19).
@@ -72,7 +98,7 @@ func guardSomeVariantPickable(variants []designmodels.DesignVariant) error {
 		}
 		letters = append(letters, variant.Record.Letter)
 	}
-	return designerrors.NewErrNoPickableVariant(letters)
+	return designerrors.NewErrNoPickableVariant(letters, firstLintProblems(variants))
 }
 
 // guardVariantUnchanged checks that the saved spec still has the hash that the record and the review were made for (D03).

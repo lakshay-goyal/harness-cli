@@ -53,7 +53,7 @@ func resolveAnswerValues(slot intakemodels.RecipeSlot, answer sharedmodels.Answe
 
 // guardValuesAreOptions makes sure every value is one of the slot's options, when the slot has options.
 func guardValuesAreOptions(slot intakemodels.RecipeSlot, values []string) error {
-	if len(slot.Options) == 0 {
+	if len(slot.Options) == 0 || SlotTakesOtherValue(slot) {
 		return nil
 	}
 	for _, value := range values {
@@ -187,4 +187,15 @@ func checkSlotCatalogVagueTerms(catalog intakemodels.IntentSlotCatalog) error {
 		}
 	}
 	return nil
+}
+
+// SlotTakesOtherValue reports whether one of the slot's options is "other": the person may then type a value of
+// their own instead of picking a listed option.
+func SlotTakesOtherValue(slot intakemodels.RecipeSlot) bool {
+	for _, option := range slot.Options {
+		if strings.EqualFold(strings.TrimSpace(option), SlotOptionOther) {
+			return true
+		}
+	}
+	return false
 }

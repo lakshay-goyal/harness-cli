@@ -38,7 +38,10 @@ type ClosableCoreAdapter interface {
 
 // AgentRunRequest is everything a core needs to run one agent call.
 type AgentRunRequest struct {
-	RunID            string          `json:"run_id"`
+	RunID string `json:"run_id"`
+	// EventRunID is the run id the run's events are saved under; blank means RunID. A retry gets a new RunID for the
+	// sidecar host but keeps the first try's id here, so readers that list events by run id see every attempt.
+	EventRunID       string          `json:"-"`
 	ProfileName      string          `json:"profile_name"`
 	SystemPrompt     string          `json:"system_prompt"`
 	Prompt           string          `json:"prompt"`
