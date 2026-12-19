@@ -11,6 +11,7 @@ import (
 	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/dtos/intakedtos"
 	"harness_cli/internal/mappers/intakemappers"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/types"
 )
@@ -51,8 +52,15 @@ func NewIntakeCommand(intakeService types.IntakeService) *cobra.Command {
 				return err
 			}
 
-			// 5. Map to a DTO and print.
+			// 5. Map to a DTO and print, then the difficulty number with its reasons before signing.
 			printIntakeResult(command.OutOrStdout(), intakemappers.ToIntakeResultDTO(intent))
+			summary, err := intakeService.DifficultySummary()
+			if err != nil {
+				return err
+			}
+			if summaryDTO := intakemappers.ToDifficultySummaryDTO(summary); summaryDTO.Summary != "" {
+				fmt.Fprintln(command.OutOrStdout(), summaryDTO.Summary)
+			}
 			return nil
 		},
 	}
@@ -76,7 +84,7 @@ func buildIntakeRequest(command *cobra.Command, goal string, answersPath string,
 // chooseIntakePrompter returns the answer-file prompter for --answers (its errors unchanged), else the terminal prompter.
 func chooseIntakePrompter(command *cobra.Command, request requests.IntakeRequest) (types.Prompter, error) {
 	if !request.AnswersFlagGiven {
-		return sharedcommands.NewTerminalPrompter(command.InOrStdin(), command.OutOrStdout()), nil
+		return sharedcommands.NewTerminalPrompter(command.Context(), command.InOrStdin(), command.OutOrStdout()), nil
 	}
 	answerFilePrompter, err := prompteradapters.NewAnswerFilePrompter(request.AnswersPath)
 	if err != nil {
@@ -100,6 +108,9 @@ func printIntakeResult(output io.Writer, resultDTO intakedtos.IntakeResultDTO) {
 	}
 	fmt.Fprintf(output, "answered: %s\n", joinIntakeList(resultDTO.AnsweredSlots))
 	fmt.Fprintf(output, "assumed (defaults): %s\n", joinIntakeList(resultDTO.AssumedSlots))
+	if len(resultDTO.Assumptions) > 0 {
+		fmt.Fprintf(output, "assumptions: %s\n", joinIntakeAssumptions(resultDTO.Assumptions))
+	}
 	fmt.Fprintln(output, "success criteria:")
 	if len(resultDTO.Criteria) == 0 {
 		fmt.Fprintf(output, "  %s\n", intakeEmptyListText)
@@ -109,9 +120,31 @@ func printIntakeResult(output io.Writer, resultDTO intakedtos.IntakeResultDTO) {
 		if criterion.Rubric != "" {
 			checkText += " " + criterion.Rubric
 		}
-		fmt.Fprintf(output, "  %s [%s] %s\n", criterion.ID, checkText, criterion.Text)
+		originText := ""
+		switch criterion.Origin {
+		case intakemodels.CriterionOriginForge:
+			originText = " (Forge suggests)"
+		case intakemodels.CriterionOriginUser:
+			originText = " (you said)"
+		}
+		fmt.Fprintf(output, "  %s [%s] %s%s\n", criterion.ID, checkText, criterion.Text, originText)
 	}
 	fmt.Fprintf(output, "next: review %s, then run \"forge intent sign\"\n", resultDTO.IntentPath)
+}
+
+// joinIntakeAssumptions repeats each assumption with its value for the final report.
+func joinIntakeAssumptions(assumptions []intakedtos.IntakeAssumptionDTO) string {
+	parts := []string{}
+	for _, assumption := range assumptions {
+		text := assumption.Slot + " = " + assumption.Value
+		if assumption.Unresolved {
+			text += " (unresolved)"
+		} else if assumption.Assumed {
+			text += " (assumed)"
+		}
+		parts = append(parts, text)
+	}
+	return strings.Join(parts, "; ")
 }
 
 // joinIntakeList joins the items with ", ", or returns "-" for an empty list.

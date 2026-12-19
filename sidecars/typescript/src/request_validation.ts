@@ -8,7 +8,7 @@ import type { RpcError } from "./json_rpc.ts";
 import type { AbortParams, AgentRunParams, ForkParams, HelloParams } from "./protocol_types.ts";
 
 // supportedTools is the only tool set an agent.run may name (spec D06). Bash and Agent are never in it.
-export const supportedTools = ["Read", "Write", "Edit", "NotebookEdit", "Glob", "Grep", "WebSearch", "WebFetch"];
+export const supportedTools = ["Read", "Write", "Edit", "NotebookEdit", "Glob", "Grep", "WebSearch", "WebFetch", "read_page", "search_web"];
 
 // maxRunIdLength is the longest run_id the host accepts.
 export const maxRunIdLength = 128;
@@ -46,7 +46,9 @@ export function validateAgentRunParams(params: Record<string, unknown>): Validat
     checkOptionalPositiveInteger("token_budget", params.token_budget) ??
     checkOutputSchema(params.output_schema_json) ??
     checkOptionalSessionId("resume_session_id", params.resume_session_id) ??
-    checkOptionalAbsolutePath("working_directory", params.working_directory);
+    checkOptionalAbsolutePath("working_directory", params.working_directory) ??
+    checkOptionalThinkingLevel(params.thinking_level) ??
+    checkOptionalPositiveInteger("thinking_token_limit", params.thinking_token_limit);
   if (problem !== null) {
     return refuse(problem);
   }
@@ -111,6 +113,12 @@ function toAgentRunParams(params: Record<string, unknown>): AgentRunParams {
   }
   if (params.working_directory !== undefined) {
     runParams.working_directory = params.working_directory as string;
+  }
+  if (params.thinking_level !== undefined) {
+    runParams.thinking_level = params.thinking_level as AgentRunParams["thinking_level"];
+  }
+  if (params.thinking_token_limit !== undefined) {
+    runParams.thinking_token_limit = params.thinking_token_limit as number;
   }
   return runParams;
 }
@@ -226,4 +234,15 @@ function isStringArray(value: unknown): value is string[] {
     }
   }
   return true;
+}
+
+// checkOptionalThinkingLevel accepts only off, low, medium or high when the field is present.
+function checkOptionalThinkingLevel(value: unknown): FieldProblem | null {
+  if (value === undefined) {
+    return null;
+  }
+  if (value === "off" || value === "low" || value === "medium" || value === "high") {
+    return null;
+  }
+  return { field: "thinking_level", reason: "must be one of off, low, medium or high" };
 }

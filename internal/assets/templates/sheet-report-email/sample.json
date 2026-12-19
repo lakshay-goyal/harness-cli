@@ -1,0 +1,9 @@
+{
+  "sheet_url": "https://sheets.example.com/export.csv",
+  "rows": "region,revenue\nnorth,120\nsouth,80\n",
+  "model_answer": "Revenue is 200 across north and south.",
+  "email": {
+    "to": "owner@example.com",
+    "subject": "Weekly sheet report"
+  }
+}

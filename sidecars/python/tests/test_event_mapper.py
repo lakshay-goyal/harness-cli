@@ -12,7 +12,7 @@ from fakes.fake_sdk import (
     tool_use_block,
     user_message,
 )
-from forge_sidecar.event_mapper import to_forge_events
+from forge_sidecar.event_mapper import MAX_FULL_TEXT_BYTES, to_forge_events
 
 RUN_ID = "run-20261128T090000-a1b2c3"
 TRUNCATED_SUFFIX = "…[truncated]"
@@ -22,7 +22,7 @@ MAX_EVENT_INPUT_BYTES = 32768
 
 def forge_event(event_type: str, data: dict) -> dict:
     """The full ForgeEvent the mapper must build at FIXED_TIME."""
-    return {"at": FIXED_TIME_TEXT, "run_id": RUN_ID, "type": event_type, "data": data, "schema_version": 1}
+    return {"at": FIXED_TIME_TEXT, "run_id": RUN_ID, "type": event_type, "data": data, "schema_version": 2}
 
 
 def tool_input_of_json_bytes(byte_count: int) -> dict:
@@ -82,7 +82,9 @@ def test_to_forge_events_maps_assistant_user_and_other_messages():
         forge_event("tool_result", {"tool_use_id": "toolu_1", "is_error": False, "text": "file body"}),
         forge_event("tool_result", {"tool_use_id": "toolu_2", "is_error": True, "text": "part one\n[image]\npart two"}),
     ]
-    assert long_text_events == [forge_event("assistant_text", {"text": "a" * MAX_EVENT_TEXT_CHARACTERS + TRUNCATED_SUFFIX})]
+    assert long_text_events == [
+        forge_event("assistant_text", {"text": "a" * MAX_EVENT_TEXT_CHARACTERS + TRUNCATED_SUFFIX, "full_text": "a" * 20000})
+    ]
     assert big_input_events == [
         forge_event("tool_call", {"tool_use_id": "toolu_3", "tool_name": "Write", "input": {"truncated": True, "bytes": 40000}})
     ]
@@ -110,6 +112,40 @@ def test_to_forge_events_cuts_at_exact_limits_and_writes_utc():
     assert at_text_events[0]["data"]["text"] == "b" * MAX_EVENT_TEXT_CHARACTERS
     assert over_text_events[0]["data"]["text"] == "c" * MAX_EVENT_TEXT_CHARACTERS + TRUNCATED_SUFFIX
     assert long_output_events[0]["data"]["text"] == "d" * MAX_EVENT_TEXT_CHARACTERS + TRUNCATED_SUFFIX
+    assert long_output_events[0]["data"]["full_text"] == "d" * 20000
     assert tool_call_events[0]["data"]["input"] == at_input_limit
     assert tool_call_events[1]["data"]["input"] == {"truncated": True, "bytes": MAX_EVENT_INPUT_BYTES + 1}
     assert offset_clock_events[0]["at"] == FIXED_TIME_TEXT
+
+
+# Feature 012 slice 2b (T7): a long tool result also sends the full text once.
+def test_long_tool_result_sends_the_full_text_once():
+    long_text = "w" * 20000
+    events = to_forge_events(user_message([tool_result_block("toolu_1", long_text, False)]), RUN_ID, fixed_clock)
+
+    assert events == [
+        forge_event(
+            "tool_result",
+            {
+                "tool_use_id": "toolu_1",
+                "is_error": False,
+                "text": "w" * MAX_EVENT_TEXT_CHARACTERS + TRUNCATED_SUFFIX,
+                "full_text": long_text,
+            },
+        )
+    ]
+
+
+# T7: a text above the protocol limit is marked text_too_long and no full_text is sent.
+def test_text_above_the_full_text_limit_is_marked_too_long():
+    too_long = "z" * (MAX_FULL_TEXT_BYTES + 1)
+    events = to_forge_events(assistant_message("msg_1", [text_block(too_long)]), RUN_ID, fixed_clock)
+
+    assert events == [
+        forge_event(
+            "assistant_text",
+            {"text": "z" * MAX_EVENT_TEXT_CHARACTERS + TRUNCATED_SUFFIX, "text_too_long": True},
+        )
+    ]
+    assert MAX_FULL_TEXT_BYTES == 256 * 1024
+    assert MAX_FULL_TEXT_BYTES * 6 + 64 * 1024 <= 8 * 1024 * 1024

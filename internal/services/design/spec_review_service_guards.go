@@ -29,7 +29,7 @@ const (
 // Field names a verdict and a finding may have.
 var (
 	specReviewVerdictFieldNames = []string{"findings"}
-	specReviewFindingFieldNames = []string{"severity", "node", "problem", "fix"}
+	specReviewFindingFieldNames = []string{"severity", "category", "node", "problem", "fix", "evidence"}
 )
 
 // ParseSpecReviewVerdict checks a verdict against the strict shape and returns the findings in model order.
@@ -111,14 +111,14 @@ func parseSpecReviewFinding(rawFinding json.RawMessage, position int, nodeIdenti
 		return designmodels.SpecReviewFinding{}, designerrors.NewErrSpecReviewVerdictInvalid(fmt.Sprintf("%s.%s is not allowed", label, shortenSpecReviewFieldName(extraNames[0])))
 	}
 	texts := map[string]string{}
-	for _, fieldName := range []string{"severity", "node", "problem", "fix"} {
+	for _, fieldName := range []string{"severity", "node", "problem", "fix", "evidence", "category"} {
 		text, err := readSpecReviewText(fields, label, fieldName)
 		if err != nil {
 			return designmodels.SpecReviewFinding{}, err
 		}
 		texts[fieldName] = text
 	}
-	finding := designmodels.SpecReviewFinding{Severity: texts["severity"], Node: texts["node"], Problem: texts["problem"], Fix: texts["fix"]}
+	finding := designmodels.SpecReviewFinding{Severity: texts["severity"], Category: texts["category"], Node: texts["node"], Problem: texts["problem"], Fix: texts["fix"], Evidence: texts["evidence"]}
 	if err := checkSpecReviewFindingRules(finding, label, nodeIdentifiers); err != nil {
 		return designmodels.SpecReviewFinding{}, err
 	}
@@ -172,10 +172,19 @@ func checkSpecReviewFindingRules(finding designmodels.SpecReviewFinding, label s
 	default:
 		return designerrors.NewErrSpecReviewVerdictInvalid(label + ".severity must be block, major or minor")
 	}
+	switch finding.Category {
+	case designmodels.SpecReviewCategoryApprovalRule, designmodels.SpecReviewCategorySafety,
+		designmodels.SpecReviewCategoryCorrectness, designmodels.SpecReviewCategoryClarity:
+	default:
+		return designerrors.NewErrSpecReviewVerdictInvalid(label + ".category must be approval_rule, safety, correctness or clarity")
+	}
 	if err := checkSpecReviewTextLength(label+".problem", finding.Problem); err != nil {
 		return err
 	}
 	if err := checkSpecReviewTextLength(label+".fix", finding.Fix); err != nil {
+		return err
+	}
+	if err := checkSpecReviewTextLength(label+".evidence", finding.Evidence); err != nil {
 		return err
 	}
 	if finding.Node == "" {

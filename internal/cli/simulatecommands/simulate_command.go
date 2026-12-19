@@ -36,7 +36,7 @@ func NewSimulateCommand(simulationService types.SimulationService) *cobra.Comman
 		Args:  cobra.NoArgs,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Read the flags into a request and check its shape.
-			request := requests.SimulateRequest{Window: window, Faults: faults, Seed: seed}
+			request := requests.SimulateRequest{Window: window, Faults: faults, Seed: seed, ExplicitWindow: command.Flags().Changed("window")}
 			if err := request.Validate(); err != nil {
 				return err
 			}
@@ -55,7 +55,7 @@ func NewSimulateCommand(simulationService types.SimulationService) *cobra.Comman
 		},
 	}
 
-	simulateCommand.Flags().StringVar(&window, "window", requests.DefaultSimulationWindow, "how long to simulate: <n>h or <n>d, 1h to 90d")
+	simulateCommand.Flags().StringVar(&window, "window", requests.DefaultSimulationWindow, "how long to simulate: <n>h or <n>d, 1h to 90d (without it: a week, moved to start before the next planned run when the week holds none)")
 	simulateCommand.Flags().BoolVar(&faults, "faults", false, "inject the seeded fault plan (429s, timeouts, one kill)")
 	simulateCommand.Flags().Int64Var(&seed, "seed", defaultSimulationSeedFlag, "the seed of the fault plan, 0 to 4294967295")
 	simulateCommand.Flags().BoolVar(&printAsJSON, "json", false, "print the simulation as JSON")
@@ -90,15 +90,20 @@ func printSimulationRun(output io.Writer, simulationDTO simulatedtos.SimulationD
 }
 
 // printSimulationText prints the §4.8 forecast: header, counts, at most 50 timeline lines, the assertions,
-// the extra notes, the L3 line and, for a passing run, the next step. The mapper already cleaned every text.
+// the extra notes, a non-zero exit code of the generated project, the L3 line and, for a passing run, the next step.
+// The mapper already cleaned every text.
 func printSimulationText(output io.Writer, simulationDTO simulatedtos.SimulationDTO) {
 	fmt.Fprintf(output, "Simulation %s · window %s · zone %s · seed %d · faults %s\n",
 		simulationDTO.RunID, simulationDTO.Window, simulationDTO.TimeZone, simulationDTO.Seed, simulationFaultsText(simulationDTO.Faults))
 	printSimulationCounts(output, simulationDTO.Metrics)
 	printSimulationTimeline(output, simulationDTO)
 	printSimulationAssertions(output, simulationDTO.Assertions)
+	printProofSheet(output, simulationDTO.Proof)
 	for _, note := range simulationNotesAfterSettings(simulationDTO.Notes) {
 		fmt.Fprintf(output, "Note: %s\n", note)
+	}
+	if simulationDTO.ExitCode != 0 {
+		fmt.Fprintf(output, "The generated project ended with exit code %d\n", simulationDTO.ExitCode)
 	}
 	fmt.Fprintf(output, "L3 simulation: %s · files in %s\n", simulationDTO.Status, simulationDTO.Directory)
 	if simulationDTO.Status == string(sharedmodels.CheckStatusPass) || simulationDTO.Status == string(sharedmodels.CheckStatusWarn) {
@@ -155,6 +160,52 @@ func printSimulationAssertions(output io.Writer, assertions []simulatedtos.Simul
 			fmt.Fprintf(output, "    %s\n", assertion.Message)
 		}
 	}
+}
+
+// printProofSheet prints the S06 proof sheet: header, one line per row, and the notes.
+func printProofSheet(output io.Writer, proof *simulatedtos.ProofSheetDTO) {
+	if proof == nil {
+		return
+	}
+	fmt.Fprintln(output, "Proof sheet:")
+	fmt.Fprintf(output, "  %s\n", proof.Header)
+	width := 0
+	for _, row := range proof.Rows {
+		if len(row.Label) > width {
+			width = len(row.Label)
+		}
+	}
+	for _, row := range proof.Rows {
+		fmt.Fprintf(output, "  %-*s  %s\n", width, row.Label, proofRowText(row))
+	}
+	for _, note := range proof.Notes {
+		fmt.Fprintf(output, "  Note: %s\n", note)
+	}
+}
+
+// proofRowText is "passed (detail)", "failed: detail" or the not-done text, which never says passed.
+func proofRowText(row simulatedtos.ProofRowDTO) string {
+	status := row.Status
+	if status == "" {
+		status = "not_done"
+	}
+	if status == "not_done" {
+		if row.Detail != "" {
+			return row.Detail
+		}
+		return "not done"
+	}
+	word := status
+	if status == "failed" {
+		word = "failed"
+	}
+	if row.Detail == "" {
+		return word
+	}
+	if status == "passed" {
+		return word + " (" + row.Detail + ")"
+	}
+	return word + ": " + row.Detail
 }
 
 // simulationNotesAfterSettings returns the notes after the first one, which only repeats zone, seed and faults.

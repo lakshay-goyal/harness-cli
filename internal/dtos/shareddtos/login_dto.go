@@ -5,5 +5,5 @@ type LoginDTO struct {
 	Provider  string `json:"provider"`   // always "OpenRouter"
 	MaskedKey string `json:"masked_key"` // "sk-or-v1-…cdef"
 	Model     string `json:"model"`      // the model the forge agent uses
-	Framework string `json:"framework"`  // the framework saved in .forge/config.json for new workflows
+	Framework string `json:"framework"`  // the framework fixed in .forge/config.json for this project
 }

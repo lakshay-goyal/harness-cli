@@ -57,6 +57,7 @@ func (store *acceptanceRecordingStore) AppendFile(relativePath string, data []by
 // acceptanceFakePhaseService records the calls in order and returns canned state and errors.
 type acceptanceFakePhaseService struct {
 	types.PhaseService
+	continued      []sharedmodels.ProjectPhase
 	simulateStatus sharedmodels.PhaseStatus
 	stateError     error
 	startError     error
@@ -76,6 +77,12 @@ func (service *acceptanceFakePhaseService) CurrentState() (*sharedmodels.Project
 	}
 	phases := map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{sharedmodels.PhaseSimulate: {Status: service.simulateStatus}}
 	return &sharedmodels.ProjectState{Name: "demo", Phases: phases}, nil
+}
+
+// ContinuePhase writes the phase down. It is no change of the state, so it is not one of the calls.
+func (service *acceptanceFakePhaseService) ContinuePhase(phase sharedmodels.ProjectPhase) error {
+	service.continued = append(service.continued, phase)
+	return nil
 }
 
 // StartPhase records the call and returns the canned error.
@@ -189,6 +196,8 @@ type acceptanceSetup struct {
 	prompter    *acceptanceScriptedPrompter
 	logBuffer   *bytes.Buffer
 	service     types.AcceptanceService
+	// frameworkChangeService checks the framework of a resumed acceptance; nil means a fake that always passes.
+	frameworkChangeService types.FrameworkChangeService
 }
 
 // newAcceptanceSetup builds the service on a memory store holding the default run (acceptanceDefaultOutputs).
@@ -212,12 +221,16 @@ func newAcceptanceSetup(t *testing.T) *acceptanceSetup {
 // rebuildService builds the service again, after a test changed a collaborator.
 func (setup *acceptanceSetup) rebuildService() {
 	logger := slog.New(slog.NewTextHandler(setup.logBuffer, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	if setup.frameworkChangeService == nil {
+		setup.frameworkChangeService = &testutil.FakeFrameworkChangeService{}
+	}
 	setup.service = verify.NewAcceptanceService(
 		setup.phase,
 		setup.reports,
 		simulaterepositories.NewSimulationOutputReader(setup.readerStore),
 		verifyrepositories.NewAcceptanceRepository(setup.labelStore),
 		acceptanceFakeScanner{},
+		setup.frameworkChangeService,
 		logger,
 		testutil.FixedClock(),
 	)
@@ -312,3 +325,8 @@ func acceptanceRawLedgerLine(index int, payloadField string) string {
 	return fmt.Sprintf(`{"schema_version":1,"at":"2026-12-04T13:00:00Z","run_id":"fire-%d","node_id":"publish","connector":"x","operation":"create_post","effects":"external_write",%s"idempotency_key":"key-%d"}`,
 		index, payloadField, index)
 }
+
+func (service *acceptanceFakePhaseService) SetDifficulty(sharedmodels.ComplexityScore) error {
+	return nil
+}
+func (service *acceptanceFakePhaseService) SetThinkingFallback(string, string) error { return nil }

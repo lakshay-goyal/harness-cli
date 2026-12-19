@@ -1,0 +1,51 @@
+# ForgeBench reference workflow for vague-source-digest. Hidden from Forge during a bench run.
+version: 1
+id: vague-source-digest
+intent: .forge/intent.yaml
+trigger: { type: schedule, cron: "0 9 * * 1-5", tz: Europe/London }
+schemas:
+  UpdateItem:
+    type: object
+    required: [title, changed_at]
+    properties:
+      title: { type: string }
+      changed_at: { type: string }
+  Digest:
+    type: object
+    required: [text]
+    properties:
+      text: { type: string }
+nodes:
+  - id: updates
+    kind: action
+    uses: mcp:board/list_updates
+    effects: read
+    out: { schema: UpdateItem }
+    covers: [SC1]
+  - id: digest
+    kind: llm
+    model: tier:fast
+    prompt: prompts/digest.md@1
+    in: { updates: updates.out }
+    out: { schema: Digest }
+    covers: [SC2]
+  - id: check_changed
+    kind: check
+    in: { digest: digest.out }
+    rules: [only_changed_items]
+  - id: send
+    kind: action
+    uses: mcp:email/send_email
+    effects: external_write
+    in: { check_changed: check_changed.out }
+    idempotency_key: "sha256(run_id)"
+    replay: unsafe
+    retry: { "on": ["429", "5xx"], max: 3, backoff: exponential }
+    timeout: 30s
+    data_egress: [api.email.com]
+    covers: [SC3]
+edges:
+  - [updates, digest]
+  - [digest, check_changed]
+  - [check_changed, send]
+on_error: { notify: intent.failure_policy }

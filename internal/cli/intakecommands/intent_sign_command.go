@@ -5,6 +5,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/mappers/intakemappers"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/types"
@@ -24,6 +25,8 @@ func NewIntentSignCommand(intakeService types.IntakeService) *cobra.Command {
 			if err := request.Validate(); err != nil {
 				return err
 			}
+			// Only when the contract and config.json name different frameworks does signing ask the person.
+			request.Prompter = sharedcommands.NewTerminalPrompter(command.Context(), command.InOrStdin(), command.OutOrStdout())
 
 			// 2. Call the service.
 			intent, err := intakeService.SignIntent(command.Context(), request)

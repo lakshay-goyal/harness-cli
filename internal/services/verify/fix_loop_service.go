@@ -3,12 +3,19 @@ package verify
 import (
 	"context"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"os"
 	"strings"
 	"time"
 
+	compiletarget "harness_cli/compile-target"
+	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/buildmodels"
@@ -18,6 +25,7 @@ import (
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/services/build"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
@@ -27,10 +35,15 @@ const UseConfiguredFixTries = -1
 
 // Fixed values of the fix loop.
 const (
-	fixSpecPathForDefault   = "" // GetSpec("") loads the project's spec.yaml
-	fixAuditKindLoopBlocked = "fix_loop_blocked"
-	fixLoopAction           = "the verify fix loop"
-	fixAuditDetailPrefix    = "fix budget spent: see "
+	fixSpecPathForDefault          = "" // GetSpec("") loads the project's spec.yaml
+	fixAuditKindLoopBlocked        = "fix_loop_blocked"
+	fixLoopAction                  = "the verify fix loop"
+	fixAuditDetailPrefix           = "fix budget spent: see "
+	fixRaiseThinkingQuestionID     = "verify.raise_thinking"
+	fixRaiseThinkingQuestionFormat = "Raise the thinking from %d to %d?"
+	fixRaiseThinkingWhy            = "Two repairs failed. Raising the difficulty lets the builder think longer on the next repair. Say no to keep the current level."
+	fixRaiseAfterFailedTries       = 2
+	fixMaxDifficultyNumber         = 5
 )
 
 // How one try ended, as the loop needs to know it.
@@ -43,6 +56,7 @@ const (
 type fixLoopService struct {
 	verifyService           types.VerifyService
 	phaseService            types.PhaseService
+	phaseRuns               types.PhaseRunReporter // nil without events
 	specService             types.SpecService
 	intentService           types.IntentService
 	profileService          types.ProfileService
@@ -54,6 +68,7 @@ type fixLoopService struct {
 	clock                   func() time.Time
 	randomSource            io.Reader
 	logger                  *slog.Logger
+	configService           types.ProjectConfigService
 	settings                types.FixLoopSettings
 }
 
@@ -65,6 +80,7 @@ func NewFixLoopService(dependencies types.FixLoopDependencies, settings types.Fi
 	return &fixLoopService{
 		verifyService:           dependencies.VerifyService,
 		phaseService:            dependencies.PhaseService,
+		phaseRuns:               dependencies.PhaseRuns,
 		specService:             dependencies.SpecService,
 		intentService:           dependencies.IntentService,
 		profileService:          dependencies.ProfileService,
@@ -76,6 +92,7 @@ func NewFixLoopService(dependencies types.FixLoopDependencies, settings types.Fi
 		clock:                   dependencies.Clock,
 		randomSource:            dependencies.RandomSource,
 		logger:                  dependencies.Logger,
+		configService:           dependencies.ConfigService,
 		settings:                settings,
 	}, nil
 }
@@ -83,6 +100,7 @@ func NewFixLoopService(dependencies types.FixLoopDependencies, settings types.Fi
 // fixLoopRun is the state of one loop: what was loaded once, the newest verify run and what has been spent.
 type fixLoopRun struct {
 	request         requests.VerifyRequest // the original request, never changed
+	prompter        types.Prompter
 	budget          types.FixBudget
 	usage           types.FixBudgetUsage
 	latest          types.VerifyOutcome // the newest verify run
@@ -95,6 +113,9 @@ type fixLoopRun struct {
 	profile         *sharedmodels.AgentProfile
 	systemPrompt    string
 	writer          *build.NodeBodyWriter
+	raiseAsked      bool
+	strongerAsked   bool
+	strongerModel   string
 }
 
 // VerifyUntilGreen runs RunFixLoop with the configured tries and returns the last report, the blocked report
@@ -114,25 +135,43 @@ func (service *fixLoopService) RunFixLoop(ctx context.Context, request types.Fix
 	}
 	loop := service.newFixLoopRun(request)
 
-	// 2. Run verify once with the request unchanged; an infrastructure error re-runs without using a try.
+	// 2. The repairs belong to verify: in the events the phase stays open until the loop ends (D102).
+	if service.phaseRuns != nil {
+		service.phaseRuns.KeepPhaseOpen(sharedmodels.PhaseVerify)
+		defer service.phaseRuns.EndKeptPhase(ctx)
+	}
+
+	// 3. Run verify once with the request unchanged; an infrastructure error re-runs without using a try.
 	verifyError := service.fixRunVerify(ctx, loop, loop.request)
 
-	// 3. A pass, a blocked verdict, any other error, zero tries or a fail without a report ends here unchanged.
+	// 4. A pass, a blocked verdict, any other error, zero tries or a fail without a report ends here unchanged.
 	if !fixIsFailWithReport(verifyError, loop.latest.Report) || loop.budget.MaxTries == 0 {
 		return loop.outcome(), verifyError
 	}
+	return service.runFixLoopRepairs(ctx, loop)
+}
 
-	// 3b. Never rewrite the node files of a canary or live deployment; forge update repairs in a workspace.
+// runFixLoopRepairs checks the loop may repair this project, loads its inputs and runs repair rounds.
+func (service *fixLoopService) runFixLoopRepairs(ctx context.Context, loop *fixLoopRun) (types.FixLoopOutcome, error) {
+	// 5. Never rewrite the node files of a canary or live deployment; forge update repairs in a workspace.
 	if err := shared.GuardNoActiveDeployment(service.deploymentRepository, service.logger, fixLoopAction); err != nil {
 		return loop.outcome(), err
 	}
 
-	// 4. Load the spec, the intent, the builder profile, its system prompt and the body writer once.
+	// 6. Load the spec, the intent, the builder profile, its system prompt and the body writer once.
 	if err := service.fixLoadInputs(loop); err != nil {
 		return loop.outcome(), err
 	}
 
-	// 5. Go round until a round ends the loop.
+	// 6b. The fix loop repairs TypeScript node bodies (typescript and agent-sdk); other frameworks get a blocked report.
+	if framework, frameworkErr := intake.FrameworkOf(loop.intent); frameworkErr != nil || (framework != intakemodels.FrameworkTypeScript && framework != intakemodels.FrameworkAgentSDK) {
+		target, _, _ := PickFixTarget(loop.latest.Report, loop.spec, loop.intent)
+		outcome, err := service.fixSaveBlocked(loop, verifymodels.BlockedStopNotFixable, target,
+			"the verify fix loop repairs TypeScript projects only (typescript and agent-sdk); framework "+framework+" is not supported")
+		return outcome, err
+	}
+
+	// 7. Go round until a round ends the loop.
 	for {
 		outcome, isFinished, err := service.fixRunRound(ctx, loop)
 		if isFinished {
@@ -144,40 +183,175 @@ func (service *fixLoopService) RunFixLoop(ctx context.Context, request types.Fix
 // fixRunRound is one round of the loop: pick a node, check the budget, repair it and verify again.
 // isFinished is true when the loop ends with the returned outcome and error.
 func (service *fixLoopService) fixRunRound(ctx context.Context, loop *fixLoopRun) (outcome types.FixLoopOutcome, isFinished bool, err error) {
-	// 5. Stop before the next step when the user cancelled, even if the last verify run still finished (R22).
+	// 8. Stop before the next step when the user cancelled, even if the last verify run still finished (R22).
 	if ctx.Err() != nil {
 		return loop.outcome(), true, verifyerrors.NewErrVerificationCancelled(ctx.Err())
 	}
 
-	// 6. Pick the node to repair from the newest report; block at once when nothing can be repaired.
+	// 9. Pick the node to repair from the newest report; block at once when nothing can be repaired.
 	target, fixable, notFixableReason := PickFixTarget(loop.latest.Report, loop.spec, loop.intent)
 	if !fixable {
 		outcome, err = service.fixSaveBlocked(loop, verifymodels.BlockedStopNotFixable, target, notFixableReason)
 		return outcome, true, err
 	}
 
-	// 7. Block when the tries or the tokens are spent.
+	// 10. Block when the tries or the tokens are spent.
 	allowed, stopReason := FixTryAllowed(loop.budget, loop.usage)
 	if !allowed {
 		outcome, err = service.fixSaveBlocked(loop, stopReason, target, "")
 		return outcome, true, err
 	}
 
-	// 8. Let the builder repair the node, write the new body and verify again.
+	// 11. Let the builder repair the node, write the new body and verify again.
 	tryEnd, err := service.fixRunTry(ctx, loop, target)
 	if err != nil {
 		return loop.outcome(), true, err
 	}
 
-	// 9. Stop when the original request passed or the builder repeated a body; otherwise go round again.
+	// 12. Stop when the original request passed or the builder repeated a body; otherwise go round again.
+	return service.finishFixRound(loop, target, tryEnd)
+}
+
+// finishFixRound ends the loop after a try passed or repeated, and asks for more thinking after two failures.
+func (service *fixLoopService) finishFixRound(loop *fixLoopRun, target types.FixTarget, tryEnd string) (types.FixLoopOutcome, bool, error) {
 	if tryEnd == fixTryEndRepaired {
 		return loop.outcome(), true, nil
 	}
 	if tryEnd == fixTryEndRepeated {
-		outcome, err = service.fixSaveBlocked(loop, verifymodels.BlockedStopRepeatedFix, target, "")
+		outcome, err := service.fixSaveBlocked(loop, verifymodels.BlockedStopRepeatedFix, target, "")
 		return outcome, true, err
 	}
+	if err := service.askAfterFailedTries(loop); err != nil {
+		return loop.outcome(), true, err
+	}
 	return types.FixLoopOutcome{}, false, nil
+}
+
+// askAfterFailedTries asks once to raise thinking or use the stronger model after two failed tries.
+func (service *fixLoopService) askAfterFailedTries(loop *fixLoopRun) error {
+	if loop.usage.TriesUsed < fixRaiseAfterFailedTries {
+		return nil
+	}
+	if err := service.fixAskStrongerModel(loop); err != nil {
+		return err
+	}
+	if loop.raiseAsked {
+		return nil
+	}
+	return service.fixAskToRaiseThinking(loop)
+}
+
+// fixAskStrongerModel asks once after two failed repairs to use the stronger model, only when it passed the S08
+// bench pass table. A yes is recorded in config.json; a headless run needs the explicit setting and a recorded yes.
+func (service *fixLoopService) fixAskStrongerModel(loop *fixLoopRun) error {
+	if loop.strongerAsked || service.configService == nil {
+		return nil
+	}
+	loop.strongerAsked = true
+	config, suggestion, ok := service.strongerModelChoice()
+	if !ok {
+		return nil
+	}
+	if !prompteradapters.AsksPerson(loop.prompter) {
+		if shared.StrongerModelAllowed(config, true, os.Getenv) {
+			loop.strongerModel = suggestion
+		}
+		return nil
+	}
+	if shared.StrongerModelAllowed(config, false, nil) {
+		loop.strongerModel = suggestion
+		return nil
+	}
+	question := strongerModelQuestion(suggestion)
+	if !askStrongerModel(loop.prompter, question) {
+		return nil
+	}
+	if err := service.configService.RecordDecision(sharedmodels.ConfigDecision{
+		ID: shared.StrongerModelDecisionID, Slot: "confirm", Question: question.Text, Values: []string{sharedmodels.ConfirmAnswerYes},
+	}); err != nil {
+		return err
+	}
+	loop.strongerModel = suggestion
+	return nil
+}
+
+// strongerModelChoice loads the config and bench table and returns the bench-passing stronger model suggestion.
+func (service *fixLoopService) strongerModelChoice() (*sharedmodels.ProjectConfig, string, bool) {
+	config, err := service.configService.LoadConfig()
+	if err != nil || config == nil {
+		return nil, "", false
+	}
+	table, err := shared.LoadBenchPassTable(service.projectFileStore)
+	if err != nil {
+		return nil, "", false
+	}
+	suggestion := shared.StrongerModelSuggestion(config, table)
+	return config, suggestion, suggestion != ""
+}
+
+// strongerModelQuestion builds the question offering the bench-passing stronger model.
+func strongerModelQuestion(suggestion string) sharedmodels.Question {
+	return sharedmodels.Question{
+		ID: shared.StrongerModelDecisionID, Kind: sharedmodels.QuestionKindConfirm,
+		Text:    "Two repairs failed. Use the stronger model " + suggestion + " for the next repair?",
+		Why:     "The stronger model passed the bench and is used only after two failed repairs with your yes.",
+		Default: sharedmodels.ConfirmAnswerNo, Recommended: sharedmodels.ConfirmAnswerNo,
+	}
+}
+
+// askStrongerModel asks the question and reports whether the person said yes; a prompt error counts as no.
+func askStrongerModel(prompter types.Prompter, question sharedmodels.Question) bool {
+	answer, err := prompter.Ask(question)
+	return err == nil && isConfirmRaiseThinkingAnswer(answer)
+}
+
+// fixAskToRaiseThinking asks the person once after two failed repairs whether to raise thinking one level.
+// Only a person's explicit yes raises; no answer, no person or a no keeps the saved number.
+func (service *fixLoopService) fixAskToRaiseThinking(loop *fixLoopRun) error {
+	if !shouldAskToRaiseThinking(loop) {
+		return nil
+	}
+	loop.raiseAsked = true
+	state, err := service.phaseService.CurrentState()
+	if err != nil {
+		service.logger.Warn("reading the difficulty for the fix loop failed", "error", err)
+		return nil
+	}
+	number := shared.ThinkingNumberForState(state)
+	if number >= fixMaxDifficultyNumber {
+		return nil
+	}
+	question := sharedmodels.Question{
+		ID: fixRaiseThinkingQuestionID, Kind: sharedmodels.QuestionKindConfirm,
+		Text: fmt.Sprintf(fixRaiseThinkingQuestionFormat, number, number+1),
+		Why:  fixRaiseThinkingWhy, Default: sharedmodels.ConfirmAnswerNo, Recommended: sharedmodels.ConfirmAnswerNo,
+	}
+	answer, err := loop.prompter.Ask(question)
+	var inputClosedError *sharederrors.ErrPromptInputClosed
+	if errors.As(err, &inputClosedError) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !isConfirmRaiseThinkingAnswer(answer) {
+		return nil
+	}
+	if err := intake.SetUserDifficulty(service.phaseService, number+1); err != nil {
+		return err
+	}
+	service.logger.Info("thinking raised after two failed repairs", "from", number, "to", number+1)
+	return nil
+}
+
+// shouldAskToRaiseThinking reports whether this repair loop can ask a person about raising thinking.
+func shouldAskToRaiseThinking(loop *fixLoopRun) bool {
+	return !loop.raiseAsked && loop.prompter != nil && prompteradapters.AsksPerson(loop.prompter)
+}
+
+// isConfirmRaiseThinkingAnswer reports whether the answer is exactly yes.
+func isConfirmRaiseThinkingAnswer(answer sharedmodels.Answer) bool {
+	return len(answer.Values) == 1 && answer.Values[0] == sharedmodels.ConfirmAnswerYes
 }
 
 // newFixLoopRun starts the loop state with the tries of the request (or the settings) and the token budget.
@@ -186,7 +360,7 @@ func (service *fixLoopService) newFixLoopRun(request types.FixLoopRequest) *fixL
 	if request.MaxTries != UseConfiguredFixTries {
 		budget.MaxTries = request.MaxTries
 	}
-	return &fixLoopRun{request: request.Verify, budget: budget, triedBodyHashes: map[string][]string{}}
+	return &fixLoopRun{request: request.Verify, prompter: request.Prompter, budget: budget, triedBodyHashes: map[string][]string{}}
 }
 
 // outcome is what the loop returns when it ends without a blocked report.
@@ -243,8 +417,17 @@ func (service *fixLoopService) fixLoadInputs(loop *fixLoopRun) error {
 	}
 	loop.spec, loop.specHash, loop.intent = spec, specHash, intent
 	loop.profile, loop.systemPrompt = profile, systemPrompt
-	loop.writer = build.NewNodeBodyWriter(service.projectFileStore, profile.WriteAllowlist)
+	loop.writer = fixLoopWriterFor(service.projectFileStore, profile.WriteAllowlist, intent)
 	return nil
+}
+
+// fixLoopWriterFor picks the node-body writer of the framework: Agent SDK lives under exports/agent-sdk,
+// while TypeScript lives at the project root.
+func fixLoopWriterFor(projectFileStore types.FileStore, writeAllowlist []string, intent *intakemodels.IntentContract) *build.NodeBodyWriter {
+	if framework, err := intake.FrameworkOf(intent); err == nil && framework == intakemodels.FrameworkAgentSDK {
+		return build.NewPrefixedNodeBodyWriter(projectFileStore, writeAllowlist, compiletarget.ExportDirectoryOf(framework))
+	}
+	return build.NewNodeBodyWriter(projectFileStore, writeAllowlist)
 }
 
 // fixRunTry is one try on the target: ask the builder, judge its answer, write it and verify again.
@@ -273,7 +456,7 @@ func (service *fixLoopService) fixRunTry(ctx context.Context, loop *fixLoopRun, 
 	}
 
 	// 4. Read the answer. Its problem goes to the next try's prompt, and a good answer clears the old one (R11).
-	output, answerProblem := fixReadBuilderAnswer(runResult, node, loop.specHash)
+	output, answerProblem := fixReadBuilderAnswer(runResult, node, loop.specHash, loop.intent)
 	loop.answerProblem = answerProblem
 	if answerProblem != "" {
 		attempt.Problem = answerProblem
@@ -330,16 +513,24 @@ func (service *fixLoopService) fixRunBuilder(ctx context.Context, loop *fixLoopR
 		service.logger.Error("the builder may not write the node's files", "node_id", node.ID, "error", err)
 		return types.AgentRunResult{}, "", err
 	}
-	prompt := build.BuildNodePrompt(types.NodePromptInput{
+	prompt := build.BuildNodePromptWithLogger(types.NodePromptInput{
 		Node: node, Spec: loop.spec, Intent: loop.intent, CurrentBody: currentBody, CurrentPrompt: currentPrompt,
 		EarlierFailures: append(FixEvidenceFor(target), FixAttemptNotes(loop.attempts)...), AnswerProblem: loop.answerProblem,
-	})
+		Repair: true,
+	}, service.logger)
+	isFirstCall := true // a call that is sent again after a failure is the same repair
 	for {
 		runID, err := service.fixNewRunID(node.ID)
 		if err != nil {
 			return types.AgentRunResult{}, "", err
 		}
-		runResult, runError := service.coreAdapter.Run(ctx, service.fixBuilderRequest(loop, runID, prompt, allowedPaths), service.eventSink)
+		if isFirstCall {
+			eventadapters.EmitRepair(service.eventSink, runID, fixRepairCause(target), loop.usage.TriesUsed+1)
+			isFirstCall = false
+		}
+		runResult, runError := shared.RunModelCall(ctx, service.coreAdapter,
+			service.fixBuilderRequest(loop, runID, prompt, allowedPaths), types.ModelRoleFixLoop,
+			shared.ThinkingTaskSmallFunction, service.eventSink, service.clock, service.phaseService, service.logger)
 		loop.usage.TokensUsed += runResult.Usage.InputTokens + runResult.Usage.OutputTokens
 		if fixBuilderCancelled(ctx, runResult, runError) {
 			return types.AgentRunResult{}, "", verifyerrors.NewErrVerificationCancelled(fixCancelCause(ctx))
@@ -356,6 +547,15 @@ func (service *fixLoopService) fixRunBuilder(ctx context.Context, loop *fixLoopR
 	}
 }
 
+// fixRepairCause names the failing layer and node, and the first failure when there is one.
+func fixRepairCause(target types.FixTarget) string {
+	cause := target.Layer + " failed for node " + target.NodeID
+	if len(target.Failures) == 0 {
+		return cause
+	}
+	return cause + ": " + target.Failures[0].Message
+}
+
 // fixNewRunID makes "run-<UTC yyyymmddThhmmss>-<6 hex>" from the clock and the random source (06-contracts §8).
 // A random source that fails is S46's ErrPreparingBuild (exit 1): the builder never ran, so it is not "unavailable".
 func (service *fixLoopService) fixNewRunID(nodeID string) (string, error) {
@@ -370,19 +570,26 @@ func (service *fixLoopService) fixNewRunID(nodeID string) (string, error) {
 // fixBuilderRequest is S46's builder request (read-only tools, the node's own paths, the node_body schema, a fresh
 // session) with a token budget that never goes past what the loop has left.
 func (service *fixLoopService) fixBuilderRequest(loop *fixLoopRun, runID string, prompt string, allowedPaths []string) types.AgentRunRequest {
-	return types.AgentRunRequest{
+	model := loop.profile.Model
+	if loop.strongerModel != "" {
+		model = loop.strongerModel
+	}
+	request := types.AgentRunRequest{
 		RunID:            runID,
 		ProfileName:      sharedmodels.ProfileBuilder,
 		SystemPrompt:     loop.systemPrompt,
 		Prompt:           prompt,
-		Model:            loop.profile.Model,
-		AllowedTools:     build.ReadOnlyBuilderTools(loop.profile.AllowedTools),
+		Model:            model,
 		WriteAllowlist:   allowedPaths,
-		MaxTurns:         loop.profile.MaxTurns,
+		ReadAllowlist:    append([]string{}, allowedPaths...),
 		TokenBudget:      FixTokensForTry(loop.budget, loop.usage, loop.profile.TokenBudget),
 		OutputSchemaJSON: assets.NodeBodySchemaJSON,
 		WorkingDirectory: service.settings.ProjectDirectory,
 	}
+	shared.ApplyTaskPolicy(&request, shared.TaskPolicyOptions{
+		Task: shared.TaskBuilderRepair, Role: sharedmodels.ProfileBuilder, Profile: *loop.profile,
+	})
+	return request
 }
 
 // fixNewAttempt starts the record of a counted try; the outcome, diff and report path are filled in later.
@@ -412,10 +619,13 @@ func (service *fixLoopService) fixRecordUnwrittenTry(loop *fixLoopRun, attempt v
 // fixReadBuilderAnswer parses the builder's answer with S46's rules (R11) and drops any marker lines the builder
 // copied from the body it was shown, so the answer is compared and written without them (R14). It returns the
 // answer, or the problem text when the answer breaks a rule.
-func fixReadBuilderAnswer(runResult types.AgentRunResult, node designmodels.SpecNode, specHash string) (buildmodels.NodeBodyOutput, string) {
-	output, problem := build.ParseNodeBodyOutput(runResult.StructuredOutputJSON, node)
+func fixReadBuilderAnswer(runResult types.AgentRunResult, node designmodels.SpecNode, specHash string, intent *intakemodels.IntentContract) (buildmodels.NodeBodyOutput, string) {
+	output, problem := build.ParseNodeBodyOutputWithIntent(runResult.StructuredOutputJSON, node, intent)
 	if problem != nil {
 		return buildmodels.NodeBodyOutput{}, problem.Error()
+	}
+	if strings.TrimSpace(output.Unknown) != "" {
+		return buildmodels.NodeBodyOutput{}, "unknown: " + output.Unknown
 	}
 	output.BodyTS = fixBodyWithoutMarker(output.BodyTS, node.ID, specHash)
 	if strings.TrimSpace(output.BodyTS) == "" {

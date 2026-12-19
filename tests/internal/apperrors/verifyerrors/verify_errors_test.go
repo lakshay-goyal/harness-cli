@@ -35,7 +35,7 @@ func TestVerifyErrorsHaveTheirExitCodesAndMessages(t *testing.T) {
 			expectedMessage: "verification cancelled: disk full"},
 		{name: "input missing", err: verifyerrors.NewErrVerifyInputMissing("intent.yaml"),
 			expectedExitCode: sharederrors.ExitCodeNotFound, expectedErrorCode: "verify_input_missing",
-			expectedMessage: "no intent.yaml found (run forge intake first)"},
+			expectedMessage: "no intent.yaml found; tell Forge your goal in the chat first (start_project)"},
 		{name: "misconfigured", err: verifyerrors.NewErrVerifyMisconfigured("the judge"),
 			expectedExitCode: sharederrors.ExitCodeInternalError, expectedErrorCode: "verify_misconfigured",
 			expectedMessage: "verify is not wired: the judge is missing"},

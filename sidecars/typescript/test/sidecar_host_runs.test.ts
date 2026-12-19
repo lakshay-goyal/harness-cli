@@ -222,7 +222,8 @@ test("host drops answers to requests it never sent", { timeout: 5000 }, async (t
 });
 
 // T35 · R10, R11 · edge cases EC31, EC73 (decisions: a run whose params fail validation is never registered;
-// an aborted run stays registered until its answer is written, so a re-run in the same tick is refused)
+// an aborted run stays registered until its answer is written, so a re-run in the same tick is refused, and it is
+// forgotten just before that answer, so a re-run sent the moment Forge reads the answer is accepted)
 test("host registers only valid runs and keeps an aborting run until it is answered", { timeout: 5000 }, async (t) => {
   await t.test("a run id refused by validation can be used at once", async () => {
     const sdk = new FakeAgentSdk([hostRunsCompletes("sess-5")]);
@@ -249,6 +250,28 @@ test("host registers only valid runs and keeps an aborting run until it is answe
 
     assert.deepEqual(rerun.error, { code: -32602, message: "invalid params: run_id is already running", data: { field: "run_id" } });
     assert.equal(sdk.queryCalls.length, 1);
+  });
+
+  await t.test("a run id is free again by the time its answer is written", async () => {
+    const sdk = new FakeAgentSdk([[{ kind: "wait_for_abort" }], hostRunsCompletes("sess-7")]);
+    const harness = await hostRunsHarness(sdk);
+    harness.request(2, "agent.run", agentRunParams("run-1"));
+    await harness.waitUntil(() => sdk.waitingRuns === 1, "the run to wait");
+    harness.stdout.afterWrite = (text: string) => {
+      const frame = JSON.parse(text) as Record<string, unknown>;
+      if (frame.method === undefined && frame.id === 2) {
+        harness.stdout.afterWrite = null;
+        harness.request(4, "agent.run", agentRunParams("run-1"));
+      }
+    };
+
+    harness.request(3, "agent.abort", { run_id: "run-1" });
+    const firstAnswer = await harness.answerTo(2);
+    const rerun = await harness.answerTo(4);
+
+    assert.equal((firstAnswer.error as Record<string, unknown>).code, -32002);
+    assert.equal((rerun.result as Record<string, unknown>).stop_reason, "completed", "a run started the moment the answer is read is accepted");
+    assert.equal(sdk.queryCalls.length, 2);
   });
 });
 

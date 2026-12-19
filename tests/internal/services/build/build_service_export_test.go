@@ -7,9 +7,11 @@ import (
 	"testing"
 
 	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 )
 
 // buildServiceFakeExportService records the export call and returns a fixed export or error.
@@ -75,7 +77,7 @@ func TestBuildStopsBeforeTheGateWhenTheExportFails(t *testing.T) {
 	}{
 		{name: "python check failed", exportErr: builderrors.NewErrPythonCheckFailed("python", 1, "SyntaxError"), wantStatus: buildmodels.BuildStatusFailed},
 		{name: "python missing", exportErr: builderrors.NewErrPythonNotInstalled("python3", errors.New("not found")), wantStatus: buildmodels.BuildStatusError},
-		{name: "unknown framework", exportErr: builderrors.NewErrUnknownFramework("cobol", []string{"typescript"}), wantStatus: buildmodels.BuildStatusError},
+		{name: "unknown framework", exportErr: sharederrors.NewErrUnknownFramework("cobol", []string{"typescript"}), wantStatus: buildmodels.BuildStatusError},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -100,15 +102,50 @@ func TestBuildStopsBeforeTheGateWhenTheExportFails(t *testing.T) {
 // Review F02: a framework the build cannot export is refused before any builder run is paid for.
 func TestBuildRefusesAFrameworkItCannotExportBeforeAnyBuilderRun(t *testing.T) {
 	fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
-	fixture.exportService.checkError = builderrors.NewErrUnknownFramework("cobol", []string{"typescript"})
+	fixture.exportService.checkError = sharederrors.NewErrUnknownFramework("cobol", []string{"typescript"})
 
 	_, err := fixture.run()
 
-	var unknownFramework *builderrors.ErrUnknownFramework
+	var unknownFramework *sharederrors.ErrUnknownFramework
 	if !errors.As(err, &unknownFramework) {
 		t.Fatalf("expected ErrUnknownFramework, got %v", err)
 	}
 	if len(fixture.coreAdapter.requests) != 0 || fixture.exportService.calls != 0 {
 		t.Errorf("expected no builder run and no export, got %d runs and %d exports", len(fixture.coreAdapter.requests), fixture.exportService.calls)
+	}
+}
+
+// The build result carries the target of the signed contract.
+func TestBuildCopiesTheSignedTargetIntoItsResult(t *testing.T) {
+	fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
+	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "crewai", Hosting: sharedmodels.HostingThisComputer}
+
+	result, err := fixture.run()
+
+	if err != nil {
+		t.Fatalf("expected a passing build, got %v", err)
+	}
+	if result.Target == nil || result.Target.Framework != "crewai" {
+		t.Errorf("target = %+v, want the signed crewai target", result.Target)
+	}
+}
+
+// F04: the cost marks of the framework export reach the total of the build, next to the unknown tokens.
+func TestBuildAddsTheCostMarksOfTheExportToTheTotals(t *testing.T) {
+	fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
+	fixture.exportService.export = buildmodels.FrameworkExport{
+		Framework: "python", Exported: true, Directory: "exports/python", Files: 14, Checked: true,
+		PortedNodes: []string{"draft", "guard"}, BuilderRuns: 2, UnknownCostTokens: 900,
+	}
+	fixture.exportService.export.HasUnknownCost = true
+	fixture.exportService.export.CostIsEstimate = true
+
+	result, err := fixture.run()
+
+	if err != nil {
+		t.Fatalf("expected a passing build, got %v", err)
+	}
+	if !result.HasUnknownCost || !result.CostIsEstimate || result.UnknownCostTokens != 900 {
+		t.Errorf("expected both marks and 900 unknown tokens from the export, got %+v %d", result.CostQuality, result.UnknownCostTokens)
 	}
 }

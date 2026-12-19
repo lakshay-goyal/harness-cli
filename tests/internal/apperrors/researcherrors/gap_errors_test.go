@@ -13,7 +13,7 @@ import (
 )
 
 // gapErrorsTestMustTail is the shared end of every ErrMustGapRejected message (spec S37 §4.2).
-const gapErrorsTestMustTail = `rejected without an override; the build stays blocked (run "forge gaps decide" to change it)`
+const gapErrorsTestMustTail = `rejected without an override; the build stays blocked until the gaps are decided again (decide_gaps)`
 
 // T01 (S37 R03, R06, R08, R22, R24, §4.2): every gap error keeps its exit code, error code and message.
 func TestGapErrorsHaveTheirExitCodesAndMessages(t *testing.T) {
@@ -30,7 +30,7 @@ func TestGapErrorsHaveTheirExitCodesAndMessages(t *testing.T) {
 			err:               researcherrors.NewErrNoVerifiedClaims(),
 			expectedExitCode:  sharederrors.ExitCodeBlocked,
 			expectedErrorCode: "no_verified_claims",
-			expectedMessage:   `no verified claims to build the reference workflow from; run "forge research" again`,
+			expectedMessage:   "no verified claims to build the reference workflow from; find out why research saved no claim (the network, the research tools or open questions) before running research again",
 		},
 		// S01 T14 (009 R10, D1730): the judge case names the count and says not to start research over.
 		{
@@ -45,7 +45,7 @@ func TestGapErrorsHaveTheirExitCodesAndMessages(t *testing.T) {
 			err:               researcherrors.NewErrNoVerifiedClaimsAfterJudgeFailures(0),
 			expectedExitCode:  sharederrors.ExitCodeBlocked,
 			expectedErrorCode: "no_verified_claims",
-			expectedMessage:   `no verified claims to build the reference workflow from; run "forge research" again`,
+			expectedMessage:   "no verified claims to build the reference workflow from; find out why research saved no claim (the network, the research tools or open questions) before running research again",
 		},
 		{
 			name:              "analysis failed with a stop reason",
@@ -80,7 +80,7 @@ func TestGapErrorsHaveTheirExitCodesAndMessages(t *testing.T) {
 			err:               researcherrors.NewErrGapsAlreadyDecided(),
 			expectedExitCode:  sharederrors.ExitCodeConflict,
 			expectedErrorCode: "gaps_already_decided",
-			expectedMessage:   `every gap is decided and research has passed; run "forge gaps --refresh" to analyse again`,
+			expectedMessage:   `every gap is decided and research has passed; to analyse again, run the research from scratch (run_research with from_scratch) once the person agrees`,
 		},
 		{
 			name:              "output invalid with a cause",

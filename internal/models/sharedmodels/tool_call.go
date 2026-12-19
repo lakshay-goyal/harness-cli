@@ -33,21 +33,29 @@ const (
 	RulePathUnresolvable          = "path_unresolvable"
 	RulePatternEscapes            = "pattern_escapes"
 	RuleReadDenied                = "read_denied"
+	RuleReadNotAllowlisted        = "read_not_allowlisted"
 	RuleReadonlyModeWrite         = "readonly_mode_write"
 	RuleProtectedPath             = "protected_path"
 	RulePlanModeWriteOutsideForge = "plan_mode_write_outside_forge"
 	RuleWriteNotAllowlisted       = "write_not_allowlisted"
 	RuleStructuredOutput          = "structured_output" // the SDK tool that returns a run's output schema answer
+	RuleToolBudgetRepeat          = "tool_budget_repeat"
+	RuleToolBudgetFailedBefore    = "tool_budget_failed_before"
+	RuleToolBudgetSimilarSearch   = "tool_budget_similar_search"
+	RuleToolBudgetLimit           = "tool_budget_limit"
+	RuleToolBudgetRefusedTwice    = "tool_budget_refused_twice"
+	RuleToolBudgetNoUsefulText    = "tool_budget_no_new_useful_text"
 )
 
 // ToolCallRequest is one tool call an agent wants to make, sent by the sidecar (gate.decide_tool_call).
 type ToolCallRequest struct {
-	Phase       string          `json:"phase"`
-	ProfileName string          `json:"profile_name"`
-	ToolName    string          `json:"tool_name"`
-	InputJSON   json.RawMessage `json:"input_json"`             // the tool input object exactly as the model wrote it
-	TargetPath  string          `json:"target_path,omitempty"`  // optional; must agree with the input's path field
-	EffectClass string          `json:"effect_class,omitempty"` // optional; can only make the effect stronger
+	Phase         string          `json:"phase"`
+	ProfileName   string          `json:"profile_name"`
+	ToolName      string          `json:"tool_name"`
+	InputJSON     json.RawMessage `json:"input_json"`               // the tool input object exactly as the model wrote it
+	TargetPath    string          `json:"target_path,omitempty"`    // optional; must agree with the input's path field
+	EffectClass   string          `json:"effect_class,omitempty"`   // optional; can only make the effect stronger
+	ReadAllowlist []string        `json:"read_allowlist,omitempty"` // optional per-request read allowlist patterns
 }
 
 // ToolCallDecision is the gate's answer. Capture is only ever true with Allow false.

@@ -298,7 +298,7 @@ func TestJudgeSimulationMapsTheVerdictToTheL4Layer(t *testing.T) {
 			memoryStore := storage.NewMemoryFileStore()
 			holisticWriteStandardProject(t, memoryStore)
 			if testCase.removeGaps {
-				if err := memoryStore.DeleteFile("research/gaps.json"); err != nil {
+				if err := memoryStore.DeleteFile("runs/current/work/research/gaps.json"); err != nil {
 					t.Fatalf("could not delete gaps.json: %v", err)
 				}
 			}
@@ -327,7 +327,7 @@ func TestJudgeSimulationMapsTheVerdictToTheL4Layer(t *testing.T) {
 			if outcome.FellBack != testCase.fellBack || outcome.ModelFamily != answer.modelFamily {
 				t.Errorf("expected fell back %v from %q, got %v from %q", testCase.fellBack, answer.modelFamily, outcome.FellBack, outcome.ModelFamily)
 			}
-			if outcome.Attempts != 1 || outcome.RecordPath != holisticTestRecordPath || outcome.Usage != usage {
+			if outcome.Attempts != 1 || outcome.RecordPath != holisticTestRecordPath || !reflect.DeepEqual(outcome.Usage, usage) {
 				t.Errorf("expected 1 attempt, record %q and the judge usage, got %d, %q, %+v", holisticTestRecordPath, outcome.Attempts, outcome.RecordPath, outcome.Usage)
 			}
 			for _, criterion := range outcome.Layer.Criteria {

@@ -3,8 +3,10 @@
 // a pending entry turns timed_out at its deadline, and only an approved entry lets the node go on (D17).
 // Every change re-reads the file and changes only a pending entry, so a decision is never overwritten (D18).
 
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import {
+  canonicalJson,
   isBlankText,
   isJsonObject,
   isJsonValue,
@@ -28,6 +30,10 @@ export interface ApprovalEntry {
   channel: string;
   summary: string;
   payload: unknown;
+  // payload_sha256 is the hash of the payload the person saw; an approval counts only for exactly that payload.
+  payload_sha256?: string;
+  // not_known_yet lists the inputs of the next write that a later step makes ("send.items").
+  not_known_yet?: string[];
   requested_at: string;
   timeout_at: string;
   decided_at?: string;
@@ -49,6 +55,7 @@ export interface ApprovalRequest {
   channel: string;
   summary: string;
   payload: unknown;
+  notKnownYet?: string[];
   timeoutMilliseconds: number;
 }
 
@@ -107,9 +114,13 @@ export function requestApproval(path: string, request: ApprovalRequest, now: () 
     channel: request.channel,
     summary: request.summary,
     payload: request.payload,
+    payload_sha256: approvalPayloadHash(request.payload),
     requested_at: requestedAt.toISOString(),
     timeout_at: timeoutAt.toISOString(),
   };
+  if (request.notKnownYet !== undefined && request.notKnownYet.length > 0) {
+    pendingEntry.not_known_yet = request.notKnownYet;
+  }
   saveWithEntry(path, approvalFile, pendingEntry);
   return pendingEntry;
 }
@@ -165,6 +176,11 @@ export function decideApproval(path: string, nodeId: string, decision: ApprovalD
   }
   saveWithEntry(path, approvalFile, decidedEntry);
   return decidedEntry;
+}
+
+// approvalPayloadHash returns the SHA-256 of the canonical JSON of a payload (keys sorted, no spaces).
+export function approvalPayloadHash(payload: unknown): string {
+  return createHash("sha256").update(canonicalJson(payload), "utf8").digest("hex");
 }
 
 // isApproved is true only for an approved entry; pending, rejected, timed_out and a missing entry fail closed (R33).

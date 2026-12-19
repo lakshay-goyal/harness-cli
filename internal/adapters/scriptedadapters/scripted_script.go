@@ -36,8 +36,18 @@ type scriptCoreEntry struct {
 	PromptContains string                `json:"prompt_contains"`
 	MaxUses        int                   `json:"max_uses"`
 	Events         []scriptEvent         `json:"events"`
+	ToolCalls      []scriptToolCall      `json:"tool_calls,omitempty"`
 	Result         *types.AgentRunResult `json:"result"`
 	Failure        *scriptFailure        `json:"failure"`
+}
+
+// scriptToolCall is one tool action the scripted model asks for, so tests run the real tool budget without a sidecar.
+type scriptToolCall struct {
+	ID      string          `json:"id,omitempty"`
+	Tool    string          `json:"tool"`
+	Input   json.RawMessage `json:"input,omitempty"`
+	Result  string          `json:"result,omitempty"`
+	IsError bool            `json:"is_error,omitempty"`
 }
 
 // scriptJudgeEntry is one scripted answer of the judge: either a result or a failure.
@@ -134,7 +144,24 @@ func checkCoreEntry(entry scriptCoreEntry) string {
 	if entry.MaxUses < 0 {
 		return "max_uses must be 0 or more"
 	}
+	if reason := checkScriptToolCalls(entry.ToolCalls); reason != "" {
+		return reason
+	}
 	return checkScriptEvents(entry.Events)
+}
+
+// checkScriptToolCalls checks every scripted tool call names a tool and has valid JSON input.
+func checkScriptToolCalls(toolCalls []scriptToolCall) string {
+	for index, toolCall := range toolCalls {
+		if strings.TrimSpace(toolCall.Tool) == "" {
+			return fmt.Sprintf("tool_calls[%d]: tool is required", index)
+		}
+		trimmedInput := strings.TrimSpace(string(toolCall.Input))
+		if trimmedInput != "" && !json.Valid(toolCall.Input) {
+			return fmt.Sprintf("tool_calls[%d]: input must be valid JSON", index)
+		}
+	}
+	return ""
 }
 
 // checkJudgeEntry checks one judge entry. It returns the first broken rule, or "".
@@ -163,12 +190,26 @@ func checkResultOrFailure(hasResult bool, failure *scriptFailure) string {
 	return ""
 }
 
+// forgeWrittenEventTypes are the types only Forge itself writes, so a script may not play them.
+var forgeWrittenEventTypes = []string{
+	eventadapters.EventTypeRunStarted,
+	eventadapters.EventTypeUsage,
+	eventadapters.EventTypeRunFinished,
+	eventadapters.EventTypeOutcomeCheck,
+	eventadapters.EventTypePhaseStarted,
+	eventadapters.EventTypePhaseFinished,
+	eventadapters.EventTypeProgress,
+	eventadapters.EventTypeModelCall,
+	eventadapters.EventTypeRepair,
+	eventadapters.EventTypeWaitingForUser,
+	eventadapters.EventTypeFrameworkCheck,
+	eventadapters.EventTypeToolLimit,
+}
+
 // checkScriptEvents checks each scripted event has an allowed type and object data.
-// run_started, usage and run_finished are added by the adapter; outcome_check is never replayed.
 func checkScriptEvents(events []scriptEvent) string {
-	notAllowedTypes := []string{eventadapters.EventTypeRunStarted, eventadapters.EventTypeUsage, eventadapters.EventTypeRunFinished, eventadapters.EventTypeOutcomeCheck}
 	for eventIndex, event := range events {
-		if !isOneOf(event.Type, eventadapters.EventTypes) || isOneOf(event.Type, notAllowedTypes) {
+		if !isOneOf(event.Type, eventadapters.EventTypes) || isOneOf(event.Type, forgeWrittenEventTypes) {
 			return fmt.Sprintf("event type %q is not allowed in a script", event.Type)
 		}
 		if !eventadapters.IsJSONObject(event.Data) {

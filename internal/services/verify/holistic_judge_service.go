@@ -87,6 +87,7 @@ type holisticJudgeService struct {
 	holisticJudgeRepository types.HolisticJudgeRepository
 	humanLabelSource        types.HumanLabelSource
 	judgeAdapter            types.JudgeAdapter
+	promptContext           types.JudgePromptContext
 	logger                  *slog.Logger
 	currentTime             func() time.Time
 }
@@ -101,7 +102,15 @@ func NewHolisticJudgeService(
 	judgeAdapter types.JudgeAdapter,
 	logger *slog.Logger,
 	currentTime func() time.Time,
+	contexts ...types.JudgePromptContext,
 ) types.HolisticJudgeService {
+	promptContext := types.JudgePromptContext{IntentService: intentService}
+	if len(contexts) > 0 {
+		promptContext = contexts[0]
+		if promptContext.IntentService == nil {
+			promptContext.IntentService = intentService
+		}
+	}
 	return &holisticJudgeService{
 		intentService:           intentService,
 		researchRepository:      researchRepository,
@@ -109,6 +118,7 @@ func NewHolisticJudgeService(
 		holisticJudgeRepository: holisticJudgeRepository,
 		humanLabelSource:        humanLabelSource,
 		judgeAdapter:            judgeAdapter,
+		promptContext:           promptContext,
 		logger:                  logger,
 		currentTime:             currentTime,
 	}
@@ -212,7 +222,7 @@ func (service *holisticJudgeService) findHolisticGapList() (*researchmodels.GapL
 	if errors.As(err, &corruptError) || errors.As(err, &versionError) {
 		return nil, err
 	}
-	return nil, service.logHolisticFailure("loading research/gaps.json failed", researcherrors.NewErrLoadingResearch(researchrepositories.ResearchGapsFile, err))
+	return nil, service.logHolisticFailure("loading research/gaps.json failed", researcherrors.NewErrLoadingResearch(researchrepositories.GapsLocation(service.researchRepository), err))
 }
 
 // findHolisticSimulationOutputs reads the simulation through S44's reader (R05, R06, D13).
@@ -269,12 +279,19 @@ func (service *holisticJudgeService) newHolisticJudgeRequest(inputs judgeInputs)
 	if err != nil {
 		return types.JudgeRequest{}, service.logHolisticFailure("making the judge run id failed", verifyerrors.NewErrPreparingJudge(err))
 	}
+	card, level := shared.JudgeCallPrompt(service.promptContext, shared.ThinkingTaskReviewDesign,
+		"review_design: judge whether the workflow meets the request", inputs.intent.Goal,
+		"changing requirements, inventing evidence or rewriting the workflow", "a criterion the evidence cannot decide",
+		"JSON with the holistic verdict")
 	return types.JudgeRequest{
 		RunID:            judgeRunID,
 		RubricText:       assets.HolisticJudgeRubric,
 		MaterialsJSON:    materialsJSON,
 		OutputSchemaJSON: assets.HolisticVerdictSchemaJSON,
 		Model:            "",
+		Role:             types.ModelRoleHolisticJudge,
+		TaskCard:         card,
+		ThinkingLevel:    level,
 	}, nil
 }
 

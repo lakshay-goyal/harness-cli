@@ -1,9 +1,17 @@
-schema_version: 1
+schema_version: 2
 id: invoice-overdue-reminders
 request: "Remind clients who haven't paid their invoices on time."
 category: invoicing
 difficulty: medium
 feasibility: feasible
+targets: [python]
+expected_complexity: 3
+answers: {inputs: "My invoices live in Xero."}
+input_fixture: ""
+must_ask: []
+must_not_ask: []
+expected_proof_rows: 8
+expect_refusal: false
 must_catch_gaps:
   - id: MG1
     text: "Check the invoice status again right before sending; do not chase a client who has paid or disputes."

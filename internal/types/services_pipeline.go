@@ -24,24 +24,31 @@ type PipelineService interface {
 // PipelineDependencies are the services the pipeline calls. It holds no repository except the claims reader.
 // There is no deploy service here on purpose: the pipeline never deploys (D06).
 type PipelineDependencies struct {
-	ProjectService       ProjectService
-	PhaseService         PhaseService
-	IntentService        IntentService
-	IntakeService        IntakeService
-	ResearchFacetService ResearchFacetService
-	ResearchRepository   ResearchRepository
-	QuoteVerifierService QuoteVerifierService
-	GapService           GapService
-	DesignService        DesignService
-	BuildService         BuildService
-	FixLoopService       FixLoopService
-	SimulationService    SimulationService
-	AcceptanceService    AcceptanceService
-	SecretEnvFileService SecretEnvFileService // feature 006; verify and simulate wait for a filled .env; nil skips
-	EventLog             EventSink            // S07 EventLogService; nil skips the log
-	Logger               *slog.Logger
-	Clock                func() time.Time
-	RandomSource         io.Reader
+	ProjectService ProjectService
+	PhaseService   PhaseService
+	IntentService  IntentService
+	IntakeService  IntakeService
+	// FrameworkChangeService asks before a run when the framework in config.json was edited; required: nil makes every use an error.
+	FrameworkChangeService   FrameworkChangeService
+	ResearchFacetService     ResearchFacetService
+	FocusedResearcherService FocusedResearcherService // S10 sequential researcher; nil keeps the old facet-only tests
+	ResearchRepository       ResearchRepository
+	QuoteVerifierService     QuoteVerifierService
+	GapService               GapService
+	DesignService            DesignService
+	BuildService             BuildService
+	// ProductPythonGuard checks the picked framework's Python before research forgets anything; nil skips the check.
+	ProductPythonGuard ProductPythonGuard
+	// ProductEnvironmentService asks before the build whether the product's Python packages may be installed; nil skips.
+	ProductEnvironmentService ProductEnvironmentService
+	FixLoopService            FixLoopService
+	SimulationService         SimulationService
+	AcceptanceService         AcceptanceService
+	SecretEnvFileService      SecretEnvFileService // feature 006; verify and simulate wait for a filled .env; nil skips
+	EventLog                  EventSink            // S07 EventLogService; nil skips the log
+	Logger                    *slog.Logger
+	Clock                     func() time.Time
+	RandomSource              io.Reader
 }
 
 // PipelineSettings are fixed for the process.

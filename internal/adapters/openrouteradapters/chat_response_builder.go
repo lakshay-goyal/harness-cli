@@ -45,12 +45,41 @@ func (builder *chatResponseBuilder) addChunk(payload string, onDelta func(types.
 		return &ChatStreamError{Message: chunk.Error.Message}
 	}
 	if chunk.Usage != nil {
-		builder.usage = *chunk.Usage
+		builder.usage = chatUsageOf(*chunk.Usage)
 	}
 	for _, choice := range chunk.Choices {
 		builder.addChoice(choice, onDelta)
 	}
 	return nil
+}
+
+// chatUsageOf turns the streamed usage into a ChatUsage. Without a cost every token of the call has an unknown price.
+// Reported reasoning tokens are kept as thinking tokens; when absent, the thinking count stays unknown.
+func chatUsageOf(usage chatStreamUsage) types.ChatUsage {
+	chatUsage := types.ChatUsage{PromptTokens: usage.PromptTokens, CompletionTokens: usage.CompletionTokens}
+	if thinkingTokens, reported := reportedReasoningTokens(usage); reported {
+		chatUsage.ThinkingTokens = thinkingTokens
+		chatUsage.ThinkingTokensKnown = true
+	}
+	if usage.Cost == nil {
+		chatUsage.UnknownCostTokens = usage.PromptTokens + usage.CompletionTokens
+		chatUsage.CostIsUnknown = true
+		return chatUsage
+	}
+	chatUsage.CostUSD = *usage.Cost
+	return chatUsage
+}
+
+// reportedReasoningTokens returns the provider's reasoning token count when one was reported.
+func reportedReasoningTokens(usage chatStreamUsage) (int, bool) {
+	reported := usage.ReasoningTokens
+	if reported == nil && usage.CompletionTokensDetails != nil {
+		reported = usage.CompletionTokensDetails.ReasoningTokens
+	}
+	if reported == nil || *reported < 0 {
+		return 0, false
+	}
+	return *reported, true
 }
 
 // addChoice adds the text, reasoning and tool-call pieces of one choice and tells the caller about new text.

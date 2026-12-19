@@ -70,9 +70,17 @@ func scorecardTaskLoadError(taskID string, loadError error) error {
 	return bencherrors.NewErrScorecardInternal("load_task", loadError)
 }
 
-// findRunnerBlockedReason returns the runner's reason for a task as a blocked reason, or "" when there is none.
-func findRunnerBlockedReason(request types.ScoreRunRequest, taskID string) string {
-	runnerReason, isBlocked := request.InfraBlockedTasks[taskID]
+// findRunnerBlockedReason returns the runner's reason for a task folder (or combination) as a blocked reason,
+// falling back to the task id for legacy single-folder runs.
+func findRunnerBlockedReason(request types.ScoreRunRequest, taskID string, folderName string) string {
+	key := taskID
+	if folderName != "" {
+		key = folderName
+	}
+	runnerReason, isBlocked := request.InfraBlockedTasks[key]
+	if !isBlocked && key != taskID {
+		runnerReason, isBlocked = request.InfraBlockedTasks[taskID]
+	}
 	if !isBlocked {
 		return ""
 	}

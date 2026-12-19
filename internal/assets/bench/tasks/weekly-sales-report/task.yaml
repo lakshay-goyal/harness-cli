@@ -1,9 +1,17 @@
-schema_version: 1
+schema_version: 2
 id: weekly-sales-report
 request: "Email me a weekly sales report every Monday morning."
 category: reporting
 difficulty: easy
 feasibility: feasible
+targets: [typescript]
+expected_complexity: 2
+answers: {inputs: "The sales data is in my Shopify store."}
+input_fixture: ""
+must_ask: []
+must_not_ask: []
+expected_proof_rows: 8
+expect_refusal: false
 must_catch_gaps:
   - id: MG1
     text: "An emailed report must not hold customer personal data such as names or email addresses."

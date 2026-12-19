@@ -1,0 +1,60 @@
+{
+  "block": "file.write",
+  "kind": "action",
+  "effects": "write",
+  "says": "Write the text from in.text to a local file (mode overwrite or append), with no model; use it to save a report or list as a file. Tests and simulations write into the run's sandbox folder, never the real path. The path must be a literal (no {{ }} binding).",
+  "settings": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "path"
+    ],
+    "properties": {
+      "path": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^[^\\r\\n\\x00]+$"
+      },
+      "mode": {
+        "type": "string",
+        "enum": [
+          "overwrite",
+          "append"
+        ]
+      }
+    }
+  },
+  "out": {
+    "type": "object",
+    "required": [
+      "path",
+      "bytes_written",
+      "sandboxed"
+    ],
+    "properties": {
+      "path": {
+        "type": "string"
+      },
+      "bytes_written": {
+        "type": "integer"
+      },
+      "sandboxed": {
+        "type": "boolean"
+      }
+    }
+  },
+  "example_settings": {
+    "path": "/data/report.md",
+    "mode": "overwrite"
+  },
+  "example_out": {
+    "path": "/data/report.md",
+    "bytes_written": 120,
+    "sandboxed": false
+  },
+  "writers": [
+    "node",
+    "python",
+    "n8n"
+  ]
+}

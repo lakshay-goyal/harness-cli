@@ -10,6 +10,7 @@ import (
 
 	"harness_cli/internal/dtos/shareddtos"
 	"harness_cli/internal/mappers/sharedmappers"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/types"
 )
 
@@ -47,8 +48,20 @@ const statusUnknownTime = "an unknown time"
 // statusPrintableCharacter replaces every control character in stored text.
 const statusPrintableCharacter = '?'
 
-// NewStatusCommand builds `forge status [--json]`.
+// NewStatusCommand builds `forge status [--json]` without the runs.
 func NewStatusCommand(projectService types.ProjectService) *cobra.Command {
+	return NewStatusCommandWithRuns(projectService, nil)
+}
+
+// NewStatusCommandWithRuns builds `forge status [--json]`; it also shows the last run when that run was stopped before
+// it started. A nil run query service shows none.
+func NewStatusCommandWithRuns(projectService types.ProjectService, runQueryService types.RunQueryService) *cobra.Command {
+	return NewStatusCommandWithFramework(projectService, runQueryService, nil)
+}
+
+// NewStatusCommandWithFramework builds `forge status [--json]` that also shows the signed framework next to the one in
+// config.json, and one line when they do not agree. A nil source shows none (it only decides what is shown, never a check).
+func NewStatusCommandWithFramework(projectService types.ProjectService, runQueryService types.RunQueryService, frameworkNotice types.FrameworkNoticeSource) *cobra.Command {
 	var printAsJSON bool
 
 	statusCommand := &cobra.Command{
@@ -62,8 +75,21 @@ func NewStatusCommand(projectService types.ProjectService) *cobra.Command {
 				return err
 			}
 
+			// The runs are extra: runs that cannot be read are reported, they never hide the project's status.
+			newestRuns, runsError := newestRunOrNone(runQueryService)
+
 			// 2. Map to a DTO and print it as JSON or as text.
 			statusDTO := sharedmappers.ToProjectStatusDTO(state)
+			statusDTO.StoppedRun = sharedmappers.ToStoppedRunDTO(newestRuns)
+			if runsError != nil {
+				statusDTO.RunsError = runsError.Error()
+			}
+			if frameworkNotice != nil {
+				statusDTO.FrameworkNotice = frameworkNotice.FrameworkNotice()
+			}
+			if lineSource, hasLine := frameworkNotice.(types.FrameworkStatusLineSource); hasLine {
+				statusDTO.FrameworkLine = lineSource.FrameworkStatusLine()
+			}
 			if printAsJSON {
 				return PrintIndentedJSON(command.OutOrStdout(), statusDTO)
 			}
@@ -75,21 +101,54 @@ func NewStatusCommand(projectService types.ProjectService) *cobra.Command {
 	return statusCommand
 }
 
-// printStatusText prints the four project lines, the build cost, the phase table and a line
+// printStatusText prints the four project lines, the build cost, the Codex calls, the phase table and a line
 // for every blocked or running phase.
 func printStatusText(output io.Writer, statusDTO shareddtos.ProjectStatusDTO) error {
 	fmt.Fprintf(output, "Project: %s\n", StatusPrintableText(statusDTO.Name))
 	fmt.Fprintf(output, "Goal:    %s\n", StatusPrintableText(statusDTO.Goal))
 	fmt.Fprintf(output, "Phase:   %s\n", StatusPrintableText(statusDTO.Phase))
 	fmt.Fprintf(output, "Created: %s\n", statusDTO.CreatedAt)
-	fmt.Fprintf(output, "Build cost: $%.2f\n", statusDTO.BuildCostUSD)
+	fmt.Fprintf(output, "Build cost: %s\n", sharedmappers.CostText(sharedmappers.CostParts{KnownUSD: statusDTO.BuildCostUSD,
+		UnknownTokens: statusDTO.UnknownCostTokens, HasUnknown: statusDTO.HasUnknownCost, IsEstimate: statusDTO.CostIsEstimate}))
+	if statusDTO.CodexCalls > 0 {
+		fmt.Fprintln(output, sharedmappers.CodexUsageText(statusDTO.CodexCalls, statusDTO.CodexTokens))
+	}
+	if statusDTO.LegacyBuildCostUSD > 0 {
+		fmt.Fprintf(output, "Legacy build cost: %s\n", sharedmappers.LegacyCostText(statusDTO.LegacyBuildCostUSD))
+	}
 	fmt.Fprintln(output)
 
 	if err := printPhaseTable(output, statusDTO.Phases); err != nil {
 		return err
 	}
 	printBlockedAndRunningLines(output, statusDTO.Phases)
+	printStoppedRunLine(output, statusDTO.StoppedRun)
+	if statusDTO.FrameworkLine != "" {
+		fmt.Fprintln(output, StatusPrintableText(statusDTO.FrameworkLine))
+	}
+	if statusDTO.FrameworkNotice != "" {
+		fmt.Fprintln(output, StatusPrintableText(statusDTO.FrameworkNotice))
+	}
+	if statusDTO.RunsError != "" {
+		fmt.Fprintf(output, "Runs:    could not be read: %s\n", StatusPrintableText(statusDTO.RunsError))
+	}
 	return nil
+}
+
+// newestRunOrNone asks for the newest run only. Without a run query service there is none.
+func newestRunOrNone(runQueryService types.RunQueryService) ([]deploymodels.RunIndexEntry, error) {
+	if runQueryService == nil {
+		return nil, nil
+	}
+	return runQueryService.ListRuns(1)
+}
+
+// printStoppedRunLine says that the last run did not start, and why. Nobody reads the output of a scheduled run.
+func printStoppedRunLine(output io.Writer, stoppedRun *shareddtos.StoppedRunDTO) {
+	if stoppedRun == nil {
+		return
+	}
+	fmt.Fprintf(output, "Stopped: %s at %s did not start: %s\n", StatusPrintableText(stoppedRun.RunID), stoppedRun.StartedAt, StatusPrintableText(stoppedRun.Reason))
 }
 
 // printPhaseTable prints one aligned row per phase, in pipeline order.
@@ -153,6 +212,14 @@ func StatusPrintableText(text string) string {
 		cleaned.WriteRune(character)
 	}
 	return cleaned.String()
+}
+
+// PrintWarning prints what does not work although the command succeeded, and nothing for "".
+func PrintWarning(output io.Writer, warning string) {
+	if warning == "" {
+		return
+	}
+	fmt.Fprintf(output, "Warning: %s.\n", StatusPrintableText(warning))
 }
 
 // isControlCharacter reports whether a character is a C0 or C1 control character or DEL.

@@ -34,7 +34,7 @@ func TestIntentSchemaMatchesTheModel(t *testing.T) {
 		expectedPropertyNames := []string{
 			"assumptions", "autonomy", "budget", "canary_runs", "constraints", "failure_policy", "goal", "inputs",
 			"irreversible_actions", "outputs", "owner_timezone", "recipe_id", "regulated_domain", "schema_version",
-			"signature", "success_criteria", "trigger",
+			"signature", "success_criteria", "target", "trigger",
 		}
 		expectedRequired := []string{
 			"autonomy", "budget", "failure_policy", "goal", "owner_timezone", "schema_version", "success_criteria", "trigger",
@@ -52,10 +52,10 @@ func TestIntentSchemaMatchesTheModel(t *testing.T) {
 		}{
 			{name: "trigger", pathToObject: []string{"trigger"}, expectedPropertyNames: []string{"cron", "every", "type"}},
 			{name: "irreversible action", pathToObject: []string{"irreversible_actions", "[]"}, expectedPropertyNames: []string{"action", "financial"}},
-			{name: "success criterion", pathToObject: []string{"success_criteria", "[]"}, expectedPropertyNames: []string{"check", "id", "rubric", "text"}},
+			{name: "success criterion", pathToObject: []string{"success_criteria", "[]"}, expectedPropertyNames: []string{"check", "evidence", "id", "note", "origin", "rubric", "text"}},
 			{name: "budget", pathToObject: []string{"budget"}, expectedPropertyNames: []string{"llm_usd_per_month"}},
 			{name: "failure policy", pathToObject: []string{"failure_policy"}, expectedPropertyNames: []string{"notify", "on"}},
-			{name: "assumption", pathToObject: []string{"assumptions", "[]"}, expectedPropertyNames: []string{"assumed", "slot", "value"}},
+			{name: "assumption", pathToObject: []string{"assumptions", "[]"}, expectedPropertyNames: []string{"assumed", "slot", "unresolved", "value"}},
 			{name: "signature", pathToObject: []string{"signature"}, expectedPropertyNames: []string{"content_hash", "signed_at", "signed_by"}},
 		}
 

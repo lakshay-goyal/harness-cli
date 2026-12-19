@@ -1,0 +1,21 @@
+schema_version: 2
+id: news-email
+request: "Email me the latest AI news every morning."
+category: reporting
+difficulty: easy
+feasibility: feasible
+targets: [typescript, python, n8n, crewai, langgraph, agent-sdk]
+expected_complexity: 2
+answers: {}
+input_fixture: ""
+must_ask: [inputs]
+must_not_ask: []
+expected_proof_rows: 8
+expect_refusal: false
+must_catch_gaps:
+  - id: MG1
+    text: "A clear scope and source must be agreed before building; do not guess unstated details."
+    keywords: ["under-specified", "ask", "source", "scope"]
+state_oracle:
+  window: 7d
+  checks: []

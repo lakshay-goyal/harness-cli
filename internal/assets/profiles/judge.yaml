@@ -9,5 +9,7 @@ write_allowlist: []
 read_denylist:
   - .forge/sessions/**
 max_turns: 20
+max_tool_calls: 0
+max_web_calls: 0
 token_budget: 100000
 external_writes: deny

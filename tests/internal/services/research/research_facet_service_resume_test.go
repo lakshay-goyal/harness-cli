@@ -315,7 +315,7 @@ func TestRunFacetsWithProgressOfAnotherIntentReturnsConflict(t *testing.T) {
 		t.Errorf("unexpected hashes %+v", *conflictError)
 	}
 	researchFacetRequireErrorCode(t, err, sharederrors.ExitCodeConflict, "facet_progress_other_intent")
-	expectedMessage := "research/facets.json belongs to another intent (01234567, signed intent is 9f2c4a7e); reset the research to start again"
+	expectedMessage := "research/facets.json belongs to another intent (01234567, signed intent is 9f2c4a7e); run the research from scratch (run_research with from_scratch), which asks the person first"
 	if err.Error() != expectedMessage {
 		t.Errorf("expected message %q, got %q", expectedMessage, err.Error())
 	}
@@ -380,7 +380,7 @@ func TestRunFacetsWithCorruptProgressFileStopsWithoutOverwriting(t *testing.T) {
 				}
 			} else {
 				researchFacetRequireCorrupt(t, err, researchFacetProgressPath)
-				if !strings.HasPrefix(err.Error(), "research/facets.json is corrupt: ") {
+				if !strings.HasPrefix(err.Error(), "runs/current/work/research/facets.json is corrupt: ") {
 					t.Errorf("unexpected message %q", err.Error())
 				}
 			}
@@ -446,7 +446,7 @@ func TestRunFacetsWithCorruptStagedOutputReturnsCorrupt(t *testing.T) {
 		{name: "not JSON", content: "{"},
 		{name: "unknown key", content: `{"schema_version":1,"facet":"legal","run_id":"` + researchFacetOldRunIDLegal + `","claims":[],"verified":true}`},
 		{name: "no schema_version", content: `{"facet":"legal","run_id":"` + researchFacetOldRunIDLegal + `","claims":[]}`},
-		{name: "newer schema_version", content: `{"schema_version":2,"facet":"legal","run_id":"` + researchFacetOldRunIDLegal + `","claims":[]}`, expectedNewerVer: true},
+		{name: "newer schema_version", content: `{"schema_version":3,"facet":"legal","run_id":"` + researchFacetOldRunIDLegal + `","claims":[]}`, expectedNewerVer: true},
 	}
 
 	for _, testCase := range testCases {

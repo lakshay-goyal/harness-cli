@@ -72,3 +72,36 @@ func TestLoginRequestFrameworkMustBeOneForgeBuilds(t *testing.T) {
 		})
 	}
 }
+
+func TestLoginRequestRefusesAModelThatCannotChat(t *testing.T) {
+	validKey := "sk-or-v1-" + strings.Repeat("a", 64)
+	testCases := []struct {
+		name    string
+		model   string
+		isValid bool
+	}{
+		{name: "blank means the default", model: "", isValid: true},
+		{name: "plain id", model: "z-ai/glm-5.3-flash", isValid: true},
+		{name: "free variant", model: "deepseek/deepseek-r1:free", isValid: true},
+		{name: "batch variant", model: "z-ai/glm-5.3-flash:batch", isValid: false},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			err := requests.LoginRequest{APIKey: validKey, Model: testCase.model}.Validate()
+
+			if testCase.isValid {
+				if err != nil {
+					t.Fatalf("expected a valid request, got %v", err)
+				}
+				return
+			}
+			var invalidInputError *sharederrors.ErrInvalidInput
+			if !errors.As(err, &invalidInputError) || invalidInputError.Field != "model" {
+				t.Fatalf("expected ErrInvalidInput on field model, got %v", err)
+			}
+			if !strings.Contains(err.Error(), "does not serve this variant for chat") || !strings.Contains(err.Error(), "use z-ai/glm-5.3-flash instead") {
+				t.Errorf("error = %q, want it to suggest the id without :batch", err.Error())
+			}
+		})
+	}
+}

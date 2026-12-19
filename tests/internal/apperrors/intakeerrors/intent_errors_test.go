@@ -27,7 +27,7 @@ func TestIntentErrorsKeepTheirContract(t *testing.T) {
 			err:               intakeerrors.NewErrIntentNotFound("/work/.forge/intent.yaml"),
 			expectedExitCode:  sharederrors.ExitCodeNotFound,
 			expectedErrorCode: "intent_not_found",
-			expectedMessage:   `no intent contract at /work/.forge/intent.yaml (run "forge intake" first)`,
+			expectedMessage:   `no intent contract at /work/.forge/intent.yaml; tell Forge your goal in the chat to write one (start_project)`,
 		},
 		{
 			name:              "loading failed",
@@ -58,7 +58,7 @@ func TestIntentErrorsKeepTheirContract(t *testing.T) {
 			err:               intakeerrors.NewErrIntentInvalid(2),
 			expectedExitCode:  sharederrors.ExitCodeInvalidInput,
 			expectedErrorCode: "intent_invalid",
-			expectedMessage:   `the intent contract has 2 problem(s); fix them and run "forge intent validate" again`,
+			expectedMessage:   `the intent contract has 2 problem(s); ask Forge in the chat to change the answers (start_project with change_answers), then sign again (sign_intent)`,
 		},
 		{
 			name:              "unhashable",

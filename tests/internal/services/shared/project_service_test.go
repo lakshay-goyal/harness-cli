@@ -175,7 +175,7 @@ func TestGetProjectStatusReturnsTheSavedProject(t *testing.T) {
 }
 
 // T40 (R02): `forge init` stores a version 2 state with all eight phases.
-func TestInitProjectCreatesAVersionTwoStateWithEveryPhasePending(t *testing.T) {
+func TestInitProjectCreatesAVersionThreeStateWithEveryPhasePending(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	service := newTestProjectService(fileStore)
 
@@ -196,8 +196,8 @@ func TestInitProjectCreatesAVersionTwoStateWithEveryPhasePending(t *testing.T) {
 	if err := json.Unmarshal(storedData, &storedDocument); err != nil {
 		t.Fatalf("stored state is not JSON: %v", err)
 	}
-	if storedDocument.SchemaVersion != 2 || len(storedDocument.Phases) != 8 {
-		t.Errorf("expected schema version 2 with 8 phases, got %d with %d", storedDocument.SchemaVersion, len(storedDocument.Phases))
+	if storedDocument.SchemaVersion != 3 || len(storedDocument.Phases) != 8 {
+		t.Errorf("expected schema version 3 with 8 phases, got %d with %d", storedDocument.SchemaVersion, len(storedDocument.Phases))
 	}
 	for phaseName, record := range storedDocument.Phases {
 		if record.Status != sharedmodels.PhaseStatusPending || record.Attempts != 0 {
@@ -209,7 +209,7 @@ func TestInitProjectCreatesAVersionTwoStateWithEveryPhasePending(t *testing.T) {
 	}
 }
 
-// T41 (R03, R04): status of a v1 project is the upgraded v2 state, and the file is not rewritten.
+// T41 (R03, R04): status of a v1 project is the upgraded v3 state, and the file is not rewritten.
 func TestGetProjectStatusUpgradesAVersionOneFileWithoutRewritingIt(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	versionOneData := []byte(`{"schema_version": 1, "name": "demo", "goal": "post to X", "phase": "intake", "created_at": "2026-11-28T09:00:00Z", "updated_at": "2026-11-28T09:00:00Z"}`)
@@ -221,8 +221,8 @@ func TestGetProjectStatusUpgradesAVersionOneFileWithoutRewritingIt(t *testing.T)
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}
-	if state.SchemaVersion != 2 || len(state.Phases) != 8 || state.Phases[sharedmodels.PhaseIntake].Status != sharedmodels.PhaseStatusPending {
-		t.Errorf("expected a v2 state with 8 phases and intake pending, got %+v", state)
+	if state.SchemaVersion != 3 || len(state.Phases) != 8 || state.Phases[sharedmodels.PhaseIntake].Status != sharedmodels.PhaseStatusPending {
+		t.Errorf("expected a v3 state with 8 phases and intake pending, got %+v", state)
 	}
 	storedData, _ := fileStore.ReadFile("state.json")
 	if !bytes.Equal(storedData, versionOneData) {

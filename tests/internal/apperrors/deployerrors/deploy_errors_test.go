@@ -29,7 +29,7 @@ func TestDeployErrorsHaveTheirExitCodesAndMessages(t *testing.T) {
 			expectedMessage: "x-posts is already deployed (status canary); run forge undeploy first"},
 		{name: "deployed workflow immutable", err: deployerrors.NewErrDeployedWorkflowImmutable("forge build", "x-posts", "live"),
 			expectedExitCode: sharederrors.ExitCodeConflict, expectedErrorCode: "deployed_workflow_immutable",
-			expectedMessage: "forge build would change the deployed workflow x-posts (status live) in place; use forge update to change it, or forge undeploy first"},
+			expectedMessage: "forge build would change the deployed workflow x-posts (status live) in place, so nothing was changed. A deployed workflow is never changed in place, and changing it is not available from the chat yet"},
 		{name: "trigger unsupported", err: deployerrors.NewErrDeployTriggerUnsupported("webhook"),
 			expectedExitCode: sharederrors.ExitCodeInvalidInput, expectedErrorCode: "deploy_trigger_unsupported",
 			expectedMessage: `local-cron can only run schedule or poll triggers, not "webhook"`},

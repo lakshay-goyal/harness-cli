@@ -6,6 +6,8 @@ import (
 
 	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/apperrors/agenterrors"
+	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -20,6 +22,11 @@ const ToolResultCutNotice = "\n… (cut; read the rest with read_project_file us
 type agentTool struct {
 	definition types.ToolDefinition
 	handler    types.ToolHandler
+}
+
+// stageToolNames lists the tools that start or finish a stage after the contract was signed.
+func stageToolNames() []string {
+	return []string{"run_research", "decide_gaps", "run_design", "repair_spec", "run_build", "run_verify", "run_simulation", "collect_acceptance"}
 }
 
 // Toolbox holds every tool of the agent, in the order the model sees them.
@@ -42,6 +49,7 @@ func NewToolbox(dependencies types.ToolboxDependencies, settings types.ToolboxSe
 		toolbox.newTool("run_design", runDesignDescription, runDesignSchema, toolbox.runDesign),
 		toolbox.newTool("show_spec", showSpecDescription, noArgumentsSchema, toolbox.showSpec),
 		toolbox.newTool("lint_spec", lintSpecDescription, noArgumentsSchema, toolbox.lintSpec),
+		toolbox.newTool("repair_spec", repairSpecDescription, repairSpecSchema, toolbox.repairSpec),
 		toolbox.newTool("show_diagram", showDiagramDescription, noArgumentsSchema, toolbox.showDiagram),
 		toolbox.newTool("run_build", runBuildDescription, noArgumentsSchema, toolbox.runBuild),
 		toolbox.newTool("check_secrets", checkSecretsDescription, noArgumentsSchema, toolbox.checkSecrets),
@@ -93,12 +101,38 @@ func (toolbox *Toolbox) Run(ctx context.Context, call types.ToolCall, prompter t
 	if len(arguments) == 0 {
 		arguments = json.RawMessage("{}")
 	}
-	output, err := tool.handler(ctx, arguments, prompter)
+	output, err := toolbox.checkAndRunTool(ctx, tool, arguments, prompter)
+	if toolbox.dependencies.PhaseRuns != nil {
+		toolbox.dependencies.PhaseRuns.EndRun(ctx, err)
+	}
 	if err != nil {
 		toolbox.dependencies.Logger.Warn("agent tool failed", "tool", call.Name, "error", err)
 		return errorToolResult(err)
 	}
 	return types.ToolResult{Text: encodeToolOutput(output)}
+}
+
+// checkAndRunTool checks the framework and runs the tool. A failed check ends the call like a failed tool does, because
+// signing again may have stopped in the middle with intake still open.
+func (toolbox *Toolbox) checkAndRunTool(ctx context.Context, tool agentTool, arguments json.RawMessage, prompter types.Prompter) (any, error) {
+	if err := toolbox.checkFrameworkBeforeStage(ctx, tool.definition.Function.Name, prompter); err != nil {
+		return nil, err
+	}
+	return tool.handler(ctx, arguments, prompter)
+}
+
+// checkFrameworkBeforeStage asks the person before a stage works for another framework than the one config.json names
+// now. Tools that only read or talk are not checked.
+func (toolbox *Toolbox) checkFrameworkBeforeStage(ctx context.Context, toolName string, prompter types.Prompter) error {
+	if !shared.IsOneOf(toolName, stageToolNames()) {
+		return nil
+	}
+	return toolbox.checkFramework(ctx, prompter)
+}
+
+// checkFramework asks the person when config.json names another framework than the signed contract.
+func (toolbox *Toolbox) checkFramework(ctx context.Context, prompter types.Prompter) error {
+	return intake.CheckFramework(ctx, toolbox.dependencies.FrameworkChangeService, prompter)
 }
 
 // findTool returns the tool with this name.

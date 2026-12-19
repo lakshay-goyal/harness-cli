@@ -29,7 +29,7 @@ func variantRepositoryTestRecord() *designmodels.VariantRecord {
 	return &designmodels.VariantRecord{
 		SchemaVersion:   designmodels.CurrentVariantRecordSchemaVersion,
 		Letter:          designmodels.VariantLetterB,
-		Style:           designmodels.VariantStyleBalanced,
+		Style:           designmodels.VariantStyleCheapest,
 		Title:           "Auto-post after 10 approved drafts",
 		Summary:         "Drafts one post a day; the owner approves the first 10, then posting is automatic.",
 		Tradeoffs:       []string{"10 approvals up front"},
@@ -197,7 +197,7 @@ func TestVariantRepositorySaveThenFindReturnsEqualFiles(t *testing.T) {
 		t.Errorf("unexpected file path %q", repository.VariantFilePath(designmodels.VariantLetterB, "score.json"))
 	}
 	for _, fileName := range []string{"variant.json", "lint.json", "review.json", "score.json"} {
-		data, err := fileStore.ReadFile("variants/b/" + fileName)
+		data, err := fileStore.ReadFile("runs/current/work/variants/b/" + fileName)
 		if err != nil {
 			t.Fatalf("expected variants/b/%s to be written: %v", fileName, err)
 		}
@@ -227,7 +227,7 @@ func TestVariantRepositoryRejectsUnknownFieldsTrailingDataAndOtherVersions(t *te
 				fileStore := storage.NewMemoryFileStore()
 				repository := designrepositories.NewVariantRepository(fileStore)
 				variantRepositorySaveAll(t, repository)
-				path := "variants/b/" + finder.fileName
+				path := "runs/current/work/variants/b/" + finder.fileName
 				savedBytes, err := fileStore.ReadFile(path)
 				if err != nil {
 					t.Fatalf("arrange: %v", err)
@@ -242,8 +242,8 @@ func TestVariantRepositoryRejectsUnknownFieldsTrailingDataAndOtherVersions(t *te
 				if !errors.As(findError, &corruptError) {
 					t.Fatalf("expected ErrVariantFileCorrupt, got %v", findError)
 				}
-				if corruptError.Path != path {
-					t.Errorf("expected path %q, got %q", path, corruptError.Path)
+				if corruptError.Path != "variants/b/"+finder.fileName {
+					t.Errorf("expected logical path %q, got %q", "variants/b/"+finder.fileName, corruptError.Path)
 				}
 				if sharederrors.ExitCodeFor(findError) != sharederrors.ExitCodeInvalidInput {
 					t.Errorf("expected exit code 2, got %d", sharederrors.ExitCodeFor(findError))

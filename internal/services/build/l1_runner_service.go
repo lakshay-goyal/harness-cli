@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/shared"
@@ -28,6 +29,9 @@ const nodeUnavailableAssertion = "node is available"
 // noNodesNote is the layer note of a spec without nodes.
 const noNodesNote = "spec has no nodes"
 
+// l1N8nNotCheckedNote is the honest not-checked reason for an n8n product (n8n runs in the n8n container check).
+const l1N8nNotCheckedNote = "not checked: n8n products run in n8n, not with node; L1 node tests are not checked here (covered by the n8n container check/proof)"
+
 // DefaultL1RunnerSettings returns the default L1 settings.
 func DefaultL1RunnerSettings() types.L1RunnerSettings {
 	return types.L1RunnerSettings{SpecPath: designmodels.DefaultSpecPath, WorkerLimit: DefaultL1WorkerLimit}
@@ -40,10 +44,12 @@ func NodeTestFilePath(nodeID string) string {
 
 // L1RunnerServiceImpl is the default L1RunnerService implementation.
 type L1RunnerServiceImpl struct {
-	specService    types.SpecService
-	TestFileRunner *NodeTestFileRunner
-	Settings       types.L1RunnerSettings
-	logger         *slog.Logger
+	specService        types.SpecService
+	TestFileRunner     *NodeTestFileRunner
+	pythonRunner       types.NodeRunner
+	environmentChecker types.ProductEnvironmentChecker
+	Settings           types.L1RunnerSettings
+	logger             *slog.Logger
 }
 
 // NewL1RunnerService builds the L1 runner.
@@ -53,12 +59,39 @@ func NewL1RunnerService(
 	settings types.L1RunnerSettings,
 	logger *slog.Logger,
 ) types.L1RunnerService {
+	return NewL1RunnerServiceWithPython(specService, testFileRunner, nil, nil, settings, logger)
+}
+
+// NewL1RunnerServiceWithPython builds the L1 runner for TypeScript and directly built Python products.
+func NewL1RunnerServiceWithPython(
+	specService types.SpecService,
+	testFileRunner *NodeTestFileRunner,
+	pythonRunner types.NodeRunner,
+	environmentChecker types.ProductEnvironmentChecker,
+	settings types.L1RunnerSettings,
+	logger *slog.Logger,
+) types.L1RunnerService {
 	return &L1RunnerServiceImpl{
-		specService:    specService,
-		TestFileRunner: testFileRunner,
-		Settings:       settings,
-		logger:         logger,
+		specService:        specService,
+		TestFileRunner:     testFileRunner,
+		pythonRunner:       pythonRunner,
+		environmentChecker: environmentChecker,
+		Settings:           settings,
+		logger:             logger,
 	}
+}
+
+// RunNodeTestsInFolder runs the node tests in one folder of the project, such as an Agent SDK export. The spec
+// still comes from the project root, while test files and node's working folder live under folder.
+func (service *L1RunnerServiceImpl) RunNodeTestsInFolder(ctx context.Context, folder string, nodeIDs []string) (verifymodels.LayerResult, error) {
+	if folder == "" || folder == "." {
+		return service.RunNodeTests(ctx, nodeIDs)
+	}
+	scoped := *service
+	if service.TestFileRunner != nil {
+		scoped.TestFileRunner = service.TestFileRunner.WithProjectFolder(folder)
+	}
+	return scoped.RunNodeTests(ctx, nodeIDs)
 }
 
 // RunNodeTests runs the test file of each chosen node and returns the L1 layer.
@@ -67,38 +100,84 @@ func (service *L1RunnerServiceImpl) RunNodeTests(ctx context.Context, nodeIDs []
 	if err := guardContextIsNotDone(ctx); err != nil {
 		return verifymodels.LayerResult{}, err
 	}
-
 	// 2. Load the spec; its error comes back unchanged.
 	spec, err := service.specService.GetSpec(service.specPath())
 	if err != nil {
 		return verifymodels.LayerResult{}, err
 	}
-
-	// 3. Choose the nodes to run (bad ids are exit-2 errors).
-	selectedNodes, err := selectNodesToRun(spec, nodeIDs)
+	// 3. Choose the nodes to run, or stop with a layer that says why nothing runs.
+	selectedNodes, skippedLayer, err := service.selectNodesForRun(spec, nodeIDs)
 	if err != nil {
 		return verifymodels.LayerResult{}, err
 	}
-	if len(selectedNodes) == 0 {
-		return service.buildLayerWithoutNodes(), nil
+	if skippedLayer != nil {
+		return *skippedLayer, nil
 	}
-
+	// 3b. A directly built Python product runs its own node tests, never the TypeScript test files.
+	if layer, ran, pythonErr := service.runPythonNodeTestsIfDirect(ctx, spec, selectedNodes); ran || pythonErr != nil {
+		return layer, pythonErr
+	}
 	// 4. Ask node for its version once. When node is missing, every node is error_infra.
 	nodeVersion, versionError := service.TestFileRunner.CheckVersion(ctx)
 	if versionError != nil {
 		return service.buildLayerWhenNodeIsMissing(ctx, selectedNodes, versionError)
 	}
-
 	// 5. Run every node's test file with a limited number of workers.
 	nodeResults, err := service.runNodeTestFiles(ctx, selectedNodes)
 	if err != nil {
 		return verifymodels.LayerResult{}, err
 	}
-
 	// 6. Build the layer and log what happened.
 	layer := buildL1Layer(nodeResults, nodeVersion)
 	service.logLayerFinished(layer)
 	return layer, nil
+}
+
+// selectNodesForRun picks the nodes to test, or returns a finished layer for an empty or n8n spec.
+func (service *L1RunnerServiceImpl) selectNodesForRun(spec *designmodels.WorkflowSpec, nodeIDs []string) ([]designmodels.SpecNode, *verifymodels.LayerResult, error) {
+	selectedNodes, err := selectNodesToRun(spec, nodeIDs)
+	if err != nil {
+		return nil, nil, err
+	}
+	if len(selectedNodes) == 0 {
+		layer := service.buildLayerWithoutNodes()
+		return nil, &layer, nil
+	}
+	if specTargetsN8n(spec) {
+		layer := service.buildLayerNotCheckedForN8n(selectedNodes)
+		return nil, &layer, nil
+	}
+	return selectedNodes, nil, nil
+}
+
+// runPythonNodeTestsIfDirect runs the Python node tests when the spec targets a directly built Python product.
+func (service *L1RunnerServiceImpl) runPythonNodeTestsIfDirect(ctx context.Context, spec *designmodels.WorkflowSpec, nodes []designmodels.SpecNode) (verifymodels.LayerResult, bool, error) {
+	program, programError := shared.ProductProgramFor(spec.Target)
+	if programError == nil && isDirectPythonProduct(program) && service.pythonRunner != nil && service.environmentChecker != nil {
+		layer, err := service.runPythonNodeTests(ctx, program, nodes)
+		if err != nil {
+			return verifymodels.LayerResult{}, true, err
+		}
+		service.logLayerFinished(layer)
+		return layer, true, nil
+	}
+	return verifymodels.LayerResult{}, false, nil
+}
+
+// specTargetsN8n reports whether the spec's signed target is n8n.
+func specTargetsN8n(spec *designmodels.WorkflowSpec) bool {
+	return spec != nil && spec.Target != nil && spec.Target.Framework == intakemodels.FrameworkN8n
+}
+
+// buildLayerNotCheckedForN8n returns the not-checked (unknown) L1 layer of an n8n product without starting Node.
+func (service *L1RunnerServiceImpl) buildLayerNotCheckedForN8n(nodes []designmodels.SpecNode) verifymodels.LayerResult {
+	layer := verifymodels.LayerResult{Status: sharedmodels.CheckStatusUnknown, Notes: []string{l1N8nNotCheckedNote}}
+	for _, node := range nodes {
+		result := nodeResultWithFailure(sharedmodels.CheckStatusUnknown, "not_checked", l1N8nNotCheckedNote)
+		layer.Nodes = append(layer.Nodes, attachNodeIdentity(result, node))
+	}
+	service.logLayerFinished(layer)
+	return layer
 }
 
 // buildLayerWithoutNodes returns the unknown layer of a spec without nodes and logs it.

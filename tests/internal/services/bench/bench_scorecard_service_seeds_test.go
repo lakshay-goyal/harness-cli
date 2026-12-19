@@ -125,6 +125,9 @@ func scorecardTestSeedIntent(t *testing.T, store types.FileStore) {
 // scorecardTestSeedEvents replaces events.jsonl with the given events.
 func scorecardTestSeedEvents(t *testing.T, store types.FileStore, events []types.Event) {
 	t.Helper()
+	if folderStore, canDelete := store.(types.FolderDeletingStore); canDelete {
+		scorecardTestStopOnError(t, "events.jsonl", folderStore.DeleteFolder("runs"))
+	}
 	scorecardTestStopOnError(t, "events.jsonl", store.DeleteFile("events.jsonl"))
 	eventRepository := sharedrepositories.NewEventRepository(store)
 	for _, event := range events {
@@ -151,7 +154,7 @@ func scorecardTestClaim(claimID string, status string) researchmodels.Claim {
 	return researchmodels.Claim{
 		ID:      claimID,
 		Facet:   "terms",
-		Claim:   scorecardTestSecretClaim + " " + claimID,
+		Fact:    scorecardTestSecretClaim + " " + claimID,
 		Level:   "fact",
 		Sources: []researchmodels.ClaimSource{{URL: scorecardTestSecretURL, Quote: scorecardTestSecretQuote, Retrieved: "2026-11-01"}},
 		Status:  status,
@@ -184,7 +187,7 @@ func scorecardTestSeedVariant(t *testing.T, store types.FileStore, letter string
 	record := &designmodels.VariantRecord{
 		SchemaVersion: designmodels.CurrentVariantRecordSchemaVersion,
 		Letter:        letter,
-		Style:         "balanced",
+		Style:         "cheapest",
 		Title:         "Variant " + letter,
 		Tradeoffs:     []string{},
 		SpecPath:      "variants/" + letter + "/spec.yaml",

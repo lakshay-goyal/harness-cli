@@ -127,6 +127,8 @@ def test_validate_agent_run_params_rejects_each_bad_field(case_name, params, exp
         ("allowed_tools empty name", changed_run_params(allowed_tools=[""]), "allowed_tools"),
         ("allowed_tools every supported tool", changed_run_params(
             allowed_tools=["Read", "Write", "Edit", "NotebookEdit", "Glob", "Grep", "WebSearch", "WebFetch"]), None),
+        ("allowed_tools Forge read_page and search_web", changed_run_params(
+            allowed_tools=["read_page", "search_web"]), None),
         ("output_schema_json empty object", changed_run_params(output_schema_json={}), None),
         ("output_schema_json array", changed_run_params(output_schema_json=[]), "output_schema_json"),
         ("working_directory with dot dot", changed_run_params(working_directory="/home/a/../b"), None),
@@ -181,3 +183,18 @@ def test_validate_hello_abort_and_fork_params(case_name, validate, params, expec
     assert expected_field in error.message, case_name
     if expected_message is not None:
         assert error.message == expected_message, case_name
+
+
+def test_validate_agent_run_params_accepts_thinking_levels_and_refuses_others():
+    for level in ("off", "low", "medium", "high"):
+        assert validate_agent_run_params(changed_run_params(thinking_level=level)) is None
+    error = validate_agent_run_params(changed_run_params(thinking_level="max"))
+    assert error is not None and error.code == -32602 and "thinking_level" in error.message
+
+
+def test_validate_agent_run_params_checks_thinking_token_limit():
+    for limit in (1000, 4000, 8000, 16000):
+        assert validate_agent_run_params(changed_run_params(thinking_level="high", thinking_token_limit=limit)) is None
+    for bad_limit in (0, -1, 1.5, "1000"):
+        error = validate_agent_run_params(changed_run_params(thinking_token_limit=bad_limit))
+        assert error is not None and error.code == -32602 and "thinking_token_limit" in error.message

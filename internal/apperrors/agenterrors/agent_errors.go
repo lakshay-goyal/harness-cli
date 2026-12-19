@@ -153,3 +153,24 @@ func (e *ErrResearchStepFailed) Error() string {
 func (e *ErrResearchStepFailed) Unwrap() error     { return e.Err }
 func (e *ErrResearchStepFailed) ExitCode() int     { return sharederrors.ExitCodeFor(e.Err) }
 func (e *ErrResearchStepFailed) ErrorCode() string { return "research_step_failed" }
+
+// ErrIntentReopenUnfinished means start_project reopened the signed contract, then the intake failed (cancelled, a
+// model call failed …). The contract is no longer signed; SignedCopy is where its signed version is kept.
+type ErrIntentReopenUnfinished struct {
+	SignedCopy string
+	Err        error
+}
+
+// NewErrIntentReopenUnfinished creates an ErrIntentReopenUnfinished around the intake's failure.
+func NewErrIntentReopenUnfinished(signedCopy string, err error) error {
+	return &ErrIntentReopenUnfinished{SignedCopy: signedCopy, Err: err}
+}
+
+func (e *ErrIntentReopenUnfinished) Error() string {
+	return fmt.Sprintf("%v. The signed intent contract was reopened for this change and is no longer signed (the signed version "+
+		"is kept at %s); call start_project again to finish the changes, then sign_intent", e.Err, e.SignedCopy)
+}
+
+func (e *ErrIntentReopenUnfinished) Unwrap() error     { return e.Err }
+func (e *ErrIntentReopenUnfinished) ExitCode() int     { return sharederrors.ExitCodeFor(e.Err) }
+func (e *ErrIntentReopenUnfinished) ErrorCode() string { return "intent_reopen_unfinished" }

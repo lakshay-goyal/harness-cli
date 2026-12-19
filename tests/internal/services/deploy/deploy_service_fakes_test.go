@@ -68,6 +68,7 @@ func deployTestRandomBytes() []byte {
 type deployFakeDeployer struct {
 	name             string
 	installError     error
+	onInstall        func() // called during Install when set
 	uninstallError   error
 	installedEntries []types.SchedulerEntry
 	uninstalledIDs   []string
@@ -79,6 +80,9 @@ func (deployer *deployFakeDeployer) Name() string { return deployer.name }
 // Install records the entry and returns the canned error.
 func (deployer *deployFakeDeployer) Install(ctx context.Context, entry types.SchedulerEntry) error {
 	deployer.installedEntries = append(deployer.installedEntries, entry)
+	if deployer.onInstall != nil {
+		deployer.onInstall()
+	}
 	return deployer.installError
 }
 
@@ -88,10 +92,11 @@ func (deployer *deployFakeDeployer) Uninstall(ctx context.Context, entryID strin
 	return deployer.uninstallError
 }
 
-// deployFakeProcessRunner answers LookPath from a table; Run must never be called by the deploy service.
+// deployFakeProcessRunner answers LookPath from a table. The deploy service itself must never start a program with it.
 type deployFakeProcessRunner struct {
 	paths      map[string]string
 	lookPathed []string
+	requests   []types.ProcessRequest
 }
 
 // LookPath returns the path from the table, or exec's not-found error.
@@ -104,8 +109,9 @@ func (runner *deployFakeProcessRunner) LookPath(program string) (string, error) 
 	return path, nil
 }
 
-// Run is never used: node runs through the NodeRunner.
+// Run fails; node and python runs of the workflow go through the NodeRunner.
 func (runner *deployFakeProcessRunner) Run(ctx context.Context, request types.ProcessRequest) (types.ProcessResult, error) {
+	runner.requests = append(runner.requests, request)
 	return types.ProcessResult{}, fmt.Errorf("ProcessRunner.Run must not be called by the deploy service")
 }
 
@@ -439,6 +445,10 @@ type deployServiceFixture struct {
 	loginService    *deployFakeLoginService
 	// secretEnvFileService reads .env for live runs (feature 006); nil keeps Forge's environment only.
 	secretEnvFileService types.SecretEnvFileService
+	// frameworkChangeService checks the framework before a deploy and a run; nil skips the check.
+	frameworkChangeService types.FrameworkChangeService
+	// environmentChecker says whether a Python product can run; nil = ready, with the Python it was deployed with.
+	environmentChecker types.ProductEnvironmentChecker
 }
 
 // deployFakeLoginService answers SavedOpenRouterAPIKey with a fixed key or error; Login is never used by deploy.
@@ -455,6 +465,10 @@ func (service *deployFakeLoginService) SavedAgentModel() string {
 
 func (service *deployFakeLoginService) SavedFramework() string {
 	return intakemodels.FrameworkTypeScript
+}
+
+func (service *deployFakeLoginService) FixedFramework() (string, bool) {
+	return "", false
 }
 
 func (service *deployFakeLoginService) SavedOpenRouterAPIKey() (string, error) {
@@ -509,7 +523,7 @@ func newDeployServiceFixture(t *testing.T) *deployServiceFixture {
 }
 
 // build makes the deploy service from the fixture on real repositories.
-func (fixture *deployServiceFixture) build() types.DeployService {
+func (fixture *deployServiceFixture) build() types.RestoringDeployService {
 	deploymentStore := fixture.deploymentStore
 	if deploymentStore == nil {
 		deploymentStore = fixture.forgeStore
@@ -519,26 +533,34 @@ func (fixture *deployServiceFixture) build() types.DeployService {
 		runStore = fixture.forgeStore
 	}
 	logger := slog.New(slog.NewJSONHandler(fixture.logOutput, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	if fixture.frameworkChangeService == nil {
+		fixture.frameworkChangeService = &testutil.FakeFrameworkChangeService{}
+	}
+	if fixture.environmentChecker == nil {
+		fixture.environmentChecker = &testutil.FakeProductEnvironmentService{}
+	}
 	approvalService := deploy.NewApprovalService(deployrepositories.NewApprovalRepository(fixture.forgeStore), deployFakeSecretScanner{}, logger, fixture.clock.currentTime)
 	dependencies := types.DeployDependencies{
-		PhaseService:         fixture.phaseService,
-		IntentService:        fixture.intentService,
-		SpecService:          fixture.specService,
-		ApprovalService:      approvalService,
-		DeploymentRepository: deployrepositories.NewDeploymentRepository(deploymentStore),
-		RunRepository:        deployrepositories.NewRunRepository(runStore),
-		Deployer:             fixture.deployer,
-		NodeRunner:           fixture.nodeRunner,
-		PythonRunner:         fixture.pythonRunner,
-		ProcessRunner:        fixture.processRunner,
-		RunLock:              fixture.runLock,
-		ProjectFileStore:     fixture.projectStore,
-		SecretScanner:        deployFakeSecretScanner{},
-		LoginService:         fixture.loginService,
-		SecretEnvFileService: fixture.secretEnvFileService,
-		Logger:               logger,
-		CurrentTime:          fixture.clock.currentTime,
-		RandomSource:         fixture.randomSource,
+		PhaseService:              fixture.phaseService,
+		IntentService:             fixture.intentService,
+		SpecService:               fixture.specService,
+		ApprovalService:           approvalService,
+		DeploymentRepository:      deployrepositories.NewDeploymentRepository(deploymentStore),
+		RunRepository:             deployrepositories.NewRunRepository(runStore),
+		Deployer:                  fixture.deployer,
+		NodeRunner:                fixture.nodeRunner,
+		PythonRunner:              fixture.pythonRunner,
+		ProcessRunner:             fixture.processRunner,
+		RunLock:                   fixture.runLock,
+		ProjectFileStore:          fixture.projectStore,
+		SecretScanner:             deployFakeSecretScanner{},
+		LoginService:              fixture.loginService,
+		SecretEnvFileService:      fixture.secretEnvFileService,
+		FrameworkChangeService:    fixture.frameworkChangeService,
+		ProductEnvironmentChecker: fixture.environmentChecker,
+		Logger:                    logger,
+		CurrentTime:               fixture.clock.currentTime,
+		RandomSource:              fixture.randomSource,
 	}
 	return deploy.NewDeployService(dependencies, fixture.settings)
 }
@@ -750,3 +772,6 @@ func deployContains(values []string, wanted string) bool {
 	}
 	return false
 }
+
+// FrameworkSettledAtSigning is false: this fake has no contract.
+func (service *deployFakeLoginService) FrameworkSettledAtSigning() bool { return false }

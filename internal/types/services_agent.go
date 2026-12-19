@@ -13,28 +13,38 @@ import (
 // ToolboxDependencies are the phase services the agent's tools call. They are the same services the old
 // one-command-per-phase CLI called, so the agent and the hidden commands share one implementation.
 type ToolboxDependencies struct {
-	ProjectService       ProjectService
-	PhaseService         PhaseService
-	IntentService        IntentService
-	IntakeService        IntakeService
-	ResearchFacetService ResearchFacetService
-	ResearchRepository   ResearchRepository
-	QuoteVerifierService QuoteVerifierService
-	GapService           GapService
-	DesignService        DesignService
-	SpecService          SpecService
-	SpecLintService      SpecLintService
-	SpecDiagramService   SpecDiagramService
-	BuildService         BuildService
-	SecretEnvFileService SecretEnvFileService
-	FixLoopService       FixLoopService
-	SimulationService    SimulationService
-	AcceptanceService    AcceptanceService
-	ReportRenderService  ReportRenderService
-	SavedAnswerService   SavedAnswerService   // .forge/answers.json: ask_user reuses and saves answers
-	ConfigService        ProjectConfigService // .forge/config.json: answers and decisions checked and recorded
-	MemoryService        MemoryService        // remember and forget_memory; nil means memory is off
-	Logger               *slog.Logger
+	ProjectService ProjectService
+	PhaseService   PhaseService
+	PhaseRuns      PhaseRunReporter // told how every tool call ended; nil tells nobody
+	IntentService  IntentService
+	IntakeService  IntakeService
+	// FrameworkChangeService asks before a stage when the framework in config.json was edited; required: nil makes every use an error.
+	FrameworkChangeService   FrameworkChangeService
+	ResearchFacetService     ResearchFacetService
+	FocusedResearcherService FocusedResearcherService // S10 sequential researcher; nil keeps facet-only tests
+	ResearchRepository       ResearchRepository
+	QuoteVerifierService     QuoteVerifierService
+	GapService               GapService
+	DesignService            DesignService
+	SpecService              SpecService
+	SpecLintService          SpecLintService
+	SpecDiagramService       SpecDiagramService
+	BuildService             BuildService
+	// ProductPythonGuard checks the picked framework's Python before research forgets anything; nil skips the check.
+	ProductPythonGuard ProductPythonGuard
+	// ProductEnvironmentService asks before the build whether the product's Python packages may be installed; nil skips.
+	ProductEnvironmentService ProductEnvironmentService
+	SecretEnvFileService      SecretEnvFileService
+	FixLoopService            FixLoopService
+	SimulationService         SimulationService
+	N8nImageService           N8nImageService // offers to download the pinned n8n image; nil skips the offer
+	AcceptanceService         AcceptanceService
+	ReportRenderService       ReportRenderService
+	RunQueryService           RunQueryService      // project_status shows a scheduled run that was stopped; nil shows none
+	SavedAnswerService        SavedAnswerService   // .forge/answers.json: ask_user reuses and saves answers
+	ConfigService             ProjectConfigService // .forge/config.json: answers and decisions checked and recorded
+	MemoryService             MemoryService        // remember and forget_memory; nil means memory is off
+	Logger                    *slog.Logger
 }
 
 // MemoryService keeps the agent's long-term memory: facts and procedures in a global and a project scope, and an
@@ -133,8 +143,12 @@ type Session struct {
 	ID              string // the start time; episodes of this session carry it
 	Model           string
 	ReasoningEffort string
-	Messages        []ChatMessage
-	Usage           SessionUsage
+	// ReasoningEffortSetByUser is true after /effort chose the effort; difficulty changes then leave it alone.
+	ReasoningEffortSetByUser bool
+	// DifficultyNumber is the saved difficulty number the session's effort was last synced to.
+	DifficultyNumber int
+	Messages         []ChatMessage
+	Usage            SessionUsage
 	// LastPromptTokens is the prompt size the provider reported for the latest call; 0 after compaction.
 	LastPromptTokens int
 	// CompactionCount is how many times older messages were summarized to save context.
@@ -154,7 +168,13 @@ type MemoryNote struct {
 type SessionUsage struct {
 	PromptTokens     int
 	CompletionTokens int
-	CostUSD          float64
+	CostUSD          float64 // the sum of the known costs
+	// UnknownCostTokens are the tokens of calls whose cost OpenRouter did not send.
+	UnknownCostTokens int
+	HasUnknownCost    bool // OpenRouter sent no cost for some call, even when it sent no tokens either
+	// CodexCalls and CodexTokens count the Codex calls of the phases the session ran. They have no price.
+	CodexCalls  int
+	CodexTokens int
 }
 
 // ToolCall is one tool call the agent makes, as the observer sees it.
@@ -217,6 +237,16 @@ type AgentDependencies struct {
 	SecretScanner SecretScanner
 	// ConfigService records every stage question and answer in .forge/config.json; nil records nothing.
 	ConfigService ProjectConfigService
+	// ModelPrices refreshes the price list before the first turn when it is old; nil refreshes nothing.
+	ModelPrices ModelPriceService
+	// EventSink gets one waiting_for_user event when a question is shown and one when it is answered; nil sends none.
+	EventSink EventSink
+	// EventRunID returns the run id of those events. It is needed with EventSink.
+	EventRunID func() string
+	// PhaseService reads the saved difficulty number for the chat's default effort; nil uses number 3.
+	PhaseService PhaseService
+	// IntentService loads the signed intent for helper task cards; nil uses the session text.
+	IntentService IntentService
 }
 
 // TurnRecord collects what one turn did, for its episode.

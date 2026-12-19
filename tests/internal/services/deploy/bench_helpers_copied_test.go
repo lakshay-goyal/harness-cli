@@ -109,12 +109,38 @@ func (service *ablationRecordingPhaseService) BlockPhase(phase sharedmodels.Proj
 }
 
 // AddBuildCost records the call and passes it on.
-func (service *ablationRecordingPhaseService) AddBuildCost(costUSD float64) error {
+func (service *ablationRecordingPhaseService) AddBuildCost(costUSD float64, isEstimate bool) error {
 	service.log.record("AddBuildCost")
 	if service.inner != nil {
-		return service.inner.AddBuildCost(costUSD)
+		return service.inner.AddBuildCost(costUSD, isEstimate)
 	}
 	return nil
+}
+
+// AddUnknownCostTokens is the same for tokens without a known price.
+func (service *ablationRecordingPhaseService) AddUnknownCostTokens(tokens int) error {
+	service.log.record("AddUnknownCostTokens")
+	if service.inner != nil {
+		return service.inner.AddUnknownCostTokens(tokens)
+	}
+	return nil
+}
+
+// AddCodexUsage is the same for one Codex call.
+func (service *ablationRecordingPhaseService) AddCodexUsage(tokens int) error {
+	service.log.record("AddCodexUsage")
+	if service.inner != nil {
+		return service.inner.AddCodexUsage(tokens)
+	}
+	return nil
+}
+
+// ContinuePhase changes nothing, like the real one.
+func (*ablationRecordingPhaseService) ContinuePhase(sharedmodels.ProjectPhase) error { return nil }
+
+// CancelPhase is the same as BlockPhase: both stop the phase with a reason.
+func (service *ablationRecordingPhaseService) CancelPhase(phase sharedmodels.ProjectPhase, reason string) error {
+	return service.BlockPhase(phase, reason)
 }
 
 // AppendAudit records the call and the entry, then fails or passes it on.
@@ -136,4 +162,20 @@ func (service *ablationRecordingPhaseService) ListAudit() ([]sharedmodels.AuditE
 		return service.inner.ListAudit()
 	}
 	return service.audits, nil
+}
+
+func (service *ablationRecordingPhaseService) SetDifficulty(sharedmodels.ComplexityScore) error {
+	return nil
+}
+func (service *ablationRecordingPhaseService) SetThinkingFallback(string, string) error { return nil }
+
+// SetUserDifficulty records the user's difficulty number for this fake.
+func (service *ablationRecordingPhaseService) SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error) {
+	score := sharedmodels.ComplexityScore{Number: number, SetBy: sharedmodels.ComplexitySetByUser}
+	return score, service.SetDifficulty(score)
+}
+
+// RecordThinkingFallback reports a changed fallback for this fake.
+func (service *ablationRecordingPhaseService) RecordThinkingFallback(model string, level string) (bool, error) {
+	return false, nil
 }

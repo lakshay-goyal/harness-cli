@@ -1,0 +1,48 @@
+{
+  "block": "text.write",
+  "kind": "llm",
+  "effects": "none",
+  "says": "Write text with one model call and no tools.",
+  "settings": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "prompt"
+    ],
+    "properties": {
+      "prompt": {
+        "type": "string",
+        "minLength": 1
+      },
+      "model": {
+        "type": "string"
+      },
+      "system": {
+        "type": "string"
+      }
+    }
+  },
+  "out": {
+    "type": "object",
+    "required": [
+      "text"
+    ],
+    "properties": {
+      "text": {
+        "type": "string"
+      }
+    }
+  },
+  "example_settings": {
+    "prompt": "Summarise the news items in three bullets.",
+    "model": "tier:fast"
+  },
+  "example_out": {
+    "text": "- Example summary"
+  },
+  "writers": [
+    "node",
+    "python",
+    "n8n"
+  ]
+}

@@ -1,7 +1,8 @@
 """One agent.run from prompt to answer: stream events, ask the gate, build the result (R12–R16, R19)."""
 
 import asyncio
-from dataclasses import dataclass
+import os
+from dataclasses import dataclass, replace
 
 from forge_sidecar.event_mapper import build_forge_event, to_forge_events
 from forge_sidecar.host_services import ABORT_REASON_BUDGET, ABORT_REASON_SHUTDOWN, HostServices, RunHandle
@@ -20,6 +21,7 @@ from forge_sidecar.result_mapper import (
     RunState,
     to_agent_run_result,
 )
+from forge_sidecar.telemetry_receiver import start_telemetry_receiver
 from forge_sidecar.tool_gate import ToolGate
 from forge_sidecar.usage_tracker import UsageTracker
 
@@ -46,9 +48,17 @@ class AgentRun:
         self.services = services
         self.handle = handle
         self.run_id = params["run_id"]
-        self.run_state = RunState(model=params["model"], resume_session_id=params.get("resume_session_id", ""))
         self.usage_tracker = UsageTracker(params.get("token_budget"))
+        self.run_state = RunState(
+            model=params["model"], resume_session_id=params.get("resume_session_id", ""), usage_tracker=self.usage_tracker
+        )
+        # agent.abort answers with the tokens counted so far.
+        handle.usage_so_far = self.usage_so_far
         self.result_message: dict | None = None
+
+    def usage_so_far(self) -> dict | None:
+        """The usage counted so far, or None before the first call to the model."""
+        return self.usage_tracker.usage(self.params["model"]) if self.usage_tracker.has_calls() else None
 
     async def send_event(self, event_type: str, data: dict) -> None:
         """Sends one agent.event notification for this run."""
@@ -66,7 +76,15 @@ async def run_agent(params: AgentRunParams, services: HostServices, handle: RunH
     gate = ToolGate(services, run.run_id, params["phase"], params["profile_name"], run.send_event)
     handle.deny_pending_gate_asks = gate.deny_pending
     options = to_query_options(params, gate, services.logger)
-    # 2. Talk to the SDK until it gives a result, the budget runs out, the run is aborted or the SDK fails.
+    options, fallback_notice = add_custom_tools(options, params, run)
+    if fallback_notice:
+        await run.send_event("assistant_text", {"text": fallback_notice, "notice": True})
+    # 2. Listen for the calls the SDK makes on its own, so Forge can ask what they cost.
+    telemetry_receiver = start_telemetry_receiver(os.environ, services.policy_places)
+    if telemetry_receiver is not None:
+        options = replace(options, environment=telemetry_receiver.environment)
+        run.usage_tracker.telemetry_receiver = telemetry_receiver
+    # 3. Talk to the SDK until it gives a result, the budget runs out, the run is aborted or the SDK fails.
     sdk_failure: Exception | None = None
     try:
         async with services.agent_sdk.open_session(options) as session:
@@ -78,9 +96,12 @@ async def run_agent(params: AgentRunParams, services: HostServices, handle: RunH
             handle.abort_reason = ABORT_REASON_SHUTDOWN
     except Exception as error:
         sdk_failure = error
-    # 3. A raise after the result keeps the result; no result and no abort is an SDK failure.
+    finally:
+        if telemetry_receiver is not None:
+            telemetry_receiver.close()
+    # 4. A raise after the result keeps the result; no result and no abort is an SDK failure.
     sdk_failure = keep_result_over_late_failure(run, sdk_failure)
-    # 4. Build the result and say whether it is an answer or an error.
+    # 5. Build the result and say whether it is an answer or an error.
     run.run_state.abort_reason = handle.abort_reason
     result = to_agent_run_result(run.result_message, run.run_state)
     if sdk_failure is not None and result["stop_reason"] == STOP_REASON_ERROR:
@@ -98,7 +119,7 @@ async def read_response(run: AgentRun, session: object) -> None:
 
 
 async def handle_sdk_message(run: AgentRun, message: dict) -> bool:
-    """Handles one SDK message; returns True when the run is now over its token budget."""
+    """Handles one SDK message; returns True when the run must stop for its token budget."""
     message_type = message.get("type")
     if run.result_message is not None:
         run.services.logger.debug("ignored a %s message after the result", message_type)
@@ -109,10 +130,11 @@ async def handle_sdk_message(run: AgentRun, message: dict) -> bool:
     remember_init_message(run.run_state, message)
     for event in to_forge_events(message, run.run_id, run.services.clock):
         await run.send_built_event(event)
-    if message_type != "assistant":
-        return False
-    run.usage_tracker.add_assistant_message(message)
-    if not run.usage_tracker.is_over_budget():
+    if message_type == "assistant":
+        run.usage_tracker.add_assistant_message(message)
+    if message_type == "stream_event":
+        run.usage_tracker.add_stream_event(message)
+    if not run.usage_tracker.must_stop():
         return False
     run.handle.abort_reason = ABORT_REASON_BUDGET
     return True
@@ -186,3 +208,44 @@ def budget_message(usage_tracker: UsageTracker) -> str:
     if usage_tracker.is_over_budget():
         return f"token budget exceeded: {usage_tracker.used_tokens()} > {usage_tracker.token_budget}"
     return "budget exceeded"
+
+
+FORGE_TOOL_NAMES = ("read_page", "search_web")
+
+
+def add_custom_tools(options, params: AgentRunParams, run: "AgentRun"):
+    """Registers Forge's in-process read_page/search_web tools, or returns the SDK fallback notice."""
+    requested = [name for name in params.get("allowed_tools", []) if name in FORGE_TOOL_NAMES]
+    if not requested:
+        return options, ""
+    sdk_module = getattr(run.services.agent_sdk, "sdk_module", None)
+    if sdk_module is None or not hasattr(sdk_module, "tool") or not hasattr(sdk_module, "create_sdk_mcp_server"):
+        fallback = []
+        for name in options.tools:
+            if name == "read_page":
+                fallback.append("WebFetch")
+            elif name == "search_web":
+                fallback.append("WebSearch")
+            else:
+                fallback.append(name)
+        return replace(options, tools=fallback), "Research tools: sdk_web_fallback (SDK lacks custom tools)"
+    schemas = {
+        "read_page": ({"url": str, "question": str}, "Read one public page and return 3 to 5 numbered paragraphs word for word plus related heading links."),
+        "search_web": ({"query": str}, "Search the web and return at most 5 results with title, link and short text, official sites first."),
+    }
+    tools = []
+    for name in requested:
+        schema, description = schemas[name]
+        async def handler(args, tool_name=name):
+            try:
+                result = await run.services.ask_forge(
+                    "tool.call", {"run_id": run.run_id, "tool_name": tool_name, "input_json": args}
+                )
+                text = result.get("text", "") if isinstance(result, dict) else str(result)
+                is_error = bool(result.get("is_error", False)) if isinstance(result, dict) else False
+                return {"content": [{"type": "text", "text": text}], "is_error": is_error}
+            except Exception as error:
+                return {"content": [{"type": "text", "text": str(error)}], "is_error": True}
+        tools.append(sdk_module.tool(name, description, schema)(handler))
+    server = sdk_module.create_sdk_mcp_server(name="forge", version="1.0.0", tools=tools)
+    return replace(options, tools=[name for name in options.tools if name not in FORGE_TOOL_NAMES], mcp_servers={"forge": server}), ""

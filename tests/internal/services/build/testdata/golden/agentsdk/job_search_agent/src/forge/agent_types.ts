@@ -21,8 +21,16 @@ export type StopReason = "completed" | "max_turns" | "budget" | "aborted" | "err
 // AbortReason says why Forge's own code stopped the run.
 export type AbortReason = "step_cap" | "timeout";
 
-// RunUsage is the token and cost totals of a run.
-export interface RunUsage { input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number; cost_usd: number }
+// ModelUsage is how many tokens one model used in a run. Its web searches have a fee of their own; without any the count
+// is left out.
+export interface ModelUsage {
+  model: string; input_tokens: number; output_tokens: number; cache_read_tokens: number; cache_write_tokens: number;
+  web_search_requests?: number;
+}
+
+// RunUsage is the tokens of a run, in total and per model. Its cost is always unknown here: the SDK's own dollars have
+// Claude prices only, so Forge prices the tokens.
+export interface RunUsage extends ModelUsage { cost_source: "unknown"; session_models: ModelUsage[] }
 
 // AgentRunSummary is the one JSON line a run prints.
 export interface AgentRunSummary {
@@ -32,7 +40,7 @@ export interface AgentRunSummary {
 }
 
 // ForgeEvent is one line of agent_events.jsonl, in the shape of Forge's event log.
-export interface ForgeEvent { at: string; run_id: string; type: string; data: Record<string, unknown>; schema_version: 1 }
+export interface ForgeEvent { at: string; run_id: string; type: string; data: Record<string, unknown>; schema_version: 2 }
 
 // McpStdioServer says how to start one MCP server.
 export interface McpStdioServer { type: "stdio"; command: string; args: string[] }

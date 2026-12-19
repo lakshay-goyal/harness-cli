@@ -2,6 +2,7 @@ package types
 
 import (
 	"context"
+	"time"
 
 	"harness_cli/internal/models/sharedmodels"
 )
@@ -20,26 +21,39 @@ type QuestionReply struct {
 
 // SessionServices are what the forge agent session needs (ADR 0009).
 type SessionServices struct {
-	AgentService     AgentService
-	LoginService     LoginService
-	EventObserver    ObservedEventLogService
-	Model            string
-	ProjectDirectory string
-	MemoryService    MemoryService // /memory shows and changes it
-	ReflectOnExit    bool          // leaving and /clear run the end-of-session reflection first
+	AgentService      AgentService
+	LoginService      LoginService
+	SetupCheckService SetupCheckService // nil skips the setup check (tests of older behaviour)
+	EventObserver     ObservedEventLogService
+	Model             string
+	ProjectDirectory  string
+	PhaseService      PhaseService     // /difficulty reads and changes state.json difficulty
+	MemoryService     MemoryService    // /memory shows and changes it
+	ReflectOnExit     bool             // leaving and /clear run the end-of-session reflection first
+	CurrentTime       func() time.Time // heartbeat and status line clock; nil uses time.Now
+	HeartbeatTicks    <-chan time.Time // tests send ticks here; nil uses a one-second ticker
+	ConfigService     ProjectConfigService
+	ProcessRunner     ProcessRunner
 }
 
 // SessionDependencies are what the session screen calls. newTurnContext gives each turn a context the user can
 // cancel with Esc, under the command's own context.
 type SessionDependencies struct {
-	AgentService   AgentService
-	LoginService   LoginService
-	Version        string
-	Folder         string
-	Model          string
-	NewTurnContext func() (context.Context, context.CancelFunc)
-	MemoryService  MemoryService // nil: /memory says memory is off
-	ReflectOnExit  bool
+	AgentService      AgentService
+	LoginService      LoginService
+	SetupCheckService SetupCheckService // nil skips the setup check
+	Version           string
+	Folder            string
+	Model             string
+	NewTurnContext    func() (context.Context, context.CancelFunc)
+	PhaseService      PhaseService  // nil: /difficulty is unavailable
+	MemoryService     MemoryService // nil: /memory says memory is off
+	ReflectOnExit     bool
+	CurrentTime       func() time.Time // heartbeat and status line clock; nil uses time.Now
+	// CodexInstalled overrides the codex check of the welcome header; nil runs the real check.
+	CodexInstalled func() bool
+	ConfigService  ProjectConfigService // /models reads and writes the models block
+	ProcessRunner  ProcessRunner        // codex program lookup for the start header; nil hides Reviews: Codex
 }
 
 // ReflectionFinishedMessage is sent when the end-of-session reflection returns.
@@ -74,6 +88,12 @@ type ToolFinishedMessage struct {
 // SubEventMessage carries one progress line from a phase service.
 type SubEventMessage struct{ Line string }
 
+// CodexCallMessage carries the tokens of one Codex call a phase service made.
+type CodexCallMessage struct{ Tokens int }
+
+// NoticeMessage carries one line from Forge itself that stays on screen, such as the framework of a stage.
+type NoticeMessage struct{ Text string }
+
 // QuestionMessage carries a question for the screen and its reply channel.
 type QuestionMessage struct {
 	Question sharedmodels.Question
@@ -83,6 +103,12 @@ type QuestionMessage struct {
 // TurnFinishedMessage carries the error that ended a turn, if any.
 type TurnFinishedMessage struct{ Err error }
 
+// AgentEventMessage carries one event of a phase service to the screen, for its heartbeat and status line.
+type AgentEventMessage struct{ Event Event }
+
+// SessionTickMessage asks the screen to check its heartbeat and redraw the spinner.
+type SessionTickMessage struct{}
+
 // PrintDoneMessage tells the screen the queued output has been printed.
 type PrintDoneMessage struct{}
 
@@ -91,5 +117,7 @@ type LoginFinishedMessage struct {
 	MaskedKey string
 	Model     string
 	Framework string
-	Err       error
+	// WasFrameworkFixed says the framework was fixed before this login, so the screen explains why it was not asked.
+	WasFrameworkFixed bool
+	Err               error
 }

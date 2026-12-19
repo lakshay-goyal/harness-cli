@@ -35,8 +35,11 @@ export type SdkResultMessage = SdkMessage & {
   result?: unknown;
   errors?: unknown;
   structured_output?: unknown;
+  num_turns?: unknown;
   total_cost_usd?: unknown;
   usage?: SdkTokenUsage;
+  // modelUsage maps a model id to its totals over the whole session.
+  modelUsage?: unknown;
 };
 
 // PreToolUseHookInput is what the SDK passes to a PreToolUse hook.
@@ -71,14 +74,20 @@ export type QueryOptions = {
   systemPrompt?: string;
   model: string;
   tools: string[];
+  mcpServers?: Record<string, unknown>;
   maxTurns?: number;
   outputFormat?: { type: "json_schema"; schema: Record<string, unknown> };
   resume?: string;
   cwd?: string;
+  thinking?: { type: "adaptive" } | { type: "enabled"; budgetTokens: number } | { type: "disabled" };
+  effort?: "low" | "medium" | "high" | "xhigh" | "max";
+  // The whole environment of the SDK's child process; left out, it is the host's own.
+  env?: Record<string, string | undefined>;
   abortController: AbortController;
   permissionMode: "default";
   settingSources: string[];
   persistSession: boolean;
+  includePartialMessages: boolean;
   hooks: { PreToolUse: { hooks: PreToolUseHook[]; timeout: number; onFailure: "block" }[] };
   canUseTool: CanUseTool;
   stderr: (data: string) => void;

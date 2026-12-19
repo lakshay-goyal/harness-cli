@@ -89,6 +89,9 @@ type RenderedReportFile struct {
 	OutputPath  string // store-relative
 	DisplayPath string // filepath.Join(store.RootDirectory(), OutputPath)
 	Verdict     string // the report verdict as stored (redacted)
+	// FrameworkChain is the chain of saved framework checks and FrameworkProven says every stage ended ok.
+	FrameworkChain  string
+	FrameworkProven bool
 }
 
 // NorthStarProjectOpener builds the read-only repositories of one project folder.
@@ -140,6 +143,9 @@ type MonitorDependencies struct {
 	RegressionFixtureRepository RegressionFixtureRepository // S55
 	JudgeAdapter                JudgeAdapter                // S07/S18
 	SecretScanner               SecretScanner               // S13
+	SpecRepository              SpecRepository              // the models the workflow names (D40)
+	CostService                 CostService                 // prices the model calls of a span (D40)
+	PromptContext               JudgePromptContext          // task card and level of judge calls
 	Clock                       func() time.Time
 	Logger                      *slog.Logger
 }
@@ -167,6 +173,12 @@ type ClaimRecheckService interface {
 type MonitorSettings struct {
 	RunTimeout time.Duration // S51 DeploySettings.RunTimeout; 0 or less makes latency unknown
 	JudgeModel string        // the model value S48 passes in JudgeRequest.Model
+	// LoginModel is the model of `forge login`. Its price limits tokens without a price when the workflow names no
+	// model with a price (D40).
+	LoginModel string
+	// HighestPricePerMillionUSD is the highest list price Forge knows, the last fallback of that limit. Tokens
+	// without a price are never counted as free. 0 means no price is known.
+	HighestPricePerMillionUSD float64
 }
 
 // MonitorThresholds are the limits of D04.
@@ -184,6 +196,7 @@ type MonitorThresholds struct {
 // ClaimRecheckDependencies groups what the service uses (all required).
 type ClaimRecheckDependencies struct {
 	PhaseService         PhaseService         // S03: CurrentState (gates), AppendAudit, ListAudit
+	IntentService        IntentService        // optional: loads the signed intent for the task card
 	ProfileService       ProfileService       // S08
 	CoreAdapter          CoreAdapter          // S07
 	EventSink            EventSink            // S07 EventLogService in production (adds cost)
@@ -198,6 +211,7 @@ type CandidateServices struct {
 	PhaseService         PhaseService         // S03
 	SpecService          SpecService          // S05
 	SpecRepository       SpecRepository       // S05
+	SpecLintService      SpecLintService      // the lint rules, on the workspace spec
 	BuildService         BuildService         // S46
 	VerifyService        VerifyService        // S54
 	SimulationService    SimulationService    // S44
@@ -231,8 +245,9 @@ type UpdateService interface {
 	CheckUpdate(ctx context.Context) (monitormodels.UpdateResult, error)
 	// AbortUpdate is `forge update --abort`: stop the update and put the previous version back when needed.
 	AbortUpdate(ctx context.Context) (monitormodels.UpdateResult, error)
-	// ReinstallLiveVersion is `forge update --reinstall`: deploy the version `forge rollback` made live (R44–R47).
-	ReinstallLiveVersion(ctx context.Context) (monitormodels.UpdateResult, error)
+	// ReinstallLiveVersion is `forge update --reinstall`: deploy the version `forge rollback` made live (R44–R47), or
+	// install the Python packages of the deployed version again when only those are missing.
+	ReinstallLiveVersion(ctx context.Context, prompter Prompter) (monitormodels.UpdateResult, error)
 }
 
 // UpdateDependencies are the live-side services. None may be nil, except LiveProbeService (S77 R31).
@@ -240,7 +255,8 @@ type UpdateDependencies struct {
 	PhaseService                PhaseService                // S03, live
 	SpecService                 SpecService                 // S05, live
 	DeploymentRepository        DeploymentRepository        // S51
-	DeployService               DeployService               // S51
+	DeployService               RestoringDeployService      // S51; it never checks the framework, so a restore is never refused
+	FrameworkChangeService      FrameworkChangeService      // refuses an update before live is touched
 	VersionService              VersionService              // S56
 	VersionRepository           VersionRepository           // S56 (FindLivePointer, FindVersionMeta)
 	SpecDiffService             SpecDiffService             // S52
@@ -251,9 +267,11 @@ type UpdateDependencies struct {
 	CoreAdapter                 CoreAdapter                 // S07
 	EventSink                   EventSink                   // S07 EventLogService
 	WorkspaceRepository         UpdateWorkspaceRepository   // D21
+	StateLock                   LockingFileStore            // the live .forge folder; an install holds its lock
 	CandidateFactory            CandidateServicesFactory
 	ShadowRunService            ShadowRunService
-	LiveProbeService            LiveProbeService // S77; optional: nil fails an update only when a read node must be probed (R31)
+	ProductEnvironmentService   ProductEnvironmentService // asks before an update installs Python packages, and repairs live's
+	LiveProbeService            LiveProbeService          // S77; optional: nil fails an update only when a read node must be probed (R31)
 	Logger                      *slog.Logger
 	CurrentTime                 func() time.Time
 	RandomSource                io.Reader
@@ -273,6 +291,7 @@ type ReportPageView struct {
 	Ladder                                         []LadderRowView
 	LayerSections                                  []LayerSectionView
 	BuildCost, MonthlyCost                         string
+	LegacyBuildCost                                string              // "" when no older Forge recorded a cost
 	Diagram                                        *DiagramSectionView // nil means no "Workflow diagram" section
 }
 
@@ -322,6 +341,23 @@ type SimulationView struct {
 	RunID, Window string
 	Ledger        []string
 	Failures      []string
+	Proof         *ProofSheetView
+}
+
+// ProofSheetView is the S06 proof sheet shown in the report.
+type ProofSheetView struct {
+	Header         string
+	Product        string
+	Framework      string
+	FrameworkSteps int
+	Rows           []ProofRowView
+	Notes          []string
+}
+
+// ProofRowView is one proof sheet row shown in the report.
+type ProofRowView struct {
+	ID, Label, Status, StatusText, Detail string
+	Passed                                bool
 }
 
 // CriterionRowView is one L4 criterion row in a layer section.
@@ -333,7 +369,8 @@ type CriterionRowView struct {
 
 // ClaimRecheckOutputClaim is the one claim the researcher wrote. Forge sets every other field.
 type ClaimRecheckOutputClaim struct {
-	Claim     string                     `json:"claim"`
+	Fact      string                     `json:"fact"`
+	Meaning   string                     `json:"meaning"`
 	Level     string                     `json:"level"`
 	Sources   []ClaimRecheckOutputSource `json:"sources"`
 	AppliesTo []string                   `json:"applies_to"`

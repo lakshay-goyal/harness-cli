@@ -3,31 +3,36 @@ package build
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"strings"
 	"time"
 
 	compiletarget "harness_cli/compile-target"
 	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
 // Fixed values of a build (S46 §4.4).
 const (
+	buildProgressLabel        = "build nodes"
 	BuildRunIDRandomByteCount = 3
 	BuildRunIDTimeLayout      = "20060102T150405"
 	buildSpecPathForDefault   = "" // GetSpec("") loads the project's spec.yaml
 	buildCompileDefaultTarget = "" // Compile's "" target is typescript
 	buildCompileDefaultFolder = "" // Compile's "" folder is the project store
-	buildAction               = "forge build"
+	buildAction               = "the build"
 	buildGateNoteFormat       = "%d nodes, %d built, %d reused, L1 pass on %d tested nodes"
 )
 
@@ -41,10 +46,19 @@ type buildService struct {
 	l1RunnerService       types.L1RunnerService
 	coreAdapter           types.CoreAdapter
 	eventSink             types.EventSink
+	eventRunID            func() string
 	projectFileStore      types.FileStore
 	deploymentRepository  types.DeploymentRepository
+	environmentService    types.ProductEnvironmentService
 	exportService         types.FrameworkExportService
 	secretEnvFileService  types.SecretEnvFileService
+	pythonRunner          types.NodeRunner
+	nodeRunner            types.NodeRunner
+	strategies            map[string]types.BuildStrategy
+	specRepairService     types.SpecRepairService
+	repairPrompter        types.Prompter
+	configService         types.ProjectConfigService
+	causeChooser          CauseChooser
 	settings              types.BuildSettings
 	logger                *slog.Logger
 	currentTime           func() time.Time
@@ -52,6 +66,23 @@ type buildService struct {
 
 // NewBuildService is the factory for BuildService.
 func NewBuildService(dependencies types.BuildDependencies, settings types.BuildSettings, logger *slog.Logger, currentTime func() time.Time) types.BuildService {
+	service := newBuildService(dependencies, settings, logger, currentTime)
+	if dependencies.BuildStrategies == nil {
+		service.strategies = strategyMapOf(defaultBuildStrategies(service))
+		return service
+	}
+	service.strategies = strategyMapOf(dependencies.BuildStrategies)
+	return service
+}
+
+// NewBuildStrategies builds the six built-in build strategies for the app factory to register.
+func NewBuildStrategies(dependencies types.BuildDependencies, settings types.BuildSettings, logger *slog.Logger, currentTime func() time.Time) []types.BuildStrategy {
+	service := newBuildService(dependencies, settings, logger, currentTime)
+	return defaultBuildStrategies(service)
+}
+
+// newBuildService constructs the concrete build service without a strategy registry.
+func newBuildService(dependencies types.BuildDependencies, settings types.BuildSettings, logger *slog.Logger, currentTime func() time.Time) *buildService {
 	return &buildService{
 		phaseService:          dependencies.PhaseService,
 		specService:           dependencies.SpecService,
@@ -62,24 +93,49 @@ func NewBuildService(dependencies types.BuildDependencies, settings types.BuildS
 		l1RunnerService:       dependencies.L1RunnerService,
 		coreAdapter:           dependencies.CoreAdapter,
 		eventSink:             dependencies.EventSink,
+		eventRunID:            dependencies.EventRunID,
 		projectFileStore:      dependencies.ProjectFileStore,
 		deploymentRepository:  dependencies.DeploymentRepository,
+		environmentService:    dependencies.ProductEnvironmentService,
 		exportService:         dependencies.ExportService,
 		secretEnvFileService:  dependencies.SecretEnvFileService,
+		pythonRunner:          dependencies.PythonRunner,
+		nodeRunner:            dependencies.NodeRunner,
+		specRepairService:     dependencies.SpecRepairService,
+		repairPrompter:        dependencies.RepairPrompter,
+		configService:         dependencies.ConfigService,
+		causeChooser:          dependencies.CauseChooser,
 		settings:              settings,
 		logger:                logger,
 		currentTime:           currentTime,
 	}
 }
 
+// strategyMapOf turns a strategy list into the registry the build looks up by framework name. The last strategy of
+// a framework wins.
+func strategyMapOf(strategies []types.BuildStrategy) map[string]types.BuildStrategy {
+	strategiesByFramework := map[string]types.BuildStrategy{}
+	for _, strategy := range strategies {
+		strategiesByFramework[strategy.Framework()] = strategy
+	}
+	return strategiesByFramework
+}
+
 // buildRun is what every node of one build shares: the loaded inputs, the writer and the compiled spec hash.
 type buildRun struct {
-	spec         *designmodels.WorkflowSpec
-	intent       *intakemodels.IntentContract
-	profile      *sharedmodels.AgentProfile
-	systemPrompt string
-	writer       *NodeBodyWriter
-	specHash     string
+	spec                 *designmodels.WorkflowSpec
+	intent               *intakemodels.IntentContract
+	profile              *sharedmodels.AgentProfile
+	systemPrompt         string
+	writer               *NodeBodyWriter
+	specHash             string
+	productPythonProgram string          // the prepared Python of a direct Python build; "" uses the runner's own
+	testFileStore        types.FileStore // where node tests and fixtures are generated; the project root by default
+	testFolder           string          // folder of the L1 tests inside the project; "" is the root
+	repairsByNode        map[string]int  // repairs done for each node (max 2)
+	repairsTotal         int             // repairs done in this build (max 6)
+	environmentRetried   map[string]bool // environment transient failures already retried once
+	strongerForNode      map[string]bool // node may use the stronger model after two failed repairs
 }
 
 // Build is `forge build`: compile, generate tests, then for each node in spec order let the builder write the body
@@ -100,36 +156,26 @@ func (service *buildService) Build(ctx context.Context) (buildmodels.BuildResult
 	if err != nil {
 		return buildmodels.BuildResult{}, err
 	}
-	// 4. Refuse before any builder run when the allowlist misses a path the build must write, or when the
-	//    framework picked in intake cannot be exported from this spec.
-	if err := service.guardBuildRunCanPay(run); err != nil {
+	// 4. Pick the registered build strategy of the framework the signed contract names. Never fall back to another.
+	framework, err := intake.FrameworkOf(run.intent)
+	if err != nil {
 		return buildmodels.BuildResult{}, err
 	}
-	// 5. Compile the project: templates, plus stubs for bodies and prompts that do not exist yet.
-	compileResult, err := service.compileService.Compile(ctx, buildCompileDefaultTarget, buildCompileDefaultFolder)
+	strategy, isRegistered := service.strategies[framework]
+	if !isRegistered {
+		service.logger.Error("no build strategy is registered", "framework", framework)
+		return buildmodels.BuildResult{}, sharederrors.NewErrFrameworkHasNoStrategy(framework)
+	}
+	// 5. Let the strategy build the product in its own runtime family.
+	result, err := strategy.Build(ctx, &types.BuildRun{
+		Spec: run.spec, Intent: run.intent, Profile: run.profile, SystemPrompt: run.systemPrompt, Framework: framework,
+	})
 	if err != nil {
-		return buildmodels.BuildResult{}, buildCancelledWhenContextEnded(ctx, err)
-	}
-	run.specHash = compileResult.SpecHash
-	result := newBuildResult(run.spec, compileResult)
-	// 6. Generate every node's L1 tests.
-	testFiles, err := service.testGenerationService.GenerateNodeTests(run.spec, service.projectFileStore)
-	if err != nil {
-		return service.finishBuild(result, err)
-	}
-	result.TestFiles = testFiles
-	// 7. Build and test each node in spec order; stop at the first node that does not pass.
-	if err := service.buildEveryNode(ctx, run, &result); err != nil {
-		return service.finishBuild(result, err)
-	}
-	// 8. Compile again, so the load check runs with the bodies the builder wrote, then export the verified build to
-	//    the framework the user picked in intake (nothing to do for typescript).
-	if err := service.compileAgainAndExport(ctx, run, &result); err != nil {
 		return service.finishBuild(result, buildCancelledWhenContextEnded(ctx, err))
 	}
-	// 9. List the secrets the workflow needs in .env.example and an .env the user fills in (Forge never asks for
-	//    them; the pipeline waits for them before verify, feature 006), then record the build_compiled gate and
-	//    complete the phase.
+	// 6. List the secrets the workflow needs in .env.example and an .env the user fills in (Forge never asks for
+	//    them; the pipeline waits for them before verify, feature 006). Then stop when the product could not run,
+	//    else record the build_compiled gate and complete the phase.
 	if err := service.writeSecretsAndCompletePhase(run, &result); err != nil {
 		return service.finishBuild(result, err)
 	}
@@ -137,13 +183,74 @@ func (service *buildService) Build(ctx context.Context) (buildmodels.BuildResult
 	return service.finishBuild(result, nil)
 }
 
+// generateBuildNodeTests writes the first build's tests, keeping the check model call for the refresh.
+func (service *buildService) generateBuildNodeTests(spec *designmodels.WorkflowSpec, out types.FileStore) ([]string, error) {
+	if preparer, ok := service.testGenerationService.(buildNodeTestPreparer); ok {
+		return preparer.GenerateBuildNodeTests(spec, out)
+	}
+	return service.testGenerationService.GenerateNodeTests(spec, out)
+}
+
+// buildTypeScript is today's TypeScript build moved into the Node strategy with its output unchanged.
+func (service *buildService) buildTypeScript(ctx context.Context, run *buildRun) (buildmodels.BuildResult, error) {
+	// 1. Refuse before any builder run when the allowlist misses a path the build must write, or when the
+	//    framework picked in intake cannot be built from this spec or has no Python to run on. With a recorded
+	//    yes the framework's packages are installed here; without one the build goes on and says "built, not run".
+	if err := service.guardBuildRunCanPay(ctx, run); err != nil {
+		return buildmodels.BuildResult{}, buildCancelledWhenContextEnded(ctx, err)
+	}
+	// 2. Compile the project: templates, plus stubs for bodies and prompts that do not exist yet.
+	compileResult, err := service.compileService.Compile(ctx, buildCompileDefaultTarget, buildCompileDefaultFolder)
+	if err != nil {
+		return buildmodels.BuildResult{}, buildCancelledWhenContextEnded(ctx, err)
+	}
+	run.specHash = compileResult.SpecHash
+	result := newBuildResult(run, compileResult)
+	// 3. Run the whole workflow once with sample data before the builder writes any body (S06 part 3).
+	if err := service.runWholeWorkflowSample(ctx, run, buildmodels.CompileTargetTypeScript, "preflight", allNodeIDs(run.spec)); err != nil {
+		return result, err
+	}
+	// 4. Generate every node's L1 tests; a check node's model call waits until its earlier bodies exist.
+	testFiles, err := service.generateBuildNodeTests(run.spec, run.testFileStore)
+	if err != nil {
+		return result, err
+	}
+	result.TestFiles = testFiles
+	// 5. Build and test each node in spec order; after each finished step run the whole workflow with that step real
+	//    and the remaining steps stubbed (S06 part 3). Stop at the first node that does not pass.
+	finished := map[string]bool{}
+	if err := service.buildEveryNode(ctx, run, &result, func(node designmodels.SpecNode) error {
+		finished[node.ID] = true
+		return service.runWholeWorkflowSample(ctx, run, buildmodels.CompileTargetTypeScript, "after-"+node.ID, stubNodesNotFinished(run.spec, finished))
+	}); err != nil {
+		return result, err
+	}
+	// 6. Compile again, so the load check runs with the bodies the builder wrote, then export the verified build to
+	//    the framework the user picked in intake (nothing to do for typescript).
+	if err := service.compileAgainAndExport(ctx, run, &result); err != nil {
+		return result, buildCancelledWhenContextEnded(ctx, err)
+	}
+	return result, nil
+}
+
+// buildRunOf turns the public run passed to a strategy into the internal build state.
+func (service *buildService) buildRunOf(run *types.BuildRun) *buildRun {
+	writer := NewNodeBodyWriter(service.projectFileStore, run.Profile.WriteAllowlist)
+	return &buildRun{spec: run.Spec, intent: run.Intent, profile: run.Profile, systemPrompt: run.SystemPrompt, writer: writer,
+		testFileStore: service.projectFileStore, repairsByNode: map[string]int{}, environmentRetried: map[string]bool{}, strongerForNode: map[string]bool{}}
+}
+
 // guardBuildRunCanPay runs the checks that must pass before the first paid builder run: every body path is on the
-// builder's allowlist, and the framework picked in intake can be exported from this spec.
-func (service *buildService) guardBuildRunCanPay(run *buildRun) error {
+// builder's allowlist, the framework picked in intake can be exported from this spec, and its Python environment is
+// ready or may stay uninstalled. Build asks nobody: a caller with a prompter asks before it calls Build.
+func (service *buildService) guardBuildRunCanPay(ctx context.Context, run *buildRun) error {
 	if err := guardBuilderMayWriteEveryBody(run.writer, run.spec); err != nil {
 		return err
 	}
-	return service.exportService.CheckFrameworkCanExport(run.spec, run.intent)
+	if err := service.exportService.CheckFrameworkCanExport(run.spec, run.intent); err != nil {
+		return err
+	}
+	return PrepareEnvironmentOfIntent(ctx, service.environmentService, run.intent, nil)
 }
 
 // compileAgainAndExport recompiles the TypeScript project (load check with the written bodies) and then exports
@@ -158,12 +265,27 @@ func (service *buildService) compileAgainAndExport(ctx context.Context, run *bui
 }
 
 // writeSecretsAndCompletePhase writes the secret files, then records the gate and completes the phase. A failed
-// write stops before the gate, so a build is never passed without the .env names to fill in.
+// write stops before the gate, so a build is never passed without the .env names to fill in. A product that was built
+// but not run stops there too (D71).
 func (service *buildService) writeSecretsAndCompletePhase(run *buildRun, result *buildmodels.BuildResult) error {
 	if err := service.writeSecretEnvFiles(run, result); err != nil {
 		return err
 	}
+	if result.Export.BuiltNotRun {
+		return service.blockBuildThatWasNotRun(result.Export)
+	}
 	return service.recordGateAndCompletePhase(*result)
+}
+
+// blockBuildThatWasNotRun blocks the build phase, so `forge status` says what is missing, and returns the same reason.
+func (service *buildService) blockBuildThatWasNotRun(export buildmodels.FrameworkExport) error {
+	notRunError := builderrors.NewErrBuiltNotRun(export.Framework, compiletarget.PackageInstallDirectoryOf(export.Framework),
+		pythonEnvironmentQuestionPrefix+export.Framework, export.NotRunReason)
+	service.logger.Warn("the product was built but not run", "framework", export.Framework, "reason", export.NotRunReason)
+	if err := service.phaseService.BlockPhase(sharedmodels.PhaseBuild, notRunError.Error()); err != nil {
+		return err
+	}
+	return notRunError
 }
 
 // writeSecretEnvFiles writes the secret files and keeps what it wrote in the result. Without the service it does
@@ -212,72 +334,120 @@ func (service *buildService) loadBuildRun() (*buildRun, error) {
 		return nil, err
 	}
 	writer := NewNodeBodyWriter(service.projectFileStore, profile.WriteAllowlist)
-	return &buildRun{spec: spec, intent: intent, profile: profile, systemPrompt: systemPrompt, writer: writer}, nil
+	return &buildRun{spec: spec, intent: intent, profile: profile, systemPrompt: systemPrompt, writer: writer,
+		testFileStore: service.projectFileStore, repairsByNode: map[string]int{}, environmentRetried: map[string]bool{}, strongerForNode: map[string]bool{}}, nil
 }
 
 // newBuildResult is the result after the compile step: every node listed in spec order, not started yet.
-func newBuildResult(spec *designmodels.WorkflowSpec, compileResult buildmodels.CompileResult) buildmodels.BuildResult {
+func newBuildResult(run *buildRun, compileResult buildmodels.CompileResult) buildmodels.BuildResult {
 	nodeRecords := []buildmodels.NodeBuildRecord{}
-	for _, node := range spec.Nodes {
+	for _, node := range run.spec.Nodes {
 		nodeRecords = append(nodeRecords, buildmodels.NodeBuildRecord{NodeID: node.ID, Kind: node.Kind, Action: buildmodels.NodeBuildNotStarted})
 	}
 	return buildmodels.BuildResult{
-		Workflow:       spec.ID,
+		Workflow:       run.spec.ID,
+		Target:         run.intent.Target,
 		SpecHash:       compileResult.SpecHash,
 		Nodes:          nodeRecords,
 		TemplatedFiles: compileResult.TemplatedFiles,
 		LLMFiles:       compileResult.LLMFiles,
 		TestFiles:      []string{},
+		Warnings:       compileResult.Warnings,
 	}
 }
 
-// buildEveryNode builds the nodes in spec order and stops at the first one that does not pass.
-func (service *buildService) buildEveryNode(ctx context.Context, run *buildRun, result *buildmodels.BuildResult) error {
+// buildNodeTestPreparer writes the first build's tests without the check model call.
+type buildNodeTestPreparer interface {
+	GenerateBuildNodeTests(spec *designmodels.WorkflowSpec, out types.FileStore) ([]string, error)
+}
+
+// checkExampleRefresher regenerates one check node's generated examples once the earlier step bodies exist.
+type checkExampleRefresher interface {
+	RefreshCheckExamples(ctx context.Context, spec *designmodels.WorkflowSpec, out types.FileStore, nodeID string) error
+}
+
+// buildEveryNode builds the nodes in spec order and stops at the first one that does not pass. afterNode runs after
+// each finished step so the strategy can run the whole workflow again with that step in place.
+func (service *buildService) buildEveryNode(ctx context.Context, run *buildRun, result *buildmodels.BuildResult, afterNode func(designmodels.SpecNode) error) error {
 	for index, node := range run.spec.Nodes {
 		// A cancel between nodes stops before the next node's work starts.
 		if ctx.Err() != nil {
 			return builderrors.NewErrBuildCancelled(ctx.Err())
 		}
-		if err := service.buildOneNode(ctx, run, node, &result.Nodes[index]); err != nil {
+		if err := service.buildNodeWithWriter(ctx, run, result, &result.Nodes[index], node, afterNode); err != nil {
 			result.FailedNodeID = node.ID
 			return err
 		}
+		service.emitBuildProgress(index+1, len(run.spec.Nodes))
 	}
 	return nil
 }
 
+// emitBuildProgress reports how many nodes of the build are done.
+func (service *buildService) emitBuildProgress(done int, total int) {
+	runID := ""
+	if service.eventRunID != nil {
+		runID = service.eventRunID()
+	}
+	shared.EmitProgress(service.eventSink, runID, buildProgressLabel, done, total)
+}
+
 // buildOneNode is one node's step: reuse a marked body that still passes, else ask the builder, write and test.
-func (service *buildService) buildOneNode(ctx context.Context, run *buildRun, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord) error {
+func (service *buildService) buildOneNode(ctx context.Context, run *buildRun, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, result *buildmodels.BuildResult) error {
+	if err := service.refreshCheckExamplesForNode(ctx, run, node); err != nil {
+		return err
+	}
 	// Templated nodes have no body: only their L1 tests run.
 	if !NodeKindHasBody(node.Kind) {
 		record.Action = buildmodels.NodeBuildTemplated
-		return service.testNode(ctx, node, record)
+		return service.testNode(ctx, run, node, record, result)
 	}
-	// A body this spec's builder already wrote is reused while it still passes.
-	currentBody, marked, err := run.writer.CurrentBody(node.ID, run.specHash)
+	// A body this node's builder already wrote is reused while it still passes; repairs of other steps keep it.
+	nodeHash := NodeSpecHash(run.spec, node)
+	currentBody, marked, err := run.writer.CurrentBody(node.ID, nodeHash)
 	if err != nil {
 		service.logger.Error("reading a node body failed", "node_id", node.ID, "error", err)
 		return err
 	}
-	reused, earlierFailures, err := service.reuseMarkedBody(ctx, node, marked, record)
+	reused, earlierFailures, err := service.reuseMarkedBody(ctx, run, node, marked, record)
 	if err != nil || reused {
 		return err
 	}
 	// Ask the builder for the body (and prompt), and write its answer.
-	if err := service.writeBodyFromBuilder(ctx, run, node, currentBody, earlierFailures, record); err != nil {
+	if err := service.writeBodyFromBuilder(ctx, run, node, nodeHash, currentBody, earlierFailures, record); err != nil {
 		return err
 	}
 	record.Action = buildmodels.NodeBuildBuilt
 	if marked {
 		record.Action = buildmodels.NodeBuildRebuilt
 	}
+	// A verified missing_file or impossible_input problem starts a diagnosis before the tests run.
+	if problemError := service.diagnoseVerifiedProblems(ctx, run, node, record, result); problemError != nil {
+		return problemError
+	}
 	// Test the new body.
-	return service.testNode(ctx, node, record)
+	return service.testNode(ctx, run, node, record, result)
+}
+
+// refreshCheckExamplesForNode regenerates a check node's examples from the earlier step bodies.
+func (service *buildService) refreshCheckExamplesForNode(ctx context.Context, run *buildRun, node designmodels.SpecNode) error {
+	if node.Kind != designmodels.NodeKindCheck {
+		return nil
+	}
+	refresher, ok := service.testGenerationService.(checkExampleRefresher)
+	if !ok {
+		return nil
+	}
+	if err := refresher.RefreshCheckExamples(ctx, run.spec, run.testFileStore, node.ID); err != nil {
+		service.logger.Error("refreshing check examples failed", "node_id", node.ID, "error", err)
+		return err
+	}
+	return nil
 }
 
 // reuseMarkedBody decides whether a marked body is kept. A kind without L1 tests is reused at once; otherwise the
 // tests run first, and a failing body comes back with its failures so the builder can see them.
-func (service *buildService) reuseMarkedBody(ctx context.Context, node designmodels.SpecNode, marked bool, record *buildmodels.NodeBuildRecord) (bool, []sharedmodels.CheckFailure, error) {
+func (service *buildService) reuseMarkedBody(ctx context.Context, run *buildRun, node designmodels.SpecNode, marked bool, record *buildmodels.NodeBuildRecord) (bool, []sharedmodels.CheckFailure, error) {
 	if !marked {
 		return false, nil, nil
 	}
@@ -285,7 +455,7 @@ func (service *buildService) reuseMarkedBody(ctx context.Context, node designmod
 		record.Action = buildmodels.NodeBuildReused
 		return true, nil, nil
 	}
-	layer, err := service.runNodeL1(ctx, node.ID)
+	layer, err := service.runNodeL1(ctx, run, node.ID)
 	if err != nil {
 		return false, nil, err
 	}
@@ -301,7 +471,7 @@ func (service *buildService) reuseMarkedBody(ctx context.Context, node designmod
 }
 
 // writeBodyFromBuilder asks the builder for the node's files and writes the valid answer (prompt first, then body).
-func (service *buildService) writeBodyFromBuilder(ctx context.Context, run *buildRun, node designmodels.SpecNode, currentBody string, earlierFailures []sharedmodels.CheckFailure, record *buildmodels.NodeBuildRecord) error {
+func (service *buildService) writeBodyFromBuilder(ctx context.Context, run *buildRun, node designmodels.SpecNode, nodeHash string, currentBody string, earlierFailures []sharedmodels.CheckFailure, record *buildmodels.NodeBuildRecord) error {
 	currentPrompt, err := CurrentPromptOf(run.writer, node)
 	if err != nil {
 		service.logger.Error("reading a node prompt failed", "node_id", node.ID, "error", err)
@@ -314,12 +484,14 @@ func (service *buildService) writeBodyFromBuilder(ctx context.Context, run *buil
 	promptInput := types.NodePromptInput{
 		Node: node, Spec: run.spec, Intent: run.intent,
 		CurrentBody: currentBody, CurrentPrompt: currentPrompt, EarlierFailures: earlierFailures,
+		Repair: len(earlierFailures) > 0,
 	}
 	output, err := service.askBuilderForBody(ctx, run, promptInput, allowedPaths, record)
 	if err != nil {
 		return err
 	}
-	writtenPaths, err := run.writer.WriteNodeBody(node, output, run.specHash)
+	record.Problems = output.Problems
+	writtenPaths, err := run.writer.WriteNodeBody(node, output, nodeHash)
 	if err != nil {
 		service.logger.Error("writing a node body failed", "node_id", node.ID, "error", err)
 		return err
@@ -336,19 +508,62 @@ func CurrentPromptOf(writer *NodeBodyWriter, node designmodels.SpecNode) (string
 	return writer.CurrentPrompt(node.ID)
 }
 
-// askBuilderForBody runs the builder, and once more with the problem quoted when the first answer breaks a rule (D08).
+// askBuilderForBody runs the builder, and once more with the problem quoted when the first answer breaks a rule
+// or gives a legal unknown reason. A second unknown stops with a typed block; nothing is written.
 func (service *buildService) askBuilderForBody(ctx context.Context, run *buildRun, promptInput types.NodePromptInput, allowedPaths []string, record *buildmodels.NodeBuildRecord) (buildmodels.NodeBodyOutput, error) {
-	output, problem, err := service.runBuilderOnce(ctx, run, promptInput, allowedPaths, record)
-	if err != nil || problem == "" {
-		return output, err
-	}
-	promptInput.AnswerProblem = problem
-	output, problem, err = service.runBuilderOnce(ctx, run, promptInput, allowedPaths, record)
-	if err != nil || problem == "" {
-		return output, err
+	problem := ""
+	for attempt := 1; attempt <= 2; attempt++ {
+		output, answerProblem, err := service.runBuilderOnce(ctx, run, promptInput, allowedPaths, record)
+		if err != nil {
+			return buildmodels.NodeBodyOutput{}, err
+		}
+		if strings.TrimSpace(output.Unknown) != "" {
+			if attempt == 2 {
+				service.logger.Error("the builder gave unknown twice", "node_id", promptInput.Node.ID, "reason", output.Unknown)
+				return buildmodels.NodeBodyOutput{}, builderrors.NewErrBuilderUnknown(promptInput.Node.ID, output.Unknown)
+			}
+			promptInput.AnswerProblem = "unknown: " + output.Unknown + "; write one function with a real body and plan"
+			problem = promptInput.AnswerProblem
+			continue
+		}
+		done, nextProblem := service.acceptBuilderAnswer(&promptInput, output, answerProblem, attempt, record)
+		if done {
+			return output, nil
+		}
+		problem = nextProblem
+		promptInput.AnswerProblem = problem
 	}
 	service.logger.Error("the builder's answer is invalid twice", "node_id", promptInput.Node.ID, "reason", problem)
 	return buildmodels.NodeBodyOutput{}, builderrors.NewErrBuilderOutputInvalid(promptInput.Node.ID, problem)
+}
+
+// acceptBuilderAnswer reports whether the answer is accepted, else the problem text for another try.
+func (service *buildService) acceptBuilderAnswer(promptInput *types.NodePromptInput, output buildmodels.NodeBodyOutput, answerProblem string, attempt int, record *buildmodels.NodeBuildRecord) (bool, string) {
+	if answerProblem != "" {
+		return false, answerProblem
+	}
+	hidingProblem := firstHidingProblemForInput(*promptInput, output.BodyTS)
+	if hidingProblem == nil {
+		return true, ""
+	}
+	if attempt == 1 {
+		return false, HidingProblemText(*hidingProblem)
+	}
+	record.Warnings = append(record.Warnings, "hiding error: "+HidingProblemText(*hidingProblem))
+	return true, ""
+}
+
+// firstHidingProblemForInput checks TypeScript builder answers for code that hides an error.
+func firstHidingProblemForInput(promptInput types.NodePromptInput, body string) *BodyHidingProblem {
+	framework := inputFrameworkFor(promptInput.Spec, promptInput.Intent)
+	if framework != "typescript" && framework != "agent-sdk" {
+		return nil
+	}
+	problems := FindHidingProblems("typescript", body, promptInput.Node.Rules)
+	if len(problems) == 0 {
+		return nil
+	}
+	return &problems[0]
 }
 
 // runBuilderOnce runs one builder call. It returns the checked answer, or the answer's problem text (the rule it
@@ -360,16 +575,19 @@ func (service *buildService) runBuilderOnce(ctx context.Context, run *buildRun, 
 		service.logger.Error("making a builder run id failed", "node_id", nodeID, "error", err)
 		return buildmodels.NodeBodyOutput{}, "", err
 	}
-	request := service.builderRequest(run, runID, BuildNodePrompt(promptInput), allowedPaths)
-	runResult, runError := service.coreAdapter.Run(ctx, request, service.eventSink)
+	request := service.builderRequest(run, runID, BuildNodePromptWithLogger(promptInput, service.logger), allowedPaths, promptInput.Repair, promptInput.Node.ID)
+	runResult, runError := shared.RunModelCall(ctx, service.coreAdapter, request, types.ModelRoleBuildNode,
+		shared.ThinkingTaskSmallFunction, service.eventSink, service.currentTime, service.phaseService, service.logger)
 	// Every run counts, even a failed one. The event sink already adds its cost to the project (D07).
 	record.BuilderRuns++
 	record.CostUSD += runResult.Usage.CostUSD
+	record.UnknownCostTokens += shared.UnknownCostTokensOf(runResult.Usage)
+	record.CostQuality = shared.MergeCostQuality(record.CostQuality, shared.CostQualityOf(runResult.Usage))
 	if err := guardBuilderRunFinished(ctx, nodeID, runResult, runError); err != nil {
 		service.logger.Error("the builder run stopped", "node_id", nodeID, "run_id", runID, "stop_reason", runResult.StopReason, "error", err)
 		return buildmodels.NodeBodyOutput{}, "", err
 	}
-	output, problem := ParseNodeBodyOutput(runResult.StructuredOutputJSON, promptInput.Node)
+	output, problem := ParseNodeBodyOutputWithIntent(runResult.StructuredOutputJSON, promptInput.Node, promptInput.Intent)
 	if problem != nil {
 		return buildmodels.NodeBodyOutput{}, problem.Error(), nil //nolint:nilerr // an unparsable builder answer is a problem text for the retry, not a failure
 	}
@@ -385,39 +603,47 @@ func (service *buildService) newBuildRunID() (string, error) {
 	return "run-" + service.currentTime().UTC().Format(BuildRunIDTimeLayout) + "-" + hex.EncodeToString(randomBytes), nil
 }
 
-// builderRequest is the §4.4 request: read-only tools, the node's own paths, the node_body schema, a fresh session.
-func (service *buildService) builderRequest(run *buildRun, runID string, prompt string, allowedPaths []string) types.AgentRunRequest {
-	return types.AgentRunRequest{
+// builderRequest is the §4.4 request: read-only tools (none for a new step, Read for a repair), the node's own
+// paths, the node_body schema, a fresh session.
+func (service *buildService) builderRequest(run *buildRun, runID string, prompt string, allowedPaths []string, repair bool, nodeID string) types.AgentRunRequest {
+	request := types.AgentRunRequest{
 		RunID:            runID,
 		ProfileName:      sharedmodels.ProfileBuilder,
 		SystemPrompt:     run.systemPrompt,
 		Prompt:           prompt,
-		Model:            run.profile.Model,
-		AllowedTools:     ReadOnlyBuilderTools(run.profile.AllowedTools),
+		Model:            service.repairModelFor(run, nodeID),
 		WriteAllowlist:   allowedPaths,
-		MaxTurns:         run.profile.MaxTurns,
 		TokenBudget:      run.profile.TokenBudget,
 		OutputSchemaJSON: assets.NodeBodySchemaJSON,
 		WorkingDirectory: service.settings.ProjectDirectory,
 	}
+	task := shared.TaskBuilderNewStep
+	if repair {
+		task = shared.TaskBuilderRepair
+		request.ReadAllowlist = append([]string{}, allowedPaths...)
+	}
+	shared.ApplyTaskPolicy(&request, shared.TaskPolicyOptions{
+		Task: task, Role: sharedmodels.ProfileBuilder, Profile: *run.profile,
+	})
+	return request
 }
 
-// testNode runs the L1 tests of a node whose kind has them, and stops the build when they do not pass.
-func (service *buildService) testNode(ctx context.Context, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord) error {
+// testNode runs the L1 tests of a node whose kind has them and repairs a failing step (S07 step 3).
+func (service *buildService) testNode(ctx context.Context, run *buildRun, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, result *buildmodels.BuildResult) error {
 	if !NodeKindHasL1Tests(node.Kind) {
 		return nil
 	}
-	layer, err := service.runNodeL1(ctx, node.ID)
+	layer, err := service.runNodeL1(ctx, run, node.ID)
 	if err != nil {
 		return err
 	}
 	recordL1Result(record, layer)
-	return service.stopUnlessL1Passed(node.ID, layer)
+	return service.repairUntilL1Passed(ctx, run, node, record, layer, result)
 }
 
-// runNodeL1 runs one node's L1 tests. The layer that comes back always holds exactly that node.
-func (service *buildService) runNodeL1(ctx context.Context, nodeID string) (verifymodels.LayerResult, error) {
-	layer, err := service.l1RunnerService.RunNodeTests(ctx, []string{nodeID})
+// runNodeL1 runs one node's L1 tests in the run's test folder. The layer that comes back always holds exactly that node.
+func (service *buildService) runNodeL1(ctx context.Context, run *buildRun, nodeID string) (verifymodels.LayerResult, error) {
+	layer, err := service.runNodeTests(ctx, run, nodeID)
 	if err != nil && ctx.Err() != nil {
 		return verifymodels.LayerResult{}, builderrors.NewErrBuildCancelled(ctx.Err())
 	}
@@ -426,6 +652,19 @@ func (service *buildService) runNodeL1(ctx context.Context, nodeID string) (veri
 		return verifymodels.LayerResult{}, err
 	}
 	return layerForOneNode(nodeID, layer), nil
+}
+
+// runNodeTests calls the folder-aware L1 runner when the run's tests live in an export folder.
+func (service *buildService) runNodeTests(ctx context.Context, run *buildRun, nodeID string) (verifymodels.LayerResult, error) {
+	if folderRunner, ok := service.l1RunnerService.(folderL1Runner); ok && run.testFolder != "" {
+		return folderRunner.RunNodeTestsInFolder(ctx, run.testFolder, []string{nodeID})
+	}
+	return service.l1RunnerService.RunNodeTests(ctx, []string{nodeID})
+}
+
+// folderL1Runner is the optional part of an L1 runner that can run node tests in an export folder.
+type folderL1Runner interface {
+	RunNodeTestsInFolder(ctx context.Context, folder string, nodeIDs []string) (verifymodels.LayerResult, error)
 }
 
 // recordL1Result copies the node's L1 status and failures into its record.
@@ -486,6 +725,10 @@ func countTestedNodes(result buildmodels.BuildResult) int {
 // buildCancelledWhenContextEnded turns a compile error caused by Ctrl-C (the compile's node check returns the raw
 // context error) into ErrBuildCancelled, exit 10 (R17). Any other error comes back unchanged.
 func buildCancelledWhenContextEnded(ctx context.Context, err error) error {
+	var cancelled *builderrors.ErrBuildCancelled
+	if errors.As(err, &cancelled) {
+		return err
+	}
 	if ctx.Err() != nil && compiletarget.IsContextError(err) {
 		return builderrors.NewErrBuildCancelled(ctx.Err())
 	}
@@ -497,9 +740,16 @@ func (service *buildService) finishBuild(result buildmodels.BuildResult, err err
 	for _, record := range result.Nodes {
 		result.BuilderRuns += record.BuilderRuns
 		result.CostUSD += record.CostUSD
+		result.UnknownCostTokens += record.UnknownCostTokens
+		result.CostQuality = shared.MergeCostQuality(result.CostQuality, record.CostQuality)
 	}
 	result.BuilderRuns += result.Export.BuilderRuns
 	result.CostUSD += result.Export.CostUSD
+	result.UnknownCostTokens += result.Export.UnknownCostTokens
+	result.CostQuality = shared.MergeCostQuality(result.CostQuality, result.Export.CostQuality)
+	for _, record := range result.Nodes {
+		result.Warnings = append(result.Warnings, record.Warnings...)
+	}
 	result.Status = buildStatusFor(err)
 	service.logger.Info("build finished",
 		"workflow", result.Workflow,
@@ -509,6 +759,9 @@ func (service *buildService) finishBuild(result buildmodels.BuildResult, err err
 		"reused", countNodeActions(result, buildmodels.NodeBuildReused),
 		"builder_runs", result.BuilderRuns,
 		"cost_usd", result.CostUSD,
+		"unknown_cost_tokens", result.UnknownCostTokens,
+		"has_unknown_cost", result.HasUnknownCost,
+		"cost_is_estimate", result.CostIsEstimate,
 	)
 	return result, err
 }

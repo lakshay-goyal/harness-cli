@@ -15,7 +15,6 @@ import (
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
-	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -337,7 +336,7 @@ func TestScoreMatrixHandlesMissingAndUnreadableGapLists(t *testing.T) {
 			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeInternalError {
 				t.Errorf("expected exit code 1, got %d", sharederrors.ExitCodeFor(err))
 			}
-			if exists, _ := memoryStore.FileExists(designrepositories.TraceabilityFile); exists {
+			if exists, _ := memoryStore.FileExists("runs/current/work/traceability.json"); exists {
 				t.Error("expected traceability.json not to be written")
 			}
 		})

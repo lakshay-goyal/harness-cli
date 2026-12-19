@@ -1,9 +1,11 @@
 package validators_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
+	"harness_cli/internal/apperrors/sharederrors"
 	validators "harness_cli/internal/validators"
 )
 
@@ -71,6 +73,46 @@ func TestRequireModelIdentifierAcceptsModelIdsAndRefusesOtherText(t *testing.T) 
 
 			if (err == nil) != testCase.isValid {
 				t.Fatalf("RequireModelIdentifier(%q) error = %v, want valid = %v", testCase.value, err, testCase.isValid)
+			}
+		})
+	}
+}
+
+func TestRequireNoRefusedSuffixRefusesOnlyTheListedSuffixAfterTheLastSeparator(t *testing.T) {
+	testCases := []struct {
+		name           string
+		value          string
+		wantSuggestion string // empty: the id is valid
+	}{
+		{name: "no variant", value: "z-ai/glm-5.3-flash"},
+		{name: "free", value: "deepseek/deepseek-r1:free"},
+		{name: "nitro", value: "z-ai/glm-5.3-flash:nitro"},
+		{name: "floor", value: "z-ai/glm-5.3-flash:floor"},
+		{name: "online", value: "z-ai/glm-5.3-flash:online"},
+		{name: "thinking", value: "anthropic/claude-sonnet-5.5:thinking"},
+		{name: "extended", value: "z-ai/glm-5.3-flash:extended"},
+		{name: "exacto", value: "z-ai/glm-5.3-flash:exacto"},
+		{name: "only the last separator counts", value: "z-ai/x:batch:free"},
+		{name: "batch", value: "z-ai/glm-5.3-flash:batch", wantSuggestion: "use z-ai/glm-5.3-flash instead"},
+		{name: "batch in capitals", value: "z-ai/glm-5.3-flash:BATCH", wantSuggestion: "use z-ai/glm-5.3-flash instead"},
+		{name: "batch without a provider", value: "glm-5.3-flash:batch", wantSuggestion: "use glm-5.3-flash instead"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			err := validators.RequireNoRefusedSuffix("model", testCase.value, ":", []string{"batch"}, "no batch here")
+
+			if testCase.wantSuggestion == "" {
+				if err != nil {
+					t.Fatalf("RequireNoRefusedSuffix(%q) error = %v, want valid", testCase.value, err)
+				}
+				return
+			}
+			var invalidInputError *sharederrors.ErrInvalidInput
+			if !errors.As(err, &invalidInputError) || invalidInputError.Field != "model" {
+				t.Fatalf("RequireNoRefusedSuffix(%q) error = %v, want ErrInvalidInput on field model", testCase.value, err)
+			}
+			if !strings.Contains(err.Error(), "no batch here") || !strings.Contains(err.Error(), testCase.wantSuggestion) {
+				t.Errorf("error = %q, want it to say why and %q", err.Error(), testCase.wantSuggestion)
 			}
 		})
 	}

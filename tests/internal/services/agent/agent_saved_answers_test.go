@@ -9,6 +9,7 @@ import (
 	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/storage"
@@ -56,7 +57,7 @@ func TestAskUserAnswersARepeatedQuestionFromTheAnswersFileWithoutAsking(t *testi
 	if len(prompter.Questions) != 0 {
 		t.Fatalf("questions = %+v, want none: the answer is saved", prompter.Questions)
 	}
-	if result.IsError || !strings.HasPrefix(result.Text, "every hour") || !strings.Contains(result.Text, "answers.json") {
+	if result.IsError || !strings.HasPrefix(result.Text, "every hour") || !strings.Contains(result.Text, "config.json") {
 		t.Fatalf("result = %+v, want the saved answer and where it came from", result)
 	}
 }
@@ -115,13 +116,13 @@ func TestAskUserNeverSavesTheAnswerToAQuestionAboutACredential(t *testing.T) {
 	}
 }
 
-func TestAskUserAsksAgainWhenTheSavedAnswerIsNotAnOptionOrTheModelAsksAgain(t *testing.T) {
+func TestAskUserAsksAgainWhenTheModelAsksAgain(t *testing.T) {
 	testCases := []struct {
 		name      string
 		arguments string
 	}{
-		{"saved answer is not one of the options", `{"question":"Which inbox?","options":["home","personal"]}`},
 		{"the user wants to change the answer", `{"question":"Which inbox?","ask_again":true}`},
+		{"the user wants to change the answer to a question with options", `{"question":"Which inbox?","options":["home","personal"],"ask_again":true}`},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -177,5 +178,49 @@ func TestStartProjectRefusesABlankChangedAnswerBeforeCreatingTheProject(t *testi
 
 	if !result.IsError || !strings.Contains(result.Text, "change_answers.answer") {
 		t.Fatalf("result = %+v, want the blank answer refused (the toolbox has no project service, so creating one would panic)", result)
+	}
+}
+
+func TestAskUserWithOptionsListsThemAndAlsoTakesATypedAnswer(t *testing.T) {
+	toolbox := newAskUserToolbox(t, newTestSavedAnswerService())
+	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{"my shared inbox"}}
+
+	result := toolbox.Run(context.Background(), types.ToolCall{Name: "ask_user", Arguments: `{"question":"Which inbox?","options":["work","home"]}`}, prompter)
+
+	if len(prompter.Questions) != 1 {
+		t.Fatalf("questions = %d, want one", len(prompter.Questions))
+	}
+	asked := prompter.Questions[0]
+	if asked.Kind != sharedmodels.QuestionKindSingleChoice || !asked.AllowOther || len(asked.Options) != 2 {
+		t.Errorf("question = %+v, want the two options and a box for the person's own answer", asked)
+	}
+	if !strings.HasPrefix(result.Text, "my shared inbox") {
+		t.Errorf("result = %+v, want the typed answer returned", result)
+	}
+}
+
+func TestAskUserWithoutOptionsStaysFreeText(t *testing.T) {
+	toolbox := newAskUserToolbox(t, newTestSavedAnswerService())
+	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{"Berlin"}}
+
+	toolbox.Run(context.Background(), types.ToolCall{Name: "ask_user", Arguments: `{"question":"Which city?"}`}, prompter)
+
+	if len(prompter.Questions) != 1 || prompter.Questions[0].Kind != sharedmodels.QuestionKindFreeText || prompter.Questions[0].AllowOther {
+		t.Errorf("questions = %+v, want one free-text question", prompter.Questions)
+	}
+}
+
+func TestAskUserReusesASavedTypedAnswerThatIsNoneOfTodaysOptions(t *testing.T) {
+	savedAnswers := newTestSavedAnswerService()
+	if err := savedAnswers.RememberAnswer(intakemodels.SavedAnswer{Question: "Which inbox?", Values: []string{"my shared inbox"}}); err != nil {
+		t.Fatal(err)
+	}
+	toolbox := newAskUserToolbox(t, savedAnswers)
+	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{"home"}}
+
+	result := toolbox.Run(context.Background(), types.ToolCall{Name: "ask_user", Arguments: `{"question":"Which inbox?","options":["work","home"]}`}, prompter)
+
+	if len(prompter.Questions) != 0 || !strings.HasPrefix(result.Text, "my shared inbox") {
+		t.Fatalf("questions = %d, result = %+v; want the typed answer reused without asking again", len(prompter.Questions), result)
 	}
 }

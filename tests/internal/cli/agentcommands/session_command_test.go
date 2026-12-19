@@ -25,6 +25,9 @@ func (discardEventLog) Emit(types.Event) error { return nil }
 
 func (discardEventLog) ListEvents(string) ([]types.Event, error) { return nil, nil }
 
+func (discardEventLog) FindOpenPhases() []types.OpenPhase { return nil }
+
+func (discardEventLog) AppendEvent(types.Event) error                    { return nil }
 func (discardEventLog) FindSession(string) (*types.SessionRecord, error) { return nil, nil }
 
 // printModeAgent streams reasoning and text, calls one tool whose own agent emits an event, and records the model
@@ -49,6 +52,10 @@ func (service *printModeAgent) RunTurn(_ context.Context, _ *types.Session, prom
 	observer.ToolStarted(call)
 	toolData := json.RawMessage(`{"tool_name":"write_file","input":{}}`)
 	_ = service.events.Emit(types.Event{Type: eventadapters.EventTypeToolCall, Data: toolData})
+	noticeData := json.RawMessage(`{"text":"Framework: crewai (from your login)","notice":true}`)
+	_ = service.events.Emit(types.Event{Type: eventadapters.EventTypeAssistantText, Data: noticeData})
+	modelTextData := json.RawMessage(`{"text":"a phase agent talks to itself"}`)
+	_ = service.events.Emit(types.Event{Type: eventadapters.EventTypeAssistantText, Data: modelTextData})
 	observer.ToolFinished(call, types.ToolResult{Text: "built 3 nodes"})
 	return service.turnError
 }
@@ -80,10 +87,13 @@ func TestPrintModePrintsReasoningToolCallsAndProgress(t *testing.T) {
 	if result.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("exit = %d, stderr = %q", result.ExitCode, result.Stderr)
 	}
-	for _, want := range []string{"Thinking", "check the project", "Building now.", "Run build", "write_file", "built 3 nodes"} {
+	for _, want := range []string{"Thinking", "check the project", "Building now.", "Run build", "write_file", "Framework: crewai (from your login)\n", "built 3 nodes"} {
 		if !strings.Contains(result.Stdout, want) {
 			t.Fatalf("stdout = %q, want %q in it", result.Stdout, want)
 		}
+	}
+	if strings.Contains(result.Stdout, "a phase agent talks to itself") {
+		t.Errorf("stdout = %q, want no text of a phase's own agent", result.Stdout)
 	}
 	if agentService.usedModel != "anthropic/claude-sonnet-5.5" || agentService.gotPrompts[0] != "build a digest" {
 		t.Fatalf("model = %q, prompts = %v", agentService.usedModel, agentService.gotPrompts)

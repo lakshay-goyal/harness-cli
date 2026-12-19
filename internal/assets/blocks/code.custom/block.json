@@ -1,0 +1,69 @@
+{
+  "block": "code.custom",
+  "kind": "transform",
+  "effects": "none",
+  "says": "Run a small piece of custom code as a last resort.",
+  "settings": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "source",
+      "language"
+    ],
+    "properties": {
+      "source": {
+        "type": "string",
+        "minLength": 1
+      },
+      "language": {
+        "type": "string",
+        "enum": [
+          "typescript",
+          "python",
+          "javascript"
+        ]
+      }
+    }
+  },
+  "out": {
+    "type": "object"
+  },
+  "example_settings": {
+    "source": "async function body(inputs, context) {\n  return { ok: true };\n}\n",
+    "language": "typescript"
+  },
+  "example_out": {
+    "ok": true
+  },
+  "writers": [
+    "node",
+    "python",
+    "n8n"
+  ],
+  "framework_examples": {
+    "typescript": {
+      "source": "async function body(inputs, context) {\n  return { ok: true };\n}\n",
+      "language": "typescript"
+    },
+    "agent-sdk": {
+      "source": "async function body(inputs, context) {\n  return { ok: true };\n}\n",
+      "language": "typescript"
+    },
+    "python": {
+      "source": "def body(inputs, context):\n    return {\"ok\": True}\n",
+      "language": "python"
+    },
+    "crewai": {
+      "source": "def body(inputs, context):\n    return {\"ok\": True}\n",
+      "language": "python"
+    },
+    "langgraph": {
+      "source": "def body(inputs, context):\n    return {\"ok\": True}\n",
+      "language": "python"
+    },
+    "n8n": {
+      "source": "return { ok: true };\n",
+      "language": "javascript"
+    }
+  }
+}

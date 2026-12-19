@@ -39,6 +39,13 @@ wiring:         app.NewApp()   ← the only place objects are created
 
 The sidecar hosts are explained in [`polyglot-sidecars.md`](polyglot-sidecars.md).
 
+Builds use six `BuildStrategy` implementations over three runtime families (Node, Python, n8n), registered in
+`internal/app/app.go`; a missing strategy is `framework_has_no_strategy` and never a fallback to TypeScript.
+All six strategies build directly in the picked framework, with no legacy TypeScript intermediate and no legacy
+n8n deploy branch. Verify, simulate and deploy get the product program from one `shared.ProductProgramFor(target)`,
+which returns `tested` for all six frameworks. n8n simulate and proof use the pinned-container test copy; deploy runs
+`exports/n8n/workflow.json` after the user activates it, never `node src/main.ts` (ADR 0011, ADR 0012).
+
 A layer only calls the layer directly below it. A command never touches a repository, and a
 repository never logs.
 
@@ -115,7 +122,8 @@ Use the `new-service` skill. It creates these files, in this order:
 Forge writes to two places. `FORGE_DIR` (default `.forge`) is Forge's own state folder, reached through
 `FileStore`. `FORGE_PROJECT_DIR` (default `.`) is the folder of the generated workflow project, reached
 through `ProjectFileStore`. Logs and events are added with `AppendFile`, one JSON object per line (JSONL),
-so a crash never rewrites old lines.
+so a crash never rewrites old lines. Events live in `runs/<run-id>/events.jsonl`; the last ten runs keep their
+`work/` folder, and `cache/` can be deleted at any time (feature 012, slice 31).
 FORGE.md (through `ForgeIndexRepository`) and the git repository also live in `FORGE_PROJECT_DIR`, and `git init` runs in its absolute path.
 
 ## Safety rules
@@ -148,14 +156,191 @@ Each is loaded by the owning spec's `internal/config/<domain>_config.go`.
 | `FORGE_CODEX_COMMAND` | `codex` | S18 |
 | `FORGE_JUDGE_FALLBACK_MODEL` | `claude-sonnet-5-5` | S18 |
 | `FORGE_NODE_COMMAND` | `node` | S34 |
-| `FORGE_PYTHON_COMMAND` | `python3` | 005 (D1674): runs python, crewai and langgraph exports |
+| `FORGE_PYTHON_COMMAND` | `python3` | 005 (D1674), 012: runs python, crewai and langgraph exports. An export with its own `.venv` runs on that one. When the variable is set, Forge makes a new `.venv` from this Python and no other, and it must fit the framework (ADR 0010) |
 | `FORGE_EVAL_LLM_FIXTURE` | — (test/e2e only: replay LLM outputs in eval runs) | S40 |
 | `FORGE_FIX_MAX_TRIES` · `FORGE_FIX_TOKEN_BUDGET` | `3` · `200000` | S62 |
 | `FORGE_CRONTAB_COMMAND` · `FORGE_LAUNCHCTL_COMMAND` · `FORGE_LAUNCH_AGENTS_DIR` · `FORGE_DEPLOY_RUN_TIMEOUT` | `crontab` · `launchctl` · `~/Library/LaunchAgents` · per spec | S51 |
 | `FORGE_DEPLOYER` | `auto` (`crontab`, `launchd`, `fake`) | S51 |
+| `FORGE_MODEL_PRICES_API_BASE_URL` | OpenRouter's API | 012: where the model price list is downloaded from; `off` turns downloads off |
 
 There is no environment variable for a model API key. Every model call goes to OpenRouter with the key the user
 saved with `forge login` in `<FORGE_DIR>/credentials.json` ([ADR 0008](../decisions/0008-openrouter-with-per-user-keys.md)).
+
+## The framework check
+
+The signed contract names one framework. Fixed code, never a model, checks at the start and the end of every stage that
+everything the stage works with is for that framework (feature 012, slice 5). No setting or flag switches it off.
+
+1. `GuardFrameworkMatches` (`internal/services/intake/framework_change_service_guards.go`) is the one check. It asks a
+   person once when `config.json` names another framework, compares `spec.yaml`, and then compares the evidence.
+2. The evidence comes in through `intake.FrameworkEvidenceSource`, because `intake` may not import `compile-target`.
+   `compile-target/framework_evidence_source.go` reads it: research files, the build check of the design, the name of the
+   compile target, the product itself and `deployment.json`.
+3. `DetectFramework` (`compile-target/detect_framework.go`) reads the product folder. Every condition of a framework must
+   hold: its label, the hash of the current spec, and the files and imports only that framework has.
+
+| Who calls it | Stages |
+|---|---|
+| `NewFrameworkCheckedPhaseService`, around the phase service | every phase that starts, goes on or completes |
+| the services of research, design, verify, acceptance and deploy | the steps that do not start or complete a phase themselves |
+| `DeployService` | each deploy and each run of the live workflow |
+| the tool `render_report` | the report, which also prints the saved checks of all stages |
+
+- **A failed check stops the stage** with exit code 6. Nothing is repaired and no product file changes.
+- **Missing proof is a failure** (`framework_not_proven`). Only a run of a product that was deployed before this check
+  existed goes on without a label or a hash, with a warning; it stops when the product is for another framework.
+- **A check that cannot be saved** stops the stage too (exit code 1), so the event log has every check that passed.
+- **Every framework is tested directly.** Verify and simulate run the product in the framework the user picked. An
+  n8n product reports `tested` only when its level-3 pinned-container check passed; otherwise the tested folder is
+  empty and the result says `not checked` with the reason, never a pass.
+
+## The event log
+
+`.forge/runs/<run-id>/events.jsonl` is the record of what happened in a run: one JSON line per event, written while the
+work goes on. An older top-level `.forge/events.jsonl` is still read and merged by `seq`. Every event goes through
+`EventLogService`, the only writer (feature 012, slice 2).
+
+| Field | Meaning |
+|---|---|
+| `at`, `run_id`, `type`, `data` | when, in which run, what, and its details |
+| `schema_version` | 2. Forge still reads version 1, which has none of the three fields below. |
+| `seq` | 1, 2, 3 … in the order of the lines. A log that began in version 1 starts at 1 with its first new event. |
+| `phase` | the phase that was running; left out outside a phase |
+| `elapsed_ms` | time since the first event of the same `run_id` |
+
+| Type | Sent by | Says |
+|---|---|---|
+| `phase_started`, `phase_finished` | `NewEventEmittingPhaseService`, around the phase service | the phase; at the end also the time and `passed`, `failed` or `cancelled` |
+| `progress` | research after each topic; build after each node; verify after each layer; simulation before and after its harness | how many parts are done |
+| `model_call` | `NewEventEmittingJudgeAdapter`, around every judge; `RunHelperModel`, for every helper call of the core; `callHelperModel`, for the chat's own helper calls | role, provider, model, tokens, time, result and cost; `cost_usd` is null when nobody knows the cost |
+| `repair` | the fix loop, design, update and adopt | what is wrong, at most 200 characters, and which repair this is |
+| `waiting_for_user` | `NewWaitingEventPrompter`, around the agent session's prompter | the question, when the wait starts and when it ends |
+| `framework_check` | `GuardFrameworkMatches`, at the start and the end of every stage | `stage`, `moment` (`start` or `end`), `expected`, `found`, `source` (the files that were compared) and `result`: `ok`, `warning`, `mismatch` or `not_proven` |
+| `tool_limit` | tool budget of every agent role (S10) | role, tool, count, reason |
+
+- **A lost event.** A failed write of a `progress`, `phase_…`, `repair`, `model_call` or `waiting_for_user` event stops
+  nothing. A failed write of a run's own events, such as `run_finished` with its cost, still stops the phase.
+- **Every phase ends.** A phase that a command or a tool call of the chat leaves open gets its `phase_finished` when that
+  call ends (`PhaseRunReporter.EndRun`): `cancelled` after Ctrl-C or Esc, `failed` after another error. Only the event is
+  added; `state.json` still says "running", so `forge resume` goes on with the phase. A phase that waits for the user at a
+  gate is not over.
+- **A phase can go on in a later process.** Which phase is open, and since when, is read from this file and not from
+  memory. So a phase that waited at a gate, or whose process was killed, keeps its one `phase_started`, gets one
+  `phase_finished` with the time since that start, and every event in between carries the phase. A service that finds its
+  phase already running calls `PhaseService.ContinuePhase`: after a cancel that sends a new `phase_started`. When an
+  earlier phase starts again, a later phase that is still open ends as `cancelled`.
+- **The repairs of verify belong to verify.** The fix loop calls `PhaseRunReporter.KeepPhaseOpen`, so a failed try blocks
+  the phase in `state.json` as always but does not end it here. The phase ends once, after the last try.
+- **Secrets go first.** The event log removes secrets from a text before it shortens the text.
+- **A half-written last line** (a process was killed while it wrote) costs only that line. The next event starts on its
+  own line, and the numbers go on from the last readable event. The search for the open phases proves nothing, so
+  it skips such a line and logs how many lines it skipped (`ListReadableEvents`). Readers that prove something are strict
+  (`ListEvents`): the agent evals of verify and the bench scorecard. They stop with an error that names the line, because
+  the lost event could be the one that fails the check. The error itself says to remove that line from `events.jsonl` and run the command again.
+- **Two processes in one phase.** When two processes run the same phase and one of them is cancelled, the log ends the
+  phase for both; `state.json` stays right.
+- **A helper call is counted once.** A helper call of the core has a `run_finished` and a `model_call` event. Only
+  `run_finished` adds to the cost.
+- **Codex has no price.** The event log counts the calls and tokens of Codex in `state.json`. `forge status` and `/cost`
+  show them on their own line, and the phase lines of `forge new` next to the dollars, never as "$0.00". A scripted judge
+  is free, so it adds nothing. A Codex call counts also when its event could not be written. Every change of `state.json`
+  holds a lock on the `.forge` folder (`NewLockedPhaseService`), so parallel Forge processes lose no count and no cost.
+- **The wait for the lock ends after 10 seconds** with `ErrProjectBusy` (exit code 4), which says what to do. A cost or a
+  Codex call that cannot be saved then is not an error, because the model call is already paid: it waits in memory, and
+  the next change of `state.json` in the same process saves it. A process that ends before that has it only in
+  `events.jsonl`.
+- **An update keeps every cost.** `forge update` installs an older copy of `state.json`, also when it goes back to the
+  version before. It takes the costs and calls from the live file first, under the lock; the phases and gates are those
+  of the installed version. A model call of the candidate counts in the live project at once (`NewCandidateCostRecorder`),
+  so an update that fails or is aborted still shows what it cost. During an update, about 3 seconds have nothing
+  deployed; after a kill in that window, `forge update --abort` restores the old version. Gates and phases changed by
+  another process during an update are lost (only costs and calls are preserved).
+- **The lock is Unix-only.** `state.json` uses an OS `flock` on `.forge`; on Windows there is **no lock** for
+  `state.json`. A process refused with exit 5 may leave its phase open in the log until a later process continues or
+  ends it. A person's own `uv`/`pip` configuration stays in force (D115); when packages land elsewhere, readiness says
+  "not run" and names what is missing. `echo yes | forge -p` counts as a person (D114).
+- **A `seq` can repeat** when two Forge processes write at the same moment. No reader sorts or filters by it.
+- **Thinking text is never in the log**, only the number of thinking tokens. A text field named `thinking`,
+  `thinking_text` or `reasoning` is removed before an event is stored or shown.
+- **A long text is saved once.** An `assistant_text` or `tool_result` event keeps its cut `text` (8 192 characters plus
+  `…[truncated]`) and a `text_hash`; the cleaned full text is saved at `.forge/runs/<run-id>/texts/<hash>.txt` by the
+  event text repository. The sidecar sends the full text once as `full_text` when it was cut, up to 256 KiB; above
+  that limit it sends `text_too_long: true` and no `full_text`. A text above the limit is not saved, and a failed
+  save never stops the run. The hash is always the one Forge computed. A secret is removed before the text is cut and
+  before the hash is taken, so it is in neither the event nor the file.
+- **Heartbeat and status line.** After 15 silent seconds the chat screen, `forge -p` and a long internal command show
+  the current label and elapsed time, then every 15 seconds. No heartbeat is shown while a question waits for the
+  user: a terminal prompt pauses the command heartbeat until the answer, and `forge login` prints no heartbeat. The
+  status line shows the phase, label, elapsed seconds and total cost (`Design      planning (12 s)      total
+  $0.11`); an unknown cost says `unknown`, never `$0.00`.
+
+### `forge exec --json`
+
+Each line of its output has its own `seq`: the number of the line in this output. The event inside such a line has no
+`seq`, `phase` or `elapsed_ms`, because the event log adds these when it writes `events.jsonl`. The two numbers count
+different things, so do not compare them.
+
+## How a cost is worked out
+
+OpenRouter names the real cost of a call in its answer. Forge uses that cost, and a list price only for the tokens no
+answer named a cost for. There is one lookup, one price calculation (`CostService.PriceUsage`)
+and one pricer (feature 012, slices 1 and 1b).
+
+```
+sidecar usage (session_models = totals of the whole session, per model; reported_cost = what the answers named;
+               helper_calls = ids of the calls the SDK made on its own, such as reading a page)
+  → SidecarCoreAdapter → RunUsagePricer: run tokens = session totals − totals saved with the resumed session
+  → GenerationCostReader: the real cost of every helper call, from OpenRouter's record of that id
+  → run cost = reported cost + costs of the helper calls
+               + list price of the other tokens × (reported cost / its list price, same model)
+               + one fee per web search of a model that has other tokens
+  → ModelPriceService: OpenRouter list, then the Claude list inside Forge
+  → Usage{cost_usd, cost_source, session_cost_usd, session_cost_source} → run_finished event → build cost in state.json
+```
+
+- **The SDK's `total_cost_usd` is not used.** It has Claude prices only and adds up over a resumed session.
+- **Real or estimate.** `openrouter_cost` is a run whose every token has a real cost. `openrouter_list_price` and
+  `claude_list_price` are estimates, for example when the cost of a helper call could not be read. Every
+  sum with one estimate in it is shown with "(estimate)".
+- **A page read and a web search have a real cost too** (D50). The Agent SDK makes these calls on its own and shows them
+  only in its telemetry. For one run, the sidecar is the receiver of that telemetry: a small server on 127.0.0.1 with a
+  free port and a secret path. It keeps the generation id and the model of each helper call, and drops everything else.
+  Forge then asks `GET /v1/generation?id=…`, at the address of the chat calls, what each one cost.
+- **This waits at most 15 seconds**, and only after a run with helper calls: OpenRouter's record appears 6 to 11 seconds
+  late. Forge says once that it waits, and Ctrl-C ends the wait at once. It asks for all missing records in turn, so one
+  that never comes does not take the time of the others. After a lookup that ran out of time, the next ones wait at most
+  2 seconds, until one succeeds again.
+- **The run stays an estimate**, with its mark, when the cost of a helper call that was seen is not in the sum (no record
+  in time, OpenRouter refuses, the record does not fit the tokens, the sidecar could not read the call), when Forge may
+  not listen, and when the main answers name no cost. Such an estimate was mostly up to 6 percent too low, once 39.5 percent (D49).
+- **Telemetry of the user or an administrator comes first** (D98). Forge starts no receiver when a telemetry variable or a
+  proxy is set in one of the places the SDK's child process reads: the environment, managed settings (the file and the
+  drop-in folder) and the user's global config (`~/.claude.json`). It also starts none when there are settings it cannot
+  read for sure: a device policy, a broken or unreadable file, Windows and WSL. The saved copy of settings from a server is
+  read in the same way (D100). With or without such a copy, Forge listens only when the child process has Forge's own
+  address and key, because then the settings of a server do not reach it. So Forge never switches such telemetry on, sends it elsewhere or takes it
+  away. The exact list is in
+  [`sidecars/protocol/README.md`](../../sidecars/protocol/README.md).
+- **A web search has a fee** on top of its tokens: the fee of the price list, or 0.007 USD for a model that uses
+  OpenRouter's own search (D46). This fee is an estimate. A real cost contains the fee already.
+- **The session has its own source**, the weakest one of its runs. One unknown run makes the session total unknown; a
+  later run still has its own cost (D47).
+- **A cost of 0** is "not reported", unless the model's list price is 0.
+- **An early end keeps its cost.** A run stopped by its budget, a time-out or an abort sends the tokens and the cost
+  counted so far. It is an estimate, because a call that was still running is missing.
+- **Unknown is not free.** Without a price, without any token, or when the saved record of a resumed session is missing,
+  `cost_source` is `unknown` and the cost is 0 in sums. The tokens are kept apart (`unknown_cost_tokens`) and shown as
+  "unknown (N tokens)", or "unknown" when none were counted. The ship rule refuses a candidate whose cost is not known
+  when the baseline's is.
+- **The price list** is OpenRouter's public `GET /api/v1/models`: no key and no project data are sent. It is saved in
+  `<FORGE_HOME or ~/.forge>/cache/model_prices.json`, downloaded at `forge login`, and again on the first turn of a
+  session when it is older than 7 days. A failed download is a warning and the old list stays.
+- **Old costs** (`legacy_sdk`) stay in their own field and on their own line.
+- **Generated workflows** have no price list: a span of a node that called a model has `cost_source: "unknown"`, `tokens`
+  and `model_calls` (the tokens per model). Forge prices them when `forge monitor` and `forge logs` read the span, and
+  when `forge verify` reads the events of an Agent SDK product. `forge monitor` limits the tokens of a model without a
+  price to the budget divided by the price of the dearest model the workflow names, else of the login's model, else of
+  the whole list.
 
 ## Where the main PRD components live
 

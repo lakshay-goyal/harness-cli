@@ -5,11 +5,14 @@ A session runs a script. Each step is one of:
 - ToolCallStep: the SDK is about to call a tool, so it asks the gate hook and/or can_use_tool;
 - RaiseStep: the SDK raises an exception;
 - WaitForCancelStep: the SDK waits until the run task is cancelled;
+- TelemetryStep: the SDK's child process sends telemetry;
 - IgnoreCancelStep: the SDK ignores cancellation for a while, then ends without a result.
 """
 
 import asyncio
 from dataclasses import dataclass
+
+from fakes.fake_telemetry import post_telemetry
 
 
 class CLINotFoundError(Exception):
@@ -31,6 +34,14 @@ class ToolCallStep:
 
 
 @dataclass
+class CustomToolCallStep:
+    """The SDK asks the gate and then invokes one in-process Forge MCP tool handler."""
+
+    tool_name: str
+    tool_input: dict
+
+
+@dataclass
 class RaiseStep:
     """The SDK raises error."""
 
@@ -40,6 +51,13 @@ class RaiseStep:
 @dataclass
 class WaitForCancelStep:
     """The SDK waits until the run task is cancelled."""
+
+
+@dataclass
+class TelemetryStep:
+    """The SDK's child process sends body as telemetry."""
+
+    body: str
 
 
 @dataclass
@@ -93,11 +111,32 @@ class FakeAgentSession:
             if isinstance(step, ToolCallStep):
                 await self.ask_gate(step)
                 continue
+            if isinstance(step, CustomToolCallStep):
+                await self.call_custom_tool(step)
+                continue
             if isinstance(step, WaitForCancelStep):
                 await self.wait_for_cancel()
                 continue
+            if isinstance(step, TelemetryStep):
+                await asyncio.to_thread(post_telemetry, self.options.environment, step.body)
+                continue
             if isinstance(step, IgnoreCancelStep):
                 await ignore_cancel_for(step.seconds)
+
+    async def call_custom_tool(self, step: CustomToolCallStep) -> None:
+        """Asks the PreToolUse hook for the MCP tool name, then calls the registered handler when allowed."""
+        mcp_name = f"mcp__forge__{step.tool_name}"
+        hook_input = {"hook_event_name": "PreToolUse", "tool_name": mcp_name, "tool_input": step.tool_input}
+        decision = await self.options.pre_tool_use_hook(hook_input, f"mcp_{step.tool_name}")
+        self.gate_decisions.append(decision)
+        if not decision.allow:
+            return
+        server = (self.options.mcp_servers or {}).get("forge")
+        handlers = getattr(server, "tool_handlers", {})
+        handler = handlers.get(step.tool_name)
+        if handler is None:
+            raise RuntimeError(f"no Forge MCP tool handler for {step.tool_name}")
+        await handler(step.tool_input)
 
     async def ask_gate(self, step: ToolCallStep) -> None:
         """Calls the gate callbacks the way the SDK would before running a tool."""
@@ -138,8 +177,10 @@ class FakeAgentSdk:
         sdk_version: str = "0.2.189",
         forked_session_id: str = "sess-2",
         fork_error: BaseException | None = None,
+        sdk_module: object | None = None,
     ) -> None:
         self.sdk_version = sdk_version
+        self.sdk_module = sdk_module
         self.sessions = list(sessions or [])
         self.forked_session_id = forked_session_id
         self.fork_error = fork_error
@@ -244,3 +285,21 @@ def result_message(
         "result": result,
         "structured_output": structured_output,
     }
+
+
+def model_call_messages(message_id: str, input_tokens: int, output_tokens: int, cache_read_tokens: object = None, cost_usd: object = None) -> list[dict]:
+    """The bridge dicts of the two stream events that carry one call's usage, as OpenRouter sends them."""
+    final_usage = {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "cache_read_input_tokens": cache_read_tokens,
+        "cache_creation_input_tokens": None,
+    }
+    if cost_usd is not None:
+        final_usage["cost"] = cost_usd
+        final_usage["is_byok"] = False
+    first_usage = {"input_tokens": 0, "output_tokens": 0}
+    return [
+        {"type": "stream_event", "event": {"type": "message_start", "message": {"id": message_id, "usage": first_usage}}},
+        {"type": "stream_event", "event": {"type": "message_delta", "usage": final_usage}},
+    ]

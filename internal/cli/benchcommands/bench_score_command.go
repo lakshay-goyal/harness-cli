@@ -11,6 +11,7 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/dtos/benchdtos"
 	"harness_cli/internal/mappers/benchmappers"
+	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/models/benchmodels"
 	"harness_cli/internal/types"
 )
@@ -70,12 +71,18 @@ func printScorecard(output io.Writer, scorecardDTO benchdtos.ScorecardDTO) {
 		scorecardDTO.RunDirectory, len(scorecardDTO.Tasks), scorecardDTO.ScoredCount, scorecardDTO.BlockedCount)
 	for _, taskDTO := range scorecardDTO.Tasks {
 		fmt.Fprintln(output, formatScorecardTaskLine(taskDTO, scorecardDTO.CitationCheck))
+		if len(taskDTO.Measures) > 0 {
+			fmt.Fprintln(output, formatScorecardMeasuresLine(taskDTO))
+		}
 	}
 	if scorecardDTO.Headline == nil {
 		fmt.Fprintf(output, "Headline withheld: %s blocked by infrastructure (fail-closed).\n", benchScoreCountTasksText(scorecardDTO.BlockedCount))
-		return
+	} else {
+		printScorecardHeadline(output, *scorecardDTO.Headline, scorecardDTO.CitationCheck)
 	}
-	printScorecardHeadline(output, *scorecardDTO.Headline, scorecardDTO.CitationCheck)
+	if scorecardDTO.Summary != nil {
+		printBenchScoreSummary(output, *scorecardDTO.Summary)
+	}
 }
 
 // benchScoreCountTasksText writes "1 task" or "2 tasks".
@@ -105,13 +112,72 @@ func formatScorecardTaskLine(taskDTO benchdtos.ScorecardTaskDTO, citationCheck s
 		"verified " + benchScoreYesNoText(taskDTO.Verified, "yes", "no"),
 		benchScoreOracleText(taskDTO),
 		"false pass " + benchScoreYesNoText(taskDTO.FalsePass, "YES", "no"),
-		fmt.Sprintf("$%.2f", taskDTO.CostUSD),
+		sharedmappers.CostText(sharedmappers.CostParts{KnownUSD: taskDTO.CostUSD, UnknownTokens: taskDTO.UnknownCostTokens,
+			HasUnknown: taskDTO.HasUnknownCost, IsEstimate: taskDTO.CostIsEstimate}),
 		benchScoreWallTimeText(taskDTO),
 	}
-	return taskDTO.TaskID + ": " + strings.Join(parts, " · ")
+	line := taskDTO.TaskID + ": " + strings.Join(parts, " · ")
+	if len(taskDTO.Measures) > 0 {
+		if taskDTO.Passed {
+			line += " · PASS"
+		} else {
+			line += " · FAIL"
+		}
+	}
+	return line
+}
+
+// formatScorecardMeasuresLine prints each measure with its passed, failed or not_measured outcome and reason.
+func formatScorecardMeasuresLine(taskDTO benchdtos.ScorecardTaskDTO) string {
+	parts := []string{}
+	for _, measure := range taskDTO.Measures {
+		text := measure.Name + " " + measure.Outcome
+		if measure.Reason != "" {
+			text += " (" + measure.Reason + ")"
+		}
+		parts = append(parts, text)
+	}
+	identity := taskDTO.TaskID
+	if taskDTO.CombinationID != "" {
+		identity = taskDTO.CombinationID
+	}
+	if taskDTO.Model != "" {
+		identity += " [" + taskDTO.Model + "]"
+	}
+	if taskDTO.Repetition > 1 {
+		identity += " #" + fmt.Sprintf("%d", taskDTO.Repetition)
+	}
+	return "  " + identity + ": " + strings.Join(parts, " · ")
+}
+
+// printBenchScoreSummary prints results per request, framework, model and total.
+func printBenchScoreSummary(output io.Writer, summary benchdtos.BenchScoreSummaryDTO) {
+	fmt.Fprintf(output, "Pass rate: %.2f (%d/%d requests), %.2f runs (%d/%d), lowest %.2f highest %.2f, %d not run\n",
+		summary.Total.PassRate, summary.Total.RequestsPassed, summary.Total.RequestsTotal, summary.Total.RunsPassRate,
+		summary.Total.RunsPassed, summary.Total.RunsTotal, summary.Total.Lowest, summary.Total.Highest, summary.Total.NotRun)
+	printBenchScoreGroup(output, "Request", summary.Requests)
+	printBenchScoreGroup(output, "Framework", summary.Frameworks)
+	printBenchScoreGroup(output, "Model", summary.Models)
+}
+
+// printBenchScoreGroup prints one group of summary rows.
+func printBenchScoreGroup(output io.Writer, label string, rows []benchdtos.BenchScoreRowDTO) {
+	for _, row := range rows {
+		fmt.Fprintf(output, "%s %s: %.2f (%d/%d requests), %.2f runs (%d/%d), lowest %.2f highest %.2f",
+			label, row.Key, row.PassRate, row.RequestsPassed, row.RequestsTotal, row.RunsPassRate, row.RunsPassed, row.RunsTotal,
+			row.Lowest, row.Highest)
+		if row.RequestsNotRun > 0 {
+			fmt.Fprintf(output, ", %d request(s) not run", row.RequestsNotRun)
+		}
+		if row.NotRun > 0 {
+			fmt.Fprintf(output, ", %d not run", row.NotRun)
+		}
+		fmt.Fprintln(output)
+	}
 }
 
 // benchScoreOracleText writes "oracle 2/2 pass", "oracle 1/2 fail (O2)" or "oracle n/a" for a task without checks.
+// When the simulation did not pass, the reason follows the failed check ids.
 func benchScoreOracleText(taskDTO benchdtos.ScorecardTaskDTO) string {
 	if taskDTO.OracleChecks.Denominator == 0 {
 		return "oracle " + benchScoreNotAvailableText
@@ -120,7 +186,11 @@ func benchScoreOracleText(taskDTO benchdtos.ScorecardTaskDTO) string {
 	if !taskDTO.OracleSuccess {
 		oracleText = "oracle " + benchScoreRatioText(taskDTO.OracleChecks) + " fail"
 		if len(taskDTO.OracleFailedCheckIDs) > 0 {
-			oracleText += " (" + strings.Join(taskDTO.OracleFailedCheckIDs, ", ") + ")"
+			failedText := strings.Join(taskDTO.OracleFailedCheckIDs, ", ")
+			if taskDTO.OracleReason != "" {
+				failedText += ": " + taskDTO.OracleReason
+			}
+			oracleText += " (" + failedText + ")"
 		}
 	}
 	return oracleText
@@ -171,7 +241,22 @@ func printScorecardHeadline(output io.Writer, headline benchdtos.ScorecardHeadli
 	fmt.Fprintf(output, "Verified rate: %s\n", formatHeadlineRateText(headline.VerifiedRate))
 	fmt.Fprintf(output, "Oracle success: %s\n", formatHeadlineRateText(headline.OracleSuccessRate))
 	fmt.Fprintf(output, "False-pass rate: %s\n", formatHeadlineRateText(headline.FalsePassRate))
-	fmt.Fprintf(output, "Cost: $%.2f total, $%.2f per task\n", headline.TotalCostUSD, headline.MeanCostUSD)
+	printScorecardCost(output, headline)
 	fmt.Fprintf(output, "Wall time: %.1f min mean, %.1f min max\n", headline.MeanWallMinutes, headline.MaxWallMinutes)
 	fmt.Fprintf(output, "Under %s (easy tasks): %s\n", benchScoreLatencyTargetText, formatHeadlineRateText(headline.LatencyTargetMetRate))
+}
+
+// printScorecardCost writes the cost line. With tokens of unknown price there is no mean cost per task, because the
+// total is not known. A cost recorded by an older Forge gets its own line.
+func printScorecardCost(output io.Writer, headline benchdtos.ScorecardHeadlineDTO) {
+	totalText := sharedmappers.CostText(sharedmappers.CostParts{KnownUSD: headline.TotalCostUSD, UnknownTokens: headline.UnknownCostTokens,
+		HasUnknown: headline.HasUnknownCost, IsEstimate: headline.CostIsEstimate})
+	meanText := sharedmappers.CostText(sharedmappers.CostParts{KnownUSD: headline.MeanCostUSD, IsEstimate: headline.CostIsEstimate})
+	if headline.HasUnknownCost || headline.UnknownCostTokens > 0 {
+		meanText = "unknown"
+	}
+	fmt.Fprintf(output, "Cost: %s total, %s per task\n", totalText, meanText)
+	if headline.LegacyCostUSD > 0 {
+		fmt.Fprintf(output, "Legacy cost: %s\n", sharedmappers.LegacyCostText(headline.LegacyCostUSD))
+	}
 }

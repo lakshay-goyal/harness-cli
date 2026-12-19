@@ -66,15 +66,16 @@ func deployQueryStore(t *testing.T) *storage.MemoryFileStore {
 }
 
 // deployNewRunQueryService builds the real run query service on the store.
-func deployNewRunQueryService(fileStore types.FileStore) types.RunQueryService {
-	return deploy.NewRunQueryService(deployrepositories.NewRunRepository(fileStore), deployFakeSecretScanner{}, testutil.DiscardLogger())
+func deployNewRunQueryService(t *testing.T, fileStore types.FileStore) types.RunQueryService {
+	t.Helper()
+	return deploy.NewRunQueryService(deployrepositories.NewRunRepository(fileStore), deployFakeSecretScanner{}, testutil.NewCostServiceWithPrices(t, deployQueryPrices()), testutil.DiscardLogger())
 }
 
 // T41 (R32, R33, R29, D14; E42; finder E43): runs lists the latest line of each run, newest started_at first, at most
 // limit (1–1000, else field limit); the log holds the run's index lines, run.json, spans and output, with span outputs
 // and output redacted; an unknown run is ErrRunNotFound (exit 3) and a bad id is field run_id.
 func TestRunQueryServiceListsLatestEntriesAndBuildsLogs(t *testing.T) {
-	runQueryService := deployNewRunQueryService(deployQueryStore(t))
+	runQueryService := deployNewRunQueryService(t, deployQueryStore(t))
 
 	t.Run("latest per run, newest first", func(t *testing.T) {
 		runs, err := runQueryService.ListRuns(deploy.DefaultRunListLimit)
@@ -112,7 +113,7 @@ func TestRunQueryServiceListsLatestEntriesAndBuildsLogs(t *testing.T) {
 	}
 
 	t.Run("no index", func(t *testing.T) {
-		runs, err := deployNewRunQueryService(storage.NewMemoryFileStore()).ListRuns(deploy.DefaultRunListLimit)
+		runs, err := deployNewRunQueryService(t, storage.NewMemoryFileStore()).ListRuns(deploy.DefaultRunListLimit)
 
 		if err != nil || len(runs) != 0 {
 			t.Errorf("expected no runs and no error, got %v (%v)", runs, err)
@@ -166,7 +167,7 @@ func TestRunQueryServiceListsLatestEntriesAndBuildsLogs(t *testing.T) {
 			t.Fatalf("could not write the index: %v", err)
 		}
 
-		_, err := deployNewRunQueryService(fileStore).ListRuns(deploy.DefaultRunListLimit)
+		_, err := deployNewRunQueryService(t, fileStore).ListRuns(deploy.DefaultRunListLimit)
 
 		var corruptError *deployerrors.ErrDeployFileCorrupt
 		if !errors.As(err, &corruptError) {
@@ -174,4 +175,28 @@ func TestRunQueryServiceListsLatestEntriesAndBuildsLogs(t *testing.T) {
 		}
 		deployRequireExitCode(t, err, sharederrors.ExitCodeInternalError)
 	})
+}
+
+// deployQueryPrices knows one model: $1 per million input tokens and $2 per million output tokens.
+func deployQueryPrices() testutil.FakeModelPrices {
+	return testutil.FakeModelPrices{"cheap/model": {Model: "cheap/model", InputPerMillionUSD: 1, OutputPerMillionUSD: 2, Source: types.CostSourceOpenRouterListPrice}}
+}
+
+// D40: `forge logs` shows the dollars of a span whose model has a price, not "unknown".
+func TestGetRunLogPricesTheModelCallsOfASpan(t *testing.T) {
+	fileStore := deployQueryStore(t)
+	span := `{"schema_version":1,"run_id":"` + deployQueryMiddleRunID + `","node_id":"draft","started_at":"2026-11-28T08:00:01.000Z","latency_ms":1840,"output":null,` +
+		`"cost_usd":0,"cost_source":"unknown","tokens":30000,"model_calls":[{"model":"cheap/model","input_tokens":20000,"output_tokens":10000}],"version":"1.0.0","status":"ok"}` + "\n"
+	if err := fileStore.WriteFile("runs/"+deployQueryMiddleRunID+"/trace.jsonl", []byte(span)); err != nil {
+		t.Fatalf("could not write the trace: %v", err)
+	}
+
+	runLog, err := deployNewRunQueryService(t, fileStore).GetRunLog(deployQueryMiddleRunID)
+
+	if err != nil || len(runLog.Spans) != 1 {
+		t.Fatalf("expected one span, got %+v, %v", runLog, err)
+	}
+	if priced := runLog.Spans[0]; priced.CostUSD < 0.0399 || priced.CostUSD > 0.0401 || priced.CostSource != types.CostSourceOpenRouterListPrice {
+		t.Errorf("expected $0.04 from the list, got %+v", priced)
+	}
 }

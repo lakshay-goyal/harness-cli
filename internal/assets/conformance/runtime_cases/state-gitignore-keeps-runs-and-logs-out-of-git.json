@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "id": "state-gitignore-keeps-runs-and-logs-out-of-git",
+  "about": "The state folder's .gitignore adds runs/ and logs/ while keeping lines the user already wrote.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      }
+    ],
+    "edges": []
+  },
+  "runs": [
+    {
+      "name": "keeps existing lines",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "before": [
+        {
+          "op": "write_file",
+          "path": ".gitignore",
+          "text": "node_modules/\n# keep me\n"
+        }
+      ],
+      "expect": {
+        "status": "succeeded",
+        "files": {
+          ".gitignore": {
+            "lines": 4,
+            "contains": [
+              "node_modules/",
+              "# keep me",
+              "runs/",
+              "logs/"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "id": "log-target-two-processes-write-two-whole-lines",
+  "about": "Two runs that fail at the same moment, in two processes, append two whole lines.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "notify_target": "log:",
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "pull",
+        "kind": "transform"
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "pull"
+      ]
+    ]
+  },
+  "answers": {
+    "steps": {
+      "pull": [
+        {
+          "fails": {
+            "code": "upstream_failed",
+            "message": "the feed said no, and this message is a little longer than a short one to make a torn write easier to see"
+          }
+        }
+      ]
+    }
+  },
+  "parallel_runs": true,
+  "runs": [
+    {
+      "name": "process one",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "files": {
+          "logs/failures.log": {
+            "lines": 2,
+            "contains": [
+              "run-20261128T090000-3fa9c1",
+              "run-20261128T100000-0b1c2d"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "process two",
+      "run_id": "run-20261128T100000-0b1c2d",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed"
+      }
+    }
+  ]
+}

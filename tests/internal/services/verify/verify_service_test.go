@@ -349,6 +349,28 @@ func TestRunVerificationTurnsLintErrorsIntoL0Failures(t *testing.T) {
 	})
 }
 
+// 012 slice 8 review 2, R02: the text of every lint warning is a note of the L0 layer, so the verify report shows it.
+func TestRunVerificationShowsTheTextOfEveryLintWarning(t *testing.T) {
+	fixture := newVerifyLadderServiceFixture(t)
+	fixture.lintService.report = verifyLadderLintReport(0, 0)
+	fixture.lintService.report.Findings = []designmodels.LintFinding{
+		{RuleID: "L0-17", Severity: designmodels.LintSeverityWarning, Path: "nodes[1].on_fail", Message: "the generated project ignores this text"},
+		{RuleID: "L0-09", Severity: designmodels.LintSeverityWarning, Message: "second warning"},
+	}
+
+	outcome, err := fixture.runWithReport(t, requests.VerifyRequest{})
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	lintNotes := outcome.Report.Layers[verifymodels.LayerL0].Notes
+	for _, expectedNote := range []string{"lint warning L0-17 nodes[1].on_fail: the generated project ignores this text", "lint warning L0-09: second warning"} {
+		if !verifyLadderHasNote(lintNotes, expectedNote) {
+			t.Errorf("expected the note %q, got %v", expectedNote, lintNotes)
+		}
+	}
+}
+
 // T14 (R08, R09, D07; spec E10, E11, E12): a read-only, low-blast spec takes the L0-only fast path on a full run.
 func TestRunVerificationTakesTheFastPathForReadOnlyLowBlastSpecs(t *testing.T) {
 	t.Run("E10 fast path", func(t *testing.T) {
@@ -1943,5 +1965,138 @@ func verifyLadderRequireSameJSON(t *testing.T, actual *verifymodels.VerifyReport
 	}
 	if !bytes.Equal(actualJSON, expectedJSON) {
 		t.Errorf("expected the same report\nactual:   %s\nexpected: %s", actualJSON, expectedJSON)
+	}
+}
+
+// The report carries the target of the signed contract.
+func TestVerifyCopiesTheSignedTargetIntoTheReport(t *testing.T) {
+	fixture := newVerifyLadderServiceFixture(t)
+	fixture.intent.Target = &sharedmodels.ProductTarget{Framework: "crewai", Hosting: sharedmodels.HostingThisComputer}
+
+	outcome, _ := fixture.runWithReport(t, requests.VerifyRequest{})
+
+	if outcome.Report.Target == nil || outcome.Report.Target.Framework != "crewai" {
+		t.Errorf("target = %+v, want the signed crewai target", outcome.Report.Target)
+	}
+}
+
+// Slice 17: verify reports which folder was tested: tested for direct TypeScript/Python, converted, not tested for the
+// unfinished frameworks that still test today's TypeScript product.
+func TestVerifyReportsTheTestedFolderAndTheConvertedStatus(t *testing.T) {
+	testCases := []struct {
+		framework  string
+		wantFolder string
+		wantStatus string
+	}{
+		{framework: "", wantFolder: "src", wantStatus: "tested"},
+		{framework: "python", wantFolder: "exports/python", wantStatus: "tested"},
+		{framework: "crewai", wantFolder: "exports/crewai", wantStatus: "tested"},
+		{framework: "langgraph", wantFolder: "exports/langgraph", wantStatus: "tested"},
+		{framework: "n8n", wantFolder: "exports/n8n", wantStatus: "tested"},
+		{framework: "agent-sdk", wantFolder: "exports/agent-sdk", wantStatus: "tested"},
+	}
+	for _, testCase := range testCases {
+		name := testCase.framework
+		if name == "" {
+			name = "typescript"
+		}
+		t.Run(name, func(t *testing.T) {
+			fixture := newVerifyLadderServiceFixture(t)
+			if testCase.framework != "" {
+				fixture.intent.Target = &sharedmodels.ProductTarget{Framework: testCase.framework, Hosting: sharedmodels.HostingThisComputer}
+			}
+			if testCase.framework == "n8n" {
+				fixture.simulationService.layer = verifymodels.LayerResult{
+					Status:     sharedmodels.CheckStatusPass,
+					Simulation: &verifymodels.SimulationResult{RunID: verifyLadderTestRunID, Window: "7d", Ledger: map[string]string{"n8n_check": simulate.N8nCheckPassed}},
+				}
+			}
+			outcome, _ := fixture.runWithReport(t, requests.VerifyRequest{})
+			if outcome.Report == nil {
+				t.Fatal("expected a report")
+			}
+			if outcome.Report.TestedFolder != testCase.wantFolder || outcome.Report.TestStatus != testCase.wantStatus {
+				t.Errorf("report tested folder/status = %q/%q, want %q/%q", outcome.Report.TestedFolder, outcome.Report.TestStatus, testCase.wantFolder, testCase.wantStatus)
+			}
+			note := "tested folder: " + testCase.wantFolder + " (" + testCase.wantStatus + ")"
+			if !verifyLadderHasNote(outcome.Report.Layers[verifymodels.LayerL0].Notes, note) {
+				t.Errorf("expected the note %q on L0, got %v", note, outcome.Report.Layers[verifymodels.LayerL0].Notes)
+			}
+			if testCase.wantStatus != "tested" && strings.Contains(outcome.Report.TestStatus, "done") {
+				t.Errorf("an unfinished framework must never say done: %q", outcome.Report.TestStatus)
+			}
+		})
+	}
+}
+
+// Slice 19 re-review M1: verify reports exports/n8n (tested) only when the L3 n8n container check actually passed;
+// unknown (container unavailable) and failed checks leave the tested folder and status empty with no tested note.
+func TestVerifyN8nTestedStatusComesFromTheL3CheckResult(t *testing.T) {
+	testCases := []struct {
+		name       string
+		status     sharedmodels.CheckStatus
+		ledger     string
+		wantFolder string
+		wantStatus string
+	}{
+		{name: "passed", status: sharedmodels.CheckStatusPass, ledger: simulate.N8nCheckPassed, wantFolder: "exports/n8n", wantStatus: shared.TestStatusTested},
+		{name: "unavailable", status: sharedmodels.CheckStatusUnknown, ledger: "not checked", wantFolder: "", wantStatus: ""},
+		{name: "failed", status: sharedmodels.CheckStatusFail, ledger: "failed", wantFolder: "", wantStatus: ""},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newVerifyLadderServiceFixture(t)
+			fixture.intent.Target = &sharedmodels.ProductTarget{Framework: "n8n", Hosting: sharedmodels.HostingN8nSelfHosted}
+			fixture.simulationService.layer = verifymodels.LayerResult{
+				Status:     testCase.status,
+				Simulation: &verifymodels.SimulationResult{RunID: verifyLadderTestRunID, Window: "7d", Ledger: map[string]string{"n8n_check": testCase.ledger}},
+			}
+			outcome, _ := fixture.runWithReport(t, requests.VerifyRequest{})
+			if outcome.Report.TestedFolder != testCase.wantFolder || outcome.Report.TestStatus != testCase.wantStatus {
+				t.Errorf("report tested folder/status = %q/%q, want %q/%q", outcome.Report.TestedFolder, outcome.Report.TestStatus, testCase.wantFolder, testCase.wantStatus)
+			}
+			notes := outcome.Report.Layers[verifymodels.LayerL0].Notes
+			hasTestedNote := verifyLadderHasNote(notes, "tested folder: exports/n8n (tested)")
+			if testCase.wantStatus == shared.TestStatusTested && !hasTestedNote {
+				t.Errorf("expected the tested folder note for a passing check, got %v", notes)
+			}
+			if testCase.wantStatus == "" && (hasTestedNote || verifyLadderHasNote(notes, "(tested)")) {
+				t.Errorf("a non-passing n8n check must not add a tested folder note, got %v", notes)
+			}
+		})
+	}
+}
+
+// F3 (slice 19 review): an n8n product has no Node test files; verify skips the Node L1/L2 test-file runners,
+// reports both layers as not checked (unknown) and still reaches the n8n simulation/proof layer.
+func TestRunVerificationN8nSkipsNodeAndEdgeTestRunnersAndReportsNotChecked(t *testing.T) {
+	fixture := newVerifyLadderServiceFixture(t)
+	fixture.intent.Target = &sharedmodels.ProductTarget{Framework: "n8n", Hosting: sharedmodels.HostingN8nSelfHosted}
+
+	outcome, _ := fixture.runWithReport(t, requests.VerifyRequest{})
+
+	if len(fixture.nodeTestService.calls) != 0 || fixture.log.count("RunNodeTests") != 0 {
+		t.Errorf("n8n verify must not call the Node L1 test-file runner, calls %v log %v", fixture.nodeTestService.calls, fixture.log.entries)
+	}
+	if fixture.log.count("RunEdgeTests") != 0 {
+		t.Errorf("n8n verify must not call the Node L2 edge test runner, log %v", fixture.log.entries)
+	}
+	if len(fixture.llmEvalService.calls) != 0 {
+		t.Errorf("n8n verify must not run Node LLM evals, calls %v", fixture.llmEvalService.calls)
+	}
+	for _, layerName := range []string{verifymodels.LayerL1, verifymodels.LayerL2} {
+		layer := outcome.Report.Layers[layerName]
+		if layer.Status == sharedmodels.CheckStatusPass {
+			t.Errorf("n8n %s must never pass when Node test files are not checked: %+v", layerName, layer)
+		}
+		if !verifyLadderHasNote(layer.Notes, "not checked") {
+			t.Errorf("n8n %s must say not checked with a reason, got notes %v", layerName, layer.Notes)
+		}
+		if !verifyLadderHasNote(layer.Notes, "n8n") {
+			t.Errorf("n8n %s not-checked reason should name n8n, got %v", layerName, layer.Notes)
+		}
+	}
+	if fixture.log.count("Simulate") != 1 {
+		t.Errorf("expected n8n verify to reach the n8n simulation/proof check, log %v", fixture.log.entries)
 	}
 }

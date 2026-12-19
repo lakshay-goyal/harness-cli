@@ -8,6 +8,9 @@ const (
 	// The SDK switches to Bedrock or Vertex when these are set; they are blanked so calls always go to OpenRouter.
 	useBedrockVariable = "CLAUDE_CODE_USE_BEDROCK"
 	useVertexVariable  = "CLAUDE_CODE_USE_VERTEX"
+	// The SDK asks a model for a terminal title at the start of a session. Forge never shows it, and OpenRouter's cost
+	// of that call is not visible to Forge, so it is switched off.
+	disableTitleVariable = "CLAUDE_CODE_DISABLE_TERMINAL_TITLE"
 )
 
 // SidecarEnvironment returns the "NAME=value" entries that send every Agent SDK call of a sidecar to OpenRouter
@@ -21,5 +24,6 @@ func SidecarEnvironment(apiKey string) []string {
 		apiKeyVariable + "=",
 		useBedrockVariable + "=",
 		useVertexVariable + "=",
+		disableTitleVariable + "=1",
 	}
 }

@@ -17,7 +17,13 @@ type AgentConfig struct {
 	// Model is FORGE_AGENT_MODEL, or "" when it is not set: the agent then starts with the model `forge login` saved
 	// (sharedmodels.DefaultAgentModel when none is saved). /model changes it for one session.
 	Model string
-	// APIBaseURL is where the chat calls go: OpenRouter, or a local test server.
+	// APIBaseURL is where the chat calls and the questions for a call's cost go: OpenRouter, or a local test server.
+	APIBaseURL string
+}
+
+// ModelPriceConfig says where the public model price list is downloaded from.
+type ModelPriceConfig struct {
+	// APIBaseURL is OpenRouter, or a local test server; "" turns downloads off.
 	APIBaseURL string
 }
 
@@ -51,8 +57,17 @@ type JudgeConfig struct {
 type PythonConfig struct {
 	// Command is the program name or path, used as one word (never split on spaces).
 	Command string
+	// ForcedCommand is FORGE_PYTHON_COMMAND as the user set it, or "" when it is blank. A forced command is never
+	// replaced by another Python.
+	ForcedCommand string
 	// CheckEnvironment is the environment of `python3 main.py --check`: a few harmless variables, no secrets.
 	CheckEnvironment []string
+	// InstallEnvironment is the environment of the programs that look for Python and install packages: CheckEnvironment
+	// plus proxy, certificate and package index settings, still no API keys.
+	InstallEnvironment []string
+	// StartEnvironment is the environment of the short start that loads a product's packages: the harmless check
+	// variables plus the system folders of Windows, without PYTHONDONTWRITEBYTECODE and without any network setting.
+	StartEnvironment []string
 }
 
 // CoreConfig is the agent-core settings.

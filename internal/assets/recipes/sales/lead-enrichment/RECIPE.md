@@ -5,6 +5,11 @@ version: v1.0.0
 title: Enrich leads with company and contact data
 description: Add missing company and contact details to each lead from sources the user permits, record where every value came from and never overwrite what the user entered. Use when the goal is to enrich or complete leads or prospects with company data or contact data from a sheet or CRM.
 keywords: [enrich, enriching, enrichment, lead enrichment, enrich leads, company data, contact data, lead data]
+trigger: [schedule]
+source: [sheet]
+output: [sheet]
+processing: [fields, enrich]
+framework: all
 slots:
   - {id: enrichment_source, question: "Which source may Forge use to look up company and contact details?", options: [company website, enrichment provider api, public registry, other], default: "", leverage: 86, required: true, intent_field: ""}
   - {id: lead_store, question: "Where do the leads live?", options: [google sheets, csv file, crm, other], default: "", leverage: 84, required: true, intent_field: ""}

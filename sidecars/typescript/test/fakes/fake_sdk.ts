@@ -2,13 +2,17 @@
 // Each query() plays one script: it yields SDK messages, calls the gate hooks the host passed in,
 // throws, or waits for the abort signal. It imports nothing from src at run time, so it never needs the SDK.
 
+import { postTelemetry } from "./fake_telemetry.ts";
+
 // FakeSdkStep is one thing the fake SDK does during a query.
 export type FakeSdkStep =
   | { kind: "message"; message: Record<string, unknown> }
   | { kind: "tool"; toolName: string; input: unknown; toolUseId: string | undefined; via: "hook" | "canUseTool" }
+  | { kind: "mcp_tool"; toolName: string; input: Record<string, unknown> }
   | { kind: "throw"; message: string }
   | { kind: "wait_for_abort" }
-  | { kind: "never_settle" };
+  | { kind: "never_settle" }
+  | { kind: "telemetry"; body: string }; // the SDK's child process sends telemetry
 
 // FakeToolOutcome records what the host's gate answered for one tool call.
 export type FakeToolOutcome = { toolUseId: string | undefined; toolName: string; allowed: boolean; reason: string };
@@ -25,6 +29,8 @@ export const fakeSdkVersion = "0.3.332";
 // FakeAgentSdk plays scripts in the order query() is called; the last script is reused when they run out.
 export class FakeAgentSdk {
   version = fakeSdkVersion;
+  tool?: (name: string, description: string, inputSchema: unknown, handler: (args: Record<string, unknown>) => Promise<unknown>) => unknown;
+  createSdkMcpServer?: (options: { name: string; version?: string; tools: unknown[] }) => unknown;
   scripts: FakeSdkStep[][];
   queryCalls: FakeQueryCall[] = [];
   toolOutcomes: FakeToolOutcome[] = [];
@@ -75,6 +81,9 @@ export class FakeAgentSdk {
       if (step.kind === "tool") {
         await this.callTool(step, options);
       }
+      if (step.kind === "mcp_tool") {
+        await this.callMcpTool(step, options);
+      }
       if (step.kind === "throw") {
         throw new Error(step.message);
       }
@@ -84,6 +93,9 @@ export class FakeAgentSdk {
       if (step.kind === "never_settle") {
         this.waitingRuns += 1;
         await new Promise(() => {});
+      }
+      if (step.kind === "telemetry") {
+        await postTelemetry(options.env as Record<string, string>, step.body);
       }
     }
   }
@@ -101,6 +113,26 @@ export class FakeAgentSdk {
     const canUseTool = options.canUseTool as (name: string, input: unknown, toolOptions: object) => Promise<{ behavior: string; message?: string }>;
     const permission = await canUseTool(step.toolName, step.input, { signal, toolUseID: step.toolUseId });
     this.toolOutcomes.push({ toolUseId: step.toolUseId, toolName: step.toolName, allowed: permission.behavior === "allow", reason: permission.message ?? "" });
+  }
+
+  // callMcpTool asks the PreToolUse hook and then invokes the in-process Forge MCP tool handler.
+  async callMcpTool(step: { toolName: string; input: Record<string, unknown> }, options: Record<string, unknown>): Promise<void> {
+    const signal = abortControllerOf(options).signal;
+    const hook = preToolUseHookOf(options);
+    const mcpName = `mcp__forge__${step.toolName}`;
+    const hookInput = { hook_event_name: "PreToolUse", session_id: "", transcript_path: "", cwd: "", tool_name: mcpName, tool_input: step.input, tool_use_id: "mcp_" + step.toolName };
+    const output = (await hook(hookInput, "mcp_" + step.toolName, { signal })) as { hookSpecificOutput: { permissionDecision: string; permissionDecisionReason: string } };
+    const allowed = output.hookSpecificOutput.permissionDecision === "allow";
+    this.toolOutcomes.push({ toolUseId: "mcp_" + step.toolName, toolName: mcpName, allowed, reason: output.hookSpecificOutput.permissionDecisionReason });
+    if (!allowed) {
+      return;
+    }
+    const servers = options.mcpServers as Record<string, { toolHandlers?: Record<string, (args: Record<string, unknown>) => Promise<unknown>> }> | undefined;
+    const handler = servers?.forge?.toolHandlers?.[step.toolName];
+    if (handler === undefined) {
+      throw new Error(`no Forge MCP tool handler for ${step.toolName}`);
+    }
+    await handler(step.input);
   }
 
   // waitForAbort blocks until the run's abort signal fires, then throws like the real SDK (an AbortError).
@@ -158,5 +190,40 @@ export function errorResultMessage(sessionId: string, subtype: string): Record<s
   return {
     type: "result", subtype, is_error: true, session_id: sessionId, num_turns: 1, errors: [`fake ${subtype}`],
     total_cost_usd: 0.0002, usage: { input_tokens: 3, output_tokens: 2, cache_read_input_tokens: 0, cache_creation_input_tokens: 0 },
+  };
+}
+
+// FakeModelCall is one finished call to the model: its tokens and, when the provider names it, its cost.
+export type FakeModelCall = { id: string; inputTokens: number; outputTokens: number; cacheReadTokens?: number; cacheWriteTokens?: number; costUsd?: number };
+
+// modelCallMessages builds the two stream events that carry the usage of one call, as OpenRouter sends them: the
+// first has no numbers yet, the last has the final ones.
+export function modelCallMessages(call: FakeModelCall): Record<string, unknown>[] {
+  const finalUsage: Record<string, unknown> = {
+    input_tokens: call.inputTokens, output_tokens: call.outputTokens,
+    cache_read_input_tokens: call.cacheReadTokens ?? null, cache_creation_input_tokens: call.cacheWriteTokens ?? null,
+  };
+  if (call.costUsd !== undefined) {
+    finalUsage.cost = call.costUsd;
+    finalUsage.is_byok = false;
+  }
+  return [
+    { type: "stream_event", parent_tool_use_id: null, event: { type: "message_start", message: { id: call.id, usage: { input_tokens: 0, output_tokens: 0 } } } },
+    { type: "stream_event", parent_tool_use_id: null, event: { type: "message_delta", delta: { stop_reason: "tool_use" }, usage: finalUsage } },
+  ];
+}
+
+
+// installFakeCustomTools gives a fake SDK the custom tool APIs of the real SDK.
+export function installFakeCustomTools(sdk: FakeAgentSdk): void {
+  sdk.tool = (name: string, _description: string, _inputSchema: unknown, handler: (args: Record<string, unknown>) => Promise<unknown>) => {
+    return { name, handler };
+  };
+  sdk.createSdkMcpServer = (options: { name: string; version?: string; tools: unknown[] }) => {
+    const toolHandlers: Record<string, (args: Record<string, unknown>) => Promise<unknown>> = {};
+    for (const toolDefinition of options.tools as { name: string; handler: (args: Record<string, unknown>) => Promise<unknown> }[]) {
+      toolHandlers[toolDefinition.name] = toolDefinition.handler;
+    }
+    return { name: options.name, toolHandlers };
   };
 }

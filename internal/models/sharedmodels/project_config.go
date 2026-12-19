@@ -9,11 +9,22 @@ const CurrentProjectConfigSchemaVersion = 1
 // decision. It never holds a secret: the OpenRouter API key stays in credentials.json.
 type ProjectConfig struct {
 	SchemaVersion int               `json:"schema_version"`
-	Framework     string            `json:"framework,omitempty"`
+	Framework     string            `json:"framework,omitempty"` // the only place of the framework; fixed after the first login
 	Model         string            `json:"model,omitempty"`
+	Models        ProjectModels     `json:"models,omitzero"`
 	Preferences   map[string]string `json:"preferences,omitempty"`
 	Answers       []ConfigAnswer    `json:"answers"`
 	Decisions     []ConfigDecision  `json:"decisions"`
+}
+
+// ProjectModels is the optional models block of .forge/config.json (S07 step 6): one model per job. A blank value
+// means default, and a blank default means the login model.
+type ProjectModels struct {
+	Default  string `json:"default,omitempty"`
+	Design   string `json:"design,omitempty"`
+	Build    string `json:"build,omitempty"`
+	Review   string `json:"review,omitempty"`
+	Stronger string `json:"stronger,omitempty"`
 }
 
 // ConfigAnswer is one answer the user gave, keyed by its intake slot or by its question text. It mirrors the

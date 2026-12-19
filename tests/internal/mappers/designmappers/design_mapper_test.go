@@ -17,7 +17,7 @@ func designMapperTestVariant() designmodels.DesignVariant {
 		Record: designmodels.VariantRecord{
 			SchemaVersion: designmodels.CurrentVariantRecordSchemaVersion,
 			Letter:        designmodels.VariantLetterB,
-			Style:         designmodels.VariantStyleBalanced,
+			Style:         designmodels.VariantStyleCheapest,
 			Title:         "Auto-post after 10 approved drafts",
 		},
 		Spec:   &designmodels.WorkflowSpec{Nodes: []designmodels.SpecNode{{ID: "draft", Kind: "llm"}, {ID: "publish", Kind: "action"}}},
@@ -120,7 +120,7 @@ func TestDesignMapperCopiesTheVariantSummaryFields(t *testing.T) {
 	summary := designmappers.ToVariantSummaryDTO(variant)
 	unknownSummary := designmappers.ToVariantSummaryDTO(unknownVariant)
 
-	if summary.Letter != "b" || summary.Style != "balanced" || summary.Title != "Auto-post after 10 approved drafts" || summary.Score != 0.88 {
+	if summary.Letter != "b" || summary.Style != "cheapest" || summary.Title != "Auto-post after 10 approved drafts" || summary.Score != 0.88 {
 		t.Errorf("unexpected summary header %+v", summary)
 	}
 	if summary.MonthlyCostUSD == nil || *summary.MonthlyCostUSD != 2.1 || !summary.Pickable || summary.NodeCount != 2 {
@@ -146,6 +146,73 @@ func TestDesignMapperWritesTheVariantLineText(t *testing.T) {
 
 	if lineText != "score 0.88  $2.10/mo  ~15 approvals/wk  lint pass  review pass" {
 		t.Errorf("unexpected variant line %q", lineText)
+	}
+}
+
+// 012 slice 8: when Forge corrected schema names, the line the table and the pick question share ends by saying so.
+func TestDesignMapperEndsTheVariantLineWithTheSchemaNote(t *testing.T) {
+	variant := designMapperTestVariant()
+	variant.SchemaNote = "Schema names corrected: digest is now Digest."
+
+	lineText := designmappers.ToVariantLineText(designmappers.ToVariantSummaryDTO(variant))
+
+	if lineText != "score 0.88  $2.10/mo  ~15 approvals/wk  lint pass  review pass  Schema names corrected: digest is now Digest." {
+		t.Errorf("unexpected variant line %q", lineText)
+	}
+}
+
+// T4 (S05-005, S05-006): the result carries the flow story, the framework note and the checks line with the kept rule.
+func TestDesignMapperWritesFlowStoryFrameworkNoteAndChecksLine(t *testing.T) {
+	variant := designMapperTestVariant()
+	variant.Spec = &designmodels.WorkflowSpec{
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Every: "1h"},
+		Nodes: []designmodels.SpecNode{
+			{ID: "read_news", Kind: designmodels.NodeKindAction},
+			{ID: "write_email", Kind: designmodels.NodeKindLLM},
+			{ID: "approve", Kind: designmodels.NodeKindHuman},
+			{ID: "send", Kind: designmodels.NodeKindAction},
+		},
+	}
+	variant.Lint.Report.RulesRun = 17
+	outcome := designmodels.DesignOutcome{
+		DesignRunID:  "run-1",
+		Variants:     []designmodels.DesignVariant{variant},
+		Recommended:  "b",
+		Picked:       "b",
+		Framework:    "typescript",
+		ApprovalRule: "approve every email",
+	}
+
+	dto := designmappers.ToDesignResultDTO(outcome)
+
+	if dto.FlowStory != "Every hour → read news → write email → you approve → send" {
+		t.Errorf("unexpected flow story %q", dto.FlowStory)
+	}
+	if dto.FrameworkNote != "Framework: typescript. Forge builds and runs the TypeScript workflow." {
+		t.Errorf("unexpected framework note %q", dto.FrameworkNote)
+	}
+	if dto.ChecksLine != `Checks: 17 of 17 passed. Your rule "approve every email" is kept.` {
+		t.Errorf("unexpected checks line %q", dto.ChecksLine)
+	}
+}
+
+// T4: a failed lint shows the failure count in the checks line.
+func TestDesignMapperShowsTheFailureCountWhenLintFailed(t *testing.T) {
+	variant := designMapperTestVariant()
+	variant.Lint.Passed = false
+	variant.Lint.ErrorCount = 2
+	variant.Lint.Report.RulesRun = 17
+	outcome := designmodels.DesignOutcome{
+		DesignRunID:  "run-1",
+		Variants:     []designmodels.DesignVariant{variant},
+		Framework:    "typescript",
+		ApprovalRule: "approve every email",
+	}
+
+	dto := designmappers.ToDesignResultDTO(outcome)
+
+	if dto.ChecksLine != "Checks: 15 of 17 passed. 2 checks failed." {
+		t.Errorf("unexpected checks line %q", dto.ChecksLine)
 	}
 }
 

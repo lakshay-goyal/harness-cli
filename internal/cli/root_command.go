@@ -40,7 +40,7 @@ func NewRootCommand(application *app.App) *cobra.Command {
 		SilenceUsage:  true,
 	}
 
-	rootCommand.AddCommand(sharedcommands.NewLoginCommand(application.LoginService)) // ADR 0008
+	rootCommand.AddCommand(sharedcommands.NewLoginCommand(application.LoginService, application.SetupCheckService)) // ADR 0008
 	if config.InternalCommandsEnabled() {
 		registerInternalCommands(rootCommand, application)
 	}
@@ -53,9 +53,12 @@ func NewRootCommand(application *app.App) *cobra.Command {
 	rootCommand.CompletionOptions.DisableDefaultCmd = true
 	agentcommands.AttachSession(rootCommand, types.SessionServices{
 		AgentService: application.AgentService, LoginService: application.LoginService,
-		EventObserver: application.EventObserver, Model: application.AgentModel,
-		ProjectDirectory: application.AbsoluteProjectDirectory,
-		MemoryService:    application.AgentMemoryService, ReflectOnExit: application.AgentReflectOnExit,
+		SetupCheckService: application.SetupCheckService,
+		EventObserver:     application.EventObserver, Model: application.AgentModel,
+		ProjectDirectory: application.AbsoluteProjectDirectory, PhaseService: application.PhaseService,
+		MemoryService: application.AgentMemoryService, ReflectOnExit: application.AgentReflectOnExit,
+		CurrentTime: application.CurrentTime, ConfigService: application.ConfigService,
+		ProcessRunner: application.ProcessRunner,
 	})
 	return rootCommand
 }
@@ -63,6 +66,11 @@ func NewRootCommand(application *app.App) *cobra.Command {
 // registerInternalCommands adds the phase, pipeline and scripting commands for harness-started processes only.
 // The agent does not use these Cobra commands: its toolbox calls the same services directly.
 func registerInternalCommands(rootCommand *cobra.Command, application *app.App) {
+	// A long install says what it does on stderr, so stdout keeps only the result.
+	rootCommand.PersistentPreRun = func(command *cobra.Command, arguments []string) {
+		application.EventObserver.AddListener(agentcommands.NewNoticePrinter(command.ErrOrStderr()))
+	}
+
 	intentCommand := intakecommands.NewIntentCommand(application.IntentService)
 	intentCommand.AddCommand(intakecommands.NewIntentSignCommand(application.IntakeService))
 
@@ -77,7 +85,7 @@ func registerInternalCommands(rootCommand *cobra.Command, application *app.App) 
 	rootCommand.AddCommand(
 		sharedcommands.NewVersionCommand(),
 		sharedcommands.NewInitCommand(application.ProjectService),
-		sharedcommands.NewStatusCommand(application.ProjectService),
+		sharedcommands.NewStatusCommandWithFramework(application.ProjectService, application.RunQueryService, application.FrameworkChangeService),
 		intentCommand,
 		designcommands.NewSpecCommand(application.SpecService),
 		designcommands.NewLintCommand(application.SpecLintService),
@@ -89,7 +97,7 @@ func registerInternalCommands(rootCommand *cobra.Command, application *app.App) 
 		simulatecommands.NewSimulateCommand(application.SimulationService),
 		buildcommands.NewBuildCommand(application.BuildService),
 		verifycommands.NewAcceptCommand(application.AcceptanceService),
-		monitorcommands.NewReportCommand(application.ReportRenderService),
+		monitorcommands.NewReportCommand(application.ReportCommandRenderService),
 		deploycommands.NewUndeployCommand(application.DeployService),
 		monitorcommands.NewLogsCommand(application.RunQueryService),
 		deploycommands.NewApprovalsCommand(application.ApprovalService),

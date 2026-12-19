@@ -96,7 +96,7 @@ func TestSaveMatrixThenFindMatrixReturnsTheSameMatrix(t *testing.T) {
 	if foundMatrix.Criteria[1].Text != traceabilityRepositoryUnicodeText {
 		t.Errorf("expected the unicode text byte for byte, got %q", foundMatrix.Criteria[1].Text)
 	}
-	storedData, err := fileStore.ReadFile(designrepositories.TraceabilityFile)
+	storedData, err := fileStore.ReadFile("runs/current/work/traceability.json")
 	if err != nil {
 		t.Fatalf("expected traceability.json to be written, got %v", err)
 	}

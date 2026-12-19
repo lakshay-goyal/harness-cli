@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "id": "outputs-are-saved-on-disk-with-a-hash",
+  "about": "Every step writes runs/<run-id>/outputs/<node>.json with the output itself; the run record holds the hash of each file.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "fetch",
+        "kind": "action",
+        "effects": "read",
+        "connector": "news",
+        "operation": "list"
+      },
+      {
+        "id": "summarise",
+        "kind": "transform",
+        "inputs": {
+          "items": {
+            "node": "fetch",
+            "field": "items"
+          }
+        }
+      },
+      {
+        "id": "send",
+        "kind": "action",
+        "effects": "external_write",
+        "connector": "mail",
+        "operation": "send",
+        "inputs": {
+          "text": {
+            "node": "summarise",
+            "field": "text"
+          }
+        },
+        "idempotency_key": [
+          {
+            "run_id": true
+          }
+        ]
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "fetch"
+      ],
+      [
+        "fetch",
+        "summarise"
+      ],
+      [
+        "summarise",
+        "send"
+      ]
+    ]
+  },
+  "answers": {
+    "connectors": {
+      "news.list": [
+        {
+          "returns": {
+            "items": [
+              "a",
+              "b"
+            ]
+          }
+        }
+      ],
+      "mail.send": [
+        {
+          "returns": {
+            "id": "m-1"
+          }
+        }
+      ]
+    },
+    "steps": {
+      "summarise": [
+        {
+          "returns": {
+            "text": "a and b"
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "good run",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "outputs": {
+          "fetch": {
+            "items": [
+              "a",
+              "b"
+            ]
+          },
+          "summarise": {
+            "text": "a and b"
+          },
+          "send": {
+            "id": "m-1"
+          }
+        },
+        "outputs_contain": {
+          "trigger": {
+            "run_id": "run-20261128T090000-3fa9c1"
+          }
+        },
+        "output_hashes_match_files": true
+      }
+    }
+  ]
+}

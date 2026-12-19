@@ -7,10 +7,13 @@ import (
 	"path"
 	"sort"
 	"strings"
+	"syscall"
 
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/types"
 )
 
@@ -21,26 +24,34 @@ const (
 	updateHistoryDirectory = "updates/history"
 	// updateCurrentDirectoryPrefix holds both workspaces; DeleteWorkspace deletes nothing outside it.
 	updateCurrentDirectoryPrefix = "updates/current/"
+	updateTraceabilityFileName   = "traceability.json"
 )
 
 // The copy lists of spec S63 §4.3. Paths are relative to the live Forge folder or the live project folder.
 var (
-	updateRequiredForgeFiles     = []string{"state.json", "intent.yaml", "spec.yaml"}
-	updateOptionalForgeFiles     = []string{"traceability.json", "research/claims.jsonl", "research/reference.json", "research/gaps.json", "acceptance/labels.jsonl"}
-	updateForgeDirectories       = []string{"profiles", "judge", "regressions"}
-	updateOptionalProjectFiles   = []string{"package.json", "tsconfig.json", "forge.lock"}
-	updateProjectDirectories     = []string{"src", "src/forge", "src/runtime", "src/runtime/sim", "prompts", "tests/nodes", "tests/edges", "tests/evals", "tests/fixtures", "rubrics"}
-	updateInstalledForgeFiles    = []string{"spec.yaml", "state.json", "traceability.json"}
+	updateRequiredForgeFiles = []string{"state.json", "intent.yaml", "spec.yaml"}
+	updateOptionalForgeFiles = []string{"config.json", "research.md", "acceptance/labels.jsonl",
+		"runs/index.jsonl", "runs/current/work/research/claims.jsonl", "runs/current/work/research/reference.json",
+		"runs/current/work/research/gaps.json", "runs/current/work/traceability.json", "runs/current/work/data_handling.json",
+		updateTraceabilityFileName, "research/claims.jsonl", "research/reference.json", "research/gaps.json"}
+	updateForgeDirectories = []string{"profiles", "judge", "regressions",
+		"runs/current/work/research/facet_outputs", "runs/current/work/variants/a", "runs/current/work/variants/b", "runs/current/work/variants/c"}
+	updateOptionalProjectFiles = []string{"package.json", "tsconfig.json", "forge.lock"}
+	updateProjectDirectories   = []string{"src", "src/forge", "src/runtime", "src/runtime/sim", "prompts", "tests/nodes", "tests/edges", "tests/evals", "tests/fixtures", "rubrics"}
+	updateInstalledForgeFiles  = []string{"spec.yaml", "state.json", updateTraceabilityFileName,
+		"runs/current/work/traceability.json", "runs/current/work/data_handling.json"}
 	updatePerNodeProjectPrefixes = []string{"src/nodes/", "evals/", "tests/fixtures/"}
 	// updateSweptForgeDirectories are the workspace Forge folders a sweep empties: the folder itself ("") and every
 	// folder CopyLive, the build and the verification write files directly into.
-	updateSweptForgeDirectories = []string{"", "research", "acceptance", "profiles", "judge", "judge/holistic", "regressions", "reports", "sessions"}
+	updateSweptForgeDirectories = []string{"", "research", "acceptance", "profiles", "judge", "judge/holistic", "regressions", "reports", "sessions",
+		"runs/current/work", "runs/current/work/research", "runs/current/work/research/facet_outputs",
+		"runs/current/work/variants/a", "runs/current/work/variants/b", "runs/current/work/variants/c"}
 )
 
 // The node fixture folders that sit one level below tests/fixtures/<node>.
 const updateFixturesPrefix = "tests/fixtures/"
 
-var updateFixtureSubfolders = []string{"/recorded", "/mutants"}
+var updateFixtureSubfolders = []string{"/cases", "/recorded", "/mutants"}
 
 // The per-node Forge folders the judge and the evals write: judge/<id>, judge/<id>/run and evals/<id>.
 const (
@@ -58,6 +69,7 @@ const (
 	updateSpecFileName       = "spec.yaml"
 	updateLockFileName       = "forge.lock"
 	updatePromptsDirectory   = "prompts"
+	updateExportsDirectory   = "exports"
 	updatePromptsPrefix      = "prompts/"
 	updateHistoryFileSuffix  = ".json"
 	updateRecordSchemaReason = "schema_version is missing"
@@ -157,10 +169,16 @@ func (repository *updateWorkspaceRepository) copyLiveFiles(workspace monitormode
 			return forgeCopy.written, monitorerrors.NewErrUpdateSourceMissing(requiredPath)
 		}
 	}
-	if err := forgeCopy.copyOptionalFiles(updateOptionalForgeFiles); err != nil {
+	runIDs, err := liveRunIDs(repository.forgeFileStore)
+	if err != nil {
 		return forgeCopy.written, err
 	}
-	if err := forgeCopy.copyDirectories(updateForgeDirectories); err != nil {
+	optionalForgeFiles := append(append([]string{}, updateOptionalForgeFiles...), runWorkFilePaths(runIDs)...)
+	if err := forgeCopy.copyOptionalFiles(optionalForgeFiles); err != nil {
+		return forgeCopy.written, err
+	}
+	forgeDirectories := append(append([]string{}, updateForgeDirectories...), runWorkDirectories(runIDs)...)
+	if err := forgeCopy.copyDirectories(forgeDirectories); err != nil {
 		return forgeCopy.written, err
 	}
 	if err := forgeCopy.copyVerifyReports(); err != nil {
@@ -170,8 +188,63 @@ func (repository *updateWorkspaceRepository) copyLiveFiles(workspace monitormode
 	if err := projectCopy.copyOptionalFiles(updateOptionalProjectFiles); err != nil {
 		return projectCopy.written, err
 	}
-	err := projectCopy.copyDirectories(updateProjectDirectoriesFor(nodeIDs))
-	return projectCopy.written, err
+	if err := projectCopy.copyDirectories(updateProjectDirectoriesFor(nodeIDs)); err != nil {
+		return projectCopy.written, err
+	}
+	copyError := projectCopy.copyTree(updateExportsDirectory, workspace.ProjectDirectory)
+	return projectCopy.written, copyError
+}
+
+// recursiveFileLister is implemented by the local and memory stores; old fakes without it keep today's files.
+type recursiveFileLister interface {
+	ListAllFiles(relativeDirectory string) ([]string, error)
+}
+
+// isEnvironmentFile reports whether an export path belongs to an installed environment or cache that is never
+// copied between workspaces and live. Every computer keeps its own environment (ADR 0010).
+func isEnvironmentFile(relativePath string) bool {
+	for _, part := range strings.Split(relativePath, "/") {
+		switch part {
+		case ".venv", "node_modules", ".crewai", "__pycache__", ".git", ".forge-proof":
+			return true
+		}
+	}
+	return false
+}
+
+// updateFileCopy copies files from one store into a folder of another store and remembers what it wrote.
+type updateFileCopy struct {
+	from     types.FileStore
+	to       types.FileStore
+	toPrefix string
+	written  []string
+}
+
+// copyTree copies the export product files of one folder recursively, skipping environments.
+func (fileCopy *updateFileCopy) copyTree(directory string, toPrefix string) error {
+	lister, canList := fileCopy.from.(recursiveFileLister)
+	if !canList {
+		return nil
+	}
+	paths, err := lister.ListAllFiles(directory)
+	if err != nil {
+		return err
+	}
+	for _, relativePath := range paths {
+		if isEnvironmentFile(relativePath) {
+			continue
+		}
+		sourceData, readError := fileCopy.from.ReadFile(relativePath)
+		if readError != nil {
+			return readError
+		}
+		targetPath := path.Join(toPrefix, relativePath)
+		if err := fileCopy.to.WriteFile(targetPath, sourceData); err != nil {
+			return err
+		}
+		fileCopy.written = append(fileCopy.written, targetPath)
+	}
+	return nil
 }
 
 // updateProjectDirectoriesFor lists the fixed project folders plus the three folders of every node.
@@ -189,12 +262,65 @@ func updateProjectDirectoriesFor(nodeIDs []string) []string {
 	return directories
 }
 
-// updateFileCopy copies files from one store into a folder of another store and remembers what it wrote.
-type updateFileCopy struct {
-	from     types.FileStore
-	to       types.FileStore
-	toPrefix string
-	written  []string
+// liveRunIDs returns the run folders in the live Forge store.
+func liveRunIDs(fileStore types.FileStore) ([]string, error) {
+	runIDs, err := sharedrepositories.ListRunIDs(fileStore)
+	if err != nil {
+		return nil, err
+	}
+	return runIDs, nil
+}
+
+// runWorkFilePaths lists the per-run work files an update copies for the given runs.
+func runWorkFilePaths(runIDs []string) []string {
+	paths := []string{}
+	for _, runID := range runIDs {
+		for _, relativePath := range []string{"research/claims.jsonl", "research/reference.json", "research/gaps.json",
+			updateTraceabilityFileName, "data_handling.json"} {
+			paths = append(paths, path.Join(sharedrepositories.RunWorkDirectory(runID), relativePath))
+		}
+	}
+	return paths
+}
+
+// runWorkDirectories lists the per-run work folders an update copies for the given runs.
+func runWorkDirectories(runIDs []string) []string {
+	directories := []string{}
+	for _, runID := range runIDs {
+		for _, relativePath := range []string{"research/facet_outputs", "variants/a", "variants/b", "variants/c"} {
+			directories = append(directories, path.Join(sharedrepositories.RunWorkDirectory(runID), relativePath))
+		}
+	}
+	return directories
+}
+
+// runIDsInDirectory reads the run folder names directly under one runs directory.
+func runIDsInDirectory(fileStore types.FileStore, runsDirectory string) ([]string, error) {
+	lister, canList := fileStore.(recursiveFileLister)
+	if !canList {
+		return []string{}, nil
+	}
+	files, err := lister.ListAllFiles(runsDirectory)
+	if errors.Is(err, fs.ErrNotExist) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	runIDs := []string{}
+	prefix := runsDirectory + "/"
+	for _, filePath := range files {
+		rest := strings.TrimPrefix(filePath, prefix)
+		runID, _, found := strings.Cut(rest, "/")
+		if !found || runID == "" || seen[runID] || !sharedrepositories.IsSafeRunID(runID) {
+			continue
+		}
+		seen[runID] = true
+		runIDs = append(runIDs, runID)
+	}
+	sort.Strings(runIDs)
+	return runIDs, nil
 }
 
 // copyFile copies one file; a missing source file gives found false and no error.
@@ -255,11 +381,39 @@ func (fileCopy *updateFileCopy) copyVerifyReports() error {
 	return nil
 }
 
+// FindState reads the state.json of a workspace, or of the live Forge folder when forgeDirectory is "".
+func (repository *updateWorkspaceRepository) FindState(forgeDirectory string) (*sharedmodels.ProjectState, error) {
+	data, err := repository.forgeFileStore.ReadFile(path.Join(forgeDirectory, sharedrepositories.ProjectStateFileName))
+	if err != nil {
+		return nil, err
+	}
+	return sharedrepositories.DecodeProjectState(data)
+}
+
+// SaveState writes the state.json of a workspace.
+func (repository *updateWorkspaceRepository) SaveState(forgeDirectory string, state *sharedmodels.ProjectState) error {
+	data, err := sharedrepositories.EncodeProjectState(state)
+	if err != nil {
+		return err
+	}
+	return repository.forgeFileStore.WriteFile(path.Join(forgeDirectory, sharedrepositories.ProjectStateFileName), data)
+}
+
 // InstallIntoLive copies spec.yaml, state.json and traceability.json, the report and its HTML page, then mirrors
 // every listed project file and folder. research/, intent.yaml, profiles/, judge/ and regressions/ are never written.
 func (repository *updateWorkspaceRepository) InstallIntoLive(source monitormodels.UpdateWorkspace, sourceNodeIDs []string, otherNodeIDs []string, reportPath string) error {
 	forgeMirror := updateMirror{from: repository.forgeFileStore, fromPrefix: source.ForgeDirectory, to: repository.forgeFileStore}
-	if err := forgeMirror.mirrorFiles(updateInstalledForgeFiles); err != nil {
+	installedForgeFiles := append([]string{}, updateInstalledForgeFiles...)
+	sourceRunIDs, err := runIDsInDirectory(repository.forgeFileStore, path.Join(source.ForgeDirectory, sharedrepositories.RunsDirectory))
+	if err != nil {
+		return err
+	}
+	for _, runID := range sourceRunIDs {
+		for _, relativePath := range []string{updateTraceabilityFileName, "data_handling.json"} {
+			installedForgeFiles = append(installedForgeFiles, path.Join(sharedrepositories.RunWorkDirectory(runID), relativePath))
+		}
+	}
+	if err := forgeMirror.mirrorFiles(installedForgeFiles); err != nil {
 		return err
 	}
 	if err := forgeMirror.copyReport(reportPath); err != nil {
@@ -275,7 +429,7 @@ func (repository *updateWorkspaceRepository) InstallIntoLive(source monitormodel
 			return err
 		}
 	}
-	return nil
+	return projectMirror.mirrorTree(updateExportsDirectory)
 }
 
 // updateMirror makes files of a live store equal to the files of a workspace folder.
@@ -305,6 +459,63 @@ func (mirror updateMirror) mirrorFile(relativePath string) error {
 		return err
 	}
 	return mirror.to.WriteFile(relativePath, data)
+}
+
+// mirrorTree mirrors one product folder recursively, skipping environments: new product code reaches live and old
+// files the candidate no longer has are deleted, while the live environment stays untouched (D88).
+func (mirror updateMirror) mirrorTree(directory string) error {
+	sourceLister, sourceCanList := mirror.from.(recursiveFileLister)
+	liveLister, liveCanList := mirror.to.(recursiveFileLister)
+	if !sourceCanList || !liveCanList {
+		return nil
+	}
+	sourcePaths, err := sourceLister.ListAllFiles(path.Join(mirror.fromPrefix, directory))
+	if err != nil {
+		return err
+	}
+	sourceByLivePath, err := mirror.copySourceFiles(sourcePaths)
+	if err != nil {
+		return err
+	}
+	livePaths, err := liveLister.ListAllFiles(directory)
+	if err != nil {
+		return err
+	}
+	return mirror.deleteMissingLiveFiles(livePaths, sourceByLivePath)
+}
+
+// copySourceFiles writes each source product file that is not an environment and returns which paths it wrote.
+func (mirror updateMirror) copySourceFiles(sourcePaths []string) (map[string]bool, error) {
+	sourceByLivePath := map[string]bool{}
+	sourcePrefix := mirror.fromPrefix + "/"
+	for _, sourcePath := range sourcePaths {
+		relativePath := strings.TrimPrefix(sourcePath, sourcePrefix)
+		if isEnvironmentFile(relativePath) {
+			continue
+		}
+		sourceByLivePath[relativePath] = true
+		data, err := mirror.from.ReadFile(sourcePath)
+		if err != nil {
+			return nil, err
+		}
+		if err := mirror.to.WriteFile(relativePath, data); err != nil {
+			return nil, err
+		}
+	}
+	return sourceByLivePath, nil
+}
+
+// deleteMissingLiveFiles deletes every live file the candidate no longer has, skipping live environments.
+func (mirror updateMirror) deleteMissingLiveFiles(livePaths []string, sourceByLivePath map[string]bool) error {
+	for _, livePath := range livePaths {
+		if sourceByLivePath[livePath] || isEnvironmentFile(livePath) {
+			continue
+		}
+		if err := mirror.to.DeleteFile(livePath); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // copyReport copies the verify report and, when present, the .html page beside it. "" copies nothing.
@@ -374,7 +585,28 @@ func (repository *updateWorkspaceRepository) DeleteWorkspace(workspace monitormo
 			return err
 		}
 	}
-	return repository.sweepWorkspace(workspace)
+	if err := repository.sweepWorkspace(workspace); err != nil {
+		return err
+	}
+	return repository.deleteExports(workspace)
+}
+
+// deleteExports removes the exports/ folder of a workspace. The build of a Python product puts a whole environment in
+// it, with files no list names. A store that cannot remove folders keeps them.
+func (repository *updateWorkspaceRepository) deleteExports(workspace monitormodels.UpdateWorkspace) error {
+	exportsDirectory := path.Join(workspace.ProjectDirectory, updateExportsDirectory)
+	if err := checkInsideUpdateWorkspaces([]string{exportsDirectory}); err != nil {
+		return err
+	}
+	folderStore, canDeleteFolders := repository.forgeFileStore.(types.FolderDeletingStore)
+	if !canDeleteFolders {
+		return nil
+	}
+	err := folderStore.DeleteFolder(exportsDirectory)
+	if errors.Is(err, syscall.ENOTEMPTY) {
+		return nil // a killed installer still writes there; the files are left behind and are harmless
+	}
+	return err
 }
 
 // checkInsideUpdateWorkspaces refuses any path that is not written in clean form under updates/current/.
@@ -403,6 +635,30 @@ func (repository *updateWorkspaceRepository) sweepWorkspace(workspace monitormod
 			if err := repository.forgeFileStore.DeleteFile(filePath); err != nil {
 				return err
 			}
+		}
+	}
+	return repository.sweepWorkspaceRuns(workspace)
+}
+
+// sweepWorkspaceRuns deletes every file in the workspace's runs/ folder, including real run-id work folders.
+func (repository *updateWorkspaceRepository) sweepWorkspaceRuns(workspace monitormodels.UpdateWorkspace) error {
+	lister, canList := repository.forgeFileStore.(recursiveFileLister)
+	if !canList {
+		return nil
+	}
+	files, err := lister.ListAllFiles(path.Join(workspace.ForgeDirectory, sharedrepositories.RunsDirectory))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if err := checkInsideUpdateWorkspaces(files); err != nil {
+		return err
+	}
+	for _, filePath := range files {
+		if err := repository.forgeFileStore.DeleteFile(filePath); err != nil {
+			return err
 		}
 	}
 	return nil

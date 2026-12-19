@@ -115,6 +115,19 @@ li { overflow-wrap: anywhere; white-space: pre-wrap; }
 <ul>
 {{range .Simulation.Failures}}<li>{{.}}</li>
 {{end}}</ul>
+{{end}}{{if .Simulation.Proof}}
+<h3>Proof sheet</h3>
+<p>{{.Simulation.Proof.Header}}</p>
+<table>
+<caption>Proof runs of {{.Simulation.Proof.Product}}</caption>
+<thead><tr><th scope="col">Check</th><th scope="col">Status</th><th scope="col">Detail</th></tr></thead>
+<tbody>
+{{range .Simulation.Proof.Rows}}<tr><th scope="row">{{.Label}}</th><td>{{.StatusText}}</td><td>{{.Detail}}</td></tr>
+{{end}}</tbody>
+</table>
+{{if .Simulation.Proof.Notes}}<ul>
+{{range .Simulation.Proof.Notes}}<li>{{.}}</li>
+{{end}}</ul>{{end}}
 {{end}}
 {{end}}
 {{if .Criteria}}
@@ -142,6 +155,9 @@ li { overflow-wrap: anywhere; white-space: pre-wrap; }
 <h2>Cost</h2>
 <dl>
 <dt>Build</dt><dd>{{.BuildCost}}</dd>
+{{- if .LegacyBuildCost}}
+<dt>Legacy build cost</dt><dd>{{.LegacyBuildCost}}</dd>
+{{- end}}
 <dt>Projected run cost</dt><dd>{{.MonthlyCost}}</dd>
 </dl>
 </section>

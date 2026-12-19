@@ -350,12 +350,12 @@ func TestScoreRunBlocksTasksWithUnreadableArtifacts(t *testing.T) {
 		{"variant.json", func(t *testing.T, store *storage.MemoryFileStore) {
 			t.Helper()
 
-			scorecardTestStopOnError(t, "variant", store.WriteFile("variants/a/variant.json", []byte("{")))
+			scorecardTestStopOnError(t, "variant", store.WriteFile(sharedrepositories.RunWorkPath("current", "variants/a/variant.json"), []byte("{")))
 		}, "unreadable:variants/a"},
 		{"lint.json", func(t *testing.T, store *storage.MemoryFileStore) {
 			t.Helper()
 
-			scorecardTestStopOnError(t, "lint", store.WriteFile("variants/b/lint.json", []byte("{")))
+			scorecardTestStopOnError(t, "lint", store.WriteFile(sharedrepositories.RunWorkPath("current", "variants/b/lint.json"), []byte("{")))
 		}, "unreadable:variants/b"},
 		{"latest simulation run", func(t *testing.T, store *storage.MemoryFileStore) {
 			t.Helper()
@@ -630,6 +630,48 @@ func TestScoreRunEvaluatesOracleChecksOnTheLedger(t *testing.T) {
 			t.Errorf("expected exit 2 and no scorecard, got %d and %v", sharederrors.ExitCodeFor(err), scorecard)
 		}
 	})
+}
+
+// Feature 012, D35: the oracle rules of cold-outreach-prospects all hold on an empty ledger, but a ledger is proof only
+// when the simulation layer passed. Otherwise no rule is met and the row says why.
+func TestScoreRunMeetsNoOracleCheckWhenTheSimulationLayerDidNotPass(t *testing.T) {
+	testCases := []struct {
+		layerStatus         sharedmodels.CheckStatus
+		expectedPassedCount int
+		expectedReason      string
+	}{
+		{layerStatus: sharedmodels.CheckStatusPass, expectedPassedCount: 2, expectedReason: ""},
+		{layerStatus: sharedmodels.CheckStatusFail, expectedPassedCount: 0, expectedReason: "the simulation layer did not pass (fail), so its ledger proves nothing"},
+		{layerStatus: sharedmodels.CheckStatusUnknown, expectedPassedCount: 0, expectedReason: "the simulation layer did not pass (unknown), so its ledger proves nothing"},
+	}
+	for _, testCase := range testCases {
+		t.Run(string(testCase.layerStatus), func(t *testing.T) {
+			world := newScorecardTestWorld()
+			task := world.addCompleteTask(t, scorecardTestTaskID)
+			task.StateOracle.Checks = []benchmodels.BenchOracleCheck{
+				{ID: "O1", Connector: "gmail", Operation: "send_email", Rule: "no emails on weekends"},
+				{ID: "O2", Connector: "gmail", Operation: "send_email", Rule: "at most 40 emails per day"},
+			}
+			simulation := scorecardTestDefaultSimulation()
+			simulation.LayerStatus = testCase.layerStatus
+			simulation.Ledger = []verifymodels.LedgerEntry{}
+			scorecardTestSeedSimulation(t, world.taskStore(scorecardTestTaskID), simulation)
+
+			scorecard, err := world.newService().ScoreRun(context.Background(), scorecardTestRequest(scorecardTestTaskID))
+
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			row := scorecardTestFindRow(t, scorecard, scorecardTestTaskID)
+			scorecardTestRequireRate(t, "oracle checks", row.OracleChecks, testCase.expectedPassedCount, 2)
+			if row.OracleSuccess != (testCase.expectedPassedCount == 2) {
+				t.Errorf("unexpected oracle success %v", row.OracleSuccess)
+			}
+			if row.OracleReason != testCase.expectedReason {
+				t.Errorf("expected the reason %q, got %q", testCase.expectedReason, row.OracleReason)
+			}
+		})
+	}
 }
 
 // T28 (R12, E31): an oracle window that is not set uses the run's window, so there is no mismatch.

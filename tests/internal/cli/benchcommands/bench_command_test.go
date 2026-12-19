@@ -145,7 +145,7 @@ func TestBenchRunCommandPrintsSummaryAndPassesFlags(t *testing.T) {
 
 		expectedOptions := []benchmodels.BenchRunOptions{{
 			TasksDirectory: "", Filter: "", OutputDirectory: ".forge-bench", Parallelism: 2,
-			TaskTimeout: 30 * time.Minute, BinaryPath: "", Label: "",
+			TaskTimeout: 30 * time.Minute, BinaryPath: "", Label: "", Repetitions: 1,
 		}}
 		if !reflect.DeepEqual(benchRunnerService.runOptions, expectedOptions) {
 			t.Errorf("expected the default options %+v, got %+v", expectedOptions, benchRunnerService.runOptions)
@@ -170,11 +170,12 @@ func TestBenchRunCommandPrintsSummaryAndPassesFlags(t *testing.T) {
 
 		result := clitest.RunCommand(t, benchcommands.NewBenchCommand(benchRunnerService), "", "run",
 			"--tasks", "my-tasks", "--filter", "job_search,social-weekly-post", "--out", "results/bench",
-			"--parallel", "4", "--task-timeout", "45m", "--binary", "./forge-old", "--label", "baseline")
-
+			"--parallel", "4", "--task-timeout", "45m", "--binary", "./forge-old", "--label", "baseline",
+			"--repetitions", "3", "--models", "a,b", "--max-cost", "2.5")
+		maxCost := 2.5
 		expectedOptions := []benchmodels.BenchRunOptions{{
 			TasksDirectory: "my-tasks", Filter: "job_search,social-weekly-post", OutputDirectory: "results/bench", Parallelism: 4,
-			TaskTimeout: 45 * time.Minute, BinaryPath: "./forge-old", Label: "baseline",
+			TaskTimeout: 45 * time.Minute, BinaryPath: "./forge-old", Label: "baseline", Repetitions: 3, Models: "a,b", MaxCostUSD: &maxCost,
 		}}
 		if result.ExitCode != sharederrors.ExitCodeSuccess || !reflect.DeepEqual(benchRunnerService.runOptions, expectedOptions) {
 			t.Errorf("expected %+v passed on, got %+v (exit %d, %q)", expectedOptions, benchRunnerService.runOptions, result.ExitCode, result.Stderr)

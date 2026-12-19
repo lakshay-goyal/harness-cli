@@ -17,7 +17,7 @@ import (
 // pageCacheExpectedFileName returns research/pages/<sha256 of key>.txt, computed independently of the code.
 func pageCacheExpectedFileName(normalisedURL string) string {
 	digest := sha256.Sum256([]byte(normalisedURL))
-	return "research/pages/" + hex.EncodeToString(digest[:]) + ".txt"
+	return "cache/pages/" + hex.EncodeToString(digest[:]) + ".txt"
 }
 
 // T14
@@ -79,8 +79,8 @@ func TestPageCacheSavesAndFindsTextByNormalisedURL(t *testing.T) {
 		if storedText != pageText {
 			t.Errorf("expected the file to hold exactly the text, got %q", storedText)
 		}
-		if researchrepositories.PageCacheDirectory != "research/pages" {
-			t.Errorf("expected the cache folder research/pages, got %q", researchrepositories.PageCacheDirectory)
+		if researchrepositories.PageCacheDirectory != "cache/pages" {
+			t.Errorf("expected the cache folder cache/pages, got %q", researchrepositories.PageCacheDirectory)
 		}
 	})
 
@@ -141,7 +141,7 @@ func TestPageCacheSavesAndFindsTheFinalURLBesideTheText(t *testing.T) {
 			t.Errorf("expected %q, got %q", finalURL, foundURL)
 		}
 		digest := sha256.Sum256([]byte("https://support.google.com/a/answer/81126"))
-		expectedFileName := "research/pages/" + hex.EncodeToString(digest[:]) + ".url"
+		expectedFileName := "cache/pages/" + hex.EncodeToString(digest[:]) + ".url"
 		if researchrepositories.PageCacheFinalURLFileName("https://support.google.com/a/answer/81126") != expectedFileName {
 			t.Errorf("expected %s, got %s", expectedFileName, researchrepositories.PageCacheFinalURLFileName("https://support.google.com/a/answer/81126"))
 		}

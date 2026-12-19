@@ -1,4 +1,6 @@
+SETUP.md
 connectors.example.json
+package-lock.json
 package.json
 prompts/find_jobs.md
 src/agent.ts

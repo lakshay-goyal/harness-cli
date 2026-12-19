@@ -1,12 +1,14 @@
 package storage
 
 import (
+	"bytes"
 	"crypto/rand"
 	"errors"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -20,6 +22,9 @@ const (
 	// TemporaryFilePrefix starts the name of WriteFile's temporary file.
 	TemporaryFilePrefix = ".write-"
 )
+
+// lastLineBlockSize is how many bytes ReadLastLine reads at once. Most lines of the event log fit in one block.
+const lastLineBlockSize = int64(16 * 1024)
 
 // LocalFileStore keeps files on the real disk inside rootDirectory.
 type LocalFileStore struct {
@@ -170,6 +175,98 @@ func (store *LocalFileStore) AppendFile(relativePath string, data []byte) error 
 	return file.Close()
 }
 
+// ReadLastLine reads the file backwards, one block at a time, until it has the whole last line. So the log of a long
+// project costs no more than the log of a short one.
+func (store *LocalFileStore) ReadLastLine(relativePath string) ([]byte, error) {
+	file, err := os.Open(store.fullPath(relativePath))
+	if err != nil {
+		return nil, err
+	}
+	lastLine, readError := readLastLineOf(file)
+	return lastLine, errors.Join(readError, file.Close())
+}
+
+// readLastLineOf returns the last line of an open file.
+func readLastLineOf(file *os.File) ([]byte, error) {
+	fileInfo, err := file.Stat()
+	if err != nil {
+		return nil, err
+	}
+	endOfFile := []byte{} // what was read so far: the end of the file
+	blockStart := fileInfo.Size()
+	for blockStart > 0 {
+		blockSize := min(lastLineBlockSize, blockStart)
+		blockStart -= blockSize
+		block := make([]byte, blockSize)
+		if _, err := file.ReadAt(block, blockStart); err != nil {
+			return nil, err
+		}
+		endOfFile = slices.Concat(block, endOfFile)
+		// The line is complete once the line break in front of it was read too.
+		if bytes.ContainsRune(bytes.TrimSuffix(endOfFile, []byte{lineBreak}), lineBreak) {
+			break
+		}
+	}
+	return lastLineOf(endOfFile), nil
+}
+
+// FileSize returns the size in bytes of a file, or fs.ErrNotExist when it is missing.
+func (store *LocalFileStore) FileSize(relativePath string) (int64, error) {
+	fileInfo, err := os.Stat(store.fullPath(relativePath))
+	if err != nil {
+		return 0, err
+	}
+	return fileInfo.Size(), nil
+}
+
+// EndsWithLineBreak reads only the last byte of the file. A missing or empty file is true.
+func (store *LocalFileStore) EndsWithLineBreak(relativePath string) (bool, error) {
+	file, err := os.Open(store.fullPath(relativePath))
+	if errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	canStart, readError := endsWithLineBreak(file)
+	return canStart, errors.Join(readError, file.Close())
+}
+
+// endsWithLineBreak reports whether the next line can start at the end of an open file.
+func endsWithLineBreak(file *os.File) (bool, error) {
+	fileInfo, err := file.Stat()
+	if err != nil || fileInfo.Size() == 0 {
+		return true, err
+	}
+	lastByte := make([]byte, 1)
+	if _, err := file.ReadAt(lastByte, fileInfo.Size()-1); err != nil {
+		return false, err
+	}
+	return nextLineCanStart(lastByte), nil
+}
+
+// WithLock holds a lock of the operating system on the root folder while the action runs. The lock needs no file of its
+// own, and it is gone when the process ends, also when it is killed. A root folder that does not exist yet has nothing
+// to protect.
+func (store *LocalFileStore) WithLock(action func() error) error {
+	rootFolder, err := os.Open(store.rootDirectory)
+	if errors.Is(err, fs.ErrNotExist) {
+		return action()
+	}
+	if err != nil {
+		return err
+	}
+	if err := lockFile(rootFolder); err != nil {
+		return errors.Join(err, rootFolder.Close())
+	}
+	actionError := action()
+	// Closing the folder also gives the lock back.
+	if closeError := rootFolder.Close(); closeError != nil {
+		return errors.Join(actionError, closeError)
+	}
+	return actionError
+}
+
 // ListFiles returns the files directly inside a folder as root-relative paths, sorted.
 // Sub-folders and temporary files are skipped. A missing folder gives an empty list.
 func (store *LocalFileStore) ListFiles(relativeDirectory string) ([]string, error) {
@@ -201,6 +298,39 @@ func (store *LocalFileStore) ListFiles(relativeDirectory string) ([]string, erro
 	}
 	sort.Strings(files)
 	return files, nil
+}
+
+// ListDirectories returns the folders directly inside a folder as root-relative paths, sorted.
+// Files and temporary files are skipped. A missing folder gives an empty list.
+func (store *LocalFileStore) ListDirectories(relativeDirectory string) ([]string, error) {
+	cleanDirectory := path.Clean(relativeDirectory)
+	fullDirectory := store.fullPath(cleanDirectory)
+
+	folderInfo, err := os.Stat(fullDirectory)
+	if errors.Is(err, fs.ErrNotExist) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !folderInfo.IsDir() {
+		return nil, ErrNotDirectory
+	}
+
+	entries, err := os.ReadDir(fullDirectory)
+	if err != nil {
+		return nil, err
+	}
+
+	directories := []string{}
+	for _, entry := range entries {
+		if !entry.IsDir() || IsTemporaryFileName(entry.Name()) {
+			continue
+		}
+		directories = append(directories, path.Join(cleanDirectory, entry.Name()))
+	}
+	sort.Strings(directories)
+	return directories, nil
 }
 
 // DeleteFile removes one file. A missing file is not an error; a folder is refused.
@@ -255,4 +385,85 @@ func IsTemporaryFileName(fileName string) bool {
 // fullPath joins the root folder and the relative path.
 func (store *LocalFileStore) fullPath(relativePath string) string {
 	return filepath.Join(store.rootDirectory, relativePath)
+}
+
+// DeleteFolder removes a folder with everything in it. os.RemoveAll removes a link and never follows it. A folder that
+// lies outside the store because one above it is a link is never touched.
+func (store *LocalFileStore) DeleteFolder(relativeDirectory string) error {
+	if !isFolderBelowRoot(relativeDirectory) {
+		return ErrNotInsideStore
+	}
+	folderPath := store.fullPath(relativeDirectory)
+	isInside, err := store.isReallyInside(filepath.Dir(folderPath))
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil // nothing to delete
+	}
+	if err != nil {
+		return err
+	}
+	if !isInside {
+		return ErrNotInsideStore
+	}
+	return os.RemoveAll(folderPath)
+}
+
+// isReallyInside reports whether a folder is still the root folder or below it when every link is followed.
+func (store *LocalFileStore) isReallyInside(directory string) (bool, error) {
+	realRoot, err := filepath.EvalSymlinks(store.rootDirectory)
+	if err != nil {
+		return false, err
+	}
+	realDirectory, err := filepath.EvalSymlinks(directory)
+	if err != nil {
+		return false, err
+	}
+	pathFromRoot, err := filepath.Rel(realRoot, realDirectory)
+	if err != nil {
+		return false, err
+	}
+	return filepath.IsLocal(pathFromRoot), nil
+}
+
+// isFolderBelowRoot is false for the root folder itself and for a path that leaves it.
+func isFolderBelowRoot(relativeDirectory string) bool {
+	cleanDirectory := path.Clean(relativeDirectory)
+	return cleanDirectory != "." && filepath.IsLocal(filepath.FromSlash(cleanDirectory))
+}
+
+// ListAllFiles returns every file below relativeDirectory, recursively, as root-relative paths in byte order.
+// Temporary files are skipped and missing folders give an empty list.
+func (store *LocalFileStore) ListAllFiles(relativeDirectory string) ([]string, error) {
+	cleanDirectory := path.Clean(relativeDirectory)
+	fullDirectory := store.fullPath(cleanDirectory)
+	folderInfo, err := os.Stat(fullDirectory)
+	if errors.Is(err, fs.ErrNotExist) {
+		return []string{}, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if !folderInfo.IsDir() {
+		return nil, ErrNotDirectory
+	}
+	files := []string{}
+	walkError := filepath.WalkDir(fullDirectory, func(filePath string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if entry.IsDir() || IsTemporaryFileName(entry.Name()) {
+			return nil
+		}
+		relativePath, relativeError := filepath.Rel(fullDirectory, filePath)
+		if relativeError != nil {
+			return relativeError
+		}
+		joined := path.Join(cleanDirectory, filepath.ToSlash(relativePath))
+		files = append(files, joined)
+		return nil
+	})
+	if walkError != nil {
+		return nil, walkError
+	}
+	sort.Strings(files)
+	return files, nil
 }

@@ -2,7 +2,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { workflow } from "./workflow.ts";
 import { loadLiveConnectors } from "./forge/connectors.ts";
-import { resolveInputs } from "./forge/run_node.ts";
+import { resolveInputs } from "./forge/input_bindings.ts";
 import { callMapped } from "./forge/connector_errors.ts";
 import { runProbeMain } from "./runtime/probe.ts";
 

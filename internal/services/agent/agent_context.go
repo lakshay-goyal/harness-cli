@@ -9,6 +9,7 @@ import (
 	"harness_cli/internal/adapters/openrouteradapters"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/agentmodels"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -194,20 +195,21 @@ func (service *AgentServiceImpl) requestSummary(ctx context.Context, session *ty
 	if focus != "" {
 		transcript += SummaryFocusStart + focus
 	}
+	userContent := transcript
+	if card := service.taskCardFor("form: summarize the older conversation accurately in a few words", transcript); card != "" {
+		userContent = shared.PrependTaskCard(card, transcript)
+	}
 	request := types.ChatRequest{
 		Model: session.Model,
 		Messages: []types.ChatMessage{
 			{Role: openrouteradapters.ChatRoleSystem, Content: assets.AgentCompactionPrompt},
-			{Role: openrouteradapters.ChatRoleUser, Content: transcript},
+			{Role: openrouteradapters.ChatRoleUser, Content: userContent},
 		},
 	}
-	response, err := service.dependencies.ChatClient.StreamChat(ctx, request, func(types.ChatDelta) {})
+	response, err := service.callHelperModel(ctx, session, request, types.ModelRoleChatSummary)
 	if err != nil {
 		return "", err
 	}
-	session.Usage.PromptTokens += response.Usage.PromptTokens
-	session.Usage.CompletionTokens += response.Usage.CompletionTokens
-	session.Usage.CostUSD += response.Usage.CostUSD
 	summary := strings.TrimSpace(response.Message.Content)
 	if summary == "" {
 		return "", errEmptySummary

@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "id": "trigger-window-ny-gap-every",
+  "about": "An every-five-minutes schedule in New York across the spring clock change starts its window at the previous real fire time.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "every 5 minutes",
+      "time_zone": "America/New_York"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      }
+    ],
+    "edges": []
+  },
+  "runs": [
+    {
+      "name": "gap day",
+      "run_id": "run-20260308T070000-3fa9c1",
+      "now": "2026-03-08T07:00:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "ran": [
+          "trigger"
+        ],
+        "span_outputs": {
+          "trigger": {
+            "fired_at": "2026-03-08T07:00:00.000Z",
+            "run_id": "run-20260308T070000-3fa9c1",
+            "run_date": "2026-03-08",
+            "window_start": "2026-03-08T06:55:00.000Z",
+            "window_end": "2026-03-08T07:00:00.000Z"
+          }
+        }
+      }
+    }
+  ]
+}

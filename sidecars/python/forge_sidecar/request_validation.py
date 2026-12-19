@@ -12,7 +12,7 @@ from forge_sidecar.json_rpc import ERROR_CODE_INVALID_PARAMS, RpcError
 MAX_RUN_ID_CHARACTERS = 128
 
 # The only tools a run may list (D04). Bash and Agent can never reach the SDK.
-SUPPORTED_TOOLS = ("Read", "Write", "Edit", "NotebookEdit", "Glob", "Grep", "WebSearch", "WebFetch")
+SUPPORTED_TOOLS = ("Read", "Write", "Edit", "NotebookEdit", "Glob", "Grep", "WebSearch", "WebFetch", "read_page", "search_web")
 
 # A session id is a file name the SDK owns: no path separators, no leading dot or dash, at most 128 characters.
 SESSION_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
@@ -59,6 +59,10 @@ def validate_agent_run_params(params: dict) -> RpcError | None:
         return invalid_params("resume_session_id", "is not a valid session id")
     if not is_optional_absolute_path(params.get("working_directory", "")):
         return invalid_params("working_directory", "must be an absolute path")
+    if "thinking_level" in params and params["thinking_level"] not in ("off", "low", "medium", "high"):
+        return invalid_params("thinking_level", "must be one of off, low, medium or high")
+    if "thinking_token_limit" in params and not is_positive_integer(params["thinking_token_limit"]):
+        return invalid_params("thinking_token_limit", "must be an integer greater than 0")
     return None
 
 
@@ -69,6 +73,8 @@ def validate_fork_params(params: dict) -> RpcError | None:
         return invalid_params("session_id", "is not a valid session id")
     if not is_optional_absolute_path(params.get("working_directory", "")):
         return invalid_params("working_directory", "must be an absolute path")
+    if "thinking_level" in params and params["thinking_level"] not in ("off", "low", "medium", "high"):
+        return invalid_params("thinking_level", "must be one of off, low, medium or high")
     return None
 
 

@@ -1,0 +1,24 @@
+{
+  "block": "agent.task",
+  "cases": [
+    {
+      "name": "returns the agent text",
+      "settings": {
+        "prompt": "Find the news.",
+        "tools": [
+          "web_search"
+        ],
+        "step_cap": 5
+      },
+      "inputs": {},
+      "context": {
+        "llm": {
+          "text": "Found three stories."
+        }
+      },
+      "expect": {
+        "text": "Found three stories."
+      }
+    }
+  ]
+}

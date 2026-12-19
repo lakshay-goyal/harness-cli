@@ -12,6 +12,8 @@ import (
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
 )
 
@@ -35,7 +37,7 @@ func deployPickFramework(t *testing.T, fixture *deployServiceFixture, framework 
 func TestDeployOfAPythonExportSavesTheFrameworkAndHandsPythonToTheScheduler(t *testing.T) {
 	fixture := newDeployServiceFixture(t)
 	deployPickFramework(t, fixture, "langgraph", "main.py")
-	fixture.processRunner.paths["python3"] = deployTestPythonPath
+	fixture.environmentChecker = &testutil.FakeProductEnvironmentService{Checked: types.ProductEnvironment{Status: types.ProductEnvironmentReady, PythonPath: deployTestPythonPath}}
 	deployService := fixture.build()
 
 	deployment, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
@@ -85,7 +87,7 @@ func TestDeployRefusesAMissingExportOrPython(t *testing.T) {
 	}{
 		{name: "python export missing", framework: "python", entryFile: "", pythonPath: deployTestPythonPath, wantExitCode: sharederrors.ExitCodeNotFound},
 		{name: "agent sdk export missing", framework: "agent-sdk", entryFile: "", wantExitCode: sharederrors.ExitCodeNotFound},
-		{name: "python not on PATH", framework: "crewai", entryFile: "main.py", pythonPath: "", wantExitCode: sharederrors.ExitCodeDependencyUnavailable},
+		{name: "no Python that fits", framework: "crewai", entryFile: "main.py", pythonPath: "", wantExitCode: sharederrors.ExitCodeDependencyUnavailable},
 		{name: "agent sdk packages not installed", framework: "agent-sdk", entryFile: "src/main.ts", wantExitCode: sharederrors.ExitCodeDependencyUnavailable},
 		{name: "framework hand-edited to one Forge cannot run", framework: "cobol", entryFile: "", wantExitCode: sharederrors.ExitCodeInvalidInput},
 	}
@@ -93,9 +95,11 @@ func TestDeployRefusesAMissingExportOrPython(t *testing.T) {
 		t.Run(testCase.name, func(t *testing.T) {
 			fixture := newDeployServiceFixture(t)
 			deployPickFramework(t, fixture, testCase.framework, testCase.entryFile)
-			if testCase.pythonPath != "" {
-				fixture.processRunner.paths["python3"] = testCase.pythonPath
+			checker := &testutil.FakeProductEnvironmentService{Checked: types.ProductEnvironment{Status: types.ProductEnvironmentReady, PythonPath: testCase.pythonPath}}
+			if testCase.pythonPath == "" {
+				checker.CheckError = sharederrors.NewErrFrameworkRuntimeMissing(testCase.framework, "no Python was found", "install Python 3.12")
 			}
+			fixture.environmentChecker = checker
 			deployService := fixture.build()
 
 			_, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
@@ -127,7 +131,6 @@ func TestStartRunStartsThePickedFrameworksProject(t *testing.T) {
 		wantArguments []string
 	}{
 		{name: "typescript", framework: "", wantDirectory: deployTestProjectDirectory, wantArguments: []string{"src/main.ts", "--run-once", "--run-id", deployMondayRunID}},
-		{name: "n8n runs the verified project", framework: "n8n", wantDirectory: deployTestProjectDirectory, wantArguments: []string{"src/main.ts", "--run-once", "--run-id", deployMondayRunID}},
 		{name: "agent sdk", framework: "agent-sdk", wantDirectory: deployTestProjectDirectory + "/exports/agent-sdk", wantArguments: []string{"src/main.ts", "--run-once", "--run-id", deployMondayRunID}},
 		{name: "python", framework: "python", wantPython: true, wantDirectory: deployTestProjectDirectory + "/exports/python", wantArguments: []string{"main.py", "--run-once", "--run-id", deployMondayRunID}},
 		{name: "crewai", framework: "crewai", wantPython: true, wantDirectory: deployTestProjectDirectory + "/exports/crewai", wantArguments: []string{"main.py", "--run-once", "--run-id", deployMondayRunID}},
@@ -208,5 +211,65 @@ func TestSchedulerSearchPathNamesAFolderOnce(t *testing.T) {
 				t.Errorf("expected %q, got %q", testCase.want, searchPath)
 			}
 		})
+	}
+}
+
+// T5/MAJOR S01-109: an unknown framework refuses a live run with its typed error and never falls back to node src/main.ts.
+func TestStartRunRefusesAnUnknownFrameworkWithoutFallingBackToTypeScript(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	deployment := fixture.canaryDeployment(t)
+	deployment.Framework = "cobol"
+	fixture.writeDeployment(t, deployment)
+	fixture.clock.now = deployTestMonday
+	deployService := fixture.build()
+
+	_, err := deployService.StartRun(context.Background(), true)
+
+	var unknownFramework *sharederrors.ErrUnknownFramework
+	if !errors.As(err, &unknownFramework) {
+		t.Fatalf("expected ErrUnknownFramework, got %v", err)
+	}
+	if len(fixture.nodeRunner.requests) != 0 || len(fixture.pythonRunner.requests) != 0 {
+		t.Errorf("expected no program started on an unknown framework, got %d node and %d python requests", len(fixture.nodeRunner.requests), len(fixture.pythonRunner.requests))
+	}
+}
+
+// Slice 19 (S01-113): deploying n8n no longer starts the TypeScript project: n8n runs inside n8n after the user
+// activates it, so local deploy refuses with its typed error and installs nothing.
+func TestDeployOfN8nRefusesLocalSchedulerAndNeedsNoTypeScriptProject(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	deployPickFramework(t, fixture, "n8n", "workflow.json")
+	if err := fixture.projectStore.DeleteFile(verifymodels.CompiledEntryFile); err != nil {
+		t.Fatalf("could not delete src/main.ts: %v", err)
+	}
+	deployService := fixture.build()
+
+	_, err := deployService.Deploy(context.Background(), deploymodels.DeployTargetLocalCron)
+
+	var n8nError *deployerrors.ErrN8nRunsInN8n
+	if !errors.As(err, &n8nError) {
+		t.Fatalf("expected ErrN8nRunsInN8n, got %v", err)
+	}
+	deployRequireExitCode(t, err, sharederrors.ExitCodeInvalidInput)
+	deployRequireNothingInstalled(t, fixture)
+}
+
+// Slice 19: an old n8n deployment does not start node src/main.ts either.
+func TestStartRunOfN8nRefusesToStartTypeScript(t *testing.T) {
+	fixture := newDeployServiceFixture(t)
+	deployment := fixture.canaryDeployment(t)
+	deployment.Framework = "n8n"
+	fixture.writeDeployment(t, deployment)
+	fixture.clock.now = deployTestMonday
+	deployService := fixture.build()
+
+	_, err := deployService.StartRun(context.Background(), true)
+
+	var n8nError *deployerrors.ErrN8nRunsInN8n
+	if !errors.As(err, &n8nError) {
+		t.Fatalf("expected ErrN8nRunsInN8n, got %v", err)
+	}
+	if len(fixture.nodeRunner.requests) != 0 || len(fixture.pythonRunner.requests) != 0 {
+		t.Errorf("expected no program started for n8n, got %d node and %d python requests", len(fixture.nodeRunner.requests), len(fixture.pythonRunner.requests))
 	}
 }

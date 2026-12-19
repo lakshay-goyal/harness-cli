@@ -17,6 +17,7 @@ type ProcessRequest struct {
 
 // NodeRunRequest is one run of node.
 type NodeRunRequest struct {
+	Program     string        // the program to start instead of the runner's own; "" = the runner's own
 	Directory   string        // the folder node runs in
 	Arguments   []string      // arguments after the node program, for example ["src/main.ts", "--check"]
 	Environment []string      // nil = Forge's environment

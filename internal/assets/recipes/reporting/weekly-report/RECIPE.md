@@ -5,6 +5,11 @@ version: v1.0.0
 title: Scheduled report from your data
 description: Read figures from named sources on a schedule, compute them with plain code and send a short report in which every number can be traced to its source. Use when the goal is a weekly report, monthly report, summary report or any regular report of figures.
 keywords: [report, reports, reporting, weekly report, weekly reports, monthly report, monthly reports, summary report, status report]
+trigger: [schedule]
+source: [sheet, http]
+output: [email]
+processing: [summarise]
+framework: all
 slots:
   - {id: data_sources, question: "Which sources hold the figures?", options: [], default: "", leverage: 86, required: true, intent_field: ""}
   - {id: report_metrics, question: "Which figures must be in the report, and how is each one defined?", options: [], default: "", leverage: 84, required: true, intent_field: ""}

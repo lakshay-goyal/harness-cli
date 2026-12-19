@@ -7,7 +7,9 @@ import (
 	"harness_cli/internal/assets"
 )
 
-// T03 (R06.1): the header has 11 lines, ends in a blank line, holds each token once, no other "{{" and no marker.
+// T03 (R06.1, S05 one instruction): the header has 11 lines, ends in a blank line, holds each live token once,
+// no other "{{" and no marker. Slice 26 replaced the old forge-folder hand-edit warning with the one instruction
+// that always names `.forge/config.json`, so `{{forge_folder}}` is no longer a header token.
 func TestForgeIndexHeaderTemplateHasElevenLinesAndEachTokenOnce(t *testing.T) {
 	headerText := assets.ForgeIndexHeaderTemplate
 
@@ -17,13 +19,13 @@ func TestForgeIndexHeaderTemplateHasElevenLinesAndEachTokenOnce(t *testing.T) {
 	if !strings.HasSuffix(headerText, "\n\n") {
 		t.Error("expected the header to end in a blank line")
 	}
-	for _, token := range []string{"{{project_name}}", "{{goal}}", "{{forge_folder}}"} {
+	for _, token := range []string{"{{project_name}}", "{{goal}}"} {
 		if tokenCount := strings.Count(headerText, token); tokenCount != 1 {
 			t.Errorf("expected %s exactly once, got %d", token, tokenCount)
 		}
 	}
-	if openingCount := strings.Count(headerText, "{{"); openingCount != 3 {
-		t.Errorf("expected exactly three \"{{\" (one per token), got %d", openingCount)
+	if openingCount := strings.Count(headerText, "{{"); openingCount != 2 {
+		t.Errorf("expected exactly two \"{{\" (one per token), got %d", openingCount)
 	}
 	if strings.Contains(headerText, "forge:index") {
 		t.Error("expected no Forge block marker in the header")

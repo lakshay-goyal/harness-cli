@@ -18,7 +18,7 @@ func NewErrSimulationOutputNotFound(runID string, file string) error {
 }
 
 func (e *ErrSimulationOutputNotFound) Error() string {
-	return fmt.Sprintf("no simulation output at %s (run forge simulate first)", e.File)
+	return fmt.Sprintf("no simulation output at %s; run the simulation first (run_simulation)", e.File)
 }
 
 func (e *ErrSimulationOutputNotFound) ExitCode() int     { return sharederrors.ExitCodeNotFound }

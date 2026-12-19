@@ -11,6 +11,7 @@ import os
 from .errors import ApprovalError, RuntimeFileError
 from .files import (
     RUNTIME_SCHEMA_VERSION,
+    canonical_json,
     format_time,
     is_blank_text,
     is_json_value,
@@ -19,6 +20,7 @@ from .files import (
     require_node_id,
     require_run_id,
     require_schema_version,
+    sha256_hex,
     write_json_file_atomically,
 )
 
@@ -31,7 +33,7 @@ def approval_file_path(state_directory, run_id):
     return os.path.join(state_directory, "approvals", f"{run_id}.json")
 
 
-def request_approval(path, run_id, node_id, channel, summary, payload, timeout_milliseconds, clock):
+def request_approval(path, run_id, node_id, channel, summary, payload, timeout_milliseconds, clock, not_known_yet=None):
     """Adds a pending entry for a node, or returns the node's existing entry unchanged."""
     _require_valid_request(run_id, node_id, channel, summary, payload, timeout_milliseconds)
     requested_at = clock.now()
@@ -46,11 +48,19 @@ def request_approval(path, run_id, node_id, channel, summary, payload, timeout_m
         "channel": channel,
         "summary": summary,
         "payload": payload,
+        "payload_sha256": approval_payload_hash(payload),
         "requested_at": format_time(requested_at),
         "timeout_at": format_time(timeout_at),
     }
+    if not_known_yet:
+        pending_entry["not_known_yet"] = list(not_known_yet)
     _save_with_entry(path, approval_file, pending_entry)
     return pending_entry
+
+
+def approval_payload_hash(payload):
+    """The SHA-256 of the canonical JSON of a payload (keys sorted, no spaces)."""
+    return sha256_hex(canonical_json(payload))
 
 
 def check_approval(path, node_id, clock):

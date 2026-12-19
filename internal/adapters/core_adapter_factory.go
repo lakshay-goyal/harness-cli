@@ -39,11 +39,19 @@ const (
 // model call to OpenRouter with the user's own key, so it needs a saved key; the scripted core calls no model.
 func NewCoreAdapterFromConfig(coreConfig types.CoreConfig, sidecarConfig types.SidecarConfig,
 	decider types.ToolCallDecider, openRouterAPIKey types.OpenRouterAPIKeySource, logger *slog.Logger) (types.ClosableCoreAdapter, error) {
+	return NewPricedCoreAdapterFromConfig(coreConfig, sidecarConfig, decider, openRouterAPIKey, nil, logger)
+}
+
+// NewPricedCoreAdapterFromConfig is NewCoreAdapterFromConfig with the pricer a sidecar core uses to work out what every
+// run cost. A nil pricer leaves the sidecar's own cost figure.
+func NewPricedCoreAdapterFromConfig(coreConfig types.CoreConfig, sidecarConfig types.SidecarConfig,
+	decider types.ToolCallDecider, openRouterAPIKey types.OpenRouterAPIKeySource, pricer types.RunUsagePricer,
+	logger *slog.Logger) (types.ClosableCoreAdapter, error) {
 	switch coreConfig.Core {
 	case config.CoreScripted:
 		return newScriptedClosableCoreAdapter(coreConfig.ScriptPath)
 	case config.CoreSidecarTypeScript, config.CoreSidecarPython:
-		return NewLazySidecarCoreAdapter(coreConfig.Core, sidecarConfig, decider, openRouterAPIKey, logger)
+		return newPricedLazySidecarCoreAdapter(coreConfig.Core, sidecarConfig, decider, openRouterAPIKey, pricer, logger)
 	}
 	return nil, sharederrors.NewErrInvalidInput(config.CoreEnvName, anyCoreReason)
 }
@@ -136,6 +144,12 @@ func newScriptedClosableCoreAdapter(scriptPath string) (types.ClosableCoreAdapte
 // OpenRouter key is read then too, so a command that calls no model never reads it (ADR 0008).
 func NewLazySidecarCoreAdapter(core string, sidecarConfig types.SidecarConfig, decider types.ToolCallDecider,
 	openRouterAPIKey types.OpenRouterAPIKeySource, logger *slog.Logger) (types.ClosableCoreAdapter, error) {
+	return newPricedLazySidecarCoreAdapter(core, sidecarConfig, decider, openRouterAPIKey, nil, logger)
+}
+
+// newPricedLazySidecarCoreAdapter is NewLazySidecarCoreAdapter with the pricer of the runs (nil for none).
+func newPricedLazySidecarCoreAdapter(core string, sidecarConfig types.SidecarConfig, decider types.ToolCallDecider,
+	openRouterAPIKey types.OpenRouterAPIKeySource, pricer types.RunUsagePricer, logger *slog.Logger) (types.ClosableCoreAdapter, error) {
 	if decider == nil {
 		return nil, sharederrors.NewErrInvalidInput(toolCallDeciderField, sidecarDeciderReason)
 	}
@@ -152,7 +166,7 @@ func NewLazySidecarCoreAdapter(core string, sidecarConfig types.SidecarConfig, d
 		OpenRouterAPIKey: openRouterAPIKey,
 		StartProcess:     NewProcessSidecarStarter,
 	}
-	return coreadapters.NewSidecarCoreAdapter(starter, decider), nil
+	return coreadapters.NewSidecarCoreAdapterWithPricer(starter, decider, pricer), nil
 }
 
 // OpenRouterSidecarStarter starts a sidecar whose Agent SDK calls OpenRouter with the user's key, read at start.
@@ -167,6 +181,11 @@ type OpenRouterSidecarStarter struct {
 // Language returns the language of the host it starts.
 func (starter *OpenRouterSidecarStarter) Language() string {
 	return starter.Spec.Language
+}
+
+// Logger returns the logger of the sidecar process, for safe warnings such as a refused capability.
+func (starter *OpenRouterSidecarStarter) Logger() *slog.Logger {
+	return starter.Spec.Logger
 }
 
 // StartSidecar reads the key (ErrNotLoggedIn when none is saved), adds the OpenRouter variables and starts the host.

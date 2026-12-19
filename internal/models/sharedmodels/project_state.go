@@ -4,7 +4,7 @@ import "time"
 
 // CurrentProjectStateSchemaVersion is the version of the state.json file format.
 // Bump it (and add a migration) whenever the shape of ProjectState changes.
-const CurrentProjectStateSchemaVersion = 2
+const CurrentProjectStateSchemaVersion = 3
 
 // ProjectPhase is the step of the Forge pipeline a project is in.
 type ProjectPhase string
@@ -45,6 +45,10 @@ const (
 	GateVerifyThresholds   GateName = "verify_thresholds"
 	GateSimulationAccepted GateName = "simulation_accepted"
 	GateCanarySLO          GateName = "canary_slo"
+	// GateSpecRepaired records a design change made by the chat repair_spec tool or after a hand edit.
+	GateSpecRepaired GateName = "spec_repaired"
+	// GateReviewBlockOverride records a user who chose to continue despite a remaining reviewer block.
+	GateReviewBlockOverride GateName = "review_block_override"
 )
 
 // The decisions a gate can get, and who can make them.
@@ -86,8 +90,25 @@ type ProjectState struct {
 	Phases        map[ProjectPhase]PhaseRecord `json:"phases"`
 	Gates         []GateRecord                 `json:"gates"` // every decision ever recorded, oldest first
 	BuildCostUSD  float64                      `json:"build_cost_usd"`
-	CreatedAt     time.Time                    `json:"created_at"`
-	UpdatedAt     time.Time                    `json:"updated_at"`
+	// LegacyBuildCostUSD is the build cost an older Forge recorded from the Agent SDK's own figure, which is wrong
+	// for models that are not Claude. It is shown on its own line and never added to BuildCostUSD (schema version 3).
+	LegacyBuildCostUSD float64 `json:"legacy_build_cost_usd"`
+	// UnknownCostTokens are the tokens of runs whose price is unknown, so they are not in BuildCostUSD.
+	UnknownCostTokens int `json:"unknown_cost_tokens"`
+	// UnknownCostRuns counts the runs whose cost is unknown, also those without a counted token. A pipeline phase
+	// compares it before and after the phase. Absent in a state saved by an older Forge (0).
+	UnknownCostRuns int `json:"unknown_cost_runs,omitempty"`
+	// CodexCalls and CodexTokens count the calls of the Codex judge. They have no price, so they are in no cost and
+	// do not make the build cost unknown. Absent in a state saved by an older Forge (0).
+	CodexCalls  int `json:"codex_calls,omitempty"`
+	CodexTokens int `json:"codex_tokens,omitempty"`
+	CostQuality
+	// Difficulty is the request's number from 1 to 5 and why Forge chose it. Absent in a state saved before the number existed (uses 3).
+	Difficulty *ComplexityScore `json:"difficulty,omitempty"`
+	// ThinkingFallbacks remembers the lowest thinking level a model accepted when it refused off, per model id.
+	ThinkingFallbacks map[string]string `json:"thinking_fallbacks,omitempty"`
+	CreatedAt         time.Time         `json:"created_at"`
+	UpdatedAt         time.Time         `json:"updated_at"`
 }
 
 // PhaseRecord is the status of one phase.
@@ -108,3 +129,25 @@ type GateRecord struct {
 	DecidedAt time.Time `json:"decided_at"`
 	Note      string    `json:"note,omitempty"`
 }
+
+// ComplexityScore is the request's difficulty number from 1 to 5, the points counted by Go and the reasons shown to the user.
+type ComplexityScore struct {
+	Number  int                `json:"number"`
+	Points  int                `json:"points"`
+	Reasons []ComplexityReason `json:"reasons"`
+	SetBy   string             `json:"set_by"` // forge or user
+}
+
+// ComplexityReason is one counted fact behind the difficulty number.
+type ComplexityReason struct {
+	Fact   string `json:"fact"`
+	Value  string `json:"value"`
+	Points int    `json:"points"`
+	Quote  string `json:"quote,omitempty"`
+}
+
+// The two values of ComplexityScore.SetBy.
+const (
+	ComplexitySetByForge = "forge"
+	ComplexitySetByUser  = "user"
+)

@@ -5,6 +5,11 @@ version: v1.0.0
 title: Scheduled posts to X
 description: Post items from a content calendar to X on a schedule, within the account tier's limits and X's automation rules. Use when the goal is to publish, schedule or queue posts on X (Twitter).
 keywords: [x, twitter, tweet, tweets, post, posts, posting, content calendar, social media]
+trigger: [schedule]
+source: [sheet]
+output: [social, x]
+processing: [schedule]
+framework: all
 slots:
   - {id: account_tier, question: "Which X API access tier does the posting account have?", options: [free, basic, pro, not sure], default: not sure, leverage: 85, required: true, intent_field: ""}
   - {id: calendar_source, question: "Where does the content calendar live?", options: [google sheets, csv file, notion, other], default: "", leverage: 80, required: true, intent_field: ""}

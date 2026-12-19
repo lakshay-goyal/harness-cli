@@ -1,0 +1,81 @@
+{
+  "block": "fields.set",
+  "cases": [
+    {
+      "name": "sets a field and keeps non-Latin text",
+      "settings": {
+        "fields": {
+          "summary": "Кратко"
+        }
+      },
+      "inputs": {
+        "item": {
+          "title": "日本語",
+          "link": "https://example.com/A"
+        }
+      },
+      "expect": {
+        "title": "日本語",
+        "link": "https://example.com/A",
+        "summary": "Кратко"
+      }
+    },
+    {
+      "name": "template bindings stringify truthy, null and numbers the same way",
+      "settings": {
+        "fields": {
+          "flag": {
+            "$node_template": [
+              {
+                "$node_binding": "inputs.out.flag"
+              }
+            ]
+          },
+          "none": {
+            "$node_template": [
+              {
+                "$node_binding": "inputs.out.none"
+              }
+            ]
+          },
+          "count": {
+            "$node_template": [
+              {
+                "$node_binding": "inputs.out.count"
+              }
+            ]
+          },
+          "list": {
+            "$node_template": [
+              {
+                "$node_binding": "inputs.out.list"
+              }
+            ]
+          }
+        }
+      },
+      "inputs": {
+        "item": {}
+      },
+      "context": {
+        "outputs": {
+          "inputs": {
+            "flag": true,
+            "none": null,
+            "count": 3,
+            "list": [
+              1,
+              "a"
+            ]
+          }
+        }
+      },
+      "expect": {
+        "flag": "true",
+        "none": "null",
+        "count": "3",
+        "list": "[1,\"a\"]"
+      }
+    }
+  ]
+}

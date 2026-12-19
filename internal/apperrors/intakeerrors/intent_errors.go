@@ -17,7 +17,7 @@ func NewErrIntentNotFound(location string) error {
 }
 
 func (e *ErrIntentNotFound) Error() string {
-	return fmt.Sprintf("no intent contract at %s (run \"forge intake\" first)", e.Location)
+	return fmt.Sprintf("no intent contract at %s; tell Forge your goal in the chat to write one (start_project)", e.Location)
 }
 
 func (e *ErrIntentNotFound) ExitCode() int     { return sharederrors.ExitCodeNotFound }
@@ -89,7 +89,7 @@ func NewErrIntentInvalid(problemCount int) error {
 }
 
 func (e *ErrIntentInvalid) Error() string {
-	return fmt.Sprintf("the intent contract has %d problem(s); fix them and run \"forge intent validate\" again", e.ProblemCount)
+	return fmt.Sprintf("the intent contract has %d problem(s); ask Forge in the chat to change the answers (start_project with change_answers), then sign again (sign_intent)", e.ProblemCount)
 }
 
 func (e *ErrIntentInvalid) ExitCode() int     { return sharederrors.ExitCodeInvalidInput }

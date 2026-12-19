@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "id": "resume-with-an-edited-output-is-refused-and-names-the-file",
+  "about": "An output file whose content no longer matches its hash is refused with a typed error that names the file; nothing runs.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "fetch",
+        "kind": "action",
+        "effects": "read",
+        "connector": "news",
+        "operation": "list"
+      },
+      {
+        "id": "summarise",
+        "kind": "transform",
+        "inputs": {
+          "items": {
+            "node": "fetch",
+            "field": "items"
+          }
+        }
+      },
+      {
+        "id": "send",
+        "kind": "action",
+        "effects": "external_write",
+        "connector": "mail",
+        "operation": "send",
+        "inputs": {
+          "text": {
+            "node": "summarise",
+            "field": "text"
+          }
+        },
+        "idempotency_key": [
+          {
+            "run_id": true
+          }
+        ]
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "fetch"
+      ],
+      [
+        "fetch",
+        "summarise"
+      ],
+      [
+        "summarise",
+        "send"
+      ]
+    ]
+  },
+  "answers": {
+    "connectors": {
+      "news.list": [
+        {
+          "returns": {
+            "items": [
+              "a",
+              "b"
+            ]
+          }
+        }
+      ],
+      "mail.send": [
+        {
+          "returns": {
+            "id": "m-1"
+          }
+        }
+      ]
+    },
+    "steps": {
+      "summarise": [
+        {
+          "kill": true
+        },
+        {
+          "returns": {
+            "text": "a and b"
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "killed when summarise starts",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "killed"
+      }
+    },
+    {
+      "name": "resumed after an edit",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "before": [
+        {
+          "op": "edit_file",
+          "path": "runs/{run_id}/outputs/fetch.json",
+          "find": "\"a\"",
+          "replace": "\"evil\""
+        }
+      ],
+      "expect": {
+        "throws": {
+          "code": "output_file_edited",
+          "message_contains": [
+            "outputs/fetch.json"
+          ]
+        },
+        "ran": [],
+        "calls": []
+      }
+    }
+  ]
+}

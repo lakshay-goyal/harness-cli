@@ -306,14 +306,17 @@ func TestBuildCommandPrintsTheFrameworkExport(t *testing.T) {
 		Framework: "crewai", Exported: true, Directory: "exports/crewai", Files: 31, Checked: true, PortedNodes: []string{"draft", "guard"},
 	}
 	n8nResult := buildCommandSuccessResult()
-	n8nResult.Export = buildmodels.FrameworkExport{Framework: "n8n", Exported: true, Directory: "exports/n8n", Files: 1}
+	n8nResult.Export = buildmodels.FrameworkExport{Framework: "n8n", Exported: true, Directory: "exports/n8n", Files: 1, TestStatus: "tested"}
+	n8nChecked := buildCommandSuccessResult()
+	n8nChecked.Export = buildmodels.FrameworkExport{Framework: "n8n", Exported: true, Directory: "exports/n8n", Files: 1, Checked: true, TestStatus: "tested"}
 	testCases := []struct {
 		name     string
 		result   buildmodels.BuildResult
 		wantLine string
 	}{
 		{name: "crewai", result: successResult, wantLine: "Export: crewai project in exports/crewai · 31 files · 2 bodies ported · load check passed"},
-		{name: "n8n", result: n8nResult, wantLine: "Export: n8n project in exports/n8n · 1 files · 0 bodies ported · load check not run"},
+		{name: "n8n", result: n8nResult, wantLine: "Export: n8n project in exports/n8n · 1 files · 0 bodies ported · import check not run: import workflow.json in n8n or run forge simulate"},
+		{name: "n8n import passed", result: n8nChecked, wantLine: "Export: n8n project in exports/n8n · 1 files · 0 bodies ported · import check passed · tested"},
 		{name: "typescript prints no export line", result: buildCommandSuccessResult(), wantLine: ""},
 	}
 	for _, testCase := range testCases {
@@ -385,5 +388,39 @@ func TestBuildCommandPrintsNoSecretLineWhenEnvIsComplete(t *testing.T) {
 
 	if strings.Contains(result.Stdout, "Secrets:") {
 		t.Errorf("expected no secret line, got:\n%s", result.Stdout)
+	}
+}
+
+// 012 slice 8 review 2, R02: a build with warnings prints each one on its own line, and the JSON carries them.
+func TestBuildCommandPrintsTheWarnings(t *testing.T) {
+	buildResult := buildCommandSuccessResult()
+	buildResult.Warnings = []string{"nodes[1].on_fail: on_fail is ignored"}
+	buildService := &buildCommandFakeService{result: buildResult}
+
+	textResult := clitest.RunCommand(t, buildcommands.NewBuildCommand(buildService), "")
+	jsonResult := clitest.RunCommand(t, buildcommands.NewBuildCommand(buildService), "", "--json")
+
+	if !strings.Contains(textResult.Stdout, "Warning: nodes[1].on_fail: on_fail is ignored\n") {
+		t.Errorf("expected the warning line, got:\n%s", textResult.Stdout)
+	}
+	if buildDTO := buildCommandDecodeOneDTO(t, jsonResult.Stdout); len(buildDTO.Warnings) != 1 {
+		t.Errorf("expected the warning in the JSON, got %+v", buildDTO.Warnings)
+	}
+}
+
+// R7 (slice 19 review): an n8n build whose import check has not run omits tested status in --json and text.
+func TestBuildCommandOmitsUnrunN8nTestStatus(t *testing.T) {
+	result := buildCommandSuccessResult()
+	result.Export = buildmodels.FrameworkExport{Framework: "n8n", Exported: true, Directory: "exports/n8n", Files: 4}
+	buildService := &buildCommandFakeService{result: result}
+
+	textResult := clitest.RunCommand(t, buildcommands.NewBuildCommand(buildService), "")
+	jsonResult := clitest.RunCommand(t, buildcommands.NewBuildCommand(buildService), "", "--json")
+
+	if strings.Contains(textResult.Stdout, "· tested") || !strings.Contains(textResult.Stdout, "import check not run") {
+		t.Errorf("n8n text output must say import check not run and never tested, got:\n%s", textResult.Stdout)
+	}
+	if strings.Contains(jsonResult.Stdout, `"test_status"`) || strings.Contains(jsonResult.Stdout, `"tested_folder"`) || strings.Contains(jsonResult.Stdout, `"tested"`) {
+		t.Errorf("n8n --json must omit tested status and folder, got %s", jsonResult.Stdout)
 	}
 }

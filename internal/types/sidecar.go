@@ -47,10 +47,24 @@ type HelloParams struct {
 	ProtocolVersion int    `json:"protocol_version"`
 }
 
+// Unavailable codes of the optional unavailable field in the hello answer.
+const (
+	HelloUnavailableSDKNotInstalled = "sdk_not_installed"
+	HelloUnavailableSDKIncomplete   = "sdk_incomplete"
+)
+
+// HelloUnavailable says why a helper offers no agent capabilities. The field is absent from an older helper.
+type HelloUnavailable struct {
+	Code string `json:"code"`
+}
+
 // HelloResult is the sidecar's answer to sidecar.hello.
 type HelloResult struct {
-	ProtocolVersion int      `json:"protocol_version"`
-	Language        string   `json:"language"`
-	SDKVersion      string   `json:"sdk_version"`
-	Capabilities    []string `json:"capabilities"`
+	ProtocolVersion int               `json:"protocol_version"`
+	Language        string            `json:"language"`
+	SDKVersion      string            `json:"sdk_version"`
+	Capabilities    []string          `json:"capabilities"`
+	Unavailable     *HelloUnavailable `json:"unavailable,omitempty"`
+	// CustomTools is true when the host SDK can register Forge's in-process read_page/search_web tools.
+	CustomTools bool `json:"custom_tools,omitempty"`
 }

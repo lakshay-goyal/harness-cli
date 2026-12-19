@@ -25,7 +25,7 @@ type dataHandlingPathReadFailingStore struct {
 
 // ReadFile fails for the chosen path and reads normally for every other path.
 func (store dataHandlingPathReadFailingStore) ReadFile(relativePath string) ([]byte, error) {
-	if relativePath == store.failingPath {
+	if designNormalizedPath(relativePath) == designNormalizedPath(store.failingPath) {
 		return nil, errors.New("input/output error")
 	}
 	return store.FileStore.ReadFile(relativePath)
@@ -49,7 +49,7 @@ func dataHandlingTestRecord(specHash string) designmodels.DataHandlingRecord {
 	return designmodels.DataHandlingRecord{
 		SchemaVersion: designmodels.CurrentDataHandlingSchemaVersion,
 		Variant:       designmodels.VariantLetterB,
-		Style:         designmodels.VariantStyleBalanced,
+		Style:         designmodels.VariantStyleCheapest,
 		SpecHash:      specHash,
 		RecordedAt:    testutil.FixedTime,
 		Summary:       dataHandlingSummarize(dataHandlingTestDeclaredSpec()),
@@ -64,7 +64,7 @@ func TestDescribeVariantBuildsARecordWithoutWritingAFile(t *testing.T) {
 	record, err := harness.summaryService.DescribeVariant(designmodels.VariantLetterB)
 
 	requireNoError(t, err, "DescribeVariant")
-	if record.SchemaVersion != designmodels.CurrentDataHandlingSchemaVersion || record.Variant != "b" || record.Style != designmodels.VariantStyleBalanced || record.SpecHash != hash {
+	if record.SchemaVersion != designmodels.CurrentDataHandlingSchemaVersion || record.Variant != "b" || record.Style != designmodels.VariantStyleCheapest || record.SpecHash != hash {
 		t.Errorf("unexpected record header %+v", record)
 	}
 	if !record.RecordedAt.Equal(testutil.FixedTime) {

@@ -200,9 +200,33 @@ func (service *fixLoopFakeVerifyService) RunVerification(ctx context.Context, re
 // fixLoopFakePhaseService records audit entries and BlockPhase calls. Other methods are not used by the loop.
 type fixLoopFakePhaseService struct {
 	types.PhaseService
-	auditEntries []sharedmodels.AuditEntry
-	appendError  error
-	blockCalls   int
+	auditEntries  []sharedmodels.AuditEntry
+	appendError   error
+	blockCalls    int
+	difficulty    int
+	setDifficulty []sharedmodels.ComplexityScore
+}
+
+// CurrentState returns a minimal running state for the difficulty number.
+func (service *fixLoopFakePhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
+	state := &sharedmodels.ProjectState{SchemaVersion: sharedmodels.CurrentProjectStateSchemaVersion, Name: "demo", Phase: sharedmodels.PhaseVerify}
+	if service.difficulty != 0 {
+		state.Difficulty = &sharedmodels.ComplexityScore{Number: service.difficulty, SetBy: sharedmodels.ComplexitySetByForge}
+	}
+	return state, nil
+}
+
+// SetDifficulty remembers the raised difficulty number.
+func (service *fixLoopFakePhaseService) SetDifficulty(score sharedmodels.ComplexityScore) error {
+	service.setDifficulty = append(service.setDifficulty, score)
+	service.difficulty = score.Number
+	return nil
+}
+
+// SetUserDifficulty returns and remembers the user's number like the real phase service.
+func (service *fixLoopFakePhaseService) SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error) {
+	score := sharedmodels.ComplexityScore{Number: number, SetBy: sharedmodels.ComplexitySetByUser}
+	return score, service.SetDifficulty(score)
 }
 
 // AppendAudit records the entry and returns the canned error.
@@ -416,6 +440,7 @@ type fixLoopFixture struct {
 	clock          func() time.Time
 	logOutput      *bytes.Buffer
 	settings       types.FixLoopSettings
+	configService  types.ProjectConfigService
 }
 
 // newFixLoopFixture returns fakes for the x-posting project with draft's stub body and prompt on disk, a budget of
@@ -480,6 +505,7 @@ func (fixture *fixLoopFixture) dependencies() types.FixLoopDependencies {
 		Clock:                   fixture.clock,
 		RandomSource:            bytes.NewReader(fixLoopRandomBytes),
 		Logger:                  slog.New(slog.NewJSONHandler(fixture.logOutput, &slog.HandlerOptions{Level: slog.LevelDebug})),
+		ConfigService:           fixture.configService,
 	}
 }
 

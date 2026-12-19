@@ -11,3 +11,11 @@ const NodeTestTemplateDirectory = "typescript/tests/nodes"
 //
 //go:embed all:typescript/tests/nodes
 var NodeTestTemplateFiles embed.FS
+
+// ValueRulesAssetPath is the one shared JSON file of date, date-time, uri and email value rules.
+const ValueRulesAssetPath = "typescript/tests/nodes/support/tests/nodes/support/value_rules.json"
+
+// ValueRulesJSON is the shared value_rules.json the TypeScript and Python test helpers both read.
+//
+//go:embed typescript/tests/nodes/support/tests/nodes/support/value_rules.json
+var ValueRulesJSON []byte

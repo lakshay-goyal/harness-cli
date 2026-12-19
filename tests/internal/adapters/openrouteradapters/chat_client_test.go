@@ -170,3 +170,56 @@ func TestStreamChatNeverSendsTheKeyOverPlainHTTPToAnotherComputer(t *testing.T) 
 		t.Fatalf("StreamChat() error = %v, key read = %v; want a refusal before the key is read", err, keyRead)
 	}
 }
+
+// 012 slice 1, T6: a usage without a cost has an unknown price, and a reported cost of 0 is really free.
+func TestStreamChatKeepsAMissingCostApartFromAFreeCall(t *testing.T) {
+	testCases := []struct {
+		name            string
+		usageJSON       string
+		expectedUnknown int
+	}{
+		{name: "no cost", usageJSON: `{"prompt_tokens":12,"completion_tokens":3}`, expectedUnknown: 15},
+		{name: "a free model", usageJSON: `{"prompt_tokens":12,"completion_tokens":3,"cost":0}`, expectedUnknown: 0},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			client := startStreamingServer(t, &streamingServer{events: []string{
+				`data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}],"usage":` + testCase.usageJSON + `}`, "data: [DONE]"}})
+
+			response, err := client.StreamChat(context.Background(), types.ChatRequest{Model: "m"}, func(types.ChatDelta) {})
+
+			if err != nil || response.Usage.UnknownCostTokens != testCase.expectedUnknown || response.Usage.CostUSD != 0 {
+				t.Errorf("expected %d tokens without a price, got %+v (%v)", testCase.expectedUnknown, response.Usage, err)
+			}
+		})
+	}
+}
+
+// NIT: provider reasoning tokens, top-level or nested, are mapped to thinking_tokens; absent stays unknown.
+func TestStreamChatMapsReportedReasoningTokens(t *testing.T) {
+	for _, testCase := range []struct {
+		name  string
+		usage string
+		want  int
+		known bool
+	}{
+		{"nested completion_tokens_details", `{"prompt_tokens":10,"completion_tokens":20,"cost":0.01,"completion_tokens_details":{"reasoning_tokens":7}}`, 7, true},
+		{"top-level reasoning_tokens", `{"prompt_tokens":10,"completion_tokens":20,"cost":0.01,"reasoning_tokens":9}`, 9, true},
+		{"not reported", `{"prompt_tokens":10,"completion_tokens":20,"cost":0.01}`, 0, false},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			server := &streamingServer{events: []string{
+				`data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}],"usage":` + testCase.usage + `}`,
+				"data: [DONE]",
+			}}
+			client := startStreamingServer(t, server)
+			response, err := client.StreamChat(context.Background(), types.ChatRequest{Model: "m"}, func(types.ChatDelta) {})
+			if err != nil {
+				t.Fatalf("StreamChat error: %v", err)
+			}
+			if response.Usage.ThinkingTokens != testCase.want || response.Usage.ThinkingTokensKnown != testCase.known {
+				t.Errorf("thinking tokens = %d known=%v, want %d known=%v", response.Usage.ThinkingTokens, response.Usage.ThinkingTokensKnown, testCase.want, testCase.known)
+			}
+		})
+	}
+}

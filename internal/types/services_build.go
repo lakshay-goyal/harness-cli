@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"time"
 
 	"harness_cli/internal/models/buildmodels"
@@ -52,6 +53,7 @@ type NodePromptInput struct {
 	CurrentPrompt   string                      // llm only
 	EarlierFailures []sharedmodels.CheckFailure // rebuild only; "<assertion>: <message>" per line
 	AnswerProblem   string                      // retry only
+	Repair          bool                        // repair of an existing body: Read tool only
 }
 
 // EdgeCompatibility is the static result for one edge.
@@ -85,6 +87,23 @@ type NodeTestCase struct {
 	Failed         bool
 	FailureType    string // <failure type>, for example testCodeFailure or testTimeoutFailure
 	FailureMessage string // <failure message>
+}
+
+// BuildRun is what one build strategy needs after the spec, intent and builder profile have been loaded.
+type BuildRun struct {
+	Spec         *designmodels.WorkflowSpec
+	Intent       *intakemodels.IntentContract
+	Profile      *sharedmodels.AgentProfile
+	SystemPrompt string
+	Framework    string
+}
+
+// BuildStrategy makes the product of one framework.
+type BuildStrategy interface {
+	// Framework is the exact framework name this strategy builds.
+	Framework() string
+	// Build runs one build for this strategy's framework and returns its result and error.
+	Build(ctx context.Context, run *BuildRun) (buildmodels.BuildResult, error)
 }
 
 // BuildService is `forge build`: it compiles the spec, lets the builder write each node's body and tests each node.
@@ -130,11 +149,48 @@ type BuildDependencies struct {
 	TestGenerationService TestGenerationService
 	L1RunnerService       L1RunnerService
 	CoreAdapter           CoreAdapter
-	EventSink             EventSink // the S07 EventLogService; it adds each run's cost to the project
+	EventSink             EventSink     // the S07 EventLogService; it adds each run's cost to the project
+	EventRunID            func() string // run id of progress events; nil skips them
 	ProjectFileStore      FileStore
-	DeploymentRepository  DeploymentRepository   // S51; a canary or live deployment is never rebuilt in place
-	ExportService         FrameworkExportService // D1671; exports the verified build to the picked framework
-	SecretEnvFileService  SecretEnvFileService   // feature 006; writes .env and .env.example; nil skips
+	DeploymentRepository  DeploymentRepository // S51; a canary or live deployment is never rebuilt in place
+	// ProductEnvironmentService installs the product's Python packages when a yes is recorded; nil skips the step.
+	ProductEnvironmentService ProductEnvironmentService
+	ExportService             FrameworkExportService // D1671; exports the verified build to the picked framework
+	SecretEnvFileService      SecretEnvFileService   // feature 006; writes .env and .env.example; nil skips
+	// BuildStrategies are the registered build strategies, one per framework. nil means the six built-in strategies;
+	// an explicit list without a framework's strategy refuses that framework (framework_has_no_strategy).
+	BuildStrategies []BuildStrategy
+	// PythonRunner runs the Python product's shared case tests during a direct Python build; nil skips the run.
+	PythonRunner NodeRunner
+	// NodeRunner runs the TypeScript product's whole-workflow sample runs; nil skips them.
+	NodeRunner NodeRunner
+	// SpecRepairService fixes a spec cause in the build repair loop; nil stops with the suggestion.
+	SpecRepairService SpecRepairService
+	// RepairPrompter is the person asked before a spec repair changes a signed promise; nil asks nobody.
+	RepairPrompter Prompter
+	// ConfigService reads the models block and stronger model decision; nil uses profile models.
+	ConfigService ProjectConfigService
+	// CauseChooser asks one closed-list small-model call when no cause rule matched; nil stops unknown.
+	CauseChooser CauseChooser
+}
+
+// CauseChoiceRequest is the closed-list question asked of one small model when no cause rule matched.
+type CauseChoiceRequest struct {
+	NodeID   string
+	Evidence string
+	Causes   []string
+	// RecordUsage, when set, hands the call's usage to the build so its cost is added to the build result.
+	RecordUsage func(Usage)
+}
+
+// CauseChooser chooses one cause from the closed list for an unknown failure.
+type CauseChooser interface {
+	ChooseCause(ctx context.Context, request CauseChoiceRequest) (string, error)
+}
+
+// SpecRepairService applies a small checked spec patch after a person's yes (S05 step 6).
+type SpecRepairService interface {
+	RepairSpec(ctx context.Context, request SpecRepairRequest, prompter Prompter) (designmodels.SpecRepairOutcome, error)
 }
 
 // SecretEnvFileSettings are fixed for the process.
@@ -155,12 +211,16 @@ type FrameworkExportDependencies struct {
 	CoreAdapter      CoreAdapter
 	EventSink        EventSink
 	ProjectFileStore FileStore
+	PhaseService     PhaseService // optional: reads the saved difficulty number for thinking levels
 }
 
 // BuildSettings are the folder and random source of a build.
 type BuildSettings struct {
 	ProjectDirectory string    // absolute FORGE_PROJECT_DIR (builder working directory)
 	RandomSource     io.Reader // run id suffixes; crypto/rand.Reader in wiring
+	// PythonCheckEnvironment is the scrubbed environment of the Python product runs of a build: a few harmless
+	// variables and PYTHONDONTWRITEBYTECODE=1, never Forge's secrets or PYTHONPATH.
+	PythonCheckEnvironment []string
 }
 
 // TestGenerationService writes the L1 node tests of a workflow spec into a compiled project (PRD §10.2).
@@ -178,10 +238,33 @@ type NodeTestGenerator interface {
 	BuildPlan(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) (NodeTestPlan, []FixtureStub)
 }
 
-// FixtureStub is one fixture file written only when it does not exist yet.
+// CheckExampleRunner runs one already compiled step on an input example and returns its output.
+// The build uses the product runtime when it is available, else Go samples the step's schema.
+type CheckExampleRunner interface {
+	RunExample(ctx context.Context, request ExampleRunRequest) (json.RawMessage, error)
+}
+
+// ExampleRunRequest is one step and input example for CheckExampleRunner.
+type ExampleRunRequest struct {
+	Spec   *designmodels.WorkflowSpec
+	Node   designmodels.SpecNode
+	Inputs json.RawMessage
+}
+
+// CheckExampleSettings configures generated check examples: an optional small model call and runtime.
+type CheckExampleSettings struct {
+	CoreAdapter      CoreAdapter
+	Model            string
+	Runner           CheckExampleRunner
+	WorkingDirectory string
+}
+
+// FixtureStub is one fixture file written only when it does not exist yet, or when it is a generated check
+// example whose input changed.
 type FixtureStub struct {
-	Path    string
-	Content []byte
+	Path      string
+	Content   []byte
+	Generated bool // a generated check example; a generated file may be regenerated when its input changed
 }
 
 // NodeTestPlan is the JSON every generated test file passes to its describe…Node call (§4.2). Field order is JSON order.
@@ -229,4 +312,123 @@ type PlanWindow struct {
 	Until         string   `json:"until"`
 	ExpectedCount int      `json:"expected_count"`
 	ExpectedFirst []string `json:"expected_first"`
+}
+
+// FoundPython is one Python that fits a framework.
+type FoundPython struct {
+	Path    string
+	Version string // for example "3.12.4"
+}
+
+// PythonFinder finds a Python whose version fits a framework.
+type PythonFinder interface {
+	// FindPythonFor returns the first fitting Python: the forced command, the project's own environment, PATH, then uv.
+	// Errors: *sharederrors.ErrFrameworkRuntimeMissing when none fits, with the command that installs one.
+	FindPythonFor(ctx context.Context, framework string) (FoundPython, error)
+	// CheckForcedPython returns the same error when FORGE_PYTHON_COMMAND is set and does not fit, and nil when it fits
+	// or is not set.
+	CheckForcedPython(ctx context.Context, framework string) error
+}
+
+// PythonFinderDependencies are what PythonFinder calls.
+type PythonFinderDependencies struct {
+	ProcessRunner ProcessRunner
+	ProjectStore  FileStore
+	ForcedCommand string   // FORGE_PYTHON_COMMAND; "" when the user did not set it
+	Environment   []string // the whole environment of the started programs; never API keys
+}
+
+// The three answers of CheckProductEnvironment (D85).
+const (
+	ProductEnvironmentReady      = "ready"       // the install finished, the Python fits and the packages import
+	ProductEnvironmentNotReady   = "not_ready"   // something is missing; the install is allowed, so Forge may repair it
+	ProductEnvironmentNotAllowed = "not_allowed" // something is missing, and nobody said yes to installing it yet
+)
+
+// ProductEnvironment says whether a Python product can run, and with which Python.
+type ProductEnvironment struct {
+	Status        string // one of the ProductEnvironment constants
+	Reason        string // why it is not ready, in words; "" when ready
+	PythonPath    string // the python to start; "" when not ready
+	PythonVersion string
+	// Warning says what of a deployed product does not work although it can run: the notice of a failed run. "" when
+	// everything works.
+	Warning string
+	Reused  bool // true when the environment was ready before this call
+}
+
+// ProductEnvironmentRequest names the product CheckProductEnvironment looks at.
+type ProductEnvironmentRequest struct {
+	Framework string
+	// DeployedPython is the python saved in the deployment, for a live run or a restored version: that python is
+	// checked, whatever FORGE_PYTHON_COMMAND says by now. "" checks what a build or a deploy of today would use.
+	DeployedPython string
+}
+
+// ProductEnvironmentChecker gives the one answer to "can this Python product run?". Build, its load check, deploy,
+// update and every live run ask it, so they can never disagree.
+type ProductEnvironmentChecker interface {
+	// CheckProductEnvironment installs nothing and asks nobody. The packages come from the requirements.txt of the built
+	// product. Plain Python without packages is ready with any Python that fits. A package that only the notice of a
+	// failed run needs stops a new deploy, but is only a Warning for a product that is deployed.
+	// Errors: *sharederrors.ErrFrameworkRuntimeMissing when FORGE_PYTHON_COMMAND does not fit, or when a product
+	// without packages has no Python at all.
+	CheckProductEnvironment(ctx context.Context, request ProductEnvironmentRequest) (ProductEnvironment, error)
+}
+
+// ProductPythonGuard makes sure research is not paid for a product that can never run.
+type ProductPythonGuard interface {
+	// GuardPythonCanBeUsed is nil when a fitting Python exists, or when uv may download one after a recorded yes. It asks
+	// the prompter for that yes; a nil prompter asks nobody.
+	// Errors: *sharederrors.ErrFrameworkRuntimeMissing with what the user can do.
+	GuardPythonCanBeUsed(ctx context.Context, framework string, prompter Prompter) error
+}
+
+// ProductEnvironmentService checks, makes and repairs the Python environment of an exported product.
+type ProductEnvironmentService interface {
+	ProductEnvironmentChecker
+	ProductPythonGuard
+	// PrepareProductEnvironment makes exports/<framework>/.venv for a build, with the packages this Forge pins, after one
+	// recorded yes. A nil prompter asks nobody: only an earlier recorded yes installs. A no is the status not_allowed,
+	// not an error.
+	// Errors: the finder's error when no Python fits; *builderrors.ErrPythonEnvironmentFailed when a step fails;
+	// *builderrors.ErrPythonEnvironmentIsLink when the install would go through a link;
+	// *builderrors.ErrPythonInstallRunning when another Forge installs into this project now.
+	PrepareProductEnvironment(ctx context.Context, framework string, prompter Prompter) (ProductEnvironment, error)
+	// RepairProductEnvironment makes the environment of the built product again, in place, also while it is deployed.
+	// Nothing happens when it is ready.
+	// Errors: those of PrepareProductEnvironment, and *builderrors.ErrPythonInstallNotAllowed without a yes.
+	RepairProductEnvironment(ctx context.Context, framework string, prompter Prompter) (ProductEnvironment, error)
+	// AllowInstall gets the yes for an install that comes later, and installs nothing. A product without packages needs
+	// none.
+	// Errors: *builderrors.ErrPythonInstallNotAllowed after a no, or when there is nobody to ask;
+	// *builderrors.ErrPythonEnvironmentIsLink when the later install would go through a link.
+	AllowInstall(ctx context.Context, framework string, prompter Prompter) error
+}
+
+// ProductEnvironmentDependencies are what ProductEnvironmentService calls.
+type ProductEnvironmentDependencies struct {
+	PythonFinder  PythonFinder
+	ProcessRunner ProcessRunner
+	ProjectStore  FileStore
+	Config        ProjectConfigService
+	SpecService   SpecService   // says whether plain Python needs the connector package
+	IntentService IntentService // a failure notice can need a connector too
+	Environment   []string      // the whole environment of the installers; never API keys
+	// StartEnvironment is the whole environment of the short start, which needs no network: no proxy, no certificates
+	// and no package index. nil means Environment.
+	StartEnvironment []string
+	EventSink        EventSink // shows the install's progress to the person; nil shows nothing
+	CurrentTime      func() time.Time
+	// ProgressInterval is how often an install says that it still runs; 0 means every 15 seconds.
+	ProgressInterval time.Duration
+	// DeploymentRepository stops a change while a deployment runs from the environment; nil skips the check.
+	DeploymentRepository DeploymentRepository
+	// InstallLock lets one Forge at a time install into this project; nil takes no lock.
+	InstallLock RunLock
+	// InstallLockFile is where that lock is, for the message about a file that a killed Forge left beside it.
+	InstallLockFile string
+	// IsProcessRunning tells the lock of a running install from one that a killed Forge left behind.
+	IsProcessRunning func(processID int) bool
+	Logger           *slog.Logger // nil logs nothing
 }

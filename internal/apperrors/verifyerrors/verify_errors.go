@@ -92,7 +92,7 @@ func NewErrVerifyInputMissing(artifact string) error {
 }
 
 func (e *ErrVerifyInputMissing) Error() string {
-	return fmt.Sprintf("no %s found (run forge intake first)", e.Artifact)
+	return fmt.Sprintf("no %s found; tell Forge your goal in the chat first (start_project)", e.Artifact)
 }
 
 func (e *ErrVerifyInputMissing) ExitCode() int     { return sharederrors.ExitCodeNotFound }

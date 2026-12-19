@@ -158,9 +158,9 @@ func agentSDKDefinitionOf(t *testing.T, outputStore types.FileStore) map[string]
 	return nil
 }
 
-// agentSDKExpectedGoldenFiles is the exact 16-file list of S58 §4.3.
+// agentSDKExpectedGoldenFiles is the exact 18-file list of S58 §4.3 plus its complete pinned package-lock.json and SETUP.md.
 var agentSDKExpectedGoldenFiles = []string{
-	"connectors.example.json", "package.json", "prompts/find_jobs.md", "src/agent.ts",
+	"SETUP.md", "connectors.example.json", "package-lock.json", "package.json", "prompts/find_jobs.md", "src/agent.ts",
 	"src/forge/agent_options.ts", "src/forge/agent_records.ts", "src/forge/agent_types.ts", "src/forge/check_agent.ts",
 	"src/forge/connectors.ts", "src/forge/eval_mode.ts", "src/forge/fixture_mcp_server.ts", "src/forge/run_agent.ts",
 	"src/forge/sdk_loader.ts", "src/forge/tool_guard.ts", "src/main.ts", "tsconfig.json",
@@ -479,7 +479,7 @@ func agentSDKCheckStrippable(t *testing.T, sourceName string, source string) {
 // T47 (R05, E05, E06, E07): tool names that are blank, padded, look-alikes or break the mcp grammar are refused.
 func TestMapAgentToolsRefusesBlankPaddedAndLookalikeNames(t *testing.T) {
 	notAllowed := func(name string) string {
-		return `tool "` + name + `" is not allowed; use Edit, Glob, Grep, NotebookEdit, Read, WebFetch, WebSearch, Write or mcp:<connector>/<operation>`
+		return `tool "` + name + `" is not allowed; use Glob, Grep, Read, WebFetch, WebSearch or mcp:<connector>/<operation>`
 	}
 	const grammarReason = `mcp tool must look like mcp:<connector>/<operation> with connector [a-z0-9][a-z0-9-]* and operation [A-Za-z0-9][A-Za-z0-9_-]*, without "__"`
 	testCases := []struct {

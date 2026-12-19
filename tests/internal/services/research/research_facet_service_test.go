@@ -203,18 +203,18 @@ func TestRunFacetsWithUnsafeProfileRunsNothing(t *testing.T) {
 		expectedProblem string // "" means any non-empty problem
 	}{
 		{
-			name: "allowed tools lack WebSearch",
+			name: "allowed tools lack read_page and the SDK fallback",
 			arrange: func(fixture *researchFacetTestFixture) {
-				fixture.profiles.profile.AllowedTools = []string{"WebFetch", "Read"}
+				fixture.profiles.profile.AllowedTools = []string{"search_web", "Read"}
 			},
-			expectedProblem: "allowed tools must include WebSearch",
+			expectedProblem: "allowed tools must include read_page and search_web",
 		},
 		{
-			name: "allowed tools lack WebFetch",
+			name: "allowed tools lack search_web and the SDK fallback",
 			arrange: func(fixture *researchFacetTestFixture) {
-				fixture.profiles.profile.AllowedTools = []string{"WebSearch", "Read", "Write"}
+				fixture.profiles.profile.AllowedTools = []string{"read_page", "WebSearch", "Read"}
 			},
-			expectedProblem: "allowed tools must include WebFetch",
+			expectedProblem: "allowed tools must include read_page and search_web",
 		},
 		{
 			name: "allowlist entry outside the research folder",
@@ -377,15 +377,18 @@ func researchFacetRequireRequestSettings(t *testing.T, facet string, request typ
 	if request.SystemPrompt != researchFacetTestSystemPrompt {
 		t.Errorf("%s: expected the researcher system prompt, got %q", facet, request.SystemPrompt)
 	}
-	expectedTools := []string{"WebSearch", "WebFetch", "Read", "Glob", "Grep"}
+	expectedTools := []string{"search_web", "read_page"}
 	if !reflect.DeepEqual(request.AllowedTools, expectedTools) {
 		t.Errorf("%s: expected tools %v, got %v", facet, expectedTools, request.AllowedTools)
 	}
 	if !reflect.DeepEqual(request.WriteAllowlist, []string{researchFacetTestAllowlistEntry}) {
 		t.Errorf("%s: expected allowlist [%s], got %v", facet, researchFacetTestAllowlistEntry, request.WriteAllowlist)
 	}
-	if request.MaxTurns != researchFacetTestMaxTurns {
-		t.Errorf("%s: expected max turns %d, got %d", facet, researchFacetTestMaxTurns, request.MaxTurns)
+	if request.MaxTurns != 7 {
+		t.Errorf("%s: expected max turns 7 (5 rounds + 2), got %d", facet, request.MaxTurns)
+	}
+	if request.ToolBudget == nil {
+		t.Errorf("%s: expected a tool budget on the request", facet)
 	}
 	if request.TokenBudget != expectedBudget {
 		t.Errorf("%s: expected token budget %d, got %d", facet, expectedBudget, request.TokenBudget)
@@ -839,7 +842,7 @@ func TestRunFacetsStagedSaveFailureCancelsSiblings(t *testing.T) {
 	_, err := fixture.runFacets()
 
 	researchFacetRequireSaving(t, err, researchFacetOutputPath(researchmodels.ClaimFacetLegal))
-	if !strings.HasPrefix(err.Error(), "could not save research/facet_outputs/legal.json: ") {
+	if !strings.HasPrefix(err.Error(), "could not save runs/current/work/research/facet_outputs/legal.json: ") {
 		t.Errorf("unexpected message %q", err.Error())
 	}
 	progress := researchFacetRequireProgress(t, fixture.memoryStore)
@@ -901,70 +904,6 @@ func TestRunFacetsPicksTheErrorInTheStatedOrder(t *testing.T) {
 	})
 }
 
-// T20
-func TestRunFacetsForwardsBufferedEventsInFacetOrder(t *testing.T) {
-	t.Run("events reach the sink in facet order with the cap", func(t *testing.T) {
-		fixture := newResearchFacetTestFixture()
-		for _, facet := range researchFacetTestOrder() {
-			fixture.core.answers[facet] = facetFakeAnswer{structuredOutput: researchFacetValidOutput(facet, 1), eventCount: 3}
-		}
-		fixture.core.answers[researchmodels.ClaimFacetLegal] = facetFakeAnswer{structuredOutput: researchFacetValidOutput(researchmodels.ClaimFacetLegal, 1), eventCount: 2500}
-
-		_, err := fixture.runFacets()
-
-		if err != nil {
-			t.Fatalf("expected no error, got %v", err)
-		}
-		eventsPerFacet := map[string]int{}
-		lastFacetIndex := 0
-		for _, event := range fixture.sink.events {
-			facet := researchFacetEventFacet(t, event)
-			facetIndex := researchFacetTestIndex(facet)
-			if facetIndex < lastFacetIndex {
-				t.Fatalf("event of %s arrived after a later facet's events", facet)
-			}
-			lastFacetIndex = facetIndex
-			eventsPerFacet[facet]++
-		}
-		for _, facet := range researchFacetTestOrder() {
-			expectedCount := 3
-			if facet == researchmodels.ClaimFacetLegal {
-				expectedCount = 2000
-			}
-			if eventsPerFacet[facet] != expectedCount {
-				t.Errorf("expected %d events of %s, got %d", expectedCount, facet, eventsPerFacet[facet])
-			}
-		}
-		researchFacetRequireDroppedWarning(t, fixture.logBuffer)
-	})
-
-	t.Run("a sink failure is returned unchanged after facets.json is saved", func(t *testing.T) {
-		fixture := newResearchFacetTestFixture()
-		sinkError := sharederrors.NewErrSavingEvent(testutil.ErrDiskFull)
-		fixture.sink.failOnCall = 2
-		fixture.sink.failError = sinkError
-		fixture.sink.progressStore = fixture.memoryStore
-		for _, facet := range researchFacetTestOrder() {
-			fixture.core.answers[facet] = facetFakeAnswer{structuredOutput: researchFacetValidOutput(facet, 1), eventCount: 2}
-		}
-
-		_, err := fixture.runFacets()
-
-		if !errors.Is(err, sinkError) || err.Error() != sinkError.Error() {
-			t.Fatalf("expected the sink error unchanged, got %v", err)
-		}
-		if fixture.sink.progressAtFailureReadIn != nil || fixture.sink.progressAtFailure == nil {
-			t.Fatalf("expected facets.json to exist while forwarding, got %v", fixture.sink.progressAtFailureReadIn)
-		}
-		for _, facet := range researchFacetTestOrder() {
-			researchFacetRequireStatus(t, fixture.sink.progressAtFailure, facet, researchmodels.FacetStatusStaged)
-		}
-		if researchFacetFileExists(t, fixture.memoryStore, researchFacetClaimsPath) {
-			t.Error("expected no claims after a sink failure")
-		}
-	})
-}
-
 // researchFacetEventFacet reads the facet name the fake core put at the start of the event text.
 func researchFacetEventFacet(t *testing.T, event types.Event) string {
 	t.Helper()
@@ -974,24 +913,6 @@ func researchFacetEventFacet(t *testing.T, event types.Event) string {
 	}
 	facet, _, _ := strings.Cut(data.Text, " ")
 	return facet
-}
-
-// researchFacetRequireDroppedWarning fails unless exactly one Warn "facet events dropped" names legal and 500.
-func researchFacetRequireDroppedWarning(t *testing.T, logBuffer *bytes.Buffer) {
-	t.Helper()
-	lines := researchFacetLogLines(t, logBuffer)
-	if count := researchFacetCountLogLines(lines, "WARN", "facet events dropped"); count != 1 {
-		t.Fatalf("expected one Warn \"facet events dropped\", got %d", count)
-	}
-	for _, line := range lines {
-		if line["msg"] != "facet events dropped" {
-			continue
-		}
-		text := requireMarshalJSON(t, line)
-		if !strings.Contains(string(text), "500") || !strings.Contains(string(text), researchmodels.ClaimFacetLegal) {
-			t.Errorf("expected the warning to name legal and 500 dropped events, got %s", text)
-		}
-	}
 }
 
 // T21
@@ -1196,7 +1117,7 @@ func TestResetFacetsReturnsStorageFailures(t *testing.T) {
 		if !errors.As(err, &savingError) || !errors.Is(err, testutil.ErrDiskFull) {
 			t.Fatalf("expected ErrSavingFacetProgress keeping the disk error, got %v", err)
 		}
-		expectedPrefix := "could not save research/facets.json and research/facet_outputs: "
+		expectedPrefix := "could not save runs/current/work/research/facets.json and runs/current/work/research/facet_outputs: "
 		if !strings.HasPrefix(err.Error(), expectedPrefix) {
 			t.Errorf("expected the message to name the staged output folder, got %q", err.Error())
 		}

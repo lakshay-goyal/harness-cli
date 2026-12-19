@@ -20,7 +20,6 @@ import (
 
 	compiletarget "harness_cli/compile-target"
 	"harness_cli/internal/adapters/deployadapters"
-	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/config"
 	"harness_cli/internal/cron"
@@ -29,7 +28,6 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
-	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
@@ -94,6 +92,7 @@ const (
 	liveRunErrorTimeout              = "timeout"
 	liveRunErrorCancelled            = "cancelled"
 	liveRunErrorNodeUnavailable      = "node_unavailable"
+	liveRunErrorPythonUnavailable    = "python_unavailable"
 	LiveRunErrorSecretMissing        = "secret_missing"
 	LiveRunErrorSecretEnvUnreadable  = "secret_env_unreadable"
 	liveRunExitErrorPrefix           = "runtime_exit_"
@@ -102,74 +101,78 @@ const (
 	liveRunLockTakeoverRefusedReason = "the stale run lock could not be taken over"
 	liveRunLockBusyReason            = "the run lock kept changing while it was checked"
 	canaryGateNoteFormat             = "%d of %d canary runs succeeded"
-	undeployedPhaseReason            = "undeployed by forge undeploy before the canary passed; run forge deploy to deploy again"
+	undeployedPhaseReason            = "undeployed before the canary passed; deploying again is not available from the chat yet"
 	autoApprovalReasonFormat         = "auto-approved after the canary (%s)"
 	deployNodeNotFoundReason         = "not found on PATH"
-	deployPythonNotFoundReason       = "not found on PATH (set FORGE_PYTHON_COMMAND)"
 	// agentSDKPackageManifest is the file npm install writes for the Agent SDK in an agent-sdk export.
 	agentSDKPackageManifest       = "node_modules/@anthropic-ai/claude-agent-sdk/package.json"
 	deploySchedulerNotFoundReason = "not found on PATH"
 	deployNodeCannotStartReason   = "cannot be started"
+	deployPythonCannotStartReason = "cannot be started; " + deployRepairPythonStep
+	deployRepairPythonStep        = "run forge update --reinstall, which installs its Python packages again"
+	deployPythonNotCheckedReason  = "nobody checked its Python environment"
+	deployRestoredWarningFormat   = "the version that ran before is deployed again, but its Python environment is not ready (%s), so its runs fail. To repair it, " + deployRepairPythonStep
+	deployLiveWarningFormat       = "the live version cannot run now (%s), so its runs fail. To repair it, " + deployRepairPythonStep
+	deployNoticeWarningFormat     = "%s. To repair it, " + deployRepairPythonStep
+	deployKeepPythonLockID        = "saving-the-live-python" // holds the run lock for the moment the path is saved
 	liveRunRandomSourceProgram    = "random source"
 	liveRunRandomSourceReason     = "cannot read random bytes for a run id"
 )
-
-// liveRunNodeArguments are the arguments of one live run: node src/main.ts --run-once --run-id <id>.
-var liveRunNodeArguments = []string{verifymodels.CompiledEntryFile, "--run-once", "--run-id"}
-
-// liveRunPythonArguments are the arguments of one live run of a python-family export: python3 main.py --run-once --run-id <id>.
-var liveRunPythonArguments = []string{pythonExportEntryFile, "--run-once", "--run-id"}
 
 // pythonExportEntryFile is the entry file of a python, crewai or langgraph export.
 const pythonExportEntryFile = "main.py"
 
 type deployService struct {
-	phaseService         types.PhaseService
-	intentService        types.IntentService
-	specService          types.SpecService
-	approvalService      types.ApprovalService
-	deploymentRepository types.DeploymentRepository
-	runRepository        types.RunRepository
-	deployer             types.Deployer
-	nodeRunner           types.NodeRunner
-	pythonRunner         types.NodeRunner
-	processRunner        types.ProcessRunner
-	runLock              types.RunLock
-	projectFileStore     types.FileStore
-	secretScanner        types.SecretScanner
-	loginService         types.LoginService
-	secretEnvFileService types.SecretEnvFileService
-	logger               *slog.Logger
-	currentTime          func() time.Time
-	randomSource         io.Reader
-	settings             types.DeploySettings
+	phaseService           types.PhaseService
+	intentService          types.IntentService
+	specService            types.SpecService
+	approvalService        types.ApprovalService
+	deploymentRepository   types.DeploymentRepository
+	runRepository          types.RunRepository
+	deployer               types.Deployer
+	nodeRunner             types.NodeRunner
+	pythonRunner           types.NodeRunner
+	processRunner          types.ProcessRunner
+	runLock                types.RunLock
+	projectFileStore       types.FileStore
+	secretScanner          types.SecretScanner
+	loginService           types.LoginService
+	secretEnvFileService   types.SecretEnvFileService
+	frameworkChangeService types.FrameworkChangeService
+	environmentChecker     types.ProductEnvironmentChecker
+	logger                 *slog.Logger
+	currentTime            func() time.Time
+	randomSource           io.Reader
+	settings               types.DeploySettings
 }
 
 // NewDeployService is the factory for DeployService.
-func NewDeployService(dependencies types.DeployDependencies, settings types.DeploySettings) types.DeployService {
+func NewDeployService(dependencies types.DeployDependencies, settings types.DeploySettings) types.RestoringDeployService {
 	if settings.MachineZone == nil {
 		settings.MachineZone = time.Local
 	}
 	return &deployService{
-		phaseService:         dependencies.PhaseService,
-		intentService:        dependencies.IntentService,
-		specService:          dependencies.SpecService,
-		approvalService:      dependencies.ApprovalService,
-		deploymentRepository: dependencies.DeploymentRepository,
-		runRepository:        dependencies.RunRepository,
-		deployer:             dependencies.Deployer,
-		nodeRunner:           dependencies.NodeRunner,
-		pythonRunner:         dependencies.PythonRunner,
-		processRunner:        dependencies.ProcessRunner,
-		runLock:              dependencies.RunLock,
-		projectFileStore:     dependencies.ProjectFileStore,
-		secretScanner:        dependencies.SecretScanner,
-		loginService:         dependencies.LoginService,
-		secretEnvFileService: dependencies.SecretEnvFileService,
-		logger:               dependencies.Logger,
-		currentTime:          dependencies.CurrentTime,
-		randomSource:         dependencies.RandomSource,
-		settings:             settings,
+		phaseService:           dependencies.PhaseService,
+		intentService:          dependencies.IntentService,
+		specService:            dependencies.SpecService,
+		approvalService:        dependencies.ApprovalService,
+		deploymentRepository:   dependencies.DeploymentRepository,
+		runRepository:          dependencies.RunRepository,
+		deployer:               dependencies.Deployer,
+		nodeRunner:             dependencies.NodeRunner,
+		pythonRunner:           dependencies.PythonRunner,
+		processRunner:          dependencies.ProcessRunner,
+		runLock:                dependencies.RunLock,
+		projectFileStore:       dependencies.ProjectFileStore,
+		secretScanner:          dependencies.SecretScanner,
+		loginService:           dependencies.LoginService,
+		secretEnvFileService:   dependencies.SecretEnvFileService,
+		frameworkChangeService: dependencies.FrameworkChangeService,
+		environmentChecker:     dependencies.ProductEnvironmentChecker,
+		logger:                 dependencies.Logger,
+		currentTime:            dependencies.CurrentTime,
+		randomSource:           dependencies.RandomSource,
+		settings:               settings,
 	}
 }
 
@@ -181,6 +184,10 @@ type liveRun struct {
 	startedAt time.Time
 	// secrets is Forge's environment plus the filled .env values, read once when the run's secrets are checked.
 	secrets buildmodels.SecretEnvironment
+	// pythonPath is the python this run starts, checked right before the run; "" for a product that runs on node.
+	pythonPath string
+	// warning says what does not work although the run can start: the notice of a failed run.
+	warning string
 }
 
 // liveRunResult is how a run (or one node attempt) ended, as written into the index.
@@ -216,66 +223,216 @@ type heldRunLock struct {
 // Deploy is `forge deploy`: it installs the workflow in the local scheduler as a canary deployment.
 func (service *deployService) Deploy(ctx context.Context, target string) (*deploymodels.Deployment, error) {
 	// 1. Check the target, that nothing is deployed yet (an undeployed deployment may be replaced), and that
-	//    verify and simulate passed with their gates approved.
-	if err := service.guardDeployCanStart(target); err != nil {
+	//    verify and simulate passed with their gates approved. The framework in config.json must be the signed one.
+	if err := service.guardDeployCanStart(ctx, target); err != nil {
 		return nil, err
 	}
 
-	// 2. Load the intent; an autonomy level this workflow may not have is refused.
+	// 2. Deploy the product of the framework the spec is for, with the Python that is ready for it.
+	return service.deployProduct(ctx, nil)
+}
+
+// RestoreDeployment puts back the version that ran before an update, with the framework and the Python it ran with.
+func (service *deployService) RestoreDeployment(ctx context.Context, request types.RestoreDeploymentRequest) (types.RestoredDeployment, error) {
+	// 1. The same checks as a deploy.
+	if err := service.guardDeployCanStart(ctx, request.Target); err != nil {
+		return types.RestoredDeployment{}, err
+	}
+
+	// 2. Deploy the product of the framework that ran before, whatever the contract names by now. Its Python is not
+	//    checked yet: the workflow must be deployed again whatever the answer is.
+	deployment, err := service.deployProduct(ctx, &request)
+	if err != nil {
+		return types.RestoredDeployment{}, err
+	}
+
+	// 3. Say when that Python cannot run it, and how to repair it.
+	warning := service.pythonWarning(ctx, deployment.Framework, deployment.PythonPath, deployRestoredWarningFormat)
+	return types.RestoredDeployment{Deployment: deployment, Warning: warning}, nil
+}
+
+// KeepDeployedPython finds the Python the deployed product uses now and saves it, so nothing that is installed later can
+// change it.
+func (service *deployService) KeepDeployedPython(ctx context.Context) (string, error) {
+	deployment, err := service.loadActiveDeployment()
+	if err != nil {
+		return "", err
+	}
+	return service.keepPythonOfDeployment(ctx, deployment)
+}
+
+// keepPythonOfDeployment checks that the product code still exists and returns the Python it uses now.
+func (service *deployService) keepPythonOfDeployment(ctx context.Context, deployment *deploymodels.Deployment) (string, error) {
+	// 1. A product that runs on node has no Python, and a deployment of today has it saved.
+	if !intake.IsPythonFamilyFramework(deployment.Framework) {
+		return deployment.PythonPath, nil
+	}
+	// The product's code must still be there: a removed link above exports/<framework> may have taken it with it.
+	if err := service.guardFrameworkExportExists(deployment.Framework); err != nil {
+		return "", err
+	}
+	if deployment.PythonPath != "" {
+		return deployment.PythonPath, nil
+	}
+	// 2. Only a Python that can run the product is worth keeping.
+	pythonPath := service.pythonOfDeployment(deployment.Framework, "")
+	if !service.pythonWorksForDeployment(ctx, deployment.Framework, pythonPath) {
+		return "", nil
+	}
+	return service.saveDeployedPython(pythonPath)
+}
+
+// pythonWorksForDeployment reports whether pythonPath can run the deployed product now.
+func (service *deployService) pythonWorksForDeployment(ctx context.Context, framework string, pythonPath string) bool {
+	environment, err := service.checkProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: framework, DeployedPython: pythonPath})
+	if ctx.Err() != nil {
+		return false
+	}
+	if err != nil || environment.Status != types.ProductEnvironmentReady {
+		service.logger.Warn("the deployed product has no Python that works, so none was saved", "framework", framework, "reason", environment.Reason, "error", err)
+		return false
+	}
+	return true
+}
+
+// saveDeployedPython stores pythonPath in the deployment unless a run holds the run lock.
+func (service *deployService) saveDeployedPython(pythonPath string) (string, error) {
+	heldLock, busyReason, err := service.takeRunLock(liveRun{runID: deployKeepPythonLockID}, true)
+	if err != nil {
+		return "", err
+	}
+	if busyReason != "" {
+		service.logger.Info("a run is going on, so the live Python was not saved in the deployment", "python", pythonPath)
+		return pythonPath, nil
+	}
+	defer service.releaseRunLock(heldLock)
+	deployment, err := service.loadActiveDeployment()
+	if err != nil {
+		return "", err
+	}
+	deployment.PythonPath = pythonPath
+	return pythonPath, service.saveDeployment(deployment)
+}
+
+// DeployedProductWarning is "" when the deployed product can run. Nothing deployed needs no warning.
+func (service *deployService) DeployedProductWarning(ctx context.Context) string {
+	deployment, err := service.loadActiveDeployment()
+	if err != nil {
+		service.logger.Warn("could not check the deployed product", "error", err)
+		return ""
+	}
+	pythonPath := service.pythonOfDeployment(deployment.Framework, deployment.PythonPath)
+	return service.pythonWarning(ctx, deployment.Framework, pythonPath, deployLiveWarningFormat)
+}
+
+// pythonWarning is "" when the product works with that Python. Else it says why not, in the given sentence, and which one
+// command repairs it.
+func (service *deployService) pythonWarning(ctx context.Context, framework string, pythonPath string, format string) string {
+	if !intake.IsPythonFamilyFramework(framework) {
+		return ""
+	}
+	environment, err := service.checkProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: framework, DeployedPython: pythonPath})
+	if err == nil && environment.Status == types.ProductEnvironmentReady {
+		return noticeWarning(environment)
+	}
+	reason := environment.Reason
+	if err != nil {
+		reason = err.Error()
+	}
+	service.logger.Warn("the deployed version cannot run", "framework", framework, "python", pythonPath, "reason", reason)
+	return fmt.Sprintf(format, reason)
+}
+
+// noticeWarning is what does not work of a product that can run, with the one command that repairs it.
+func noticeWarning(environment types.ProductEnvironment) string {
+	if environment.Warning == "" {
+		return ""
+	}
+	return fmt.Sprintf(deployNoticeWarningFormat, environment.Warning)
+}
+
+// deployProduct installs a product in the local scheduler: the one the spec is for, or the version to restore.
+func (service *deployService) deployProduct(ctx context.Context, versionToRestore *types.RestoreDeploymentRequest) (*deploymodels.Deployment, error) {
+	// 1. Load the intent; an autonomy level this workflow may not have is refused.
 	intent, err := service.loadIntentAllowedToDeploy()
 	if err != nil {
 		return nil, err
 	}
 
-	// 3. Load the spec and turn its trigger into a schedule and a time zone; a workflow that calls a model also
+	// 2. Load the spec and turn its trigger into a schedule and a time zone; a workflow that calls a model also
 	//    needs the user's OpenRouter key, or every run would fail (ADR 0008).
 	spec, schedule, workflowZone, err := service.loadDeployableSpec(intent)
 	if err != nil {
 		return nil, err
 	}
 
-	// 4. Find node (and python for a python-family export) and the project of the framework picked in intake.
-	project, err := service.findRunnableProject(intent)
+	// 3. Find node (and python for a python-family export) and the project of the framework.
+	project, err := service.findRunnableProject(ctx, intent, spec, versionToRestore)
 	if err != nil {
 		return nil, err
 	}
 
-	// 5. Build the scheduler entry (every path in it checked) and the canary deployment.
+	// 4. Build the scheduler entry (every path in it checked) and the canary deployment.
 	entry, deployment, err := service.buildEntryAndDeployment(intent, spec, schedule, workflowZone, project)
 	if err != nil {
 		return nil, err
 	}
 
-	// 6. Start phase deploy and install the entry; a failed install blocks the phase.
+	// 5. Start phase deploy and install the entry; a failed install blocks the phase.
 	if err := service.phaseService.StartPhase(sharedmodels.PhaseDeploy); err != nil {
 		return nil, err
 	}
 	if err := service.deployer.Install(ctx, entry); err != nil {
-		return nil, service.blockDeployPhase(service.schedulerError("install", err))
+		return nil, service.blockDeployPhase(ctx, service.schedulerError("install", err))
 	}
 
-	// 7. Save the canary deployment; when that fails, take the entry out again.
+	// 6. Save the canary deployment; when that fails, take the entry out again.
 	if err := service.deploymentRepository.SaveDeployment(deployment); err != nil {
 		return nil, service.uninstallAfterSaveFailed(ctx, entry.ID, err)
 	}
 
-	// 8. Write the deploy to the audit log.
+	// 7. Write the deploy to the audit log.
 	if err := service.appendDeployAudit(auditKindDeployed, deployment); err != nil {
 		return nil, err
+	}
+
+	// 8. Check what was deployed. A deployment that fails the check, or whose check is not saved, is taken out again.
+	if err := service.guardFramework(ctx, intake.FrameworkStageDeploy, intake.FrameworkCheckEnd); err != nil {
+		return nil, service.undeployAfterFailedCheck(ctx, err)
 	}
 	service.logger.Info("deployed", "entry_id", deployment.EntryID, "scheduler", deployment.Scheduler, "schedule_mode", deployment.ScheduleMode)
 	return deployment, nil
 }
 
 // guardDeployCanStart checks the target, that nothing is deployed yet, and that verify and simulate passed.
-func (service *deployService) guardDeployCanStart(target string) error {
+func (service *deployService) guardDeployCanStart(ctx context.Context, target string) error {
 	if err := guardDeployTarget(target); err != nil {
 		return err
 	}
 	if err := service.guardNotDeployed(); err != nil {
 		return err
 	}
-	return service.guardVerifyAndSimulationPassed()
+	if err := service.guardVerifyAndSimulationPassed(); err != nil {
+		return err
+	}
+	// The deploy service of `forge update` gets the explicit unchecked service (intake.NewUncheckedFrameworkService):
+	// it must always bring the old version back.
+	return service.guardFramework(ctx, intake.FrameworkStageDeploy, intake.FrameworkCheckStart)
+}
+
+// guardFramework checks the framework of a deploy or a run, at its start or its end, and saves the result.
+func (service *deployService) guardFramework(ctx context.Context, stage string, moment string) error {
+	return intake.GuardStage(ctx, service.frameworkChangeService, nil, stage, moment)
+}
+
+// undeployAfterFailedCheck takes a deployment out that failed the check at its end, so the scheduler never starts it.
+// The check's error is the one the user must see.
+func (service *deployService) undeployAfterFailedCheck(ctx context.Context, checkError error) error {
+	if _, err := service.Undeploy(ctx); err != nil {
+		service.logger.Error("taking the deployment out after the failed framework check failed", "error", err)
+		return errors.Join(checkError, err)
+	}
+	return checkError
 }
 
 // loadDeployableSpec loads the spec and its schedule, then refuses a workflow with model calls while no OpenRouter
@@ -315,6 +472,7 @@ func (service *deployService) buildEntryAndDeployment(intent *intakemodels.Inten
 		return types.SchedulerEntry{}, nil, err
 	}
 	deployment.Framework = deployedFramework(project.Framework)
+	deployment.PythonPath = project.PythonPath
 	return entry, deployment, nil
 }
 
@@ -382,9 +540,10 @@ func (service *deployService) StartRun(ctx context.Context, scheduled bool) (dep
 		return deploymodels.RunOutcome{}, err
 	}
 
-	// 2. A scheduled tick that is not due stops here: no lock is taken and no file is written.
-	isDue, err := service.isScheduledTickDue(deployment, scheduled)
-	if err != nil || !isDue {
+	// 2. A scheduled tick that is not due stops here, and so does a run while config.json names another framework
+	//    than the signed contract: no lock is taken. A stopped scheduled run is recorded, so the user can see it.
+	mayStart, err := service.mayRunStart(ctx, deployment, scheduled)
+	if err != nil || !mayStart {
 		return deploymodels.RunOutcome{}, err
 	}
 
@@ -408,8 +567,8 @@ func (service *deployService) StartRun(ctx context.Context, scheduled bool) (dep
 		return deploymodels.RunOutcome{}, err
 	}
 
-	// 5. Refuse a changed spec and a missing secret (in the environment or .env) before node starts.
-	if err := service.refuseUnrunnableDeployment(deployment, &run); err != nil {
+	// 5. Refuse a changed spec, a missing secret (in the environment or .env) and a Python that is not ready.
+	if err := service.refuseUnrunnableDeployment(ctx, deployment, &run); err != nil {
 		return deploymodels.RunOutcome{}, err
 	}
 
@@ -417,16 +576,58 @@ func (service *deployService) StartRun(ctx context.Context, scheduled bool) (dep
 	return service.runAndRecord(ctx, deployment, run, heldLock)
 }
 
-// isScheduledTickDue is true for a manual run; a scheduled tick is due when at least one fire time is due.
-func (service *deployService) isScheduledTickDue(deployment *deploymodels.Deployment, scheduled bool) (bool, error) {
+// mayRunStart is false for a scheduled tick that is not due. A run that is due needs the deployed framework everywhere.
+func (service *deployService) mayRunStart(ctx context.Context, deployment *deploymodels.Deployment, scheduled bool) (bool, error) {
 	if !scheduled {
-		return true, nil
+		return true, service.checkDeployedFramework(ctx)
 	}
 	dueFireTimes, err := service.dueFireTimes(deployment)
-	if err != nil {
+	if err != nil || len(dueFireTimes) == 0 {
 		return false, err
 	}
-	return len(dueFireTimes) > 0, nil
+	checkError := service.checkDeployedFramework(ctx)
+	if checkError == nil {
+		return true, nil
+	}
+	if err := service.recordStoppedFireTime(deployment, dueFireTimes[len(dueFireTimes)-1], checkError); err != nil {
+		return false, errors.Join(checkError, err)
+	}
+	return false, checkError
+}
+
+// recordStoppedFireTime writes one refused entry with the reason into the run index, because nobody reads the output of
+// a scheduled run. The scheduler tries a due fire time every minute; it is recorded only once.
+func (service *deployService) recordStoppedFireTime(deployment *deploymodels.Deployment, fireTime time.Time, cause error) error {
+	errorCode := errorCodeOfCheck(cause)
+	entries, err := service.runRepository.ListRunIndexEntries()
+	if err != nil {
+		return shared.LoadingDeployFilesError(service.logger, err)
+	}
+	for _, entry := range entries {
+		if entry.Status == deploymodels.RunStatusRefused && entry.ErrorCode == errorCode && !entry.StartedAt.Before(fireTime) {
+			return nil
+		}
+	}
+	run, err := service.newLiveRun(deployment, true)
+	if err != nil {
+		return err
+	}
+	return service.appendRunEntry(run, liveRunResult{status: deploymodels.RunStatusRefused, errorCode: errorCode, reason: cause.Error()})
+}
+
+// checkDeployedFramework compares the deployed product with config.json and the signed contract. A run asks nobody, so
+// a difference stops it; the check reads the product and deployment.json and saves the result once.
+func (service *deployService) checkDeployedFramework(ctx context.Context) error {
+	return service.guardFramework(ctx, intake.FrameworkStageRun, intake.FrameworkCheckStart)
+}
+
+// checkFrameworkBeforeApproval checks an approval, because it starts the waiting run again. A reject only stops
+// something, so it may always finish.
+func (service *deployService) checkFrameworkBeforeApproval(ctx context.Context, decision deploymodels.ApprovalDecision) error {
+	if decision.Decision == deploymodels.ApprovalStatusRejected {
+		return nil
+	}
+	return service.checkDeployedFramework(ctx)
 }
 
 // reloadAndClaimDeployment reads the active deployment again and, for a scheduled tick, claims the due fire time.
@@ -447,13 +648,62 @@ func (service *deployService) claimWhenScheduled(deployment *deploymodels.Deploy
 	return service.claimFireTime(deployment)
 }
 
-// refuseUnrunnableDeployment refuses a changed spec and a missing secret. It keeps the run's secret environment in
-// run, so node gets the same values that were checked.
-func (service *deployService) refuseUnrunnableDeployment(deployment *deploymodels.Deployment, run *liveRun) error {
+// refuseUnrunnableDeployment refuses a changed spec, a missing secret and a Python that is not ready. It keeps the
+// run's secret environment and python in run, so the run gets the same ones that were checked.
+func (service *deployService) refuseUnrunnableDeployment(ctx context.Context, deployment *deploymodels.Deployment, run *liveRun) error {
 	if err := service.refuseChangedSpec(deployment, *run); err != nil {
 		return err
 	}
-	return service.refuseMissingSecrets(deployment, run)
+	if err := service.refuseMissingSecrets(deployment, run); err != nil {
+		return err
+	}
+	return service.refusePythonThatIsNotReady(ctx, deployment, run)
+}
+
+// refusePythonThatIsNotReady stops a run of a Python product that cannot start; the run ends failed with the reason,
+// because nobody reads the output of a scheduled run.
+func (service *deployService) refusePythonThatIsNotReady(ctx context.Context, deployment *deploymodels.Deployment, run *liveRun) error {
+	if !intake.IsPythonFamilyFramework(deployment.Framework) {
+		return nil
+	}
+	pythonPath := service.pythonOfDeployment(deployment.Framework, deployment.PythonPath)
+	environment, err := service.checkProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: deployment.Framework, DeployedPython: pythonPath})
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if err == nil && environment.Status == types.ProductEnvironmentReady {
+		run.pythonPath, run.warning = environment.PythonPath, noticeWarning(environment)
+		if run.warning != "" {
+			service.logger.Warn("the run starts, but not everything of it works", "run_id", run.runID, "reason", environment.Warning)
+		}
+		return nil
+	}
+	reason := environment.Reason
+	if err != nil {
+		reason = err.Error()
+	}
+	notReadyError := deployerrors.NewErrDeployDependencyUnavailable(deployPythonProgramName, reason+"; "+deployRepairPythonStep, err)
+	result := liveRunResult{status: deploymodels.RunStatusFailed, errorCode: liveRunErrorPythonUnavailable, reason: reason}
+	if _, err := service.finishRun(deployment, *run, result); err != nil {
+		return err
+	}
+	return notReadyError
+}
+
+// checkDecisionPreconditions refuses a decision that no longer fits the deployment, secrets, Python or framework.
+func (service *deployService) checkDecisionPreconditions(ctx context.Context, deployment *deploymodels.Deployment, run *liveRun, decision deploymodels.ApprovalDecision) error {
+	if err := service.refuseChangedSpec(deployment, *run); err != nil {
+		return err
+	}
+	if err := service.refuseMissingSecrets(deployment, run); err != nil {
+		return err
+	}
+	if decision.Decision != deploymodels.ApprovalStatusRejected {
+		if err := service.refusePythonThatIsNotReady(ctx, deployment, run); err != nil {
+			return err
+		}
+	}
+	return service.checkFrameworkBeforeApproval(ctx, decision)
 }
 
 // DecideRun is `forge approve` / `forge reject`: it decides a waiting run's approval and resumes the run.
@@ -479,22 +729,63 @@ func (service *deployService) DecideRun(ctx context.Context, decision deploymode
 	}
 	defer service.releaseRunLock(heldLock)
 
-	// 4. Under the lock, read the deployment again; refuse a changed spec or a missing secret before deciding.
+	// 4. Under the lock, read the deployment again; refuse a changed spec, a missing secret and, for an approval,
+	//    a Python that is not ready and another framework before deciding. A reject only stops something, so it
+	//    saves the answer first and needs no working Python.
 	deployment, err := service.loadActiveDeployment()
 	if err != nil {
 		return deploymodels.RunOutcome{}, err
 	}
-	if err := service.refuseUnrunnableDeployment(deployment, &run); err != nil {
+	if err := service.checkDecisionPreconditions(ctx, deployment, &run, decision); err != nil {
 		return deploymodels.RunOutcome{}, err
 	}
 
 	// 5. Decide the approval: only a pending entry changes.
-	if _, err := service.approvalService.DecideApproval(decision); err != nil {
-		return deploymodels.RunOutcome{}, err
+	if outcome, stopped, err := service.applyDecisionUnderLock(ctx, deployment, &run, decision); stopped || err != nil {
+		return outcome, err
 	}
 
 	// 6. Run the same run id again and record the outcome.
 	return service.runAndRecord(ctx, deployment, run, heldLock)
+}
+
+// applyDecisionUnderLock saves the decision and stops a rejected run when its Python is broken.
+func (service *deployService) applyDecisionUnderLock(ctx context.Context, deployment *deploymodels.Deployment, run *liveRun, decision deploymodels.ApprovalDecision) (deploymodels.RunOutcome, bool, error) {
+	if _, err := service.approvalService.DecideApproval(decision); err != nil {
+		return deploymodels.RunOutcome{}, false, err
+	}
+	if decision.Decision != deploymodels.ApprovalStatusRejected {
+		return deploymodels.RunOutcome{}, false, nil
+	}
+	return service.stopRejectedRunWhenPythonIsBroken(ctx, deployment, run)
+}
+
+// stopRejectedRunWhenPythonIsBroken ends a rejected run failed when its Python cannot start, saying that the reject
+// is saved and how to repair the Python. It starts nothing and returns stopped false when the run may go on.
+func (service *deployService) stopRejectedRunWhenPythonIsBroken(ctx context.Context, deployment *deploymodels.Deployment, run *liveRun) (deploymodels.RunOutcome, bool, error) {
+	if !intake.IsPythonFamilyFramework(deployment.Framework) {
+		return deploymodels.RunOutcome{}, false, nil
+	}
+	pythonPath := service.pythonOfDeployment(deployment.Framework, deployment.PythonPath)
+	environment, err := service.checkProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: deployment.Framework, DeployedPython: pythonPath})
+	if ctx.Err() != nil {
+		return deploymodels.RunOutcome{}, false, ctx.Err()
+	}
+	if err == nil && environment.Status == types.ProductEnvironmentReady {
+		run.pythonPath, run.warning = environment.PythonPath, noticeWarning(environment)
+		return deploymodels.RunOutcome{}, false, nil
+	}
+	reason := environment.Reason
+	if err != nil {
+		reason = err.Error()
+	}
+	result := liveRunResult{status: deploymodels.RunStatusFailed, errorCode: liveRunErrorPythonUnavailable, reason: reason}
+	outcome, finishError := service.finishRun(deployment, *run, result)
+	if finishError != nil {
+		return deploymodels.RunOutcome{}, false, finishError
+	}
+	outcome.Warning = "the reject is saved, but the run cannot go on: " + reason + "; " + deployRepairPythonStep
+	return outcome, true, nil
 }
 
 // NewLiveRunID makes "run-<UTC yyyymmddThhmmss>-<6 hex>" from the time and 3 random bytes.
@@ -573,34 +864,107 @@ func deployScheduleOfSpec(spec *designmodels.WorkflowSpec, intent *intakemodels.
 	return schedule, workflowZone, nil
 }
 
-// findRunnableProject returns the absolute path of node (it goes into the scheduler entry), checks that the project
-// folder holds the compiled src/main.ts, and for a framework export also finds its program and entry file.
-func (service *deployService) findRunnableProject(intent *intakemodels.IntentContract) (types.RunnableProject, error) {
-	project := types.RunnableProject{Framework: intake.FrameworkOf(intent)}
-	if !intake.IsKnownFramework(project.Framework) {
-		service.logger.Error("the picked framework is unknown", "framework", project.Framework)
-		return types.RunnableProject{}, builderrors.NewErrUnknownFramework(project.Framework, intake.KnownFrameworks())
+// productFramework is the framework of the built product: the given one of a restore, else the one the spec is for. It is
+// the contract's, except when the user signed again for another one while an update ran and the old version comes back.
+// A spec from before the target existed names none; then the contract decides.
+func productFramework(intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, framework string) (string, error) {
+	if framework != "" {
+		return intake.FrameworkOf(&intakemodels.IntentContract{Target: &sharedmodels.ProductTarget{Framework: framework}})
 	}
+	if spec.Target == nil {
+		return intake.FrameworkOf(intent)
+	}
+	return intake.FrameworkOf(&intakemodels.IntentContract{Target: spec.Target})
+}
+
+// findRunnableProject returns the absolute path of node (it goes into the scheduler entry), checks that the project
+// folder holds the compiled src/main.ts, and for a framework export also finds its program and entry file. A version
+// to restore names its framework and its Python itself.
+func (service *deployService) findRunnableProject(ctx context.Context, intent *intakemodels.IntentContract, spec *designmodels.WorkflowSpec, versionToRestore *types.RestoreDeploymentRequest) (types.RunnableProject, error) {
+	restoredFramework := ""
+	if versionToRestore != nil {
+		restoredFramework = versionToRestore.Framework
+	}
+	framework, err := productFramework(intent, spec, restoredFramework)
+	if err != nil {
+		service.logger.Error("the contract's framework is unknown", "error", err)
+		return types.RunnableProject{}, err
+	}
+	if framework == intakemodels.FrameworkN8n {
+		return types.RunnableProject{}, deployerrors.NewErrN8nRunsInN8n()
+	}
+	project := types.RunnableProject{Framework: framework}
 	nodePath, err := service.processRunner.LookPath(service.settings.NodeCommand)
 	if err != nil {
 		return types.RunnableProject{}, deployerrors.NewErrDeployDependencyUnavailable(deployNodeProgramName, deployNodeNotFoundReason, err)
 	}
 	project.NodePath = nodePath
-	if err := service.guardCompiledProjectExists(); err != nil {
+	program, err := shared.ProductProgramFor(&sharedmodels.ProductTarget{Framework: framework})
+	if err != nil {
 		return types.RunnableProject{}, err
 	}
-	if err := service.guardFrameworkExportExists(project.Framework); err != nil {
+	if err := service.guardProductProgramExists(program); err != nil {
 		return types.RunnableProject{}, err
 	}
 	if !intake.IsPythonFamilyFramework(project.Framework) {
 		return project, nil
 	}
+	if versionToRestore != nil {
+		project.PythonPath = service.pythonOfDeployment(project.Framework, versionToRestore.PythonPath)
+		return project, nil
+	}
+	project.PythonPath, err = service.findReadyPython(ctx, project.Framework)
+	return project, err
+}
+
+// findReadyPython is the python a deploy of today starts. A product that is not ready is refused, because every
+// scheduled run would fail.
+func (service *deployService) findReadyPython(ctx context.Context, framework string) (string, error) {
+	environment, err := service.checkProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: framework})
+	if err != nil {
+		return "", err
+	}
+	if environment.Status != types.ProductEnvironmentReady {
+		service.logger.Error("the product's Python environment is not ready", "framework", framework, "status", environment.Status, "reason", environment.Reason)
+		return "", deployerrors.NewErrFrameworkExportNotInstalled(framework, environment.Reason, pythonPackagesInstallStep)
+	}
+	return environment.PythonPath, nil
+}
+
+// checkProductEnvironment asks the one function that knows whether a Python product can run.
+func (service *deployService) checkProductEnvironment(ctx context.Context, request types.ProductEnvironmentRequest) (types.ProductEnvironment, error) {
+	if service.environmentChecker == nil {
+		return types.ProductEnvironment{Status: types.ProductEnvironmentNotAllowed, Reason: deployPythonNotCheckedReason}, nil
+	}
+	return service.environmentChecker.CheckProductEnvironment(ctx, request)
+}
+
+// pythonOfDeployment is the python a deployed version runs with: the saved one. A record from before it was saved uses
+// the product's own environment when its install finished, else FORGE_PYTHON_COMMAND, else it stays "". An update installs
+// into that environment while the old version runs, so one that is not finished never counts.
+func (service *deployService) pythonOfDeployment(framework string, savedPython string) string {
+	if savedPython != "" {
+		return savedPython
+	}
+	environmentProgram := compiletarget.PythonEnvironmentProgramOf(framework)
+	hasEnvironment, err := service.projectFileStore.FileExists(compiletarget.PythonReadyMarkOf(framework))
+	if err != nil {
+		service.logger.Warn("could not look for the product's Python environment", "framework", framework, "error", err)
+	}
+	if hasEnvironment {
+		return filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(environmentProgram))
+	}
 	pythonPath, err := service.processRunner.LookPath(service.settings.PythonCommand)
 	if err != nil {
-		return types.RunnableProject{}, deployerrors.NewErrDeployDependencyUnavailable(deployPythonProgramName, deployPythonNotFoundReason, err)
+		service.logger.Warn("no python found for a deployment that saved none", "framework", framework, "error", err)
+		return ""
 	}
-	project.PythonPath = pythonPath
-	return project, nil
+	fullPath, err := filepath.Abs(pythonPath)
+	if err != nil {
+		service.logger.Warn("could not make the python path absolute", "framework", framework, "python", pythonPath, "error", err)
+		return ""
+	}
+	return fullPath
 }
 
 // buildSchedulerEntry builds the entry: absolute paths, a minimal PATH, the log file and no secret value (R08, D07).
@@ -725,10 +1089,15 @@ func schedulerUnavailableReason(startError *exec.Error) string {
 	return startError.Err.Error()
 }
 
-// blockDeployPhase blocks phase deploy with the install failure as the reason and returns that failure.
-func (service *deployService) blockDeployPhase(installError error) error {
+// blockDeployPhase blocks (or, after Ctrl-C, cancels) phase deploy with the install failure as the reason and returns
+// that failure. The saved phase is the same for both.
+func (service *deployService) blockDeployPhase(ctx context.Context, installError error) error {
 	service.logger.Error("installing the scheduler entry failed", "error", installError)
-	if err := service.phaseService.BlockPhase(sharedmodels.PhaseDeploy, installError.Error()); err != nil {
+	stopPhase := service.phaseService.BlockPhase
+	if errors.Is(ctx.Err(), context.Canceled) {
+		stopPhase = service.phaseService.CancelPhase
+	}
+	if err := stopPhase(sharedmodels.PhaseDeploy, installError.Error()); err != nil {
 		service.logger.Error("blocking phase deploy failed", "error", err)
 	}
 	return installError
@@ -1019,6 +1388,9 @@ func (service *deployService) runAndRecord(ctx context.Context, deployment *depl
 		return deploymodels.RunOutcome{}, err
 	}
 	result, stopError := service.runNodeWithAutoApproval(ctx, deployment, run, heldLock)
+	if stopError == nil {
+		result, stopError = service.checkFinishedRun(ctx, result)
+	}
 	outcome, err := service.finishRun(deployment, run, result)
 	if stopError != nil {
 		return outcome, stopError
@@ -1026,10 +1398,41 @@ func (service *deployService) runAndRecord(ctx context.Context, deployment *depl
 	return outcome, err
 }
 
+// checkFinishedRun checks the framework at the end of every finished run. A run that fails the check is recorded as
+// failed, so it never counts as a good canary run. A failed run is still checked at its end; only a waiting run is
+// checked when it ends.
+func (service *deployService) checkFinishedRun(ctx context.Context, result liveRunResult) (liveRunResult, error) {
+	if result.status == deploymodels.RunStatusWaitingApproval {
+		return result, nil
+	}
+	err := service.guardFramework(ctx, intake.FrameworkStageRun, intake.FrameworkCheckEnd)
+	if err == nil {
+		return result, nil
+	}
+	if result.status == deploymodels.RunStatusSucceeded {
+		result.status, result.errorCode, result.reason = deploymodels.RunStatusFailed, errorCodeOfCheck(err), err.Error()
+		return result, err
+	}
+	if errorCodeOfCheck(err) == "framework_check_not_saved" {
+		return result, err
+	}
+	service.logger.Warn("the framework check at the end of the failed run failed too", "error", err)
+	return result, nil
+}
+
+// errorCodeOfCheck is the code of a typed error, "" for any other.
+func errorCodeOfCheck(err error) string {
+	var codedError types.ErrorCoder
+	if errors.As(err, &codedError) {
+		return codedError.ErrorCode()
+	}
+	return ""
+}
+
 // runNodeWithAutoApproval runs node; while the run waits for approval and the autonomy level allows it, it refreshes
 // the run lock, approves the pending entries and runs the same run id again, at most 10 rounds (R26).
 func (service *deployService) runNodeWithAutoApproval(ctx context.Context, deployment *deploymodels.Deployment, run liveRun, heldLock *heldRunLock) (liveRunResult, error) {
-	result, err := service.runNodeOnce(ctx, run, run.trigger, deployment.Framework)
+	result, err := service.runNodeOnce(ctx, run, run.trigger, deployment)
 	autoApproved := 0
 	rounds := 0
 	for err == nil && shouldAutoApproveAgain(result, deployment, rounds) {
@@ -1045,7 +1448,7 @@ func (service *deployService) runNodeWithAutoApproval(ctx context.Context, deplo
 		}
 		rounds++
 		autoApproved += decided
-		result, err = service.runNodeOnce(ctx, run, deploymodels.RunTriggerResume, deployment.Framework)
+		result, err = service.runNodeOnce(ctx, run, deploymodels.RunTriggerResume, deployment)
 	}
 	if rounds == maxAutoApprovalRounds && result.status == deploymodels.RunStatusWaitingApproval {
 		service.logger.Warn("the run still waits for approval after the last auto-approval round", "run_id", run.runID, "rounds", rounds)
@@ -1055,12 +1458,15 @@ func (service *deployService) runNodeWithAutoApproval(ctx context.Context, deplo
 }
 
 // runNodeOnce runs `node src/main.ts --run-once --run-id <id>`, saves its redacted output and reads its result.
-func (service *deployService) runNodeOnce(ctx context.Context, run liveRun, trigger string, framework string) (liveRunResult, error) {
+func (service *deployService) runNodeOnce(ctx context.Context, run liveRun, trigger string, deployment *deploymodels.Deployment) (liveRunResult, error) {
 	attemptStartedAt := service.currentTime()
-	runner, request := service.liveRunProgram(framework, run)
+	runner, request, err := service.liveRunProgram(deployment, run)
+	if err != nil {
+		return liveRunResult{status: deploymodels.RunStatusFailed}, err
+	}
 	nodeResult, err := runner.Run(ctx, request)
 	if err != nil {
-		return liveRunNodeStartFailure(ctx, err)
+		return liveRunStartFailure(ctx, deployment, err)
 	}
 	result := liveRunResultOfNode(run.runID, nodeResult)
 	if err := service.saveRunOutput(run, trigger, attemptStartedAt, nodeResult); err != nil {
@@ -1069,28 +1475,33 @@ func (service *deployService) runNodeOnce(ctx context.Context, run liveRun, trig
 	return result, nil
 }
 
-// liveRunProgram picks what one live run starts (D1671): `python3 main.py --run-once --run-id <id>` in
-// exports/<framework> for python, crewai and langgraph; `node src/main.ts --run-once --run-id <id>` in
-// exports/agent-sdk for the Agent SDK; and the verified TypeScript project for typescript and n8n (an n8n export
-// runs inside n8n, not under Forge's scheduler).
-func (service *deployService) liveRunProgram(framework string, run liveRun) (types.NodeRunner, types.NodeRunRequest) {
+// liveRunProgram picks what one live run starts through productProgram: `node src/main.ts --run-once --run-id <id>`
+// for Node products and `<environment>/python main.py --run-once --run-id <id>` for Python products. An n8n
+// workflow runs inside n8n after the user activates it; an unknown framework returns its typed error and never
+// falls back to the TypeScript project.
+func (service *deployService) liveRunProgram(deployment *deploymodels.Deployment, run liveRun) (types.NodeRunner, types.NodeRunRequest, error) {
+	framework := deployment.Framework
 	runID := run.runID
 	request := types.NodeRunRequest{
-		Directory:   service.settings.ProjectDirectory,
-		Arguments:   append(append([]string{}, liveRunNodeArguments...), runID),
 		Environment: service.runEnvironment(run.secrets.Variables),
 		Timeout:     service.settings.RunTimeout,
 	}
-	if intake.IsPythonFamilyFramework(framework) {
-		request.Directory = filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(compiletarget.ExportDirectoryOf(framework)))
-		request.Arguments = append(append([]string{}, liveRunPythonArguments...), runID)
-		request.Environment = withProjectDirectory(request.Environment, service.settings.ProjectDirectory)
-		return service.pythonRunner, request
+	if framework == intakemodels.FrameworkN8n {
+		return nil, types.NodeRunRequest{}, deployerrors.NewErrN8nRunsInN8n()
 	}
-	if framework == intakemodels.FrameworkAgentSDK {
-		request.Directory = filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(compiletarget.ExportDirectoryOf(framework)))
+	program, err := shared.ProductProgramFor(&sharedmodels.ProductTarget{Framework: framework})
+	if err != nil {
+		return nil, types.NodeRunRequest{}, err
 	}
-	return service.nodeRunner, request
+	request.Directory = program.DirectoryIn(service.settings.ProjectDirectory)
+	request.Arguments = program.RunArguments(runID)
+	if program.Runtime == shared.RuntimePython {
+		request.Program = run.pythonPath
+		request.Environment = withProjectDirectory(compiletarget.WithoutForeignPythonVariables(request.Environment), service.settings.ProjectDirectory)
+		request.Environment = compiletarget.WithCrewAIStorage(request.Environment, filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(compiletarget.CrewAIStorageDirectory)))
+		return service.pythonRunner, request, nil
+	}
+	return service.nodeRunner, request, nil
 }
 
 // withProjectDirectory sets FORGE_PROJECT_DIR to the Forge project folder, so a Python export finds the project's
@@ -1117,14 +1528,18 @@ func (service *deployService) runEnvironment(secretVariables []string) []string 
 	return append(environment, deployForgeDirectoryEnvironmentName+"="+service.settings.ForgeDirectory)
 }
 
-// liveRunNodeStartFailure turns a NodeRunner error into the run's result: the caller cancelled, the run timed out, or node
-// could not start.
-func liveRunNodeStartFailure(ctx context.Context, err error) (liveRunResult, error) {
+// liveRunStartFailure turns a NodeRunner error into the run's result: the caller cancelled, the run timed out, or the
+// program (node, or the saved python when its environment was deleted) could not start.
+func liveRunStartFailure(ctx context.Context, deployment *deploymodels.Deployment, err error) (liveRunResult, error) {
 	if ctx.Err() != nil {
 		return liveRunResult{status: deploymodels.RunStatusFailed, errorCode: liveRunErrorCancelled}, ctx.Err()
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return liveRunResult{status: deploymodels.RunStatusFailed, errorCode: liveRunErrorTimeout}, nil
+	}
+	if intake.IsPythonFamilyFramework(deployment.Framework) {
+		dependencyError := deployerrors.NewErrDeployDependencyUnavailable(deployPythonProgramName, deployPythonCannotStartReason, err)
+		return liveRunResult{status: deploymodels.RunStatusFailed, errorCode: liveRunErrorPythonUnavailable}, dependencyError
 	}
 	dependencyError := deployerrors.NewErrDeployDependencyUnavailable(deployNodeProgramName, deployNodeCannotStartReason, err)
 	return liveRunResult{status: deploymodels.RunStatusFailed, errorCode: liveRunErrorNodeUnavailable}, dependencyError
@@ -1174,8 +1589,10 @@ func isLiveRunSummaryStatus(status string) bool {
 // values and every literal secret S13 finds redacted.
 func (service *deployService) saveRunOutput(run liveRun, trigger string, attemptStartedAt time.Time, nodeResult types.NodeRunResult) error {
 	header := fmt.Sprintf(outputHeaderFormat, trigger, attemptStartedAt.UTC().Format(time.RFC3339), nodeResult.ExitCode)
-	text := header + deployOutputWithTrailingNewline(string(nodeResult.Stdout)) + deployOutputWithTrailingNewline(string(nodeResult.Stderr))
-	text = build.RedactSecretValues(text, run.secrets.SecretValues)
+	// Each stream is hidden on its own, so the start of a value that ends a cut stream is found.
+	stdout := build.HideSecrets(string(nodeResult.Stdout), run.secrets.SecretValues)
+	stderr := build.HideSecrets(string(nodeResult.Stderr), run.secrets.SecretValues)
+	text := header + deployOutputWithTrailingNewline(stdout) + deployOutputWithTrailingNewline(stderr)
 	if err := service.runRepository.AppendRunOutput(run.runID, shared.RedactText(text, service.secretScanner)); err != nil {
 		return savingDeployFilesError(service.logger, err)
 	}
@@ -1314,6 +1731,7 @@ func liveRunOutcomeOf(deployment *deploymodels.Deployment, run liveRun, result l
 		DeploymentStatus:   deployment.Status,
 		GoodCanaryRuns:     deployment.GoodCanaryRuns,
 		CanaryRunsRequired: deployment.CanaryRunsRequired,
+		Warning:            run.warning,
 	}
 }
 

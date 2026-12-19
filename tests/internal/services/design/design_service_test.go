@@ -3,7 +3,6 @@ package design_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io/fs"
 	"strings"
@@ -16,21 +15,39 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/testutil"
 )
 
 // errDesignTestCostFailure is a cost error that is neither "not projectable" nor "unknown model price".
 var errDesignTestCostFailure = errors.New("pricing table exploded")
 
+// permissiveSpecBuildChecker accepts every spec for tests that do not exercise L0-17.
+type permissiveSpecBuildChecker struct{}
+
+// CheckSpecForFramework returns no problems.
+func (permissiveSpecBuildChecker) CheckSpecForFramework(string, *designmodels.WorkflowSpec, *intakemodels.IntentContract) ([]designmodels.SpecValidationProblem, error) {
+	return nil, nil
+}
+
+// rejectingSpecBuildChecker refuses every spec with one L0-17 problem.
+type rejectingSpecBuildChecker struct{}
+
+// CheckSpecForFramework returns one problem.
+func (rejectingSpecBuildChecker) CheckSpecForFramework(string, *designmodels.WorkflowSpec, *intakemodels.IntentContract) ([]designmodels.SpecValidationProblem, error) {
+	return []designmodels.SpecValidationProblem{{Path: "nodes[0]", Message: "patch is not buildable"}}, nil
+}
+
 // designTestIndiaClock is testutil.FixedTime seen from a +05:30 zone (edge case E-13).
 func designTestIndiaClock() time.Time {
 	return testutil.FixedTime.In(time.FixedZone("IST", 5*3600+30*60))
 }
 
-// T05 (R01, E01, E-01): a count other than 2 or 3 is ErrInvalidInput "variants" before the phase is touched.
-func TestProposeVariantsRejectsCountsOtherThanTwoOrThree(t *testing.T) {
-	for _, count := range []int{0, 1, 4, -1} {
+// T05, T1 (R01, E01, E-01): a count other than 1 to 3 is ErrInvalidInput "variants" before the phase is touched.
+func TestProposeVariantsRejectsCountsOutsideOneToThree(t *testing.T) {
+	for _, count := range []int{0, 4, -1} {
 		t.Run("ProposeVariants", func(t *testing.T) {
 			harness := newDesignTestHarness(t)
 
@@ -83,7 +100,7 @@ func TestProposeVariantsReturnsThePhaseErrorAndTouchesNothing(t *testing.T) {
 	designRequireNotBlocked(t, harness.phaseService)
 }
 
-// T07 (R03, R25, E04): missing reference.json and gaps.json are "none recorded" and the design goes on.
+// T07 (R03, R25, E04): missing reference and gaps are left out of the first call; the fill call gets an empty adopted gap list.
 func TestProposeVariantsTreatsMissingReferenceAndGapsAsNoneRecorded(t *testing.T) {
 	harness := newDesignTestHarness(t)
 
@@ -94,24 +111,21 @@ func TestProposeVariantsTreatsMissingReferenceAndGapsAsNoneRecorded(t *testing.T
 	if len(contextRequests) != 1 {
 		t.Fatalf("expected one base run, got %d", len(contextRequests))
 	}
-	prompt := contextRequests[0].Prompt
-	for _, block := range []string{"reference_workflow", "gaps"} {
-		expected := "<data name=\"" + block + "\">\n\"none recorded\"\n</data>"
-		if !strings.Contains(prompt, expected) {
-			t.Errorf("expected the block %q in the prompt:\n%s", expected, prompt)
-		}
+	if strings.Contains(contextRequests[0].Prompt, "reference_workflow") || strings.Contains(contextRequests[0].Prompt, "<data name=\"gaps\">") {
+		t.Errorf("the first call must not send reference or gaps")
 	}
-	if strings.Count(prompt, "\"none recorded\"") != 2 {
-		t.Errorf("expected \"none recorded\" twice, got %d", strings.Count(prompt, "\"none recorded\""))
+	fillPrompt := harness.coreAdapter.requestsWithKey(designmodels.VariantLetterA)[0].Prompt
+	if !strings.Contains(fillPrompt, "<data name=\"gaps\">\n[]\n</data>") {
+		t.Errorf("expected the fill prompt to hold no adopted gaps, got:\n%s", fillPrompt)
+	}
+	if strings.Contains(fillPrompt, "reference_workflow") {
+		t.Errorf("the fill prompt must not send the reference workflow")
 	}
 }
 
-// The base prompt carries spec.yaml's JSON Schema as data, so the architect knows the node fields it must fill
-// (inputs as a map, effects on action nodes …) instead of guessing Forge's format.
+// The first call carries no full spec schema; Go expands the chosen blocks into a schema-complete skeleton for the second call.
 func TestProposeVariantsGivesTheArchitectTheSpecSchema(t *testing.T) {
 	harness := newDesignTestHarness(t)
-	var compactSchema bytes.Buffer
-	requireNoError(t, json.Compact(&compactSchema, assets.WorkflowSpecSchemaJSON), "compact spec schema")
 
 	_, err := harness.newService().ProposeVariants(context.Background(), 2)
 
@@ -120,9 +134,15 @@ func TestProposeVariantsGivesTheArchitectTheSpecSchema(t *testing.T) {
 	if len(contextRequests) != 1 {
 		t.Fatalf("expected one base run, got %d", len(contextRequests))
 	}
-	expected := "<data name=\"spec_schema\">\n" + compactSchema.String() + "\n</data>"
-	if !strings.Contains(contextRequests[0].Prompt, expected) {
-		t.Errorf("expected the spec schema block in the prompt:\n%s", contextRequests[0].Prompt)
+	if strings.Contains(contextRequests[0].Prompt, "spec_schema") {
+		t.Errorf("the first call must not send the spec schema")
+	}
+	if !bytes.Equal(contextRequests[0].OutputSchemaJSON, assets.DesignBlocksSchemaJSON) {
+		t.Errorf("the first call must use the block plan schema")
+	}
+	fillPrompt := harness.coreAdapter.requestsWithKey(designmodels.VariantLetterA)[0].Prompt
+	if !strings.Contains(fillPrompt, `<data name="spec_skeleton">`) || !strings.Contains(fillPrompt, `"ReadNewsOut"`) || !strings.Contains(fillPrompt, `"type":"object"`) {
+		t.Errorf("expected the Go skeleton with schemas in the fill prompt:\n%s", fillPrompt)
 	}
 }
 
@@ -139,7 +159,7 @@ func TestProposeVariantsPassesTypedLoadErrorsThroughAndBlocksThePhase(t *testing
 	}{
 		{name: "intent missing", path: "intent.yaml", deleteFile: true, exitCode: sharederrors.ExitCodeNotFound, errorCode: "intent_not_found"},
 		{name: "intent malformed", path: "intent.yaml", content: "goal: [unclosed\n", exitCode: sharederrors.ExitCodeInvalidInput, errorCode: "intent_malformed"},
-		{name: "claims corrupt", path: "research/claims.jsonl", content: "not json\n", exitCode: sharederrors.ExitCodeInternalError, errorCode: "research_file_corrupt"},
+		{name: "claims corrupt", path: "runs/current/work/research/claims.jsonl", content: "not json\n", exitCode: sharederrors.ExitCodeInternalError, errorCode: "research_file_corrupt"},
 	}
 
 	for _, testCase := range testCases {
@@ -308,48 +328,57 @@ func TestProposeVariantsStopsWhenTheBaseRunDoesNotComplete(t *testing.T) {
 	}
 }
 
-// T13 (R06, R07, R08, E-61): one base run without a schema, then per letter a fork of the base and a proposal run in it.
-func TestProposeVariantsForksTheBaseSessionOncePerVariantInLetterOrder(t *testing.T) {
+// T13 (R06, R07, R08, E-61): one fresh base run, then per letter a fresh proposal run passing only the saved result.
+func TestProposeVariantsStartsFreshPerVariantInLetterOrder(t *testing.T) {
 	harness := newDesignTestHarness(t)
 	profile := harness.profileService.profile
 
 	_, err := harness.newService().ProposeVariants(context.Background(), 3)
 
 	requireNoError(t, err, "ProposeVariants")
-	expectedOrder := []string{"run context", "fork", "run a", "fork", "run b", "fork", "run c"}
+	expectedOrder := []string{"run context", "run a", "run b", "run c"}
 	if strings.Join(harness.coreAdapter.callOrder, "|") != strings.Join(expectedOrder, "|") {
 		t.Fatalf("expected call order %q, got %q", expectedOrder, harness.coreAdapter.callOrder)
 	}
 	baseRequest := harness.coreAdapter.requests[0]
-	if baseRequest.RunID != designTestRunID || len(baseRequest.OutputSchemaJSON) != 0 || baseRequest.ResumeSessionID != "" {
+	if baseRequest.RunID != designTestRunID || !bytes.Equal(baseRequest.OutputSchemaJSON, assets.DesignBlocksSchemaJSON) || baseRequest.ResumeSessionID != "" {
 		t.Errorf("unexpected base request: run id %q, schema %d bytes, resume %q", baseRequest.RunID, len(baseRequest.OutputSchemaJSON), baseRequest.ResumeSessionID)
 	}
-	if strings.Join(harness.coreAdapter.forkedFrom, ",") != "sess-1,sess-1,sess-1" {
-		t.Errorf("expected three forks of sess-1, got %v", harness.coreAdapter.forkedFrom)
+	if len(harness.coreAdapter.forkedFrom) != 0 {
+		t.Errorf("expected fresh sessions and no fork, got %v", harness.coreAdapter.forkedFrom)
 	}
 	for index, letter := range []string{"a", "b", "c"} {
 		request := harness.coreAdapter.requests[index+1]
-		expectedSession := "sess-1-fork-" + string(rune('1'+index))
-		if request.RunID != designTestRunID+"-"+letter || request.ResumeSessionID != expectedSession {
-			t.Errorf("variant %s: expected run id %s-%s and session %s, got %q and %q", letter, designTestRunID, letter, expectedSession, request.RunID, request.ResumeSessionID)
+		if request.RunID != designTestRunID+"-"+letter || request.ResumeSessionID != "" {
+			t.Errorf("variant %s: expected fresh run id %s-%s, got %q and %q", letter, designTestRunID, letter, request.RunID, request.ResumeSessionID)
+		}
+		if !strings.Contains(request.Prompt, `<data name="spec_skeleton">`) {
+			t.Errorf("variant %s: expected the saved skeleton passed to the fresh session", letter)
 		}
 		if !bytes.Equal(request.OutputSchemaJSON, assets.VariantProposalSchemaJSON) {
 			t.Errorf("variant %s: expected the proposal schema asset as output schema", letter)
 		}
-		expectedFirstLine := "variant: " + letter + " · style: " + designTestStyleOf(letter)
-		if !strings.HasPrefix(request.Prompt, expectedFirstLine+"\n") {
-			t.Errorf("variant %s: expected the prompt to start with %q, got %q", letter, expectedFirstLine, request.Prompt)
+		expectedFirstLine := shared.ProductLine("typescript") + "\n" + assets.FrameworkPage("typescript") + "variant: " + letter + " · style: " + designTestStyleOf(letter)
+		_, afterCard, hasCard := strings.Cut(request.Prompt, "\n\n")
+		if !hasCard || !strings.HasPrefix(request.Prompt, "TASK: plan_design:") || !strings.HasPrefix(afterCard, expectedFirstLine+"\n") {
+			t.Errorf("variant %s: expected the task card then %q, got %q", letter, expectedFirstLine, request.Prompt)
+		}
+		if !strings.Contains(request.Prompt, `<data name="spec_skeleton">`) {
+			t.Errorf("variant %s: expected the Go-built skeleton in the fill prompt", letter)
 		}
 	}
 	for _, request := range harness.coreAdapter.requests {
 		if request.ProfileName != sharedmodels.ProfileArchitect || request.Model != profile.Model || request.SystemPrompt != designTestSystemPrompt {
 			t.Errorf("expected the architect profile, model and prompt, got %q %q %q", request.ProfileName, request.Model, request.SystemPrompt)
 		}
-		if strings.Join(request.AllowedTools, ",") != strings.Join(profile.AllowedTools, ",") || strings.Join(request.WriteAllowlist, ",") != strings.Join(profile.WriteAllowlist, ",") {
-			t.Errorf("expected the profile's tools and allowlist, got %v and %v", request.AllowedTools, request.WriteAllowlist)
+		if len(request.AllowedTools) != 0 || strings.Join(request.WriteAllowlist, ",") != strings.Join(profile.WriteAllowlist, ",") {
+			t.Errorf("expected no tools and the profile's allowlist, got %v and %v", request.AllowedTools, request.WriteAllowlist)
 		}
-		if request.MaxTurns != profile.MaxTurns || request.TokenBudget != profile.TokenBudget {
-			t.Errorf("expected the profile's limits, got %d and %d", request.MaxTurns, request.TokenBudget)
+		if request.MaxTurns != 5 || request.TokenBudget != profile.TokenBudget {
+			t.Errorf("expected 5 max turns (3 rounds + 2) and the profile's budget, got %d and %d", request.MaxTurns, request.TokenBudget)
+		}
+		if request.ToolBudget == nil {
+			t.Errorf("expected a tool budget on the design request")
 		}
 		if request.WorkingDirectory != designTestWorkingDirectory {
 			t.Errorf("expected the working directory %q unchanged, got %q", designTestWorkingDirectory, request.WorkingDirectory)
@@ -357,20 +386,20 @@ func TestProposeVariantsForksTheBaseSessionOncePerVariantInLetterOrder(t *testin
 	}
 }
 
-// T14 (R07, E10): a Fork error comes back unchanged and blocks the phase; no proposal runs.
-func TestProposeVariantsReturnsForkErrorsUnchanged(t *testing.T) {
+// T14 (R07, E10): a proposal core error comes back unchanged and blocks the phase; no later variant runs.
+func TestProposeVariantsReturnsCoreErrorsUnchanged(t *testing.T) {
 	harness := newDesignTestHarness(t)
-	forkError := sharederrors.NewErrCoreUpstream("fork refused")
-	harness.coreAdapter.forkErrors[1] = forkError
+	coreError := sharederrors.NewErrCoreUpstream("model refused")
+	harness.coreAdapter.replies[designmodels.VariantLetterA] = []designCoreReply{{err: coreError}}
 
 	_, err := harness.newService().ProposeVariants(context.Background(), 3)
 
-	if !errors.Is(err, forkError) {
-		t.Fatalf("expected the fork error unchanged, got %v", err)
+	if !errors.Is(err, coreError) {
+		t.Fatalf("expected the core error unchanged, got %v", err)
 	}
 	requireExitCode(t, err, sharederrors.ExitCodeDependencyUnavailable)
-	if len(harness.coreAdapter.requestsWithKey("a")) != 0 {
-		t.Errorf("expected no proposal run")
+	if len(harness.coreAdapter.requestsWithKey("b")) != 0 {
+		t.Errorf("expected no proposal run for b")
 	}
 	designRequireBlockedWithCode(t, harness.phaseService, "core_upstream_error")
 }
@@ -401,7 +430,7 @@ func TestProposeVariantsSavesEveryFileOfEachVariant(t *testing.T) {
 		if record.DesignRunID != designTestRunID || record.SpecPath != specPath || record.SpecHash != expectedHash || len(record.SpecHash) != 64 {
 			t.Errorf("unexpected record run, path or hash %+v (want hash %s)", record, expectedHash)
 		}
-		if record.SessionID != "sess-1-fork-"+string(rune('1'+index)) || record.Attempts != 1 {
+		if record.SessionID != designTestBaseSessionID || record.Attempts != 1 {
 			t.Errorf("unexpected session or attempts %q %d", record.SessionID, record.Attempts)
 		}
 		if !strings.Contains(record.Title, designTestTitleMarker) || len(record.Tradeoffs) != 1 {
@@ -624,14 +653,14 @@ func TestProposeVariantsMapsSaveFailuresToSavingVariant(t *testing.T) {
 func TestProposeVariantsReturnsTheOriginalErrorWhenBlockPhaseFails(t *testing.T) {
 	t.Run("block phase fails", func(t *testing.T) {
 		harness := newDesignTestHarness(t)
-		forkError := sharederrors.NewErrCoreUpstream("fork refused")
-		harness.coreAdapter.forkErrors[1] = forkError
+		coreError := sharederrors.NewErrCoreUpstream("model refused")
+		harness.coreAdapter.replies[designmodels.VariantLetterA] = []designCoreReply{{err: coreError}}
 		harness.phaseService.blockError = testutil.ErrDiskFull
 
 		_, err := harness.newService().ProposeVariants(context.Background(), 3)
 
-		if !errors.Is(err, forkError) || errors.Is(err, testutil.ErrDiskFull) {
-			t.Fatalf("expected only the original fork error, got %v", err)
+		if !errors.Is(err, coreError) || errors.Is(err, testutil.ErrDiskFull) {
+			t.Fatalf("expected only the original core error, got %v", err)
 		}
 		foundBlockLog := false
 		for _, record := range designLogRecords(t, harness.logBuffer) {
@@ -715,11 +744,11 @@ func TestProposeVariantsReportsCorruptOrUnreadableResearchFiles(t *testing.T) {
 		errorCode    string
 		expectedFile string
 	}{
-		{name: "reference corrupt", path: "research/reference.json", corrupt: true, exitCode: sharederrors.ExitCodeInternalError, errorCode: "research_file_corrupt"},
-		{name: "gaps corrupt", path: "research/gaps.json", corrupt: true, exitCode: sharederrors.ExitCodeInternalError, errorCode: "research_file_corrupt"},
-		{name: "reference unreadable", path: "research/reference.json", exitCode: sharederrors.ExitCodeInternalError, errorCode: "design_input_load_failed", expectedFile: "research/reference.json"},
-		{name: "gaps unreadable", path: "research/gaps.json", exitCode: sharederrors.ExitCodeInternalError, errorCode: "design_input_load_failed", expectedFile: "research/gaps.json"},
-		{name: "claims unreadable", path: "research/claims.jsonl", exitCode: sharederrors.ExitCodeInternalError, errorCode: "design_input_load_failed", expectedFile: "research/claims.jsonl"},
+		{name: "reference corrupt", path: "runs/current/work/research/reference.json", corrupt: true, exitCode: sharederrors.ExitCodeInternalError, errorCode: "research_file_corrupt"},
+		{name: "gaps corrupt", path: "runs/current/work/research/gaps.json", corrupt: true, exitCode: sharederrors.ExitCodeInternalError, errorCode: "research_file_corrupt"},
+		{name: "reference unreadable", path: "runs/current/work/research/reference.json", exitCode: sharederrors.ExitCodeInternalError, errorCode: "design_input_load_failed", expectedFile: "runs/current/work/research/reference.json"},
+		{name: "gaps unreadable", path: "runs/current/work/research/gaps.json", exitCode: sharederrors.ExitCodeInternalError, errorCode: "design_input_load_failed", expectedFile: "runs/current/work/research/gaps.json"},
+		{name: "claims unreadable", path: "runs/current/work/research/claims.jsonl", exitCode: sharederrors.ExitCodeInternalError, errorCode: "design_input_load_failed", expectedFile: "runs/current/work/research/claims.jsonl"},
 	}
 
 	for _, testCase := range testCases {
@@ -814,18 +843,24 @@ func TestProposeVariantsMapsADeleteFailureToSavingVariant(t *testing.T) {
 	designRequireBlockedWithCode(t, harness.phaseService, "variant_save_failed")
 }
 
-// T56 (R07, edge case E-18): a fork with a blank session id stops the run before the proposal (exit 9).
-func TestProposeVariantsStopsWhenAForkReturnsABlankSession(t *testing.T) {
+// T56 (R07, S09 step 5): every design call starts fresh, never resumes a whole earlier conversation.
+func TestProposeVariantsStartsEveryDesignCallFresh(t *testing.T) {
 	harness := newDesignTestHarness(t)
-	harness.coreAdapter.blankForkOnCall = 1
 
 	_, err := harness.newService().ProposeVariants(context.Background(), 3)
 
-	assertExitCodeAndErrorCode(t, err, sharederrors.ExitCodeDependencyUnavailable, "design_agent_stopped")
-	if len(harness.coreAdapter.requestsWithKey("a")) != 0 {
-		t.Errorf("expected no proposal run without a forked session")
+	requireNoError(t, err, "ProposeVariants")
+	if len(harness.coreAdapter.requests) != 4 {
+		t.Fatalf("expected one plan call and three variant calls, got %d", len(harness.coreAdapter.requests))
 	}
-	designRequireBlockedWithCode(t, harness.phaseService, "design_agent_stopped")
+	for _, request := range harness.coreAdapter.requests {
+		if request.ResumeSessionID != "" {
+			t.Errorf("expected a fresh session, got resume %q for %s", request.ResumeSessionID, request.RunID)
+		}
+	}
+	if len(harness.coreAdapter.forkedFrom) != 0 {
+		t.Errorf("expected no fork, got %v", harness.coreAdapter.forkedFrom)
+	}
 }
 
 // T58 (R14, edge case E-35): any other cost error comes back unchanged and blocks the phase with "internal".

@@ -216,7 +216,7 @@ func newSuccessCriterionCriterion(criterion intakemodels.SuccessCriterion) verif
 
 // newClaimCriterion turns a must or should claim into a binary judge criterion.
 func newClaimCriterion(claim researchmodels.Claim) verifymodels.EvalCriterion {
-	return verifymodels.EvalCriterion{ID: claim.ID, Text: claim.Claim, Scale: verifymodels.CriterionScaleBinary, Definition: claimCriterionDefinition}
+	return verifymodels.EvalCriterion{ID: claim.ID, Text: claim.Fact, Scale: verifymodels.CriterionScaleBinary, Definition: claimCriterionDefinition}
 }
 
 // fixedEvalCriteria are the three criteria every sample is judged on (S40 §4.6), in order.

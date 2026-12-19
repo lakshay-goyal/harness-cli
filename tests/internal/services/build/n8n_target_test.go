@@ -470,8 +470,9 @@ func TestN8nTargetRefusesNilHashFunctionAndNilSpec(t *testing.T) {
 	}
 }
 
-// T13 (R03, R04): three files in byte order, two-space indented with one final newline, and the R04 result.
-func TestN8nCompileWritesThreeFilesAndReturnsResult(t *testing.T) {
+// T13 (R03, R04, 012 D109): four files, two-space indented with one final newline, and the R04 result. The side file
+// forge_workflow.json is written last, after the three files that n8n itself reads.
+func TestN8nCompileWritesFourFilesAndReturnsResult(t *testing.T) {
 	store := newTypeScriptTargetRecordingStore()
 
 	result, err := n8nTestNewTarget(t).Compile(newXPostingCompileSpec(), testutil.NewJobSearchIntent(), store)
@@ -479,20 +480,21 @@ func TestN8nCompileWritesThreeFilesAndReturnsResult(t *testing.T) {
 	if err != nil {
 		t.Fatalf("expected the compile to work, got %v", err)
 	}
-	expectedPaths := []string{"n8n/compile-report.json", "n8n/workflow.json", "n8n/workflow.mock.json"}
+	expectedPaths := []string{"n8n/compile-report.json", "n8n/workflow.json", "n8n/workflow.mock.json", "SETUP.md", "n8n/forge_workflow.json"}
 	if !reflect.DeepEqual(store.writtenPaths, expectedPaths) {
 		t.Errorf("expected writes %v, got %v", expectedPaths, store.writtenPaths)
 	}
-	for _, path := range expectedPaths {
+	expectedFiles := []string{"SETUP.md", "n8n/compile-report.json", "n8n/forge_workflow.json", "n8n/workflow.json", "n8n/workflow.mock.json"}
+	for _, path := range []string{"n8n/compile-report.json", "n8n/workflow.json", "n8n/workflow.mock.json", "n8n/forge_workflow.json"} {
 		content := typeScriptTargetReadFile(t, store, path)
 		if !strings.HasSuffix(content, "}\n") || strings.HasSuffix(content, "\n\n") || !strings.HasPrefix(content, "{\n  \"") {
 			t.Errorf("%s is not two-space indented JSON with one final newline:\n%s", path, content)
 		}
 	}
-	if result.Target != "n8n" || result.OutDirectory != store.RootDirectory() || !reflect.DeepEqual(result.Files, expectedPaths) {
+	if result.Target != "n8n" || result.OutDirectory != store.RootDirectory() || !reflect.DeepEqual(result.Files, expectedFiles) {
 		t.Errorf("unexpected result %+v", result)
 	}
-	if result.TemplatedFiles != 3 || result.LLMFiles != 0 || result.SpecHash != n8nTestHash || result.Checked {
+	if result.TemplatedFiles != 5 || result.LLMFiles != 0 || result.SpecHash != n8nTestHash || result.Checked {
 		t.Errorf("unexpected result counts %+v", result)
 	}
 	if result.LLMOwnedFiles == nil || len(result.LLMOwnedFiles) != 0 || result.KeptFiles == nil || len(result.KeptFiles) != 0 {
@@ -592,7 +594,7 @@ func TestN8nCompileIsDeterministic(t *testing.T) {
 // T22 (E40, E41): CompileService runs no Node for n8n, leaves Checked false and passes the typed error through.
 func TestCompileServiceSkipsNodeForTheN8nTarget(t *testing.T) {
 	fixture := newCompileServiceFixture()
-	fixture.targets = []types.CompileTarget{n8nTestNewTarget(t)}
+	fixture.targets = append(fixture.targets, n8nTestNewTarget(t)) // like the app: the warnings come from all targets of the framework
 	fixture.nodeRunner.versionError = errors.New("node must not be called for n8n")
 	compileService := fixture.build(t)
 

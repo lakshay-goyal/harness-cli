@@ -32,6 +32,7 @@ type RunOutcomeDTO struct {
 	AutoApproved       int    `json:"auto_approved"`
 	GoodCanaryRuns     int    `json:"good_canary_runs"`
 	CanaryRunsRequired int    `json:"canary_runs_required"`
+	Warning            string `json:"warning,omitempty"` // what did not work although the run could start
 }
 
 // RunListDTO is what `forge runs` shows: the latest state of each run, newest first.
@@ -60,6 +61,7 @@ type RunRowDTO struct {
 	FinishedAt string `json:"finished_at"` // RFC 3339 UTC; "" while running
 	ErrorCode  string `json:"error_code"`
 	Canary     bool   `json:"canary"`
+	Reason     string `json:"reason,omitempty"` // why a refused run did not start; "" for every other status
 }
 
 // RunLogDTO is what `forge logs <run-id>` shows.
@@ -75,12 +77,14 @@ type RunLogDTO struct {
 
 // SpanDTO is one node of the run's trace. Output is redacted and only printed with --json.
 type SpanDTO struct {
-	NodeID    string          `json:"node_id"`
-	Status    string          `json:"status"`
-	ErrorCode string          `json:"error_code"`
-	LatencyMS int64           `json:"latency_ms"`
-	CostUSD   float64         `json:"cost_usd"`
-	Output    json.RawMessage `json:"output,omitempty"`
+	NodeID     string          `json:"node_id"`
+	Status     string          `json:"status"`
+	ErrorCode  string          `json:"error_code"`
+	LatencyMS  int64           `json:"latency_ms"`
+	CostUSD    float64         `json:"cost_usd"`
+	CostSource string          `json:"cost_source,omitempty"`
+	Tokens     int             `json:"tokens,omitempty"`
+	Output     json.RawMessage `json:"output,omitempty"`
 }
 
 // ApprovalListDTO is what `forge approvals` shows.

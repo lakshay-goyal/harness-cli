@@ -162,13 +162,15 @@ func newResearchToolboxOnRepository(t *testing.T, repository types.ResearchRepos
 		GapService:           fakes.gaps,
 		SavedAnswerService:   newTestSavedAnswerService(),
 		Logger:               testutil.DiscardLogger(),
+
+		FrameworkChangeService: &testutil.FakeFrameworkChangeService{},
 	}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
 	return toolbox, fakes
 }
 
 // researchClaim is a saved claim with an id and a status.
 func researchClaim(claimID string, status string) researchmodels.Claim {
-	return researchmodels.Claim{ID: claimID, Facet: "platform", Claim: "claim " + claimID, Level: "should", Status: status,
+	return researchmodels.Claim{ID: claimID, Facet: "platform", Fact: "claim " + claimID, Level: "should", Status: status,
 		Sources: []researchmodels.ClaimSource{{URL: "https://example.com/" + claimID, Quote: "quote " + claimID}}}
 }
 
@@ -561,4 +563,9 @@ func TestRunResearchReturnsErrorsBeforeTheFirstStepBare(t *testing.T) {
 			}
 		})
 	}
+}
+
+// CurrentState returns the default state for this test phase service.
+func (service *fakeResearchPhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
+	return &sharedmodels.ProjectState{SchemaVersion: sharedmodels.CurrentProjectStateSchemaVersion, Name: "demo", Phase: sharedmodels.PhaseVerify}, nil
 }

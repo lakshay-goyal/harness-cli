@@ -15,9 +15,11 @@ import (
 
 	"harness_cli/internal/apperrors/simulateerrors"
 	"harness_cli/internal/apperrors/verifyerrors"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/verifyrepositories"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
@@ -27,7 +29,9 @@ const (
 	MaximumPreviewRunes      = 500
 	MaximumStoredOutputBytes = 65536
 	TruncationSuffix         = " … (truncated)"
-	acceptanceTimeLayout     = "Mon 2006-01-02 15:04 MST"
+	// acceptanceDecisionQuestionID is the id and slot of the final accept question.
+	acceptanceDecisionQuestionID = "acceptance.decision"
+	acceptanceTimeLayout         = "Mon 2006-01-02 15:04 MST"
 )
 
 type acceptanceService struct {
@@ -36,6 +40,7 @@ type acceptanceService struct {
 	simulationOutputReader types.SimulationOutputReader
 	acceptanceRepository   types.AcceptanceRepository
 	secretScanner          types.SecretScanner
+	frameworkChangeService types.FrameworkChangeService // required: nil makes every use an error
 	logger                 *slog.Logger
 	currentTime            func() time.Time
 }
@@ -46,13 +51,15 @@ type acceptanceAnswer struct {
 	reason  string
 }
 
-// NewAcceptanceService is the factory for AcceptanceService. A nil secretScanner means the built-in scanner.
+// NewAcceptanceService is the factory for AcceptanceService. A nil secretScanner means the built-in scanner, a nil
+// frameworkChangeService no framework check.
 func NewAcceptanceService(
 	phaseService types.PhaseService,
 	reportRepository types.ReportRepository,
 	simulationOutputReader types.SimulationOutputReader,
 	acceptanceRepository types.AcceptanceRepository,
 	secretScanner types.SecretScanner,
+	frameworkChangeService types.FrameworkChangeService,
 	logger *slog.Logger,
 	currentTime func() time.Time,
 ) types.AcceptanceService {
@@ -62,6 +69,7 @@ func NewAcceptanceService(
 		simulationOutputReader: simulationOutputReader,
 		acceptanceRepository:   acceptanceRepository,
 		secretScanner:          secretScanner,
+		frameworkChangeService: frameworkChangeService,
 		logger:                 logger,
 		currentTime:            currentTime,
 	}
@@ -81,10 +89,11 @@ func (service *acceptanceService) CollectAcceptance(ctx context.Context, simulat
 		return verifymodels.AcceptanceResult{}, err
 	}
 
-	// 3. Read the run, which must be a completed one, and the labels saved so far.
+	// 3. Read the run, which must be a completed one, and the labels saved so far. An n8n run is proved by its proof
+	//    sheet in the pinned container and writes no transcript to sample: the person accepts the proof.
 	outputs, err := service.loadCompletedRun(runID)
 	if err != nil {
-		return verifymodels.AcceptanceResult{}, err
+		return service.acceptProofOrFail(ctx, runID, err, prompter)
 	}
 	session, err := service.nextSessionNumber(runID)
 	if err != nil {
@@ -102,7 +111,7 @@ func (service *acceptanceService) CollectAcceptance(ctx context.Context, simulat
 		"representative_count", result.RepresentativeCount, "edge_count", result.EdgeCount)
 
 	// 5. Make sure the simulate phase is running before asking anything.
-	if err := service.makeSureSimulatePhaseIsRunning(); err != nil {
+	if err := service.makeSureSimulatePhaseIsRunning(ctx); err != nil {
 		return verifymodels.AcceptanceResult{}, err
 	}
 
@@ -123,8 +132,73 @@ func (service *acceptanceService) CollectAcceptance(ctx context.Context, simulat
 		return verifymodels.AcceptanceResult{}, err
 	}
 
-	// 8. Record the gate and finish or block the simulate phase.
-	return service.recordDecision(result, decision)
+	// 8. Check the framework again after a "yes", record the gate and finish or block the simulate phase.
+	return service.recordDecision(ctx, result, decision)
+}
+
+// acceptProofOrFail accepts an n8n run from its proof sheet when its transcript was not found, and returns the load
+// error for every other run.
+func (service *acceptanceService) acceptProofOrFail(ctx context.Context, runID string, loadErr error, prompter types.Prompter) (verifymodels.AcceptanceResult, error) {
+	if proof := service.proofOfRunWithoutTranscript(runID, loadErr); proof != nil {
+		return service.acceptProofOnlyRun(ctx, runID, proof, prompter)
+	}
+	return verifymodels.AcceptanceResult{}, loadErr
+}
+
+// proofOfRunWithoutTranscript returns the proof sheet of an n8n run whose transcript was not found (loadErr), read
+// from the run's own result.json, or nil for any other run or error.
+func (service *acceptanceService) proofOfRunWithoutTranscript(runID string, loadErr error) *verifymodels.ProofSheet {
+	var notFound *verifyerrors.ErrSimulationRunNotFound
+	if !errors.As(loadErr, &notFound) {
+		return nil
+	}
+	run, err := service.simulationOutputReader.FindRun(runID)
+	if err != nil || run == nil || run.Target == nil || run.Layer.Simulation == nil {
+		return nil
+	}
+	if !strings.EqualFold(run.Target.Framework, intakemodels.FrameworkN8n) {
+		return nil
+	}
+	return run.Layer.Simulation.Proof
+}
+
+// acceptProofOnlyRun asks the person once whether to accept an n8n run proved by its proof sheet, then records the
+// decision like any acceptance. There are no message samples to rate: the proof ran every scenario in the container.
+func (service *acceptanceService) acceptProofOnlyRun(ctx context.Context, runID string, proof *verifymodels.ProofSheet, prompter types.Prompter) (verifymodels.AcceptanceResult, error) {
+	if err := service.makeSureSimulatePhaseIsRunning(ctx); err != nil {
+		return verifymodels.AcceptanceResult{}, err
+	}
+	passed, total := proofRowCounts(proof)
+	recommended := sharedmodels.ConfirmAnswerNo
+	if passed == total {
+		recommended = sharedmodels.ConfirmAnswerYes
+	}
+	question := sharedmodels.Question{ID: acceptanceDecisionQuestionID, Slot: acceptanceDecisionQuestionID, Kind: sharedmodels.QuestionKindConfirm,
+		Text:    fmt.Sprintf("Accept simulation %s and allow deploy? The n8n workflow ran in the pinned n8n container: %d of %d proof checks passed.", runID, passed, total),
+		Default: sharedmodels.ConfirmAnswerNo, Recommended: recommended, Why: "Accepting passes the simulation_accepted gate."}
+	decision, err := askAcceptanceQuestion(prompter, question)
+	if err != nil {
+		return verifymodels.AcceptanceResult{}, err
+	}
+	if err := guardDecisionValue(decision); err != nil {
+		return verifymodels.AcceptanceResult{}, err
+	}
+	return service.recordDecision(ctx, newAcceptanceResult(runID, 1, nil), decision)
+}
+
+// proofRowCounts counts the passed rows and the rows that were checked (not "not done").
+func proofRowCounts(proof *verifymodels.ProofSheet) (int, int) {
+	passed, total := 0, 0
+	for _, row := range proof.Rows {
+		if row.Status == verifymodels.ProofStatusNotDone {
+			continue
+		}
+		total++
+		if row.Status == verifymodels.ProofStatusPassed {
+			passed++
+		}
+	}
+	return passed, total
 }
 
 // resolveRunID returns the given run id, or the L3 run id of the latest verify report when it is blank.
@@ -269,16 +343,31 @@ func cutTextToBytes(text string, maximumBytes int) string {
 	return text[:cutAt] + TruncationSuffix
 }
 
-// makeSureSimulatePhaseIsRunning starts the simulate phase unless it is already running.
-func (service *acceptanceService) makeSureSimulatePhaseIsRunning() error {
+// makeSureSimulatePhaseIsRunning starts the simulate phase unless it is already running. The phase start checks the
+// framework; a phase that is already running is checked here. Accepting is a stage of its own for the check.
+func (service *acceptanceService) makeSureSimulatePhaseIsRunning(ctx context.Context) error {
+	if err := service.guardAcceptance(ctx, intake.FrameworkCheckStart); err != nil {
+		return err
+	}
 	state, err := service.phaseService.CurrentState()
 	if err != nil {
 		return err
 	}
 	if state.Phases[sharedmodels.PhaseSimulate].Status == sharedmodels.PhaseStatusRunning {
-		return nil
+		return service.phaseService.ContinuePhase(sharedmodels.PhaseSimulate)
 	}
 	return service.phaseService.StartPhase(sharedmodels.PhaseSimulate)
+}
+
+// guardAcceptance checks the framework at the start or the end of the acceptance.
+func (service *acceptanceService) guardAcceptance(ctx context.Context, moment string) error {
+	return intake.GuardStage(ctx, service.frameworkChangeService, nil, intake.FrameworkStageAcceptance, moment)
+}
+
+// guardAcceptanceEnd checks the framework at the end of the acceptance for both decisions: a rejection is also a
+// finished stage and must not mark or block anything for another product.
+func (service *acceptanceService) guardAcceptanceEnd(ctx context.Context) error {
+	return service.guardAcceptance(ctx, intake.FrameworkCheckEnd)
 }
 
 // askAboutEverySample asks the verdict and the reason of each sample, checking for cancel before each one.
@@ -319,8 +408,8 @@ func (service *acceptanceService) askForDecision(ctx context.Context, runID stri
 		recommended = sharedmodels.ConfirmAnswerYes
 	}
 	question := sharedmodels.Question{
-		ID:   "acceptance.decision",
-		Slot: "acceptance.decision",
+		ID:   acceptanceDecisionQuestionID,
+		Slot: acceptanceDecisionQuestionID,
 		Text: fmt.Sprintf("Accept simulation %s (%d of %d thumbs up) and allow deploy?", runID, result.PassedCount, totalCount),
 		Kind: sharedmodels.QuestionKindConfirm, Default: sharedmodels.ConfirmAnswerNo, Recommended: recommended,
 		Why: "Accepting passes the simulation_accepted gate.",
@@ -420,7 +509,15 @@ func (service *acceptanceService) saveLabels(runID string, session int, labels [
 }
 
 // recordDecision records the gate, then completes the simulate phase (yes) or blocks it (no).
-func (service *acceptanceService) recordDecision(result verifymodels.AcceptanceResult, decision string) (verifymodels.AcceptanceResult, error) {
+func (service *acceptanceService) recordDecision(ctx context.Context, result verifymodels.AcceptanceResult, decision string) (verifymodels.AcceptanceResult, error) {
+	if err := service.guardAcceptanceEnd(ctx); err != nil {
+		return verifymodels.AcceptanceResult{}, err
+	}
+	if decision != sharedmodels.ConfirmAnswerYes {
+		if err := intake.GuardStage(ctx, service.frameworkChangeService, nil, intake.FrameworkStageSimulate, intake.FrameworkCheckEnd); err != nil {
+			return verifymodels.AcceptanceResult{}, err
+		}
+	}
 	totalCount := result.PassedCount + result.FailedCount
 	gateDecision := sharedmodels.GateDecisionRejected
 	result.Decision = verifymodels.AcceptanceDecisionRejected

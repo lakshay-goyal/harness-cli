@@ -115,6 +115,50 @@ func CountQuestionEvents(events []types.Event) int {
 	return questionCount
 }
 
+// QuestionIDs lists the question ids of question events, in event order.
+func QuestionIDs(events []types.Event) []string {
+	ids := []string{}
+	for _, event := range events {
+		if event.Type != eventadapters.EventTypeQuestion {
+			continue
+		}
+		var data types.QuestionData
+		if json.Unmarshal(event.Data, &data) != nil || data.QuestionID == "" {
+			continue
+		}
+		ids = append(ids, data.QuestionID)
+	}
+	return ids
+}
+
+// MustAskFindings reports the must_ask slots no question asked and the must_not_ask slots some question asked.
+// A follow-up id such as "inputs.followup" counts for slot "inputs".
+func MustAskFindings(task *benchmodels.BenchTask, events []types.Event) (missed []string, askedNot []string) {
+	if task == nil {
+		return nil, nil
+	}
+	questionIDs := QuestionIDs(events)
+	slotAsked := func(slotID string) bool {
+		for _, questionID := range questionIDs {
+			if questionID == slotID || strings.HasPrefix(questionID, slotID+".") {
+				return true
+			}
+		}
+		return false
+	}
+	for _, slotID := range task.MustAsk {
+		if !slotAsked(slotID) {
+			missed = append(missed, slotID)
+		}
+	}
+	for _, slotID := range task.MustNotAsk {
+		if slotAsked(slotID) {
+			askedNot = append(askedNot, slotID)
+		}
+	}
+	return missed, askedNot
+}
+
 // EventWallTime returns last At minus first At; false when there are no events.
 func EventWallTime(events []types.Event) (time.Duration, bool) {
 	if len(events) == 0 {
@@ -222,7 +266,9 @@ type scorecardSums struct {
 	supportedClaims, checkedClaims, validVariants, variants             int
 	verified, oracleSuccess, oracleTasks, falsePass, verifiedWithOracle int
 	easyTasks, easyWithinTarget                                         int
-	totalCost, totalWallMinutes, maxWallMinutes                         float64
+	totalCost, totalLegacyCost, totalWallMinutes, maxWallMinutes        float64
+	unknownCostTokens                                                   int
+	costQuality                                                         sharedmodels.CostQuality
 }
 
 // BuildScorecardHeadline sums scored tasks (blocked rows are ignored).
@@ -255,6 +301,9 @@ func scorecardAddTaskToSums(sums *scorecardSums, task benchmodels.ScorecardTask)
 	sums.variants += task.SpecValidity.Denominator
 	addVerdictsToSums(sums, task)
 	sums.totalCost += task.CostUSD
+	sums.totalLegacyCost += task.LegacyCostUSD
+	sums.unknownCostTokens += task.UnknownCostTokens
+	sums.costQuality = shared.MergeCostQuality(sums.costQuality, task.CostQuality)
 	wallMinutes := task.WallSeconds / scorecardSecondsPerMinute
 	sums.totalWallMinutes += wallMinutes
 	if wallMinutes > sums.maxWallMinutes {
@@ -301,6 +350,9 @@ func fillHeadlineFromSums(headline benchmodels.ScorecardHeadline, sums scorecard
 	headline.FalsePassRate = NewScorecardRate(sums.falsePass, sums.verifiedWithOracle)
 	headline.LatencyTargetMetRate = NewScorecardRate(sums.easyWithinTarget, sums.easyTasks)
 	headline.TotalCostUSD = sums.totalCost
+	headline.LegacyCostUSD = sums.totalLegacyCost
+	headline.UnknownCostTokens = sums.unknownCostTokens
+	headline.CostQuality = sums.costQuality
 	headline.MaxWallMinutes = sums.maxWallMinutes
 	if headline.TasksScored > 0 {
 		headline.MeanCostUSD = sums.totalCost / float64(headline.TasksScored)

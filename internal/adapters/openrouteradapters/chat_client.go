@@ -84,7 +84,7 @@ func NewChatClient(apiBaseURL string, readAPIKey func() (string, error)) types.C
 // StreamChat posts the request and reads the server-sent events until the model stops.
 func (client *chatClient) StreamChat(ctx context.Context, request types.ChatRequest, onDelta func(types.ChatDelta)) (types.ChatResponse, error) {
 	if !isSafeChatBaseURL(client.apiBaseURL) {
-		return types.ChatResponse{}, &ChatStreamError{Message: "refusing to send the API key to " + client.apiBaseURL + " (https, or http on this computer only)"}
+		return types.ChatResponse{}, &ChatStreamError{Message: (&UnsafeBaseURLError{BaseURL: client.apiBaseURL}).Error()}
 	}
 	apiKey, err := client.readAPIKey()
 	if err != nil {
@@ -166,8 +166,23 @@ func readChatStatusError(response *http.Response) error {
 // chatStreamChunk is one server-sent event of the stream.
 type chatStreamChunk struct {
 	Choices []chatStreamChoice `json:"choices"`
-	Usage   *types.ChatUsage   `json:"usage"`
+	Usage   *chatStreamUsage   `json:"usage"`
 	Error   *chatStreamFailure `json:"error"`
+}
+
+// chatStreamUsage is what the call used. Cost is nil when OpenRouter sent none, which is not the same as free.
+// Reasoning tokens may arrive top-level or inside completion_tokens_details (OpenAI-compatible usage).
+type chatStreamUsage struct {
+	PromptTokens            int                          `json:"prompt_tokens"`
+	CompletionTokens        int                          `json:"completion_tokens"`
+	Cost                    *float64                     `json:"cost"`
+	ReasoningTokens         *int                         `json:"reasoning_tokens,omitempty"`
+	CompletionTokensDetails *chatCompletionTokensDetails `json:"completion_tokens_details,omitempty"`
+}
+
+// chatCompletionTokensDetails is the nested token breakdown OpenRouter or its providers may send.
+type chatCompletionTokensDetails struct {
+	ReasoningTokens *int `json:"reasoning_tokens,omitempty"`
 }
 
 type chatStreamFailure struct {

@@ -21,8 +21,12 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
+
+// researchForgottenNotice is what the person reads when saved research is not used any more.
+const researchForgottenNotice = "The saved research was made for another contract or framework and is not used. Forge researches again from the start."
 
 // Limits of one facet answer (spec S30 §4.5).
 const (
@@ -43,8 +47,9 @@ var researchPublishedDatePattern = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}(-[0-9]
 
 // facetClaimsOutput is the model's structured answer for one facet (internal/assets/schemas/facet_claims.schema.json).
 type facetClaimsOutput struct {
-	Facet  string                   `json:"facet"`
-	Claims []types.FacetClaimOutput `json:"claims"`
+	Facet   string                   `json:"facet"`
+	Claims  []types.FacetClaimOutput `json:"claims"`
+	Unknown *string                  `json:"unknown,omitempty"`
 }
 
 // guardResearchIntentSigned allows research only for a signed intent that did not change since, with the
@@ -104,13 +109,13 @@ func (service *researchFacetService) loadResearcherProfile() (types.ResearcherRu
 	return types.ResearcherRunSettings{Profile: profile, SystemPrompt: systemPrompt, TokenBudget: tokenBudget}, nil
 }
 
-// guardResearcherProfileSafe refuses a profile that cannot search and fetch, could write outside
-// .forge/research/, or has no token budget.
+// guardResearcherProfileSafe refuses a profile that cannot search and read pages (Forge's tools or the SDK
+// fallback pair), could write outside .forge/research/, or has no token budget.
 func guardResearcherProfileSafe(researcher types.ResearcherRunSettings) error {
-	for _, requiredTool := range []string{researchWebSearchToolName, researchWebFetchToolName} {
-		if !ResearchListHas(researcher.Profile.AllowedTools, requiredTool) {
-			return researcherrors.NewErrResearchProfileUnsafe("allowed tools must include " + requiredTool)
-		}
+	hasForgeTools := ResearchListHas(researcher.Profile.AllowedTools, "read_page") && ResearchListHas(researcher.Profile.AllowedTools, "search_web")
+	hasSDKTools := ResearchListHas(researcher.Profile.AllowedTools, researchWebSearchToolName) && ResearchListHas(researcher.Profile.AllowedTools, researchWebFetchToolName)
+	if !hasForgeTools && !hasSDKTools {
+		return researcherrors.NewErrResearchProfileUnsafe("allowed tools must include read_page and search_web")
 	}
 	for _, entry := range researcher.Profile.WriteAllowlist {
 		if !strings.HasPrefix(entry, researchAllowlistPrefix) {
@@ -137,11 +142,13 @@ func ResearchListHas(values []string, wanted string) bool {
 }
 
 // loadOrStartFacetProgress loads research/facets.json, or starts a new one with six pending facets when it
-// does not exist. Progress of another intent is a conflict; a malformed facet list is corrupt.
-func (service *researchFacetService) loadOrStartFacetProgress(intentHash string, now time.Time) (*researchmodels.FacetProgress, error) {
+// does not exist. Progress of another intent is a conflict; a malformed facet list is corrupt. Progress for another
+// framework is forgotten with its claims: the user signed again for the new framework, so its answers are not used.
+func (service *researchFacetService) loadOrStartFacetProgress(intent *intakemodels.IntentContract, now time.Time) (*researchmodels.FacetProgress, error) {
+	intentHash := intent.Signature.ContentHash
 	progress, err := service.facetProgressRepository.FindFacetProgress()
 	if errors.Is(err, fs.ErrNotExist) {
-		return newFacetProgress(intentHash, now), nil
+		return newFacetProgress(intent, now), nil
 	}
 	if err != nil {
 		return nil, wrapFacetLoadError(researchrepositories.FacetProgressFile, err)
@@ -149,17 +156,55 @@ func (service *researchFacetService) loadOrStartFacetProgress(intentHash string,
 	if err := guardFacetProgressShape(progress); err != nil {
 		return nil, err
 	}
+	if isProgressForOtherFramework(progress, intent) {
+		service.logger.Warn("the saved research is for another framework and is not used", "saved_intent_hash", progress.IntentHash)
+		service.sendNotice(researchForgottenNotice, now)
+		return service.startAgainForOtherFramework(intent, now)
+	}
 	if progress.IntentHash != intentHash {
 		return nil, researcherrors.NewErrFacetProgressForOtherIntent(progress.IntentHash, intentHash)
 	}
 	return progress, nil
 }
 
+// sendNotice tells the person something Forge did on its own. A failed event is only logged: the research goes on.
+func (service *researchFacetService) sendNotice(text string, now time.Time) {
+	runID, err := NewResearchRunID(now)
+	if err == nil {
+		err = shared.EmitNotice(service.eventSink, runID, now, text)
+	}
+	if err != nil {
+		service.logger.Warn("could not send a notice", "error", err)
+	}
+}
+
+// isProgressForOtherFramework reports whether the saved progress was made before the user signed for another
+// framework. Progress from before the target existed names none: it belongs to this contract only when the hash agrees.
+func isProgressForOtherFramework(progress *researchmodels.FacetProgress, intent *intakemodels.IntentContract) bool {
+	if progress.Target == nil {
+		return intent.Target != nil && progress.IntentHash != intent.Signature.ContentHash
+	}
+	return !shared.IsMadeForTarget(progress.Target, intent.Target)
+}
+
+// startAgainForOtherFramework forgets the claims first and the progress last, so a crash in between is noticed and
+// repeated by the next run.
+func (service *researchFacetService) startAgainForOtherFramework(intent *intakemodels.IntentContract, now time.Time) (*researchmodels.FacetProgress, error) {
+	if err := service.researchRepository.ReplaceClaims([]researchmodels.Claim{}); err != nil {
+		return nil, researcherrors.NewErrSavingResearch(researchrepositories.ClaimsLocation(service.researchRepository), err)
+	}
+	if err := service.ResetFacets(); err != nil {
+		return nil, err
+	}
+	return newFacetProgress(intent, now), nil
+}
+
 // newFacetProgress is a fresh progress for one signed intent: six pending facets in PRD order.
-func newFacetProgress(intentHash string, now time.Time) *researchmodels.FacetProgress {
+func newFacetProgress(intent *intakemodels.IntentContract, now time.Time) *researchmodels.FacetProgress {
 	progress := &researchmodels.FacetProgress{
 		SchemaVersion: researchmodels.CurrentFacetProgressSchemaVersion,
-		IntentHash:    intentHash,
+		IntentHash:    intent.Signature.ContentHash,
+		Target:        intent.Target,
 		CreatedAt:     now,
 		UpdatedAt:     now,
 		Facets:        []researchmodels.FacetRecord{},
@@ -259,6 +304,15 @@ func decodeFacetClaimsOutput(structuredOutput []byte) (facetClaimsOutput, string
 
 // checkFacetClaimsOutput returns the first broken §4.5 rule as "<path>: <problem>", or "" when every rule holds.
 func checkFacetClaimsOutput(output facetClaimsOutput, askedFacet string) string {
+	if output.Unknown != nil {
+		if strings.TrimSpace(*output.Unknown) == "" {
+			return "unknown: needs a reason"
+		}
+		if output.Facet != "" && output.Facet != askedFacet {
+			return fmt.Sprintf("facet: expected %s, got %s", askedFacet, output.Facet)
+		}
+		return ""
+	}
 	if output.Facet != askedFacet {
 		return fmt.Sprintf("facet: expected %s, got %s", askedFacet, output.Facet)
 	}
@@ -276,12 +330,15 @@ func checkFacetClaimsOutput(output facetClaimsOutput, askedFacet string) string 
 	return ""
 }
 
-// CheckFacetClaim checks one claim: text, level, sources, then applies_to.
+// CheckFacetClaim checks one claim: fact, meaning, level, sources, then applies_to.
 func CheckFacetClaim(claim types.FacetClaimOutput, path string) string {
-	if !researchRuneCountWithin(claim.Claim, maxFacetClaimRunes) {
-		return fmt.Sprintf("%s.claim: must be 1 to %d characters", path, maxFacetClaimRunes)
+	if !researchRuneCountWithin(claim.Fact, maxFacetClaimRunes) {
+		return fmt.Sprintf("%s.fact: must be 1 to %d characters", path, maxFacetClaimRunes)
 	}
-	if !ResearchListHas([]string{researchmodels.ClaimLevelMust, researchmodels.ClaimLevelShould, researchmodels.ClaimLevelCould, researchmodels.ClaimLevelInfo}, claim.Level) {
+	if !researchRuneCountWithin(claim.Meaning, maxFacetClaimRunes) {
+		return fmt.Sprintf("%s.meaning: must be 1 to %d characters", path, maxFacetClaimRunes)
+	}
+	if _, problems := shared.CheckClosedAnswerNames(map[string]string{"level": claim.Level}, map[string][]string{"level": {researchmodels.ClaimLevelMust, researchmodels.ClaimLevelShould, researchmodels.ClaimLevelCould, researchmodels.ClaimLevelInfo}}); len(problems) > 0 {
 		return fmt.Sprintf("%s.level: %q is not must, should, could or info", path, claim.Level)
 	}
 	if len(claim.Sources) < 1 || len(claim.Sources) > maxFacetSourcesPerClaim {
@@ -292,10 +349,15 @@ func CheckFacetClaim(claim types.FacetClaimOutput, path string) string {
 			return problem
 		}
 	}
-	if len(claim.AppliesTo) > maxFacetAppliesToTags {
-		return fmt.Sprintf("%s.applies_to: at most %d tags, got %d", path, maxFacetAppliesToTags, len(claim.AppliesTo))
+	return checkFacetClaimAppliesTo(claim.AppliesTo, path)
+}
+
+// checkFacetClaimAppliesTo checks the tag list of one claim.
+func checkFacetClaimAppliesTo(tags []string, path string) string {
+	if len(tags) > maxFacetAppliesToTags {
+		return fmt.Sprintf("%s.applies_to: at most %d tags, got %d", path, maxFacetAppliesToTags, len(tags))
 	}
-	for _, tag := range claim.AppliesTo {
+	for _, tag := range tags {
 		if !intake.LowercaseNamePattern.MatchString(tag) {
 			return fmt.Sprintf("%s.applies_to: %q must match ^[a-z][a-z0-9_]*$", path, tag)
 		}
@@ -352,4 +414,34 @@ func facetRunStopFailure(stopReason string) (string, string) {
 		failureCode = coreadapters.StopReasonError
 	}
 	return failureCode, "stopped at " + stopReason
+}
+
+// GuardFrameworkPythonExists makes sure the picked framework has a Python, or a yes to download one. It calls no model. A
+// framework that does not run on Python, or a nil guard, passes.
+func GuardFrameworkPythonExists(ctx context.Context, pythonGuard types.ProductPythonGuard, intent *intakemodels.IntentContract, prompter types.Prompter) error {
+	if pythonGuard == nil {
+		return nil
+	}
+	framework, err := intake.FrameworkOf(intent)
+	if err != nil {
+		return err
+	}
+	if !intake.IsPythonFamilyFramework(framework) {
+		return nil
+	}
+	return pythonGuard.GuardPythonCanBeUsed(ctx, framework, prompter)
+}
+
+// GuardResearchCanStart is the same check for callers that start the phase themselves. They call it before StartPhase
+// and ResetFacets, so a missing Python never throws away research that was already paid for.
+func GuardResearchCanStart(ctx context.Context, pythonGuard types.ProductPythonGuard, intentService types.IntentService, prompter types.Prompter) error {
+	if pythonGuard == nil {
+		return nil
+	}
+	intent, err := intentService.GetIntent()
+	if err != nil {
+		// Not lost: StartPhase, which comes next, says better why there is no intent yet, and the caller loads it again.
+		return nil //nolint:nilerr // the next steps report it
+	}
+	return GuardFrameworkPythonExists(ctx, pythonGuard, intent, prompter)
 }

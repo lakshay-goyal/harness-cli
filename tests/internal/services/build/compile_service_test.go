@@ -45,6 +45,7 @@ func compileCheckLine(nodeCount int, specHash string) string {
 // compileFakeTarget is a CompileTarget that writes src/main.ts and returns a fixed result.
 type compileFakeTarget struct {
 	name           string
+	warnings       []designmodels.SpecValidationProblem // reported by CheckSpec, as a target does for an older spec
 	err            error
 	calls          int
 	receivedStore  types.FileStore
@@ -54,6 +55,15 @@ type compileFakeTarget struct {
 
 // Name returns the target's name.
 func (target *compileFakeTarget) Name() string { return target.name }
+
+// CheckSpec reports the refusal Compile is going to return, as every real target does.
+func (target *compileFakeTarget) CheckSpec(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) []designmodels.SpecValidationProblem {
+	var unsupportedError *builderrors.ErrCompileSpecUnsupported
+	if errors.As(target.err, &unsupportedError) {
+		return []designmodels.SpecValidationProblem{{Path: unsupportedError.Field, Message: unsupportedError.Error()}}
+	}
+	return target.warnings
+}
 
 // Compile records what it got, writes src/main.ts and returns a result for the x_posting spec.
 func (target *compileFakeTarget) Compile(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract, out types.FileStore) (buildmodels.CompileResult, error) {
@@ -534,7 +544,7 @@ func TestCompilePassesSpecAndIntentErrorsThrough(t *testing.T) {
 			if !errors.As(err, &invalidError) || invalidError.ProblemCount != 3 || invalidError.FirstPath != "nodes[2].effects" || invalidError.FirstMessage != problems[0].Message {
 				t.Errorf("expected ErrCompileSpecInvalid with 3 problems and the first one, got %v", err)
 			}
-			expectedMessage := "spec.yaml has 3 problems; first: nodes[2].effects: must be one of none, read, write, external_write; run forge spec validate"
+			expectedMessage := "spec.yaml has 3 problems; first: nodes[2].effects: must be one of none, read, write, external_write; ask Forge in the chat to fix the design"
 			if err != nil && err.Error() != expectedMessage {
 				t.Errorf("expected %q, got %q", expectedMessage, err.Error())
 			}
@@ -733,7 +743,7 @@ func TestEvaluateCompileCheckReadsOnlyTheFirstStdoutLine(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			err := compiletarget.EvaluateCompileCheck(types.NodeRunResult{ExitCode: 0, Stdout: []byte(testCase.stdout)}, 5, typeScriptTargetTestHash)
+			err := compiletarget.EvaluateCompileCheck(types.NodeRunResult{ExitCode: 0, Stdout: []byte(testCase.stdout)}, 5, typeScriptTargetTestHash, "typescript")
 
 			if testCase.expectOK {
 				if err != nil {
@@ -763,7 +773,7 @@ func TestEvaluateCompileCheckDetailIsTheLastStderrLineCutByRune(t *testing.T) {
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			err := compiletarget.EvaluateCompileCheck(types.NodeRunResult{ExitCode: 1, Stderr: []byte(testCase.stderr)}, 5, typeScriptTargetTestHash)
+			err := compiletarget.EvaluateCompileCheck(types.NodeRunResult{ExitCode: 1, Stderr: []byte(testCase.stderr)}, 5, typeScriptTargetTestHash, "typescript")
 
 			var checkFailedError *builderrors.ErrCompileCheckFailed
 			if !errors.As(err, &checkFailedError) {
@@ -774,7 +784,7 @@ func TestEvaluateCompileCheckDetailIsTheLastStderrLineCutByRune(t *testing.T) {
 			}
 		})
 	}
-	controlError := compiletarget.EvaluateCompileCheck(types.NodeRunResult{ExitCode: 1, Stderr: []byte("bad\x1b[31mline\n")}, 5, typeScriptTargetTestHash)
+	controlError := compiletarget.EvaluateCompileCheck(types.NodeRunResult{ExitCode: 1, Stderr: []byte("bad\x1b[31mline\n")}, 5, typeScriptTargetTestHash, "typescript")
 	if controlError == nil || strings.Contains(controlError.Error(), "\x1b") || !strings.Contains(controlError.Error(), "bad?[31mline") {
 		t.Errorf("expected control characters printed as ?, got %q", controlError)
 	}
@@ -807,7 +817,7 @@ func TestEvaluateCompileCheckDetailIsNodesErrorLineNotItsVersionFooter(t *testin
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
-			err := compiletarget.EvaluateCompileCheck(types.NodeRunResult{ExitCode: 1, Stderr: []byte(testCase.stderr)}, 5, typeScriptTargetTestHash)
+			err := compiletarget.EvaluateCompileCheck(types.NodeRunResult{ExitCode: 1, Stderr: []byte(testCase.stderr)}, 5, typeScriptTargetTestHash, "typescript")
 
 			var checkFailedError *builderrors.ErrCompileCheckFailed
 			if !errors.As(err, &checkFailedError) {
@@ -942,5 +952,21 @@ func TestNewCompileServiceRejectsDuplicateTargets(t *testing.T) {
 				t.Errorf("expected ErrInvalidInput targets %q, got %v", testCase.expectedReason, err)
 			}
 		})
+	}
+}
+
+// 012 slice 8 review 2, R02: Compile hands the warnings of the build check back in the result, one line each, and only
+// the warnings: a project that builds is not refused because of them.
+func TestCompileReturnsTheWarningsOfTheBuildCheck(t *testing.T) {
+	fixture := newCompileServiceFixture()
+	fixture.typeScriptTarget.warnings = []designmodels.SpecValidationProblem{{Path: "nodes[1].on_fail", Message: "on_fail will be ignored", Warning: true}}
+
+	result, err := fixture.build(t).Compile(context.Background(), "typescript", "")
+
+	if err != nil {
+		t.Fatalf("expected the compile to succeed, got %v", err)
+	}
+	if !reflect.DeepEqual(result.Warnings, []string{"nodes[1].on_fail: on_fail will be ignored"}) {
+		t.Errorf("expected the warning in the result, got %v", result.Warnings)
 	}
 }

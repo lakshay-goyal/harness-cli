@@ -115,7 +115,7 @@ func TestSimulateCommandPrintsForecastAndAssertions(t *testing.T) {
 	if result.ExitCode != sharederrors.ExitCodeSuccess || flagResult.ExitCode != sharederrors.ExitCodeSuccess {
 		t.Fatalf("expected success, got exit %d (%q) and %d (%q)", result.ExitCode, result.Stderr, flagResult.ExitCode, flagResult.Stderr)
 	}
-	expectedRequests := []requests.SimulateRequest{{Window: "7d", Faults: false, Seed: 1}, {Window: "36h", Faults: true, Seed: 42}}
+	expectedRequests := []requests.SimulateRequest{{Window: "7d", Faults: false, Seed: 1}, {Window: "36h", Faults: true, Seed: 42, ExplicitWindow: true}}
 	if !reflect.DeepEqual(simulationService.receivedRequests, expectedRequests) {
 		t.Errorf("expected requests %+v, got %+v", expectedRequests, simulationService.receivedRequests)
 	}
@@ -328,7 +328,7 @@ func TestSimulateCommandPrintsRunThenReturnsFailure(t *testing.T) {
 	if failedResult.Stderr != "Error: simulation "+simulateCommandRunID+" failed 1 ledger assertion(s)\n" {
 		t.Errorf("expected one error line, got %q", failedResult.Stderr)
 	}
-	if notBuiltResult.ExitCode != sharederrors.ExitCodeGateNotPassed || notBuiltResult.Stdout != "" || !strings.Contains(notBuiltResult.Stderr, "forge build") {
+	if notBuiltResult.ExitCode != sharederrors.ExitCodeGateNotPassed || notBuiltResult.Stdout != "" || !strings.Contains(notBuiltResult.Stderr, "build the workflow first (run_build)") {
 		t.Errorf("expected exit 5, empty stdout and the build hint, got %d %q %q", notBuiltResult.ExitCode, notBuiltResult.Stdout, notBuiltResult.Stderr)
 	}
 }

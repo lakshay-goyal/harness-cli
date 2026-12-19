@@ -1,6 +1,7 @@
 package adopt
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
@@ -10,38 +11,47 @@ import (
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
 )
 
 // The roles an n8n node type can play in the reverse mapping table (spec §4.3).
 const (
-	n8nRoleScheduleTrigger = "schedule_trigger"
-	n8nRoleWebhookTrigger  = "webhook_trigger"
-	n8nRoleManualTrigger   = "manual_trigger"
-	n8nRoleConnector       = "connector"
-	n8nRoleHTTP            = "http"
-	n8nRoleChain           = "chain"
-	n8nRoleChatModel       = "chat_model"
-	n8nRoleCode            = "code"
-	n8nRoleWait            = "wait"
-	n8nRoleDataTable       = "data_table"
-	n8nRoleBranch          = "branch"
-	n8nRolePlainTransform  = "plain_transform"
-	n8nRoleFilter          = "filter"
-	n8nRoleLoop            = "loop"
-	n8nRoleUnknown         = "unknown"
+	n8nRoleScheduleTrigger  = "schedule_trigger"
+	n8nRoleWebhookTrigger   = "webhook_trigger"
+	n8nRoleManualTrigger    = "manual_trigger"
+	n8nRoleConnector        = "connector"
+	n8nRoleHTTP             = "http"
+	n8nRoleChain            = "chain"
+	n8nRoleChatModel        = "chat_model"
+	n8nRoleCode             = "code"
+	n8nRoleWait             = "wait"
+	n8nRoleDataTable        = "data_table"
+	n8nRoleBranch           = "branch"
+	n8nRolePlainTransform   = "plain_transform"
+	n8nRoleFilter           = "filter"
+	n8nRoleLoop             = "loop"
+	n8nRoleRSS              = "rss_feed_read"
+	n8nRoleLimit            = "limit"
+	n8nRoleAggregate        = "aggregate"
+	n8nRoleRemoveDuplicates = "remove_duplicates"
+	n8nRoleUnknown          = "unknown"
 )
 
 // Fixed n8n node types of the reverse table that the catalog does not hold.
 const (
-	n8nTypeIf             = "n8n-nodes-base.if"
-	n8nTypeSwitch         = "n8n-nodes-base.switch"
-	n8nTypeSet            = "n8n-nodes-base.set"
-	n8nTypeMerge          = "n8n-nodes-base.merge"
-	n8nTypeNoOp           = "n8n-nodes-base.noOp"
-	n8nTypeFilter         = "n8n-nodes-base.filter"
-	n8nTypeSplitInBatches = "n8n-nodes-base.splitInBatches"
-	n8nTypeChatModelStart = "@n8n/n8n-nodes-langchain.lmChat"
+	n8nTypeIf               = "n8n-nodes-base.if"
+	n8nTypeSwitch           = "n8n-nodes-base.switch"
+	n8nTypeSet              = "n8n-nodes-base.set"
+	n8nTypeMerge            = "n8n-nodes-base.merge"
+	n8nTypeNoOp             = "n8n-nodes-base.noOp"
+	n8nTypeFilter           = "n8n-nodes-base.filter"
+	n8nTypeSplitInBatches   = "n8n-nodes-base.splitInBatches"
+	n8nTypeChatModelStart   = "@n8n/n8n-nodes-langchain.lmChat"
+	n8nTypeRSSFeedRead      = "n8n-nodes-base.rssFeedRead"
+	n8nTypeLimit            = "n8n-nodes-base.limit"
+	n8nTypeAggregate        = "n8n-nodes-base.aggregate"
+	n8nTypeRemoveDuplicates = "n8n-nodes-base.removeDuplicates"
 )
 
 // Values the importer writes when the file does not say.
@@ -84,6 +94,21 @@ func (state *n8nImportState) roleOf(nodeType string) string {
 	return state.roleOfFixedType(nodeType)
 }
 
+// n8nFixedNodeRoles maps the fixed n8n core node types to their table roles.
+var n8nFixedNodeRoles = map[string]string{
+	n8nTypeIf:               n8nRoleBranch,
+	n8nTypeSwitch:           n8nRoleBranch,
+	n8nTypeSet:              n8nRolePlainTransform,
+	n8nTypeMerge:            n8nRolePlainTransform,
+	n8nTypeNoOp:             n8nRolePlainTransform,
+	n8nTypeFilter:           n8nRoleFilter,
+	n8nTypeSplitInBatches:   n8nRoleLoop,
+	n8nTypeRSSFeedRead:      n8nRoleRSS,
+	n8nTypeLimit:            n8nRoleLimit,
+	n8nTypeAggregate:        n8nRoleAggregate,
+	n8nTypeRemoveDuplicates: n8nRoleRemoveDuplicates,
+}
+
 // roleOfFixedType handles the node types the catalog does not list: connectors, core nodes and chat models.
 func (state *n8nImportState) roleOfFixedType(nodeType string) string {
 	if _, isConnector := state.findConnectorKey(nodeType); isConnector {
@@ -92,15 +117,8 @@ func (state *n8nImportState) roleOfFixedType(nodeType string) string {
 	if strings.HasPrefix(nodeType, n8nTypeChatModelStart) {
 		return n8nRoleChatModel
 	}
-	switch nodeType {
-	case n8nTypeIf, n8nTypeSwitch:
-		return n8nRoleBranch
-	case n8nTypeSet, n8nTypeMerge, n8nTypeNoOp:
-		return n8nRolePlainTransform
-	case n8nTypeFilter:
-		return n8nRoleFilter
-	case n8nTypeSplitInBatches:
-		return n8nRoleLoop
+	if role, found := n8nFixedNodeRoles[nodeType]; found {
+		return role
 	}
 	return n8nRoleUnknown
 }
@@ -217,8 +235,18 @@ func (state *n8nImportState) mapNodeByRole(kept n8nKeptNode, role string) design
 	return state.mapNodeByLocalRole(kept, role)
 }
 
+// n8nLocalNodeKinds maps local roles to a plain spec node kind without extra mapping logic.
+var n8nLocalNodeKinds = map[string]string{
+	n8nRoleBranch:         designmodels.NodeKindBranch,
+	n8nRoleLoop:           designmodels.NodeKindMap,
+	n8nRolePlainTransform: designmodels.NodeKindTransform,
+}
+
 // mapNodeByLocalRole builds the spec node of the table rows that need no call to a service or connector.
 func (state *n8nImportState) mapNodeByLocalRole(kept n8nKeptNode, role string) designmodels.SpecNode {
+	if kind, found := n8nLocalNodeKinds[role]; found {
+		return designmodels.SpecNode{ID: kept.ID, Kind: kind}
+	}
 	switch role {
 	case n8nRoleCode:
 		return state.mapTransformNode(kept, "the code body is not imported")
@@ -228,12 +256,14 @@ func (state *n8nImportState) mapNodeByLocalRole(kept n8nKeptNode, role string) d
 		return state.mapWaitNode(kept)
 	case n8nRoleDataTable:
 		return state.mapDataTableNode(kept)
-	case n8nRoleBranch:
-		return designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindBranch}
-	case n8nRoleLoop:
-		return designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindMap}
-	case n8nRolePlainTransform:
-		return designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindTransform}
+	case n8nRoleRSS:
+		return state.mapRSSNode(kept)
+	case n8nRoleLimit:
+		return state.mapLimitNode(kept)
+	case n8nRoleAggregate:
+		return state.mapAggregateNode(kept)
+	case n8nRoleRemoveDuplicates:
+		return state.mapRemoveDuplicatesNode(kept)
 	}
 	return state.mapUnknownNode(kept)
 }
@@ -450,6 +480,75 @@ func (state *n8nImportState) mapUnknownNode(kept n8nKeptNode) designmodels.SpecN
 	return specNode
 }
 
+// mapRSSNode maps an rssFeedRead node to the feed.read block when its url is a plain address.
+func (state *n8nImportState) mapRSSNode(kept n8nKeptNode) designmodels.SpecNode {
+	urlText := state.readTextParameter(kept.Node, "url")
+	specNode := designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindAction, Effects: designmodels.NodeEffectRead}
+	if urlText != "" {
+		specNode.Block = "feed.read"
+		specNode.Settings = map[string]any{"url": urlText}
+	}
+	return specNode
+}
+
+// mapLimitNode maps a limit node to the list.limit block when maxItems is a whole number.
+func (state *n8nImportState) mapLimitNode(kept n8nKeptNode) designmodels.SpecNode {
+	specNode := designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindTransform}
+	maxItems, isWhole := readWholeNumber(kept.Node.Parameters["maxItems"])
+	if !isWhole {
+		return specNode
+	}
+	settings := map[string]any{"max": maxItems}
+	if keep, _ := kept.Node.Parameters["keep"].(string); keep == "lastItems" {
+		settings["from_end"] = true
+	}
+	specNode.Block = "list.limit"
+	specNode.Settings = settings
+	return specNode
+}
+
+// mapAggregateNode maps an aggregateAllItemData node to the list.combine block.
+func (state *n8nImportState) mapAggregateNode(kept n8nKeptNode) designmodels.SpecNode {
+	specNode := designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindTransform}
+	if state.readTextParameter(kept.Node, "aggregate") != "aggregateAllItemData" {
+		return specNode
+	}
+	specNode.Block = "list.combine"
+	specNode.Settings = map[string]any{"unique": false}
+	return specNode
+}
+
+// mapRemoveDuplicatesNode maps a removeDuplicates node to the list.new_only block with the dedupe key.
+func (state *n8nImportState) mapRemoveDuplicatesNode(kept n8nKeptNode) designmodels.SpecNode {
+	specNode := designmodels.SpecNode{ID: kept.ID, Kind: designmodels.NodeKindTransform}
+	rawValue, _ := kept.Node.Parameters["dedupeValue"].(string)
+	key := parseDedupeKey(rawValue)
+	if key == "" {
+		return specNode
+	}
+	specNode.Block = "list.new_only"
+	specNode.Settings = map[string]any{"key": key}
+	return specNode
+}
+
+// parseDedupeKey reads the key out of an n8n expression like ={{ $json["link"] }}.
+func parseDedupeKey(value string) string {
+	start := strings.Index(value, "$json[")
+	if start < 0 {
+		return ""
+	}
+	rest := value[start+len("$json["):]
+	end := strings.Index(rest, "]")
+	if end < 0 {
+		return ""
+	}
+	var key string
+	if err := json.Unmarshal([]byte(strings.TrimSpace(rest[:end])), &key); err == nil {
+		return key
+	}
+	return strings.Trim(strings.TrimSpace(rest[:end]), `"'`)
+}
+
 // --- Transform, wait, store (rows 8, 9, 10, 11, 13) ---
 
 // mapTransformNode maps a code or filter node to a transform marked assumed. A blank finding text adds no finding.
@@ -524,7 +623,7 @@ func (state *n8nImportState) addRetryPolicy(kept n8nKeptNode, specNode *designmo
 // mapChainNode maps a chain node: prompt file, output schema and the linked Anthropic model.
 func (state *n8nImportState) mapChainNode(kept n8nKeptNode) designmodels.SpecNode {
 	promptPath := adoptPromptsFolder + "/" + kept.ID + ".md"
-	schemaName := kept.ID + "_output"
+	schemaName := design.SchemaTypeName(kept.ID + "_output")
 	specNode := designmodels.SpecNode{
 		ID: kept.ID, Kind: designmodels.NodeKindLLM, Prompt: promptPath, Out: designmodels.NodeOutput{Schema: schemaName},
 		Model: state.readLinkedModelName(kept),
@@ -533,9 +632,19 @@ func (state *n8nImportState) mapChainNode(kept n8nKeptNode) designmodels.SpecNod
 	if state.workflow.Spec.Schemas == nil {
 		state.workflow.Spec.Schemas = map[string]designmodels.JSONSchemaSubset{}
 	}
-	state.workflow.Spec.Schemas[schemaName] = designmodels.JSONSchemaSubset{Type: shared.SchemaTypeString}
+	state.workflow.Spec.Schemas[schemaName] = objectWithText(designmodels.JSONSchemaSubset{Type: shared.SchemaTypeString})
 	state.addAssumption("nodes."+kept.ID+".out.schema", schemaName)
 	return specNode
+}
+
+// objectWithText puts a text schema into an object with the one required field "text", because the build accepts only
+// an object as the answer of an llm node. An n8n chain answers in the same shape.
+func objectWithText(textSchema designmodels.JSONSchemaSubset) designmodels.JSONSchemaSubset {
+	return designmodels.JSONSchemaSubset{
+		Type:       shared.SchemaTypeObject,
+		Required:   []string{adoptAnswerTextField},
+		Properties: map[string]designmodels.JSONSchemaSubset{adoptAnswerTextField: textSchema},
+	}
 }
 
 // readChainPromptText returns the prompt to write: the node's text when promptType is define, else the placeholder.
@@ -607,12 +716,26 @@ func (state *n8nImportState) mapMainArrow(arrow n8nImportConnection, outputCount
 		state.dropArrow(arrow, "the target node is unknown, disabled or skipped")
 		return
 	}
-	isErrorOutput := source.Node.OnError == n8nImportContinueOnError && state.roleOf(source.Node.Type) != n8nRoleBranch && outputCount >= 2 && arrow.Output == outputCount-1
+	isBranch := state.roleOf(source.Node.Type) == n8nRoleBranch
+	isErrorOutput := source.Node.OnError == n8nImportContinueOnError && isBranchErrorOutputOutput(source.Node.OnError, isBranch, outputCount, arrow.Output)
 	if isErrorOutput {
 		state.routeErrorOutput(source.ID, target.ID, arrow)
 		return
 	}
 	state.workflow.Spec.Edges = append(state.workflow.Spec.Edges, [2]string{source.ID, target.ID})
+}
+
+// isBranchErrorOutputOutput reports whether a main arrow is the node's error output. A non-branch node with
+// onError continueErrorOutput has its normal output first and the error output last (outputCount >= 2). An if node
+// (branch) has two normal outputs (true at 0, false at 1), so its error output is the fixed index 2.
+func isBranchErrorOutputOutput(onError string, isBranch bool, outputCount int, output int) bool {
+	if onError != n8nImportContinueOnError {
+		return false
+	}
+	if isBranch {
+		return outputCount >= 3 && output == 2
+	}
+	return outputCount >= 2 && output == outputCount-1
 }
 
 // routeErrorOutput sets on_fail to route(<target>) on the source node. Only the first target of the output is used.

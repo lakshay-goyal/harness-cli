@@ -1,6 +1,8 @@
 package types
 
 import (
+	"time"
+
 	"harness_cli/internal/models/sharedmodels"
 )
 
@@ -38,6 +40,34 @@ type EventRepository interface {
 	// ListEvents returns every event in file order. A missing file gives an empty list;
 	// a bad line gives ErrEventLogCorrupt; a read failure is returned as it is.
 	ListEvents() ([]Event, error)
+	// ListReadableEvents returns the events like ListEvents but leaves out every bad line, and says how many lines it left
+	// out. A reader that proves something uses ListEvents, because the missing line could change the proof.
+	ListReadableEvents() (events []Event, skippedLines int, err error)
+	// FindLastSequence returns the highest seq of the log, or 0 when no event has one. It reads only the last line,
+	// unless that line has no seq (an older Forge wrote it) or is only half there.
+	FindLastSequence() (int64, error)
+	// ListEventLogs reads every log as strictly as ListEvents, one entry per file in the order ListEvents reads them,
+	// and reports a log whose last line is an append that never finished instead of hiding it. A reader that proves
+	// what one run did uses it, because the unfinished line may be an event of that run.
+	ListEventLogs() ([]EventLog, error)
+}
+
+// EventLog is one event log file read strictly: its events in file order, and the unfinished last line it ended
+// with, if any. An unfinished line has no line break after it and cannot be read: a Forge was stopped while it wrote
+// it, or is writing it now.
+type EventLog struct {
+	File   string  // the log inside the Forge folder, for example runs/<run-id>/events.jsonl
+	Events []Event // every readable event; the unfinished line is not one of them
+	// UnfinishedLine is the 1-based number of the unfinished last line; 0 when the log ends with a finished line.
+	UnfinishedLine int
+	// UnfinishedRunID is the run id the unfinished line names; "" when the line was cut before its run id.
+	UnfinishedRunID string
+}
+
+// EventTextRepository saves the full text of a long event once per run and hash.
+type EventTextRepository interface {
+	// SaveEventText writes runs/<run-id>/texts/<hash>.txt with the cleaned full text.
+	SaveEventText(runID string, hash string, text string) error
 }
 
 // CredentialsRepository saves and loads .forge/credentials.json.
@@ -97,4 +127,25 @@ type ForgeIndexRepository interface {
 	SaveForgeIndex(index sharedmodels.ForgeIndex) error
 	// StorageLocation returns FORGE.md's path, for messages.
 	StorageLocation() string
+}
+
+// ModelPriceRepository saves and loads the downloaded price list, shared by every project of the user.
+type ModelPriceRepository interface {
+	// SaveModelPrices writes the whole list in one atomic write.
+	SaveModelPrices(prices ModelPriceList) error
+	// FindModelPrices reads the list; a missing file is an error matching fs.ErrNotExist.
+	FindModelPrices() (ModelPriceList, error)
+}
+
+// ModelPriceList is the downloaded price list and when it was downloaded.
+type ModelPriceList struct {
+	FetchedAt time.Time        `json:"fetched_at"`
+	Models    []ModelListPrice `json:"models"`
+}
+
+// RunSummaryRepository saves and loads runs/<run-id>/summary.json.
+type RunSummaryRepository interface {
+	SaveRunSummary(summary *sharedmodels.RunSummary) error
+	FindRunSummary(runID string) (*sharedmodels.RunSummary, error)
+	RunSummaryExists(runID string) (bool, error)
 }

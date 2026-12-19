@@ -19,7 +19,7 @@ func NewErrVariantNotFound(letter string, path string) error {
 }
 
 func (e *ErrVariantNotFound) Error() string {
-	return fmt.Sprintf("variant %q not found (%s is missing); run forge design first", e.Letter, e.Path)
+	return fmt.Sprintf("variant %q not found (%s is missing); run the design first (run_design)", e.Letter, e.Path)
 }
 
 func (e *ErrVariantNotFound) ExitCode() int     { return sharederrors.ExitCodeNotFound }
@@ -38,7 +38,7 @@ func NewErrVariantFileCorrupt(path string, reason string, err error) error {
 }
 
 func (e *ErrVariantFileCorrupt) Error() string {
-	return fmt.Sprintf("%s cannot be used: %s; run forge design again", e.Path, e.Reason)
+	return fmt.Sprintf("%s cannot be used: %s; run the design again (run_design)", e.Path, e.Reason)
 }
 
 func (e *ErrVariantFileCorrupt) Unwrap() error     { return e.Err }
@@ -57,7 +57,7 @@ func NewErrVariantChanged(letter string, path string) error {
 }
 
 func (e *ErrVariantChanged) Error() string {
-	return fmt.Sprintf("variant %q changed after it was checked (%s no longer matches its record); run forge design again", e.Letter, e.Path)
+	return fmt.Sprintf("variant %q changed after it was checked (%s no longer matches its record); run the design again (run_design)", e.Letter, e.Path)
 }
 
 func (e *ErrVariantChanged) ExitCode() int     { return sharederrors.ExitCodeConflict }
@@ -85,18 +85,40 @@ func (e *ErrVariantNotPickable) Error() string {
 func (e *ErrVariantNotPickable) ExitCode() int     { return sharederrors.ExitCodeCheckFailed }
 func (e *ErrVariantNotPickable) ErrorCode() string { return "variant_not_pickable" }
 
-// ErrNoPickableVariant means no variant of the design run passed lint.
-type ErrNoPickableVariant struct {
-	Letters []string
+// ErrDesignWithoutAIStep means no step of the design uses a model, while the signed framework only runs such steps.
+type ErrDesignWithoutAIStep struct {
+	Framework string
 }
 
-// NewErrNoPickableVariant creates an ErrNoPickableVariant listing every letter of the run.
-func NewErrNoPickableVariant(letters []string) error {
-	return &ErrNoPickableVariant{Letters: letters}
+// NewErrDesignWithoutAIStep creates an ErrDesignWithoutAIStep.
+func NewErrDesignWithoutAIStep(framework string) error {
+	return &ErrDesignWithoutAIStep{Framework: framework}
+}
+
+func (e *ErrDesignWithoutAIStep) Error() string {
+	return fmt.Sprintf("this design has no AI step, so %s would do nothing in it; nothing was picked. Sign the project for python or typescript instead, or ask for a design with an AI step", e.Framework)
+}
+
+func (e *ErrDesignWithoutAIStep) ExitCode() int     { return sharederrors.ExitCodeCheckFailed }
+func (e *ErrDesignWithoutAIStep) ErrorCode() string { return "design_without_ai_step" }
+
+// ErrNoPickableVariant means no variant of the design run passed lint. Problems are the first lint errors left.
+type ErrNoPickableVariant struct {
+	Letters  []string
+	Problems []string
+}
+
+// NewErrNoPickableVariant creates an ErrNoPickableVariant listing every letter of the run and the lint errors left.
+func NewErrNoPickableVariant(letters []string, problems []string) error {
+	return &ErrNoPickableVariant{Letters: letters, Problems: problems}
 }
 
 func (e *ErrNoPickableVariant) Error() string {
-	return fmt.Sprintf("no design variant passed lint (%s); change the intent or research and run forge design again", strings.Join(e.Letters, ", "))
+	message := fmt.Sprintf("no design variant passed lint (%s)", strings.Join(e.Letters, ", "))
+	if len(e.Problems) > 0 {
+		message += ": " + strings.Join(e.Problems, "; ")
+	}
+	return message + ". Run the design again (run_design) with guidance that fixes these problems; research does not need to run again. Only when a problem is about what the person asked for, change it first (start_project with change_answers)"
 }
 
 func (e *ErrNoPickableVariant) ExitCode() int     { return sharederrors.ExitCodeCheckFailed }
@@ -119,7 +141,7 @@ func (e *ErrVariantProposalInvalid) Error() string {
 	if len(e.Problems) > 0 {
 		firstProblem = e.Problems[0]
 	}
-	message := fmt.Sprintf("the architect gave no usable proposal for variant %q (%s) after 2 attempts: %s", e.Letter, e.Style, firstProblem)
+	message := fmt.Sprintf("the architect gave no usable proposal for variant %q (%s) after its repairs: %s", e.Letter, e.Style, firstProblem)
 	if len(e.Problems) > 1 {
 		message += fmt.Sprintf(" (and %d more)", len(e.Problems)-1)
 	}

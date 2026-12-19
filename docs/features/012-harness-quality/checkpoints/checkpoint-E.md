@@ -1,0 +1,33 @@
+# Checkpoint E — everything in runbook section 9
+
+Date: 2026-12-18 · integration branch `feature/012-harness-quality` · final code commit `9113b0e3` (after lint cleanup; last slice merge `d2a84e8a`) · live spend **0.286836925 USD of 15 USD**, no further live calls.
+
+## Runbook section 9 checklist
+
+1. **No ledger row is TODO; every DONE row has evidence.** `S01-140` is marked DONE after final plain `make verify` exited 0; ledger is **DONE 1111 · BLOCKED 3 · NOT_RUN 18 · TODO 0 · total 1132** with evidence text on every DONE row.
+2. **Every BLOCKED and NOT_RUN row has its reason and one clear owner action.** 3 BLOCKED rows are the old-`main` live baseline (`S08-067/S08-078/S08-084`; exact error and cost in `baseline.md`); 18 NOT_RUN rows are live bench/demo/owner rows with owner actions recorded in `ledger.md` and listed in `handover.md` ("What was not proven"/"Owner's next decisions").
+3. **`make verify` exits 0 on the integration branch, after the last merge.** **PASS — exit 0** (plain `make verify` at final code commit `9113b0e3` with `PATH=.venv-012/bin` first): fmt-check, vet, build, unit tests, race tests, e2e `ok 2698.05s` (0 failures), both sidecar suites, both runtime suites, coverage 91.1% (min 60%), lint 0 issues, `verify: all checks above ran`. Honest NOT RUNs reported by the tools: typescript-sidecar `passed (9 skipped: NOT RUN)` because `agent.run` needs the SDK; python-runtime `passed (2 skipped: NOT RUN)` (LangGraph absent in that runtime invocation); no required proof package/container skipped. Full output: `/private/var/folders/1p/7c9_nmbj7pj9kf6cdkz2ttpm0000gn/T/opencode/final-verify9.log`.
+4. **News email proof sheet for each of the six frameworks, fresh validator run.** Fresh validator at final code `9113b0e3` ran with `-count=1`; all six proof sheets passed every row except `real_email` (`not_done`, "send one test"/not headless):
+   - TypeScript: all 7 rows passed, `framework_steps=0` (`TestDemoProofSheetsPassEveryRowExceptRealEmail/typescript`).
+   - Python: all 7 rows passed, `framework_steps=0` (`TestDemoProofSheetsPassEveryRowExceptRealEmail/python`).
+   - CrewAI real `crewai 1.15.52`: all 7 rows passed, `framework_steps=1` (`TestCrewAIDemoProofSheetPassesEveryRowExceptRealEmail`, scratch venv `ckptD/crewai-venv`).
+   - LangGraph real `langgraph 1.3.4`: all 7 rows passed, `framework_steps=122` (`TestLangGraphDemoProofSheetPassesEveryRowExceptRealEmail`, scratch venv `ckptD/lg-venv`).
+   - Agent SDK real `@anthropic-ai/claude-agent-sdk 0.3.332`: all 7 rows plus `agent_sdk_tools` passed, `framework_steps=1` (`TestDemoProofSheetAgentSDKWithRealPackagePassesEveryRowExceptRealEmail`, real node_modules).
+   - n8n real pinned `n8nio/n8n:2.50.14` container: all 7 rows passed, `framework_steps=8`; `TestN8nPinnedContainerImportCheck` and `TestN8nPinnedContainerProofSheetIsNotCheckedWhenUnavailable` genuine PASS (no skip); levels 1/2/3 passed including import and test copy ran twice with sample data.
+   - Same design/blocks across all six: `TestDemoIntentIsValidInAllSixFrameworksWithTheSameBlocks`, `TestT5NewsEmailTemplateCompilesForAllSixFrameworksFromOneDesign`, `TestT5FrameworkOptionsCompletenessLoop` PASS; product checks `TestProductCheckThreeLevelsPassForTypeScriptAndPython`, `TestProductCheckUnavailableIsNotCheckedNeverPassed`, `TestProductCheckLevel1RulesSecretsAndFrameworkDetector`, `TestProductCheckN8nImportTestCopyAndUnavailable`, and real-package subtests (CrewAI, LangGraph, Agent SDK) PASS where installed (only non-matching env subtests skipped honestly); `TestCrewAIProductCheckLevel1DoesNotFlagGeneratedOrchestratorSecret` PASS.
+   - Broken-step hand-over proof (fresh validator at `9113b0e3`): fresh TypeScript fixture product with `forge` built at HEAD; before break `simulate --window 1h --seed 42` → exit 0, 5/5 ledger assertions pass, 7 proof rows passed, `real_email` not done; broke `src/nodes/send_email/node.ts` preserving marker line (`throw new Error("deliberately broken send step")`) → exit 6, `proof_sheet 3 passed, 4 failed, 1 not done`, `send_email: uncaught_error`, refused; restored file byte-identical → exit 0, 5/5 assertions pass, 7 proof rows passed.
+   - Logs: `/private/var/folders/1p/7c9_nmbj7pj9kf6cdkz2ttpm0000gn/T/opencode/final-proof-head/logs/`.
+5. **Whole-branch review against `main` has 0 blockers and 0 majors.** Prior whole-branch review at `d2a84e8a` had 0 blockers/0 majors after fixes; final delta/whole-branch reviews of `d2a84e8a..75163c94` and `75163c94..9113b0e3` reported **0 blockers, 0 majors** (minor notes only, no behavior blocker: templates now decode via `sharedrepositories.DecodeYAMLStrict` layering note, typed-nil observer guard note in `WrapSinkForAssistantText`, stale comment in deploy guard). Focused reviews of Python action-case, event-cache/index, and lint cleanup fixes returned 0 blockers/0 majors.
+6. **README, ADRs, glossary and affected docs say what is true now.** `docs/features/012-harness-quality/README.md` and `docs/glossary.md` updated at `499736c2`; `docs/testing/testing-strategy.md` and `Makefile` updated for the 90-minute e2e budget (D141); feature decisions `D140–D143` recorded in `decisions.md`; `handover.md` and `progress.md` updated in this final change.
+7. **`handover.md` exists with required sections.** `handover.md` has what works, three-command try, before/after numbers, live money spent, what was not proven, owner's next decisions (including rating the ten requests 1–5 for S09), known traps (Windows no `state.json` lock; `echo yes | forge -p` counts as person D114; ~3s update with nothing deployed and `--abort`; gates/phases changed by another process during update lost; user `uv`/`pip` config stays in force D115; old Forge binary invented-key check refused; leftover scratch folders), and final proof/review/verify evidence.
+
+## Honest NOT RUN / BLOCKED status
+
+- 3 BLOCKED rows: old-`main` live baseline probe failed design schema validation on `z-ai/glm-5.3-flash` (exact error/cost in `baseline.md`); owner action to choose a schema-following model or accept the failed probe, then run remaining combinations.
+- 18 NOT_RUN rows: live bench/demo/owner rows; owner actions in `ledger.md` and `handover.md`. No live spend was made for these.
+- `make verify` honest NOT RUNs (sidecar SDK/runtime conditions when a toolchain/package is absent) are reported by the command itself and are never counted as passed.
+- Real email send is intentionally not done offline; proof row stays `not_done` with "send one test".
+
+## Final proof verification commands
+
+All commands were run by the fresh validator with `-count=1` at `9113b0e3`; see `handover.md` final proof evidence for exact test names and results. Live spend remains **0.286836925 USD**.

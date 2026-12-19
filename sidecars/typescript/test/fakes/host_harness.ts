@@ -5,11 +5,17 @@ import { SidecarHost } from "../../src/sidecar_host.ts";
 import { FrameWriter } from "../../src/line_transport.ts";
 import { createLogger } from "../../src/logger.ts";
 import type { AgentSdkLoad } from "../../src/sdk_loader.ts";
+import type { PolicyPlaces } from "../../src/telemetry_settings.ts";
 import { MemoryStdout } from "./memory_streams.ts";
 import { fixedClock } from "./fake_clock.ts";
+import { useCleanEnvironment } from "./fake_settings.ts";
 
 // hostWaitLimitMilliseconds bounds every wait, so a missing frame fails the test instead of hanging it.
 const hostWaitLimitMilliseconds = 2000;
+
+// A home and policy folders that do not exist, so the settings of this computer never change a host test.
+useCleanEnvironment("/no-such-folder/home");
+const noPolicy: PolicyPlaces = { managedFolder: "/no-such-folder/managed", devicePolicyFolder: "/no-such-folder/device" };
 
 // HostHarnessOptions are the knobs a host test may set.
 export type HostHarnessOptions = {
@@ -46,6 +52,7 @@ export class HostHarness {
       },
       gateTimeoutMilliseconds: options.gateTimeoutMilliseconds,
       shutdownWaitMilliseconds: options.shutdownWaitMilliseconds,
+      policyPlaces: noPolicy,
     });
   }
 

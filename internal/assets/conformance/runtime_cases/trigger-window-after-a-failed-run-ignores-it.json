@@ -1,0 +1,71 @@
+{
+  "schema_version": 1,
+  "id": "trigger-window-after-a-failed-run-ignores-it",
+  "about": "A run that failed does not move the window: the next run goes one interval back from its own start.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "pull",
+        "kind": "transform"
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "pull"
+      ]
+    ]
+  },
+  "answers": {
+    "steps": {
+      "pull": [
+        {
+          "fails": {
+            "code": "pull_failed",
+            "message": "the feed is down"
+          }
+        },
+        {
+          "returns": {
+            "rows": 1
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "first run fails",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "pull",
+        "error_code": "pull_failed"
+      }
+    },
+    {
+      "name": "second run, three hours later",
+      "run_id": "run-20261128T100000-0b1c2d",
+      "now": "2026-11-28T12:00:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "span_outputs_contain": {
+          "trigger": {
+            "window_start": "2026-11-28T11:00:00.000Z",
+            "window_end": "2026-11-28T12:00:00.000Z"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -2,7 +2,10 @@ package researchrepositories_test
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -18,8 +21,8 @@ import (
 
 // Facet progress paths, written out so the test checks the contract.
 const (
-	facetProgressTestFile      = "research/facets.json"
-	facetProgressTestLegalFile = "research/facet_outputs/legal.json"
+	facetProgressTestFile      = "runs/current/work/research/facets.json"
+	facetProgressTestLegalFile = "runs/current/work/research/facet_outputs/legal.json"
 	facetProgressTestHash      = "9f2c4a7e1b3d5f60718293a4b5c6d7e8f9012345678901234567890abcdef012"
 	facetProgressTestRunID     = "run-20261128T090000-a1b2c3"
 )
@@ -50,7 +53,7 @@ func facetProgressTestOutput() *researchmodels.FacetOutput {
 	claim.CheckedAt = nil
 	claim.SchemaVersion = researchmodels.CurrentClaimSchemaVersion
 	return &researchmodels.FacetOutput{
-		SchemaVersion: researchmodels.CurrentFacetProgressSchemaVersion,
+		SchemaVersion: researchmodels.CurrentFacetOutputSchemaVersion,
 		Facet:         researchmodels.ClaimFacetLegal,
 		RunID:         facetProgressTestRunID,
 		Claims:        []researchmodels.Claim{claim},
@@ -83,10 +86,14 @@ func facetProgressRequireUnsupported(t *testing.T, err error, fileName string, f
 	if !errors.As(err, &versionError) {
 		t.Fatalf("expected ErrUnsupportedFacetProgressVersion, got %T: %v", err, err)
 	}
-	if versionError.FileName != fileName || versionError.FoundVersion != foundVersion || versionError.SupportedVersion != 1 {
+	expectedSupported := 1
+	if strings.Contains(fileName, "facet_outputs") {
+		expectedSupported = researchmodels.CurrentFacetOutputSchemaVersion
+	}
+	if versionError.FileName != fileName || versionError.FoundVersion != foundVersion || versionError.SupportedVersion != expectedSupported {
 		t.Errorf("unexpected version error %+v", *versionError)
 	}
-	expectedMessage := fileName + " has schema_version 2, but this forge reads up to 1 (upgrade forge)"
+	expectedMessage := fileName + " has schema_version " + fmt.Sprint(foundVersion) + ", but this forge reads up to " + fmt.Sprint(expectedSupported) + " (upgrade forge)"
 	if err.Error() != expectedMessage {
 		t.Errorf("expected message %q, got %q", expectedMessage, err.Error())
 	}
@@ -160,8 +167,8 @@ func TestFacetProgressRepositoryRoundTripsAndRejectsBadFiles(t *testing.T) {
 			if progress != nil {
 				t.Errorf("expected no progress, got %+v", progress)
 			}
-			if testCase.expectedVersion == 2 {
-				facetProgressRequireUnsupported(t, err, facetProgressTestFile, 2)
+			if testCase.expectedVersion != 0 {
+				facetProgressRequireUnsupported(t, err, facetProgressTestFile, testCase.expectedVersion)
 				return
 			}
 			_ = facetProgressRequireCorrupt(t, err, facetProgressTestFile)
@@ -176,7 +183,7 @@ func TestFacetProgressRepositoryRoundTripsAndRejectsBadFiles(t *testing.T) {
 		{name: "not JSON", content: "{"},
 		{name: "unknown key", content: `{"schema_version":1,"facet":"legal","run_id":"r","claims":[],"verified":true}`},
 		{name: "no schema_version", content: `{"facet":"legal","run_id":"r","claims":[]}`},
-		{name: "schema_version 2", content: `{"schema_version":2,"facet":"legal","run_id":"r","claims":[]}`, expectedVersion: 2},
+		{name: "schema_version 3", content: `{"schema_version":3,"facet":"legal","run_id":"r","claims":[]}`, expectedVersion: 3},
 	}
 	for _, testCase := range badOutputFiles {
 		t.Run("legal.json "+testCase.name, func(t *testing.T) {
@@ -188,8 +195,8 @@ func TestFacetProgressRepositoryRoundTripsAndRejectsBadFiles(t *testing.T) {
 			if output != nil {
 				t.Errorf("expected no output, got %+v", output)
 			}
-			if testCase.expectedVersion == 2 {
-				facetProgressRequireUnsupported(t, err, facetProgressTestLegalFile, 2)
+			if testCase.expectedVersion != 0 {
+				facetProgressRequireUnsupported(t, err, facetProgressTestLegalFile, testCase.expectedVersion)
 				return
 			}
 			_ = facetProgressRequireCorrupt(t, err, facetProgressTestLegalFile)
@@ -204,7 +211,7 @@ func TestFacetProgressRepositoryRoundTripsAndRejectsBadFiles(t *testing.T) {
 
 		_, findError := repository.FindFacetOutput("../x")
 		saveError := repository.SaveFacetOutput(output)
-		storedFiles, listError := store.ListFiles("research")
+		storedFiles, listError := store.ListFiles("runs/current/work/research")
 
 		for _, err := range []error{findError, saveError} {
 			var corruptError *researcherrors.ErrFacetProgressCorrupt
@@ -212,7 +219,7 @@ func TestFacetProgressRepositoryRoundTripsAndRejectsBadFiles(t *testing.T) {
 				t.Errorf("expected ErrFacetProgressCorrupt with reason unknown facet \"../x\", got %v", err)
 			}
 		}
-		if listError != nil || len(storedFiles) != 0 || requireFileExists(t, store, "x.json") || requireFileExists(t, store, "research/x.json") {
+		if listError != nil || len(storedFiles) != 0 || requireFileExists(t, store, "x.json") || requireFileExists(t, store, "runs/current/work/research/x.json") {
 			t.Errorf("expected nothing written, got %v (%v)", storedFiles, listError)
 		}
 	})
@@ -229,6 +236,25 @@ func TestFacetProgressRepositoryRoundTripsAndRejectsBadFiles(t *testing.T) {
 	})
 }
 
+// F06/S04-039: an old version-1 staged facet output with "claim" still loads and gets the new shape.
+func TestFindFacetOutputMigratesTheV1Fixture(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "fixtures", "facet_output_v1.json"))
+	if err != nil {
+		t.Fatalf("reading the v1 facet output fixture failed: %v", err)
+	}
+	store := storage.NewMemoryFileStore()
+	writeStoredText(t, store, facetProgressTestLegalFile, string(data))
+
+	output, err := researchrepositories.NewFacetProgressRepository(store).FindFacetOutput(researchmodels.ClaimFacetLegal)
+
+	if err != nil {
+		t.Fatalf("expected the old staged output to load, got %v", err)
+	}
+	if output.SchemaVersion != researchmodels.CurrentFacetOutputSchemaVersion || len(output.Claims) != 1 || output.Claims[0].Fact == "" || output.Claims[0].Meaning != "" {
+		t.Errorf("expected the v1 output migrated with its fact, got %+v", output)
+	}
+}
+
 // T03
 func TestDeleteFacetProgressRemovesProgressAndStagedOutputs(t *testing.T) {
 	t.Run("progress and every staged output are removed, claims stay", func(t *testing.T) {
@@ -240,8 +266,8 @@ func TestDeleteFacetProgressRemovesProgressAndStagedOutputs(t *testing.T) {
 		if err := repository.SaveFacetOutput(facetProgressTestOutput()); err != nil {
 			t.Fatalf("seed output failed: %v", err)
 		}
-		writeStoredText(t, store, "research/facet_outputs/platform.json", `{"schema_version":1}`)
-		writeStoredText(t, store, "research/facet_outputs/notes.txt", "left by hand")
+		writeStoredText(t, store, "runs/current/work/research/facet_outputs/platform.json", `{"schema_version":1}`)
+		writeStoredText(t, store, "runs/current/work/research/facet_outputs/notes.txt", "left by hand")
 		writeStoredText(t, store, researchrepositories.ResearchClaimsFile, minimalClaimLine+"\n")
 
 		err := repository.DeleteFacetProgress()
@@ -252,7 +278,7 @@ func TestDeleteFacetProgressRemovesProgressAndStagedOutputs(t *testing.T) {
 		if requireFileExists(t, store, facetProgressTestFile) {
 			t.Error("expected facets.json to be deleted")
 		}
-		if leftFiles, listError := store.ListFiles("research/facet_outputs"); listError != nil || len(leftFiles) != 0 {
+		if leftFiles, listError := store.ListFiles("runs/current/work/research/facet_outputs"); listError != nil || len(leftFiles) != 0 {
 			t.Errorf("expected no staged outputs left, got %v (%v)", leftFiles, listError)
 		}
 		if readStoredText(t, store, researchrepositories.ResearchClaimsFile) != minimalClaimLine+"\n" {
@@ -270,4 +296,29 @@ func TestDeleteFacetProgressRemovesProgressAndStagedOutputs(t *testing.T) {
 			t.Errorf("expected no errors, got %v and %v", firstError, secondError)
 		}
 	})
+}
+
+// A from-scratch reset also removes fashion progress left in an earlier run work folder.
+func TestDeleteFacetProgressRemovesEarlierRunProgressAndOutputs(t *testing.T) {
+	store := storage.NewMemoryFileStore()
+	earlierRun := "run-20261128T080000-abcdef"
+	earlier := researchrepositories.NewFacetProgressRepository(store, earlierRun)
+	if err := earlier.SaveFacetProgress(facetProgressTestProgress()); err != nil {
+		t.Fatalf("seed earlier progress failed: %v", err)
+	}
+	if err := earlier.SaveFacetOutput(facetProgressTestOutput()); err != nil {
+		t.Fatalf("seed earlier output failed: %v", err)
+	}
+	current := researchrepositories.NewFacetProgressRepository(store, "run-20261128T090000-123456")
+
+	if err := current.DeleteFacetProgress(); err != nil {
+		t.Fatalf("DeleteFacetProgress failed: %v", err)
+	}
+
+	if requireFileExists(t, store, "runs/"+earlierRun+"/work/research/facets.json") {
+		t.Error("expected the earlier run facets.json to be deleted")
+	}
+	if left, err := store.ListFiles("runs/" + earlierRun + "/work/research/facet_outputs"); err != nil || len(left) != 0 {
+		t.Errorf("expected no earlier run staged outputs left, got %v (%v)", left, err)
+	}
 }

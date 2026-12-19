@@ -1,0 +1,71 @@
+{
+  "block": "trigger.schedule",
+  "kind": "trigger",
+  "effects": "none",
+  "says": "Start the workflow on a schedule.",
+  "settings": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "cron",
+      "tz"
+    ],
+    "properties": {
+      "cron": {
+        "type": "string",
+        "minLength": 1
+      },
+      "every": {
+        "type": "string",
+        "minLength": 1
+      },
+      "tz": {
+        "type": "string",
+        "minLength": 1
+      }
+    }
+  },
+  "out": {
+    "type": "object",
+    "required": [
+      "fired_at",
+      "run_id",
+      "run_date",
+      "window_start",
+      "window_end"
+    ],
+    "properties": {
+      "fired_at": {
+        "type": "string"
+      },
+      "run_id": {
+        "type": "string"
+      },
+      "run_date": {
+        "type": "string"
+      },
+      "window_start": {
+        "type": "string"
+      },
+      "window_end": {
+        "type": "string"
+      }
+    }
+  },
+  "example_settings": {
+    "cron": "0 7 * * *",
+    "tz": "Europe/London"
+  },
+  "example_out": {
+    "fired_at": "2026-12-17T07:00:00.000Z",
+    "run_id": "run-20261217T070000-abcdef",
+    "run_date": "2026-12-17",
+    "window_start": "2026-12-16T07:00:00.000Z",
+    "window_end": "2026-12-17T07:00:00.000Z"
+  },
+  "writers": [
+    "node",
+    "python",
+    "n8n"
+  ]
+}

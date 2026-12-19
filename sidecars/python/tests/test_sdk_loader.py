@@ -5,13 +5,13 @@ import pathlib
 import re
 import sys
 import types
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import pytest
 
 from fakes.host_builder import build_test_services, memory_logger, run_params
 from forge_sidecar.options_mapper import to_query_options
-from forge_sidecar.sdk_loader import AgentSdkLoad, ClaudeAgentSession, GateCallbacks, load_agent_sdk
+from forge_sidecar.sdk_loader import AgentSdkLoad, ClaudeAgentSession, GateCallbacks, build_claude_agent_options, load_agent_sdk
 from forge_sidecar.tool_gate import GateDecision, ToolGate
 
 PACKAGE_FOLDER = pathlib.Path(__file__).resolve().parent.parent / "forge_sidecar"
@@ -46,6 +46,7 @@ def test_sdk_bridge_builds_claude_agent_options():
     assert options.tools == ["Read"]
     assert options.permission_mode == "default"
     assert options.setting_sources == []
+    assert options.include_partial_messages is True
     assert options.max_turns == 5
     assert options.cwd == "/home/a/project"
     assert options.can_use_tool is not None
@@ -57,6 +58,24 @@ def test_sdk_bridge_builds_claude_agent_options():
     assert len(hook_matcher.hooks) == 1
 
 
+def options_settings(environment: dict | None) -> dict:
+    """The settings the bridge gives to ClaudeAgentOptions, read with a stub of the SDK."""
+    sdk_module = types.SimpleNamespace(HookMatcher=dict, ClaudeAgentOptions=dict)
+    logger, _ = memory_logger()
+    services, _, _ = build_test_services()
+    gate = ToolGate(services, "run-1", "build", "builder", ignore_event)
+    options = replace(to_query_options(run_params(), gate, logger), environment=environment)
+    return build_claude_agent_options(options, sdk_module, GateCallbacks(options, sdk_module))
+
+
+# S08-076: the telemetry variables reach the SDK's child process, and only when a receiver is running.
+def test_sdk_bridge_gives_the_telemetry_environment_to_the_child_process():
+    telemetry_environment = {"CLAUDE_CODE_ENABLE_TELEMETRY": "1"}
+
+    assert options_settings(telemetry_environment)["env"] == telemetry_environment
+    assert "env" not in options_settings(None)
+
+
 # T41
 def test_load_agent_sdk_reports_the_reason_and_is_the_only_sdk_import(monkeypatch):
     monkeypatch.setitem(sys.modules, "claude_agent_sdk", None)
@@ -66,10 +85,48 @@ def test_load_agent_sdk_reports_the_reason_and_is_the_only_sdk_import(monkeypatc
     assert isinstance(load, AgentSdkLoad)
     assert load.agent_sdk is None
     assert "claude_agent_sdk" in load.reason
+    assert load.code == "sdk_not_installed"
     for source_file in sorted(PACKAGE_FOLDER.glob("*.py")):
         if source_file.name == "sdk_loader.py":
             continue
         assert SDK_IMPORT_PATTERN.search(source_file.read_text(encoding="utf-8")) is None, source_file.name
+
+
+def test_load_agent_sdk_reports_sdk_incomplete_when_the_import_breaks(monkeypatch):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def broken_import(name, *args, **kwargs):
+        if name == "claude_agent_sdk":
+            raise ImportError("claude_agent_sdk is incomplete")
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", broken_import)
+
+    load = load_agent_sdk()
+
+    assert load.agent_sdk is None
+    assert load.code == "sdk_incomplete"
+
+
+def test_load_agent_sdk_reports_sdk_incomplete_for_a_missing_transitive_dependency(monkeypatch):
+    import builtins
+
+    real_import = builtins.__import__
+
+    def broken_import(name, *args, **kwargs):
+        if name == "claude_agent_sdk":
+            error = ModuleNotFoundError("No module named 'some_transitive_dependency'", name="some_transitive_dependency")
+            raise error
+        return real_import(name, *args, **kwargs)
+
+    monkeypatch.setattr(builtins, "__import__", broken_import)
+
+    load = load_agent_sdk()
+
+    assert load.agent_sdk is None
+    assert load.code == "sdk_incomplete"
 
 
 # A stub of the claude_agent_sdk classes the bridge reads (same field names as the real SDK), so the bridge is
@@ -136,9 +193,16 @@ class SdkBridgeOtherBlock:
 
 @dataclass
 class SdkBridgeStreamEvent:
-    """A message type the bridge does not convert."""
+    """One event of a streamed answer."""
 
     event: dict
+
+
+@dataclass
+class SdkBridgeRateLimitEvent:
+    """A message type the bridge does not convert."""
+
+    rate_limit_info: dict
 
 
 class SdkBridgeResultError(Exception):
@@ -165,6 +229,7 @@ SDK_BRIDGE_STUB_MODULE = types.SimpleNamespace(
     AssistantMessage=SdkBridgeAssistantMessage,
     UserMessage=SdkBridgeUserMessage,
     ResultMessage=SdkBridgeResultMessage,
+    StreamEvent=SdkBridgeStreamEvent,
     TextBlock=SdkBridgeTextBlock,
     ToolUseBlock=SdkBridgeToolUseBlock,
     ToolResultBlock=SdkBridgeToolResultBlock,
@@ -260,7 +325,8 @@ def test_sdk_bridge_turns_sdk_messages_into_dicts_and_skips_other_types():
         sdk_bridge_assistant_message(),
         SdkBridgeUserMessage([SdkBridgeToolResultBlock("toolu_1", "body", None)]),
         SdkBridgeUserMessage("plain text from the user"),
-        SdkBridgeStreamEvent({"delta": "x"}),
+        SdkBridgeStreamEvent({"type": "message_delta"}),
+        SdkBridgeRateLimitEvent({}),
         SDK_BRIDGE_RESULT,
     ]
 
@@ -281,9 +347,20 @@ def test_sdk_bridge_turns_sdk_messages_into_dicts_and_skips_other_types():
         },
         {"type": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_1", "content": "body", "is_error": None}]},
         {"type": "user", "content": []},
+        {"type": "stream_event", "event": {"type": "message_delta"}},
         SDK_BRIDGE_RESULT_DICT,
     ]
     assert calls == ["connect", ("query", "Write it"), "disconnect"]
+
+
+# 012 slice 1, T4: the per-model session totals reach the result mapper
+def test_sdk_bridge_keeps_the_model_usage_of_the_result():
+    result = SdkBridgeResultMessage("success", False, 2, "sess-1", 0.002, {"input_tokens": 3}, "Done", None)
+    result.model_usage = {"claude-opus-5-5": {"inputTokens": 3}}
+
+    messages, _ = asyncio.run(sdk_bridge_read_session([result]))
+
+    assert messages[0]["model_usage"] == {"claude-opus-5-5": {"inputTokens": 3}}
 
 
 # F02 (review): R15 in the bridge
@@ -353,3 +430,27 @@ def test_sdk_bridge_gate_callbacks_answer_with_the_gate_decision(decision, expec
     assert with_id == expected_result
     assert without_id == expected_result
     assert gate.calls == [("hook", "Write", "toolu_1"), ("can_use_tool", "Write", "toolu_2"), ("can_use_tool", "Write", "")]
+
+
+def test_thinking_token_limit_uses_real_sdk_fields_and_cli_keys():
+    """The pinned SDK accepts only declared options, and its CLI reads budget_tokens."""
+    pytest.importorskip("claude_agent_sdk")
+    import dataclasses
+    import claude_agent_sdk
+    from claude_agent_sdk.types import ClaudeAgentOptions
+    from claude_agent_sdk._internal.transport.subprocess_cli import SubprocessCLITransport
+
+    services, _, _ = build_test_services(answers=[])
+    gate = ToolGate(services, run_params()["run_id"], "build", "builder", ignore_event)
+    logger, _ = memory_logger()
+    options = to_query_options(run_params(thinking_level="high", thinking_token_limit=4000), gate, logger)
+    callbacks = GateCallbacks(options, claude_agent_sdk)
+    built = build_claude_agent_options(options, claude_agent_sdk, callbacks)
+    declared = {field.name for field in dataclasses.fields(ClaudeAgentOptions)}
+    assert set(built.__dict__) <= declared
+    assert "max_tokens" not in built.__dict__
+    assert built.thinking == {"type": "enabled", "budget_tokens": 4000}
+    transport = SubprocessCLITransport(prompt="hi", options=replace(built, cli_path="/bin/true"))
+    command = transport._build_command()
+    assert "--max-thinking-tokens" in command and "4000" in command
+    assert "--max-tokens" not in command

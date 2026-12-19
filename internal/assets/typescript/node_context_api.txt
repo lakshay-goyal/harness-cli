@@ -1,0 +1,14 @@
+Imports a body may use:
+from ../forge/node_context.ts: NodeContext, NodeDefinition
+from ../forge/workflow_errors.ts: WorkflowError
+from ../forge/run_node.ts: runLlmNode, runActionNode, runTriggerNode, runAgentNode, runTransformNode, runCheckNode, runBranchNode, runMapNode, runWaitNode, runHumanNode, performWrite, callConnector
+
+The body exports one async TypeScript function:
+export async function body(inputs: Record<string, unknown>, context: NodeContext): Promise<unknown>
+For an llm node export:
+export function buildPrompt(promptText: string, inputs: Record<string, unknown>): string
+
+context fields: runId, nodeId, mode, clock, stateDirectory, projectDirectory, version, llm, connectors, effectGate,
+idempotencyStore, outputs, seedBase, traceFile, surroundings, secrets.
+context.llm.complete({ prompt, maxTokens, model?, outputSchema? }) returns { text, json?, model, stop_reason, input_tokens, output_tokens }.
+WorkflowError(code, nodeId, message) is the step error type.

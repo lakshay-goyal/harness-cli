@@ -47,7 +47,7 @@ func (e *ErrCompileSpecInvalid) Error() string {
 	if e.ProblemCount == 1 {
 		problemWord = "problem"
 	}
-	return fmt.Sprintf("spec.yaml has %d %s; first: %s: %s; run forge spec validate", e.ProblemCount, problemWord, e.FirstPath, e.FirstMessage)
+	return fmt.Sprintf("spec.yaml has %d %s; first: %s: %s; ask Forge in the chat to fix the design", e.ProblemCount, problemWord, e.FirstPath, e.FirstMessage)
 }
 
 func (e *ErrCompileSpecInvalid) ExitCode() int     { return sharederrors.ExitCodeInvalidInput }
@@ -55,22 +55,129 @@ func (e *ErrCompileSpecInvalid) ErrorCode() string { return "compile_spec_invali
 
 // ErrCompileSpecUnsupported means a valid spec holds something the compile target cannot turn into code.
 type ErrCompileSpecUnsupported struct {
-	NodeID string // a node id, or "trigger" / "edges"
-	Field  string
-	Reason string
+	NodeID         string // a node id, or "trigger" / "edges"; "" when no node is at fault
+	Field          string // the node's field, or the whole place when NodeID is "", such as "schema name digest"
+	Reason         string
+	SuggestedValue string // the value the builder can accept, or a safe example when the exact value is user data
 }
 
-// NewErrCompileSpecUnsupported creates an ErrCompileSpecUnsupported.
+// NewErrCompileSpecUnsupported creates an ErrCompileSpecUnsupported with the suggested value derived from the field.
 func NewErrCompileSpecUnsupported(nodeID string, field string, reason string) error {
-	return &ErrCompileSpecUnsupported{NodeID: nodeID, Field: field, Reason: reason}
+	return &ErrCompileSpecUnsupported{NodeID: nodeID, Field: field, Reason: reason, SuggestedValue: suggestedValueFor(field, reason)}
+}
+
+// suggestedFixedValues are the static suggested values for refused fields.
+var suggestedFixedValues = map[string]string{
+	"on_fail":         "stop or route(<direct successor>)",
+	"uses":            "mcp:<connector>/<operation>",
+	"out.schema":      "a schema name in schemas whose type is object",
+	"idempotency_key": "sha256(run_id)",
+	"id":              "lowercase letters, digits and _ starting with a letter",
+	"in":              "<earlier_node>.out or <earlier_node>.out.<field>",
+	"retry":           "max 10 or less; on entries 429, 5xx, timeout or 500-599",
+	"timeout":         "30s",
+	"human.timeout":   "30s",
+	"tz":              "an IANA time zone such as Europe/London",
+	"tools":           "Edit, Glob, Grep, NotebookEdit, Read, WebFetch, WebSearch, Write or mcp:<connector>/<operation>",
+	"effects":         "write or external_write",
+}
+
+// suggestedValueFor gives the value a person can copy or ask Forge to apply for a refused field.
+func suggestedValueFor(field string, reason string) string {
+	if strings.HasPrefix(field, "schema name ") {
+		return suggestedSchemaNameValue(field, reason)
+	}
+	if value, found := suggestedFixedValues[field]; found {
+		return value
+	}
+	switch field {
+	case "kind":
+		return suggestedKindValue(reason)
+	case "edges":
+		return suggestedEdgesValue(reason)
+	case "human", "replay", "rules":
+		return "remove " + field
+	}
+	return "remove or change " + field + " to a value the target accepts"
+}
+
+func suggestedSchemaNameValue(field string, reason string) string {
+	name := strings.TrimPrefix(field, "schema name ")
+	if strings.HasPrefix(reason, "the generated TypeScript uses this name itself; use ") {
+		return strings.TrimPrefix(reason, "the generated TypeScript uses this name itself; use ")
+	}
+	return capitaliseSchemaName(name)
+}
+
+func suggestedKindValue(reason string) string {
+	if strings.Contains(reason, "needs exactly one agent") {
+		return "agent"
+	}
+	return "trigger"
+}
+
+func suggestedEdgesValue(reason string) string {
+	if strings.Contains(reason, "allows no edges") {
+		return "no edges"
+	}
+	if strings.HasPrefix(reason, "the only edge allowed is ") {
+		return strings.TrimPrefix(reason, "the only edge allowed is ")
+	}
+	return "edges with no cycles and only known node ids"
+}
+
+// capitaliseSchemaName turns digest into Digest and news_item into NewsItem for the suggestion only.
+func capitaliseSchemaName(name string) string {
+	parts := strings.FieldsFunc(name, func(character rune) bool {
+		return character == '_' || character == '-' || character == ' ' || character == '.'
+	})
+	built := ""
+	for _, part := range parts {
+		if part == "" {
+			continue
+		}
+		built += strings.ToUpper(part[:1]) + part[1:]
+	}
+	if built == "" {
+		return name
+	}
+	return built
 }
 
 func (e *ErrCompileSpecUnsupported) Error() string {
-	return fmt.Sprintf("cannot compile node %q field %s: %s", e.NodeID, e.Field, e.Reason)
+	place := "cannot compile " + e.Field
+	if e.NodeID != "" {
+		place = fmt.Sprintf("cannot compile node %q field %s", e.NodeID, e.Field)
+	}
+	suggestion := e.SuggestedValue
+	if strings.TrimSpace(suggestion) == "" {
+		suggestion = suggestedValueFor(e.Field, e.Reason)
+	}
+	return fmt.Sprintf("%s: %s; suggested value: %s; say \"fix it\" in the chat", place, e.Reason, suggestion)
 }
 
 func (e *ErrCompileSpecUnsupported) ExitCode() int     { return sharederrors.ExitCodeInvalidInput }
 func (e *ErrCompileSpecUnsupported) ErrorCode() string { return "compile_spec_unsupported" }
+
+// ErrBuildCheckMissedRefusal means the build refused a design that the build check had accepted. The two must always
+// agree, so this is a mistake in Forge and not in the design.
+type ErrBuildCheckMissedRefusal struct {
+	Target string
+	Err    error
+}
+
+// NewErrBuildCheckMissedRefusal creates an ErrBuildCheckMissedRefusal.
+func NewErrBuildCheckMissedRefusal(target string, err error) error {
+	return &ErrBuildCheckMissedRefusal{Target: target, Err: err}
+}
+
+func (e *ErrBuildCheckMissedRefusal) Error() string {
+	return fmt.Sprintf("this is a Forge bug, do not edit the design: the build check (L0-17) accepted it for %s, but the build refused it: %v", e.Target, e.Err)
+}
+
+func (e *ErrBuildCheckMissedRefusal) Unwrap() error     { return e.Err }
+func (e *ErrBuildCheckMissedRefusal) ExitCode() int     { return sharederrors.ExitCodeInternalError }
+func (e *ErrBuildCheckMissedRefusal) ErrorCode() string { return "build_check_missed_refusal" }
 
 // ErrRenderingTemplate means a compile template could not be read, parsed or rendered,
 // or two templates would write the same output file.
