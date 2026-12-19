@@ -71,7 +71,7 @@ def main(arguments, project_directory, orchestrator):
             from .simulate import run_simulation_command
             return run_simulation_command(arguments[1:], project_directory, orchestrator)
         if mode == "--run-once":
-            summary = run_once(project_directory, orchestrator, read_run_id(arguments[1:]))
+            summary = run_once(project_directory, orchestrator, read_run_id(arguments[1:]), live_files=True)
             print(compact_json(summary), flush=True)
             return exit_code_for_status(summary["status"])
     except Exception as error:
@@ -102,7 +102,7 @@ def check_project(project_directory, orchestrator):
 
 def run_once(project_directory, orchestrator, run_id=None, environment=None, clock=None, connector_factory=None, llm_client=None,
              connectors_registry=None, effect_gate_factory=None, fetch_text=None, resolve_host=None, decide_approval=None,
-             sample_stubs=False, stub_nodes=None, stub_outputs=None, framework_metrics=None):
+             sample_stubs=False, stub_nodes=None, stub_outputs=None, framework_metrics=None, live_files=False):
     """Runs the workflow once and returns the run summary. Tests and --proof pass a fake clock, connectors and LLM.
 
     connectors_registry replaces the ConnectorRegistry; effect_gate_factory(workflow, connectors, clock, state_directory)
@@ -145,6 +145,7 @@ def run_once(project_directory, orchestrator, run_id=None, environment=None, clo
         bodies=load_node_bodies(workflow, project_directory),
         environment=environment,
         mode=mode,
+        live_files=live_files and mode == "live",
         decide_approval=decide_approval,
         fetch_text=fetch_text,
         resolve_host=resolve_host,

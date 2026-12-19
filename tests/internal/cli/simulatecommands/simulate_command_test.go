@@ -328,7 +328,7 @@ func TestSimulateCommandPrintsRunThenReturnsFailure(t *testing.T) {
 	if failedResult.Stderr != "Error: simulation "+simulateCommandRunID+" failed 1 ledger assertion(s)\n" {
 		t.Errorf("expected one error line, got %q", failedResult.Stderr)
 	}
-	if notBuiltResult.ExitCode != sharederrors.ExitCodeGateNotPassed || notBuiltResult.Stdout != "" || !strings.Contains(notBuiltResult.Stderr, "forge build") {
+	if notBuiltResult.ExitCode != sharederrors.ExitCodeGateNotPassed || notBuiltResult.Stdout != "" || !strings.Contains(notBuiltResult.Stderr, "build the workflow first (run_build)") {
 		t.Errorf("expected exit 5, empty stdout and the build hint, got %d %q %q", notBuiltResult.ExitCode, notBuiltResult.Stdout, notBuiltResult.Stderr)
 	}
 }

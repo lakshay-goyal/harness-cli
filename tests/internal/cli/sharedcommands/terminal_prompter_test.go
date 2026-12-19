@@ -662,3 +662,69 @@ func TestTerminalPrompterCleansTheUserTextInTheReasonLine(t *testing.T) {
 		t.Fatalf("expected the cleaned reason line, got %q", actualOutput)
 	}
 }
+
+// prompterTestTypedOtherQuestion is a single choice that also takes a typed answer.
+func prompterTestTypedOtherQuestion() sharedmodels.Question {
+	question := prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice)
+	question.AllowOther = true
+	return question
+}
+
+func TestTerminalPrompterPrintsTheTypeYourOwnHintForATypedOtherQuestion(t *testing.T) {
+	_, output, err := prompterTestAsk(prompterTestTypedOtherQuestion(), "2\n")
+	if err != nil || !strings.Contains(output, "  3. c\n  Or type your own answer.\n") {
+		t.Fatalf("expected the hint line under the options, got %q (%v)", output, err)
+	}
+	_, plainOutput, err := prompterTestAsk(prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice), "2\n")
+	if err != nil || strings.Contains(plainOutput, "Or type your own answer.") {
+		t.Fatalf("expected no hint without allow_other, got %q (%v)", plainOutput, err)
+	}
+}
+
+func TestTerminalPrompterTypedOtherQuestionTakesNumbersAndTypedText(t *testing.T) {
+	testCases := map[string]string{"2\n": "b", "C\n": "c", "  my own way \n": "my own way", "7\n": "7"}
+	for input, expectedValue := range testCases {
+		answer, _, err := prompterTestAsk(prompterTestTypedOtherQuestion(), input)
+		if err != nil || !reflect.DeepEqual(answer.Values, []string{expectedValue}) {
+			t.Fatalf("input %q: expected [%s], got %v (%v)", input, expectedValue, answer.Values, err)
+		}
+	}
+}
+
+func TestTerminalPrompterTypedOtherQuestionShowsARecommendationThatIsNoOption(t *testing.T) {
+	question := prompterTestTypedOtherQuestion()
+	question.Recommended = "my own way"
+
+	_, output, err := prompterTestAsk(question, "1\n")
+
+	if err != nil || !strings.Contains(output, "  Recommended: my own way\n") {
+		t.Fatalf("expected the recommendation line, got %q (%v)", output, err)
+	}
+}
+
+func TestTerminalPrompterReadsATypedNumberAsTheValueWhenATypedAnswerIsAllowed(t *testing.T) {
+	testCases := []struct {
+		name   string
+		values []string
+		input  string
+		want   string
+	}{
+		{name: "the value 3, not the third option", values: []string{"3", "5", "10"}, input: "3\n", want: "3"},
+		{name: "a number that is no option", values: []string{"3", "4"}, input: "1\n", want: "1"},
+		{name: "a position when no value is a number", values: []string{"hourly", "daily"}, input: "2\n", want: "daily"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			question := sharedmodels.Question{ID: "q1", Text: "How many?", Kind: sharedmodels.QuestionKindSingleChoice, AllowOther: true}
+			for _, value := range testCase.values {
+				question.Options = append(question.Options, sharedmodels.QuestionOption{Value: value})
+			}
+
+			answer, _, err := prompterTestAsk(question, testCase.input)
+
+			if err != nil || strings.Join(answer.Values, ",") != testCase.want {
+				t.Fatalf("answer = %+v, err = %v; want %q", answer, err, testCase.want)
+			}
+		})
+	}
+}

@@ -11,7 +11,8 @@
 - All values cross steps as JSON-serialisable data.
 
 ## Official links
-Version: 1 · Checked: 2026-12-18
+Version: 1 · Checked: 2026-12-19
+- https://docs.python.org/3.11/library/index.html — Python 3.11 standard library index
 - https://docs.python.org/3.11/ — Python 3.11 documentation
 - https://openrouter.ai/docs — OpenRouter API documentation
 
@@ -19,6 +20,7 @@ Version: 1 · Checked: 2026-12-18
 - `trigger.schedule`: trigger window fields come from `forge_runtime.trigger_window`.
 - `action`: `run_action_node` calls a connector; writes pass through the effect gate and idempotency store.
 - `llm` / `text.write`: `run_llm_node` reads `prompts/<id>.md` and asks OpenRouter.
+- `file.write`: writes the real path only in a live `--run-once` run; tests, proofs and simulations write `<state>/sandbox/files/<path>` instead. `http.read_each` and `text.format` need no model.
 - `agent` / `transform` / `check` / `branch`: a `nodes/<id>_body.py` function named `body` (or `build_prompt`).
 - `human`: `approval_file_path` stores approvals in `<state>/approvals/<run_id>.json`.
 

@@ -28,6 +28,10 @@ type N8nTestCopyOptions struct {
 	// OfflineHTTP replaces httpRequest with a local Code stand-in so shared block cases run in the
 	// --network none container; a normal product test copy keeps the real httpRequest.
 	OfflineHTTP bool
+	// SampleHTTP replaces httpRequest in a product test copy with a local Code stand-in that returns sample data:
+	// a JSON list of ids for a plain read, and one sample story per item for a per-item read. The proof container
+	// runs with --network none, so a real read can never succeed there.
+	SampleHTTP bool
 }
 
 // Test copy defaults.
@@ -161,8 +165,8 @@ func findPlaceholderListPaths(items []any, path string) []string {
 	return problems
 }
 
-// BuildTestCopy starts from workflow.mock.json and replaces the feed, the AI answer, the approval, the send and the
-// dataTable failure log with local stand-ins; when OfflineHTTP is set it also replaces httpRequest with a local
+// BuildTestCopy starts from workflow.mock.json and replaces the feed, the AI answer, the approval, the send, the
+// file write and the dataTable failure log with local stand-ins; when OfflineHTTP is set it also replaces httpRequest with a local
 // Code stand-in for shared block cases. It removes chat-model sub-nodes, routes a source failure or a refused
 // send to the failure-log stand-in and adds the documented Execute Workflow Trigger stand-in; every other node,
 // connection and setting is kept.
@@ -237,16 +241,21 @@ func replaceTestCopyNode(node buildmodels.N8nNode, options N8nTestCopyOptions, f
 	case n8nTypeRssFeedRead:
 		return replaceRssFeedTestCopyNode(node, options, failureLogName), node.Name, ""
 	case n8nTypeHTTPRequest:
-		if !options.OfflineHTTP {
-			return node, "", ""
+		replaced := replaceHTTPTestCopyNode(node, options)
+		if options.SampleHTTP && options.SourceFails && failureLogName != "" {
+			// Like the feed stand-in: the failed source routes to the failure-log stand-in.
+			replaced.OnError = "continueErrorOutput"
+			return replaced, node.Name, ""
 		}
-		return n8nReplacedByCode(node, n8nHTTPTestCode()), "", ""
+		return replaced, "", ""
 	case "@n8n/n8n-nodes-langchain.chainLlm":
 		return n8nReplacedByCode(node, "return [{json: {text: "+jsonStringLiteral(options.AIAnswer)+"}}];"), "", ""
 	case n8nTypeGmail:
 		return replaceGmailTestCopyNode(node, options)
 	case n8nTypeDataTable:
 		return n8nReplacedByCode(node, n8nFailureLogTestCode(options.SourceFails)), "", ""
+	case n8nTypeReadWriteFile:
+		return n8nReplacedByCode(node, n8nFileWriteTestCode(parameterText(node.Parameters, "fileName"))), "", ""
 	}
 	return node, "", ""
 }
@@ -424,6 +433,8 @@ const (
 	n8nTypeHTTPRequest = "n8n-nodes-base.httpRequest"
 	n8nTypeGmail       = "n8n-nodes-base.gmail"
 	n8nTypeDataTable   = "n8n-nodes-base.dataTable"
+	// n8nTypeReadWriteFile is the file.write node; a test copy never runs it.
+	n8nTypeReadWriteFile = "n8n-nodes-base.readWriteFile"
 )
 
 // isN8nChatModelNode reports whether the node is a language-model sub-node replaced by the local stand-in.
@@ -462,6 +473,48 @@ func n8nFeedTestCode(options N8nTestCopyOptions) string {
 // so the --network none container never attempts a real network read.
 func n8nHTTPTestCode() string {
 	return `return [{json: {status: 200, headers: {"content-type": "text/plain"}, body: "offline http stand-in", forge_offline_http: true}}];`
+}
+
+// replaceHTTPTestCopyNode replaces an httpRequest with the shared-case stand-in, the product sample stand-in, or
+// keeps it when neither option is set.
+func replaceHTTPTestCopyNode(node buildmodels.N8nNode, options N8nTestCopyOptions) buildmodels.N8nNode {
+	switch {
+	case options.OfflineHTTP:
+		return n8nReplacedByCode(node, n8nHTTPTestCode())
+	case options.SampleHTTP:
+		return n8nReplacedByCode(node, n8nSampleHTTPTestCode(isPerItemHTTPRequest(node), options))
+	}
+	return node
+}
+
+// isPerItemHTTPRequest reports whether the request's URL is an expression of the item it reads (http.read_each).
+func isPerItemHTTPRequest(node buildmodels.N8nNode) bool {
+	url := parameterText(node.Parameters, "url")
+	return strings.HasPrefix(url, "=") && strings.Contains(url, "$json")
+}
+
+// n8nSampleHTTPTestCode returns the Code node body of the product sample stand-in. A source failure throws, an
+// empty input returns no ids; otherwise a plain read returns a JSON list of five ids and a per-item read returns
+// each item with a sample title, link and score.
+func n8nSampleHTTPTestCode(perItem bool, options N8nTestCopyOptions) string {
+	if options.SourceFails {
+		return `throw new Error("forge_source_failed: the web source failed");`
+	}
+	if perItem {
+		return "return $input.all().map((item, index) => ({json: Object.assign({}, item.json, {title: " +
+			jsonStringLiteral(options.SampleTitle) + " + ' ' + (index + 1), url: " + jsonStringLiteral(options.SampleLink) + ", score: 100})}));"
+	}
+	body := "[1,2,3,4,5]"
+	if options.FeedEmpty {
+		body = "[]"
+	}
+	return `return [{json: {status: 200, headers: {"content-type": "application/json"}, body: ` + jsonStringLiteral(body) + `}}];`
+}
+
+// n8nFileWriteTestCode returns the Code node body that stands in for file.write: it says the file was sandboxed and
+// writes nothing, so a test copy never touches the real path.
+func n8nFileWriteTestCode(fileName string) string {
+	return "return [{json: {path: " + jsonStringLiteral(fileName) + ", bytes_written: 0, sandboxed: true}}];"
 }
 
 // n8nApprovalTestCode returns the Code node body that stands in for the Gmail approval email.

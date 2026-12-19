@@ -916,3 +916,103 @@ func TestPersonaDesignPickRecommendedWithoutARecommendationIsUnanswered(t *testi
 		t.Errorf("expected no answer event and nothing recorded")
 	}
 }
+
+// personaTestTypedOtherQuestion is a single choice about the persona's sources that also takes a typed answer.
+func personaTestTypedOtherQuestion() sharedmodels.Question {
+	return sharedmodels.Question{ID: "intake.inputs", Slot: "inputs", Text: "Where do the postings come from?",
+		Kind: sharedmodels.QuestionKindSingleChoice, Options: personaTestOptions("LinkedIn", "Indeed"), AllowOther: true}
+}
+
+func TestPersonaTypesItsOwnAnswerWhenNoOptionFitsAndTheQuestionAllowsIt(t *testing.T) {
+	prompter := personaTestNewPrompter(t, personaTestJobSearchPersona(), nil)
+
+	answer := personaTestAsk(t, prompter, personaTestTypedOtherQuestion())
+
+	expected := []string{"I get Greenhouse and Lever job alert emails; use those."}
+	if !reflect.DeepEqual(answer.Values, expected) || answer.UsedDefault {
+		t.Fatalf("expected the persona's own words %v, got %+v", expected, answer)
+	}
+	if exchange := personaTestLastExchange(t, prompter); !reflect.DeepEqual(exchange.RevealedRequirementIDs, []string{"H3"}) {
+		t.Fatalf("expected H3 revealed, got %v", exchange.RevealedRequirementIDs)
+	}
+}
+
+func TestPersonaTypesItsAnswerNotItsFirstChoiceWhenNoOptionMatchesAndTheQuestionAllowsIt(t *testing.T) {
+	prompter := personaTestNewPrompter(t, personaTestJobSearchPersona(), nil)
+	question := sharedmodels.Question{ID: "intake.filters", Slot: "filters", Text: "Which roles should it keep?",
+		Kind: sharedmodels.QuestionKindSingleChoice, Options: personaTestOptions("on-site", "hybrid"), AllowOther: true}
+
+	answer := personaTestAsk(t, prompter, question)
+
+	expected := []string{"Remote only, and the team must be in a European time zone."}
+	if !reflect.DeepEqual(answer.Values, expected) {
+		t.Fatalf("expected the persona's typed answer %v, got %+v", expected, answer)
+	}
+	if exchange := personaTestLastExchange(t, prompter); !reflect.DeepEqual(exchange.RevealedRequirementIDs, []string{"H1"}) {
+		t.Fatalf("expected H1 revealed, got %v", exchange.RevealedRequirementIDs)
+	}
+}
+
+func TestPersonaJoinsEveryTouchedAnswerWhenNoOptionMatchesAndRevealsAllOfThem(t *testing.T) {
+	persona := personaTestJobSearchPersona()
+	persona.HiddenRequirements = []sharedmodels.HiddenRequirement{
+		{ID: "H1", Text: "t1", Slots: []string{"schedule"}, Answer: "Every Monday.", Choices: []string{"weekly"}, Recall: persona.HiddenRequirements[0].Recall},
+		{ID: "H2", Text: "t2", Slots: []string{"schedule"}, Answer: "At 9am.", Recall: persona.HiddenRequirements[0].Recall},
+	}
+	prompter := personaTestNewPrompter(t, persona, nil)
+	question := sharedmodels.Question{ID: "intake.schedule", Slot: "schedule", Text: "When should it run?",
+		Kind: sharedmodels.QuestionKindSingleChoice, Options: personaTestOptions("hourly", "daily"), AllowOther: true}
+
+	answer := personaTestAsk(t, prompter, question)
+
+	if !reflect.DeepEqual(answer.Values, []string{"Every Monday. At 9am."}) {
+		t.Fatalf("expected both answers joined, got %+v", answer)
+	}
+	if exchange := personaTestLastExchange(t, prompter); !reflect.DeepEqual(exchange.RevealedRequirementIDs, []string{"H1", "H2"}) {
+		t.Fatalf("expected H1 and H2 revealed, got %v", exchange.RevealedRequirementIDs)
+	}
+}
+
+func TestPersonaPicksTheMatchingOptionOfTheFirstMatchingRequirementOnlyWhenTypedAnswersAreAllowed(t *testing.T) {
+	persona := personaTestJobSearchPersona()
+	persona.HiddenRequirements = []sharedmodels.HiddenRequirement{
+		{ID: "H1", Text: "t1", Slots: []string{"schedule"}, Answer: "Every Monday.", Choices: []string{"weekly"}, Recall: persona.HiddenRequirements[0].Recall},
+		{ID: "H2", Text: "t2", Slots: []string{"schedule"}, Answer: "At 9am.", Recall: persona.HiddenRequirements[0].Recall},
+	}
+	prompter := personaTestNewPrompter(t, persona, nil)
+	question := sharedmodels.Question{ID: "intake.schedule", Slot: "schedule", Text: "When should it run?",
+		Kind: sharedmodels.QuestionKindSingleChoice, Options: personaTestOptions("daily", "weekly"), AllowOther: true}
+
+	answer := personaTestAsk(t, prompter, question)
+
+	if !reflect.DeepEqual(answer.Values, []string{"weekly"}) {
+		t.Fatalf("expected the matching option weekly, got %+v", answer)
+	}
+	if exchange := personaTestLastExchange(t, prompter); !reflect.DeepEqual(exchange.RevealedRequirementIDs, []string{"H1"}) {
+		t.Fatalf("expected only H1 revealed, got %v", exchange.RevealedRequirementIDs)
+	}
+}
+
+func TestPersonaStillPicksAMatchingOptionWhenTheQuestionAllowsTypedAnswers(t *testing.T) {
+	prompter := personaTestNewPrompter(t, personaTestJobSearchPersona(), nil)
+	question := sharedmodels.Question{ID: "intake.filters", Slot: "filters", Text: "Which roles should it keep?",
+		Kind: sharedmodels.QuestionKindSingleChoice, Options: personaTestOptions("on-site", "Remote"), AllowOther: true}
+
+	answer := personaTestAsk(t, prompter, question)
+
+	if !reflect.DeepEqual(answer.Values, []string{"Remote"}) {
+		t.Fatalf("expected the matching option value Remote, got %+v", answer)
+	}
+}
+
+func TestPersonaTakesATypedDefaultOfAnUntouchedTypedOtherQuestion(t *testing.T) {
+	prompter := personaTestNewPrompter(t, personaTestJobSearchPersona(), nil)
+	question := sharedmodels.Question{ID: "intake.cadence", Slot: "cadence", Text: "How often should it run?",
+		Kind: sharedmodels.QuestionKindSingleChoice, Options: personaTestOptions("hourly", "daily"), AllowOther: true, Default: "every weekday at 9"}
+
+	answer := personaTestAsk(t, prompter, question)
+
+	if !reflect.DeepEqual(answer.Values, []string{"every weekday at 9"}) || !answer.UsedDefault {
+		t.Fatalf("expected the typed default, got %+v", answer)
+	}
+}

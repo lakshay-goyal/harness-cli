@@ -14,6 +14,7 @@ import (
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/buildmodels"
@@ -37,6 +38,7 @@ const (
 	defaultDesignVariantCount = 1
 	minDesignVariantCount     = 1
 	maxDesignVariantCount     = 3
+	maxDesignGuidanceLength   = 1000 // runes of run_design guidance
 	defaultSimulationWindow   = "7d"
 	MaxProjectFileBytes       = 64 << 10
 	defaultProjectName        = "workflow"
@@ -68,12 +70,12 @@ const (
 // Tool descriptions: what the model reads to pick a tool.
 const (
 	projectStatusDescription     = "Show the project's phases (intake, research, design, build, verify, simulate) with their status (pending, running, passed, blocked, stale), the goal and the cost so far. Says when there is no project yet. stopped_run is there when Forge stopped the last run of the deployed workflow before it started; tell the user its reason."
-	startProjectDescription      = "Create the project if there is none, then interview the user about the goal and write .forge/intent.yaml (phase 0, intake). The user answers the interview questions directly; you only pass the goal. Forge reads .forge/config.json (framework and choices from login, every answer and decision, with old answers.json still read), so only questions without a saved answer are asked; the framework picked at login is never asked again. The framework is fixed: naming another one in the goal changes nothing, and forgetting or changing the slot framework fails with framework_is_fixed. Only the user can change it, by editing \"framework\" in .forge/config.json. When the user changes a requirement (in an interview answer or in chat) and says the new value, pass it in change_answers: it replaces the saved answer and is not asked again; also pass the goal reworded with the change so goal and answers agree. Use forget_answers only when the user wants to be asked a question again without saying the new value. Slot ids: autonomy, irreversible_actions, accounts, schedule, outputs, inputs, budget, owner_timezone, failure_notify, constraints, canary_runs, plus the recipe's own slots."
+	startProjectDescription      = "Create the project if there is none, then interview the user about the goal and write .forge/intent.yaml (phase 0, intake). The user answers the interview questions directly; you only pass the goal. Forge reads .forge/config.json (framework and choices from login, every answer and decision, with old answers.json still read), so only questions without a saved answer are asked; the framework picked at login is never asked again. The framework is fixed: naming another one in the goal changes nothing, and forgetting or changing the slot framework fails with framework_is_fixed. Only the user can change it, by editing \"framework\" in .forge/config.json. When the user changes a requirement (in an interview answer or in chat) and says the new value, pass it in change_answers: it replaces the saved answer and is not asked again; also pass the goal reworded with the change so goal and answers agree. Use forget_answers only when the user wants to be asked a question again without saying the new value. Slot ids: autonomy, irreversible_actions, accounts, schedule, outputs, inputs, budget, owner_timezone, failure_notify, constraints, canary_runs, plus the recipe's own slots. success_criteria is not a slot: when the only problem left is the success criteria, call start_project again with no change_answers and the intake asks the person. On a signed contract, change_answers or forget_answers reopen it: the signed version is kept in .forge/intent/previous/, the contract is no longer signed, research, design and build become stale and run again, and the contract must be signed again with sign_intent before anything goes on. A deployed workflow's contract cannot be reopened. Without a change a signed contract is left as it is and start_project only reports the status."
 	showIntentDescription        = "Show the intent contract (.forge/intent.yaml): goal, trigger, success criteria, autonomy, data, framework, and whether it is signed."
 	signIntentDescription        = "Ask the user to confirm the intent contract and sign it. Signing completes intake. The user is asked directly."
 	runResearchDescription       = "Run the research phase: research facets (services, APIs, limits, risks), quote checks of every claim, and the gap analysis against a reference workflow. Afterwards call decide_gaps."
 	decideGapsDescription        = "Let the user decide every gap the research found (accept, skip, …). The user is asked directly. Completes research."
-	runDesignDescription         = "Run the design phase: propose 1 to 3 design variants (default 1), score them and let the user accept one, change something or show alternatives. The pick becomes .forge/spec.yaml. For a small problem in a saved design later, use repair_spec instead of starting a new design."
+	runDesignDescription         = "Run the design phase: propose 1 to 3 design variants (default 1), score them and let the user accept one, change something or show alternatives. The pick becomes .forge/spec.yaml. When a design failed, call it again with guidance that names what to do differently (the failed block or setting and what to use instead); never repeat the same failed call. For a small problem in a saved design later, use repair_spec instead of starting a new design."
 	showSpecDescription          = "Show a summary of the picked workflow spec (.forge/spec.yaml): nodes, connections, trigger and hash."
 	lintSpecDescription          = "Run the L0 lint rules on the spec: secrets, autonomy gate, idempotency, data egress, rate limits, cost budget, DAG shape and traceability. Returns every finding. When a finding is a small design mistake, fix it with repair_spec, not a new design."
 	repairSpecDescription        = "Suggest a small change to the saved design .forge/spec.yaml: a reason plus step-5 patch operations only. It never edits any other file. Forge applies the patch to a copy, runs all checks including L0-17, shows the difference and asks the person yes or no; without a person it shows the suggestion and saves nothing. Refuses a change of framework, recipient, schedule, approval or spending limit, and refuses while a live deployment uses the design."
@@ -85,7 +87,7 @@ const (
 	collectAcceptanceDescription = "Show the user sample outputs of a simulation, let them rate each one and accept or reject. The user is asked directly."
 	renderReportDescription      = "Write the HTML verification report of the latest verify run and return its path and verdict."
 	readProjectFileDescription   = "Read a text file inside the project (for example .forge/spec.yaml, .forge/intent.yaml, a generated node). Find what you need with grep_project or list_project_files first, then read only the lines you need: offset is the first line (counting from 1), limit the number of lines (default 400, at most 2000). A small file comes back whole; a long file, or any read with offset or limit, comes back as a window under a header such as \"lines 120-180 of 950\". Secret files (.env, credentials) are never readable."
-	askUserDescription           = "Ask the user one question and wait for the answer. Use only for decisions no other tool asks. Never ask for a secret. Read .forge/config.json first and do not ask what is already answered there. Write the question in short, plain words a non-technical person understands. The answer is saved in .forge/config.json, and the same question is answered from it without asking again; set ask_again only when the user wants to change that answer."
+	askUserDescription           = "Ask the user one question and wait for the answer. Use only for decisions no other tool asks. Never ask for a secret. Read .forge/config.json first and do not ask what is already answered there. Write the question in short, plain words a non-technical person understands, and give 2 to 4 short options (the answers the person most likely means, most likely first, never \"other\"): the person picks one with a key press or types their own answer. Ask one thing per question. The answer is saved in .forge/config.json, and the same question is answered from it without asking again; set ask_again only when the user wants to change that answer."
 )
 
 // Tool argument schemas (JSON Schema).
@@ -93,12 +95,12 @@ const (
 	noArgumentsSchema       = `{"type":"object","properties":{},"additionalProperties":false}`
 	startProjectSchema      = `{"type":"object","properties":{"goal":{"type":"string","description":"the automation the user wants, in their words (at most 500 characters)"},"forget_answers":{"type":"array","items":{"type":"string"},"description":"slot ids whose saved answers the user wants to change, so the interview asks them again; leave empty to reuse every saved answer"},"change_answers":{"type":"array","items":{"type":"object","properties":{"slot":{"type":"string","description":"slot id, for example schedule"},"answer":{"type":"string","description":"the new answer in the user's own words, for example every hour; never a value the user did not say"}},"required":["slot","answer"],"additionalProperties":false},"description":"requirements the user changed, with the new answer; each replaces the saved answer without asking again"}},"required":["goal"],"additionalProperties":false}`
 	runResearchSchema       = `{"type":"object","properties":{"from_scratch":{"type":"boolean","description":"only when the person asked to start research over: forget every finished facet and claim and pay for all research again. Forge asks the person first. Never use it to recover from a failure."}},"additionalProperties":false}`
-	runDesignSchema         = `{"type":"object","properties":{"variants":{"type":"integer","minimum":1,"maximum":3,"description":"how many variants to propose (default 1)"}},"additionalProperties":false}`
+	runDesignSchema         = `{"type":"object","properties":{"variants":{"type":"integer","minimum":1,"maximum":3,"description":"how many variants to propose (default 1)"},"guidance":{"type":"string","maxLength":1000,"description":"optional: what the design must do differently, in plain words, from the person's words or from a failed design (for example: no AI step; build the markdown with text.format; write the file with file.write)"}},"additionalProperties":false}`
 	runSimulationSchema     = `{"type":"object","properties":{"window":{"type":"string","description":"virtual time to simulate, <n>h or <n>d, between 1h and 90d (default 7d)"},"faults":{"type":"boolean","description":"inject faults: timeouts, rate limits, bad data (default true)"}},"additionalProperties":false}`
 	collectAcceptanceSchema = `{"type":"object","properties":{"simulation_run_id":{"type":"string","description":"the run_id from run_simulation; blank takes the latest"}},"additionalProperties":false}`
 	readProjectFileSchema   = `{"type":"object","properties":{"path":{"type":"string","description":"path relative to the project folder"},"offset":{"type":"integer","minimum":1,"description":"first line to read, counting from 1"},"limit":{"type":"integer","minimum":1,"maximum":2000,"description":"number of lines to read; default 400"}},"required":["path"],"additionalProperties":false}`
 	repairSpecSchema        = `{"type":"object","properties":{"reason":{"type":"string","description":"why the design needs this small change"},"changes":{"type":"array","minItems":1,"items":{"type":"object","properties":{"op":{"enum":["set","remove","add_node","remove_node","add_edge","remove_edge"]},"node":{},"field":{"type":"string"},"value":{},"from":{"type":"string"},"to":{"type":"string"}},"required":["op"],"additionalProperties":false}}},"required":["reason","changes"],"additionalProperties":false}`
-	askUserSchema           = `{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"},"description":"choices to offer; leave empty for a free-text answer"},"ask_again":{"type":"boolean","description":"true only when the user wants to change an earlier answer to this same question"}},"required":["question"],"additionalProperties":false}`
+	askUserSchema           = `{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"},"description":"2 to 4 likely answers to pick from; the person can still type their own. Leave empty only when no likely answers exist"},"ask_again":{"type":"boolean","description":"true only when the user wants to change an earlier answer to this same question"}},"required":["question"],"additionalProperties":false}`
 )
 
 // secretFileNames are files read_project_file, grep_project and list_project_files never open or show, whatever
@@ -176,7 +178,27 @@ type startProjectArguments struct {
 	ChangeAnswers []requests.IntakeAnswerChange `json:"change_answers"`
 }
 
-// startProject creates the project when it is missing and runs the intake interview.
+// The texts start_project returns about a signed contract.
+const (
+	signedIntentUnchangedMessage = "The intent contract is signed; nothing to change. To change a requirement, call start_project with change_answers (it reopens the contract, which must then be signed again with sign_intent). Otherwise go on with the next phase the status shows."
+	intentReopenedMessage        = "The signed intent contract was reopened for this change and is no longer signed. Its signed version is kept in .forge/" + intakemodels.PreviousSignedIntentFolder + "/. Research, design and build made from it are stale and run again. Next: show the person the new draft and call sign_intent; nothing after intake runs until it is signed again."
+)
+
+// signedIntentUnchangedOutput is what start_project returns for a signed contract when nothing was asked to change.
+type signedIntentUnchangedOutput struct {
+	Message string `json:"message"`
+	Status  any    `json:"status"`
+}
+
+// intentReopenedOutput is what start_project returns when a change reopened the signed contract.
+type intentReopenedOutput struct {
+	Reopened bool                         `json:"reopened"`
+	Next     string                       `json:"next"`
+	Intent   *intakemodels.IntentContract `json:"intent"`
+}
+
+// startProject creates the project when it is missing and runs the intake interview. A change to a signed contract
+// reopens it (the intake service decides); a signed contract with nothing to change only reports the status.
 func (toolbox *Toolbox) startProject(ctx context.Context, arguments json.RawMessage, prompter types.Prompter) (any, error) {
 	var input startProjectArguments
 	if err := decodeToolArguments("start_project", arguments, &input); err != nil {
@@ -191,7 +213,56 @@ func (toolbox *Toolbox) startProject(ctx context.Context, arguments json.RawMess
 	if err := toolbox.createProjectWhenMissing(ctx, input.Goal); err != nil {
 		return nil, err
 	}
-	return toolbox.dependencies.IntakeService.RunIntake(ctx, intakeRequest, prompter)
+	signedHash := toolbox.signedContentHash()
+	intent, err := toolbox.dependencies.IntakeService.RunIntake(ctx, intakeRequest, prompter)
+	var alreadySignedError *intakeerrors.ErrIntentAlreadySigned
+	if errors.As(err, &alreadySignedError) {
+		return toolbox.signedIntentUnchanged(ctx)
+	}
+	if signedHash == "" {
+		return intent, err
+	}
+	if err != nil {
+		return nil, toolbox.withReopenNotice(signedHash, err)
+	}
+	return intentReopenedOutput{Reopened: true, Next: intentReopenedMessage, Intent: intent}, nil
+}
+
+// signedContentHash returns the content hash of intent.yaml when it carries a signature now, else "". A contract that
+// cannot be read counts as not signed: the intake run that follows reports that failure itself.
+func (toolbox *Toolbox) signedContentHash() string {
+	if toolbox.dependencies.IntentService == nil {
+		return ""
+	}
+	description, err := toolbox.dependencies.IntentService.DescribeIntent()
+	if err != nil || description.Intent == nil || description.Intent.Signature == nil {
+		return ""
+	}
+	return description.ContentHash
+}
+
+// withReopenNotice adds to an intake failure that the signed contract was reopened, when the run reopened it before it
+// failed (a cancelled interview, a failed model call). A refusal leaves the contract signed and is returned unchanged,
+// and an incomplete reopened draft already says it.
+func (toolbox *Toolbox) withReopenNotice(signedHash string, err error) error {
+	var incompleteDraft *intakeerrors.ErrIntakeDraftIncomplete
+	if errors.As(err, &incompleteDraft) && incompleteDraft.SignedCopy != "" {
+		return err
+	}
+	if toolbox.signedContentHash() != "" {
+		return err
+	}
+	signedCopy := ".forge/" + intakemodels.PreviousSignedIntentFolder + "/" + signedHash + ".yaml"
+	return agenterrors.NewErrIntentReopenUnfinished(signedCopy, err)
+}
+
+// signedIntentUnchanged reports that the signed contract stays as it is, with the project's status.
+func (toolbox *Toolbox) signedIntentUnchanged(ctx context.Context) (any, error) {
+	status, err := toolbox.projectStatus(ctx, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	return signedIntentUnchangedOutput{Message: signedIntentUnchangedMessage, Status: status}, nil
 }
 
 // createProjectWhenMissing runs forge init in the project folder when there is no project yet.
@@ -347,7 +418,7 @@ func (toolbox *Toolbox) RunResearch(ctx context.Context, arguments json.RawMessa
 	}
 
 	// 4. Run the facets not finished yet (none when all are done, so a retry costs no researcher call).
-	if err := research.RunFocusedOrFacets(shared.WithPersonRequest(ctx, prompteradapters.AsksPerson(prompter)),
+	if err := research.RunFocusedOrFacets(shared.WithPrompter(shared.WithPersonRequest(ctx, prompteradapters.AsksPerson(prompter)), prompter),
 		toolbox.dependencies.FocusedResearcherService, toolbox.dependencies.ResearchFacetService, intent); err != nil {
 		return nil, agenterrors.NewErrResearchStepFailed(false, 0, researchStepFacets, RetryFacetsAdvice, err)
 	}
@@ -474,7 +545,8 @@ func (toolbox *Toolbox) decideGaps(_ context.Context, _ json.RawMessage, prompte
 
 // runDesignArguments are the arguments of run_design.
 type runDesignArguments struct {
-	Variants int `json:"variants"`
+	Variants int    `json:"variants"`
+	Guidance string `json:"guidance"`
 }
 
 // runDesign proposes variants and lets the user pick one.
@@ -487,7 +559,10 @@ func (toolbox *Toolbox) runDesign(ctx context.Context, arguments json.RawMessage
 	if variantCount < minDesignVariantCount || variantCount > maxDesignVariantCount {
 		variantCount = defaultDesignVariantCount
 	}
-	return toolbox.dependencies.DesignService.RunDesign(ctx, variantCount, prompter)
+	if len([]rune(input.Guidance)) > maxDesignGuidanceLength {
+		return nil, agenterrors.NewErrInvalidToolArguments("run_design", sharederrors.NewErrInvalidInput("guidance", fmt.Sprintf("must be at most %d characters", maxDesignGuidanceLength)))
+	}
+	return toolbox.dependencies.DesignService.RunDesign(shared.WithDesignGuidance(ctx, input.Guidance), variantCount, prompter)
 }
 
 // repairSpecArguments is the strict decode of repair_spec: reason and changes only, never a path.
@@ -681,6 +756,9 @@ func (toolbox *Toolbox) runVerify(ctx context.Context, _ json.RawMessage, prompt
 		}
 		return output, nil
 	}
+	if err := toolbox.offerN8nImage(ctx, prompter); err != nil {
+		return nil, err
+	}
 	outcome, err := toolbox.dependencies.FixLoopService.RunFixLoop(ctx, types.FixLoopRequest{
 		Verify: requests.VerifyRequest{}, MaxTries: verify.UseConfiguredFixTries, Prompter: prompter,
 	})
@@ -689,6 +767,15 @@ func (toolbox *Toolbox) runVerify(ctx context.Context, _ json.RawMessage, prompt
 		return nil, err
 	}
 	return runVerifyOutput{Report: report, Blocked: blockedReport}, nil
+}
+
+// offerN8nImage lets the person download the pinned n8n image before an n8n workflow is verified or simulated, so
+// its checks can run; nothing happens when the service is not wired.
+func (toolbox *Toolbox) offerN8nImage(ctx context.Context, prompter types.Prompter) error {
+	if toolbox.dependencies.N8nImageService == nil {
+		return nil
+	}
+	return toolbox.dependencies.N8nImageService.OfferImageDownload(ctx, prompter)
 }
 
 // runSimulationArguments are the arguments of run_simulation.
@@ -707,6 +794,9 @@ func (toolbox *Toolbox) runSimulation(ctx context.Context, arguments json.RawMes
 	}
 	var input runSimulationArguments
 	if err := decodeToolArguments("run_simulation", arguments, &input); err != nil {
+		return nil, err
+	}
+	if err := toolbox.offerN8nImage(ctx, prompter); err != nil {
 		return nil, err
 	}
 	request := requests.SimulateRequest{Window: defaultSimulationWindow, Faults: true, Seed: simulate.DefaultSimulationSeed}
@@ -902,25 +992,14 @@ func (toolbox *Toolbox) askUser(_ context.Context, arguments json.RawMessage, pr
 	return strings.Join(answer.Values, ", "), nil
 }
 
-// findReusableAnswer finds the saved answer to the same question, unless the model asks again on purpose or the
-// saved answer is not one of today's options.
+// findReusableAnswer finds the saved answer to the same question, unless the model asks again on purpose. Every
+// question with options also takes a typed answer, so a saved answer is reused even when it is none of today's
+// options: the person already answered this question.
 func (toolbox *Toolbox) findReusableAnswer(input askUserArguments) (intakemodels.SavedAnswer, bool, error) {
 	if input.AskAgain {
 		return intakemodels.SavedAnswer{}, false, nil
 	}
-	savedAnswer, isSaved, err := toolbox.dependencies.SavedAnswerService.FindAnswerToQuestion(input.Question)
-	if err != nil || !isSaved {
-		return intakemodels.SavedAnswer{}, false, err
-	}
-	if len(input.Options) == 0 {
-		return savedAnswer, true, nil
-	}
-	for _, value := range savedAnswer.Values {
-		if !containsText(input.Options, value) {
-			return intakemodels.SavedAnswer{}, false, nil
-		}
-	}
-	return savedAnswer, true, nil
+	return toolbox.dependencies.SavedAnswerService.FindAnswerToQuestion(input.Question)
 }
 
 // rememberAskUserAnswer saves the answer to .forge/answers.json. An answer to a question that mentions a credential
@@ -952,6 +1031,7 @@ func askUserQuestion(input askUserArguments) sharedmodels.Question {
 		return question
 	}
 	question.Kind = sharedmodels.QuestionKindSingleChoice
+	question.AllowOther = true // the person can always type an answer of their own under the options
 	for _, option := range input.Options {
 		question.Options = append(question.Options, sharedmodels.QuestionOption{Value: option})
 	}

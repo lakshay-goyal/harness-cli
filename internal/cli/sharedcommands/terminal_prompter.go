@@ -154,21 +154,22 @@ func parseTerminalLine(question sharedmodels.Question, line string) (sharedmodel
 	return sharedmodels.Answer{QuestionID: question.ID, Values: values, UsedDefault: false}, "", nil
 }
 
-// turnOptionNumbersIntoValues replaces each digits-only token by the option at that 1-based position.
-// A token that already matches an option value or label is kept as it is.
+// turnOptionNumbersIntoValues replaces each digits-only token by the option at that 1-based position, with the
+// rule of prompteradapters.OptionAtTypedPosition. A token that matches an option value or label is kept as it is,
+// and so is any other number when the question also takes a typed answer (AllowOther).
 func turnOptionNumbersIntoValues(question sharedmodels.Question, texts []string) ([]string, string) {
 	convertedTexts := make([]string, 0, len(texts))
 	for _, text := range texts {
+		if optionValue, isPosition := prompteradapters.OptionAtTypedPosition(question, text); isPosition {
+			convertedTexts = append(convertedTexts, optionValue)
+			continue
+		}
 		_, matchesOption := prompteradapters.MatchQuestionOption(question, text)
-		if matchesOption || !isPromptOptionNumber(strings.TrimSpace(text)) {
+		if matchesOption || question.AllowOther || !isPromptOptionNumber(strings.TrimSpace(text)) {
 			convertedTexts = append(convertedTexts, text)
 			continue
 		}
-		position, err := strconv.Atoi(strings.TrimSpace(text))
-		if err != nil || position < 1 || position > len(question.Options) {
-			return nil, "pick a number from 1 to " + strconv.Itoa(len(question.Options))
-		}
-		convertedTexts = append(convertedTexts, question.Options[position-1].Value)
+		return nil, "pick a number from 1 to " + strconv.Itoa(len(question.Options))
 	}
 	return convertedTexts, ""
 }

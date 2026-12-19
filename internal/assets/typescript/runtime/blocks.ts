@@ -5,7 +5,7 @@ import { createHash } from "node:crypto";
 import { lookup } from "node:dns/promises";
 import fs from "node:fs";
 import { isIP } from "node:net";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join, posix } from "node:path";
 
 import { formatInTimeZone, nextFireTimes, parseSchedule } from "./cron.ts";
 import type { Schedule } from "./cron.ts";
@@ -42,6 +42,11 @@ export interface BlockContext {
   writeEmail?: (payload: Record<string, unknown>) => Promise<unknown> | unknown;
   askApproval?: (settings: Record<string, unknown>, inputs: Record<string, unknown>) => Promise<unknown> | unknown;
   environment?: Record<string, string | undefined>;
+  // projectDirectory is the product folder a relative file.write path starts from.
+  projectDirectory?: string;
+  // liveFiles is true only in a live run: then file.write writes the real path. Every other run (tests, proofs,
+  // simulations, evaluations) writes under <stateDirectory>/sandbox/files instead.
+  liveFiles?: boolean;
 }
 
 const defaultMaxItems = 50;
@@ -118,6 +123,8 @@ export async function runBlock(block: string, rawSettings: unknown, rawInputs: u
       return runFeedRead(settings, context, nodeId);
     case "http.read":
       return runHttpRead(settings, context, nodeId);
+    case "http.read_each":
+      return runHttpReadEach(settings, inputs, context, nodeId);
     case "list.filter":
       return runListFilter(settings, inputs, nodeId);
     case "list.limit":
@@ -126,6 +133,8 @@ export async function runBlock(block: string, rawSettings: unknown, rawInputs: u
       return runListCombine(settings, inputs, nodeId);
     case "fields.set":
       return runFieldsSet(settings, inputs, nodeId);
+    case "text.format":
+      return runTextFormat(settings, inputs, nodeId);
     case "list.new_only":
       return runListNewOnly(settings, inputs, context, nodeId);
     case "flow.condition":
@@ -136,6 +145,8 @@ export async function runBlock(block: string, rawSettings: unknown, rawInputs: u
       return runApprovalAsk(settings, inputs, context, nodeId);
     case "log.write":
       return runLogWrite(settings, context, nodeId);
+    case "file.write":
+      return runFileWrite(settings, inputs, context, nodeId);
     case "text.write":
     case "agent.task":
       return runTextWrite(settings, inputs, context, nodeId);
@@ -443,6 +454,62 @@ async function runHttpRead(settings: Record<string, unknown>, context: BlockCont
   return safeFetch(urlText, settings, context, nodeId, method, headers, body);
 }
 
+// The whole http.read_each step may take at most 120 seconds and read at most 10 MB, whatever max_items says.
+const readEachTotalSeconds = 120;
+const readEachTotalBytes = 10_000_000;
+
+// runHttpReadEach reads one URL per list item, one after the other, so the answers keep the item order. Each URL is
+// the url template with its {field} placeholder filled from the item; any failed read fails the whole step.
+async function runHttpReadEach(settings: Record<string, unknown>, inputs: Record<string, unknown>, context: BlockContext, nodeId: string): Promise<unknown> {
+  const items = listOrJSONListInput(inputs, nodeId);
+  const maxItems = Math.max(0, Math.floor(numberSetting(settings, "max_items", defaultMaxItems)));
+  const readsJSON = settings.response !== "text";
+  const clock = context.clock ?? { now: () => new Date() };
+  const startedAt = clock.now().getTime();
+  let totalBytes = 0;
+  const answers: unknown[] = [];
+  for (const item of items.slice(0, maxItems)) {
+    if (clock.now().getTime() - startedAt > readEachTotalSeconds * 1000) {
+      throw new BlockError("read_limit", nodeId, `reading the list took longer than ${readEachTotalSeconds} seconds`);
+    }
+    const urlText = fillURLTemplate(String(settings.url ?? ""), item, nodeId);
+    const response = await safeFetch(urlText, settings, context, nodeId, "GET", {}, undefined);
+    totalBytes += Buffer.byteLength(response.body, "utf8");
+    if (totalBytes > readEachTotalBytes) {
+      throw new BlockError("read_limit", nodeId, `the answers are larger than ${readEachTotalBytes} bytes in total`);
+    }
+    answers.push(readEachAnswer(response, urlText, readsJSON, nodeId));
+  }
+  return { items: answers };
+}
+
+// fillURLTemplate puts one item's value into every {field} of the url template, URL-encoded so a value can never
+// change the host or the path around it.
+function fillURLTemplate(template: string, item: unknown, nodeId: string): string {
+  return template.replace(placeholderPattern, (_match, field: string) => {
+    const value = placeholderValue(item, field);
+    if (value === undefined || value === null || typeof value === "object") {
+      throw new BlockError("missing_input", nodeId, `a list item has no plain value for {${field}}`);
+    }
+    return encodeURIComponent(plainText(value));
+  });
+}
+
+// readEachAnswer turns one response into the list entry: the parsed JSON body, or the body text.
+function readEachAnswer(response: { status: number; body: string }, urlText: string, readsJSON: boolean, nodeId: string): unknown {
+  if (response.status < 200 || response.status > 299) {
+    throw new BlockError("fetch_failed", nodeId, `reading ${urlText} answered status ${response.status}`);
+  }
+  if (!readsJSON) {
+    return response.body;
+  }
+  try {
+    return JSON.parse(response.body);
+  } catch {
+    throw new BlockError("invalid_json", nodeId, `the answer from ${urlText} is not JSON`);
+  }
+}
+
 async function runFeedRead(settings: Record<string, unknown>, context: BlockContext, nodeId: string): Promise<unknown> {
   const urlText = String(settings.url ?? "");
   const response = await safeFetch(urlText, settings, context, nodeId, "GET", {}, undefined);
@@ -520,6 +587,51 @@ function inputItems(inputs: Record<string, unknown>, nodeId: string): unknown[] 
     throw new BlockError("missing_input", nodeId, "this block needs an items list");
   }
   return items;
+}
+
+// listOrJSONListInput reads in.items: a list, or a text that holds a JSON list (such as an http.read body).
+function listOrJSONListInput(inputs: Record<string, unknown>, nodeId: string): unknown[] {
+  const raw = inputs.items ?? inputs.list;
+  if (Array.isArray(raw)) {
+    return raw;
+  }
+  if (typeof raw === "string") {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      parsed = undefined;
+    }
+    if (Array.isArray(parsed)) {
+      return parsed;
+    }
+  }
+  throw new BlockError("missing_input", nodeId, "this block needs an items list (a list, or a text holding a JSON list)");
+}
+
+// placeholderPattern finds the {field} placeholders of http.read_each and text.format templates.
+const placeholderPattern = /\{([A-Za-z_][A-Za-z0-9_.]*)\}/g;
+
+// placeholderValue reads one {field} of a list item: an object gives its (dotted) field, a plain value stands for itself.
+function placeholderValue(item: unknown, field: string): unknown {
+  if (isObject(item)) {
+    return getField(item, field);
+  }
+  return item;
+}
+
+// plainText writes a value the same way in both runtimes: text as is, missing or null as "", lists and objects as JSON.
+function plainText(value: unknown): string {
+  if (value === undefined || value === null) {
+    return "";
+  }
+  if (typeof value === "string") {
+    return value;
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    return String(value);
+  }
+  return canonicalSorted(value);
 }
 
 function getField(item: unknown, field: string): unknown {
@@ -655,6 +767,18 @@ function runFieldsSet(settings: Record<string, unknown>, inputs: Record<string, 
     base = { ...inputs };
   }
   return { ...base, ...fields };
+}
+
+// runTextFormat renders every item with the item template and joins them: header + items + footer, no model.
+function runTextFormat(settings: Record<string, unknown>, inputs: Record<string, unknown>, nodeId: string): unknown {
+  const items = listOrJSONListInput(inputs, nodeId);
+  const maxItems = Math.max(0, Math.floor(numberSetting(settings, "max_items", items.length)));
+  const template = String(settings.item ?? "");
+  const separator = typeof settings.separator === "string" ? settings.separator : "\n";
+  const header = typeof settings.header === "string" ? settings.header : "";
+  const footer = typeof settings.footer === "string" ? settings.footer : "";
+  const lines = items.slice(0, maxItems).map((item) => template.replace(placeholderPattern, (_match, field: string) => plainText(placeholderValue(item, field))));
+  return { text: header + lines.join(separator) + footer };
 }
 
 // ---------------------------------------------------------------------------
@@ -801,6 +925,85 @@ function runLogWrite(settings: Record<string, unknown>, context: BlockContext, n
     fs.closeSync(descriptor);
   }
   return { logged: true, path: "logs/failures.log" };
+}
+
+// ---------------------------------------------------------------------------
+// file.write: the real path only in a live run, the run's sandbox folder otherwise
+// ---------------------------------------------------------------------------
+
+function runFileWrite(settings: Record<string, unknown>, inputs: Record<string, unknown>, context: BlockContext, nodeId: string): unknown {
+  const requestedPath = typeof settings.path === "string" ? settings.path : "";
+  if (requestedPath.trim() === "" || /[\0\r\n]/.test(requestedPath)) {
+    throw new BlockError("invalid_path", nodeId, "file.write needs a file path on one line");
+  }
+  if (typeof inputs.text !== "string") {
+    throw new BlockError("missing_input", nodeId, "file.write needs in.text, the text to write");
+  }
+  const sandboxed = context.liveFiles !== true;
+  const targetPath = sandboxed ? sandboxFilePath(context, requestedPath, nodeId) : liveFilePath(context, requestedPath);
+  writeTextFile(targetPath, inputs.text, settings.mode === "append", nodeId);
+  return { path: requestedPath, bytes_written: Buffer.byteLength(inputs.text, "utf8"), sandboxed };
+}
+
+// sandboxFilePath maps any path (absolute, relative, with .. or a drive letter) to a file under
+// <stateDirectory>/sandbox/files, so a test or simulation can never write outside it.
+export function sandboxFilePath(context: BlockContext, requestedPath: string, nodeId: string): string {
+  const withoutDrive = requestedPath.replace(/\\/g, "/").replace(/^[A-Za-z]:/, "");
+  const relative = posix.normalize(`/${withoutDrive}`).replace(/^\/+/, "");
+  if (relative === "" || relative === ".") {
+    throw new BlockError("invalid_path", nodeId, `file.write path ${requestedPath} names no file`);
+  }
+  return join(context.stateDirectory ?? ".forge", "sandbox", "files", ...relative.split("/"));
+}
+
+// liveFilePath is the path as written; a relative path starts at the product folder.
+function liveFilePath(context: BlockContext, requestedPath: string): string {
+  if (isAbsolute(requestedPath)) {
+    return requestedPath;
+  }
+  return join(context.projectDirectory ?? process.cwd(), requestedPath);
+}
+
+// writeTextFile replaces the file atomically (temp file synced, then rename; a symlink at the target is replaced, not
+// followed; the temp file is removed when writing or renaming fails) or appends and syncs.
+function writeTextFile(filePath: string, text: string, append: boolean, nodeId: string): void {
+  try {
+    fs.mkdirSync(dirname(filePath), { recursive: true });
+    if (append) {
+      appendTextFile(filePath, text);
+      return;
+    }
+    const temporaryPath = `${filePath}.forge-${process.pid}.tmp`;
+    writeAndRename(temporaryPath, filePath, text);
+  } catch (error) {
+    throw new BlockError("write_failed", nodeId, `could not write ${filePath}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+function writeAndRename(temporaryPath: string, filePath: string, text: string): void {
+  try {
+    const descriptor = fs.openSync(temporaryPath, "w");
+    try {
+      fs.writeSync(descriptor, text);
+      fs.fsyncSync(descriptor);
+    } finally {
+      fs.closeSync(descriptor);
+    }
+    fs.renameSync(temporaryPath, filePath);
+  } catch (error) {
+    fs.rmSync(temporaryPath, { force: true });
+    throw error;
+  }
+}
+
+function appendTextFile(filePath: string, text: string): void {
+  const descriptor = fs.openSync(filePath, "a");
+  try {
+    fs.writeSync(descriptor, text);
+    fs.fsyncSync(descriptor);
+  } finally {
+    fs.closeSync(descriptor);
+  }
 }
 
 // ---------------------------------------------------------------------------

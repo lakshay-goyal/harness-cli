@@ -260,7 +260,8 @@ func (service *productEnvironmentService) allowAgentSDKInstall(prompter types.Pr
 		return err
 	}
 	if !isAllowed {
-		return builderrors.NewErrPythonInstallNotAllowed(agentSDKFrameworkName, compiletarget.ExportDirectoryOf(agentSDKFrameworkName), question.ID)
+		return builderrors.NewErrPythonInstallNotAllowed(agentSDKFrameworkName, compiletarget.ExportDirectoryOf(agentSDKFrameworkName), question.ID,
+			builderrors.InstallAgainByBuildRoute)
 	}
 	return nil
 }
@@ -268,6 +269,11 @@ func (service *productEnvironmentService) allowAgentSDKInstall(prompter types.Pr
 // GuardPythonCanBeUsed stops research for a framework whose Python is missing. When uv can download one, a yes is
 // enough: the build downloads it later.
 func (service *productEnvironmentService) GuardPythonCanBeUsed(ctx context.Context, framework string, prompter types.Prompter) error {
+	return service.guardPythonCanBeUsedIn(ctx, framework, prompter, researchAgainRoute)
+}
+
+// guardPythonCanBeUsedIn is GuardPythonCanBeUsed for one step; againRoute says how to run that step again in the chat.
+func (service *productEnvironmentService) guardPythonCanBeUsedIn(ctx context.Context, framework string, prompter types.Prompter, againRoute string) error {
 	_, missingPythonError := service.dependencies.PythonFinder.FindPythonFor(ctx, framework)
 	if missingPythonError == nil || !canDownloadPython(missingPythonError) {
 		return missingPythonError
@@ -281,7 +287,7 @@ func (service *productEnvironmentService) GuardPythonCanBeUsed(ctx context.Conte
 	if err != nil || isAllowed {
 		return err
 	}
-	return missingPythonWithoutYes(missingPythonError, run)
+	return missingPythonWithoutYes(missingPythonError, run, againRoute)
 }
 
 // checkOtherPython checks a deployed Python that is not this project's environment: the person installed its packages
@@ -340,7 +346,7 @@ func (service *productEnvironmentService) preparePythonWithoutPackages(ctx conte
 	if missingPythonError == nil || !canDownloadPython(missingPythonError) {
 		return environment, missingPythonError
 	}
-	if err := service.GuardPythonCanBeUsed(ctx, run.framework, prompter); err != nil {
+	if err := service.guardPythonCanBeUsedIn(ctx, run.framework, prompter, buildAgainRoute); err != nil {
 		return types.ProductEnvironment{}, err
 	}
 	if _, err := service.downloadPython(ctx, run); err != nil {

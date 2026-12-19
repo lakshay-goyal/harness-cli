@@ -221,8 +221,8 @@ func TestSlice28Round2ToolLimitWrapperForwardsCustomToolsCapability(t *testing.T
 	question := researchmodels.ResearchQuestion{ID: "Q1", Framework: "crewai",
 		Text: "How does the CrewAI runtime return used tokens in its result object for each task?", Decides: "block:agent.task.cost"}
 	fixture.core.answer = func(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
-		if strings.Join(request.AllowedTools, ",") != "WebFetch" {
-			t.Errorf("expected wrapped core fallback WebFetch, got %v", request.AllowedTools)
+		if strings.Join(request.AllowedTools, ",") != "WebFetch,WebSearch" {
+			t.Errorf("expected wrapped core fallback WebFetch and WebSearch, got %v", request.AllowedTools)
 		}
 		if !strings.Contains(request.Prompt, "WebFetch") || strings.Contains(request.Prompt, "read_page") {
 			t.Errorf("expected wrapped prompt WebFetch fallback, got:\n%s", request.Prompt)

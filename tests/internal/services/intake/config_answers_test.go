@@ -204,6 +204,8 @@ func TestRunIntakeAssumedConfigScheduleAssumptionMatchesNormalizedTrigger(t *tes
 	requireNoError(t, harness.config.RememberAnswer(sharedmodels.ConfigAnswer{
 		Slot: "schedule", Question: "How often?", Values: []string{"every hour"}, Assumed: true,
 	}), "saving assumed schedule")
+	// The goal says "every day at 9am"; the user keeps the saved schedule.
+	harness.prompter.answers["contradiction.goal_schedule"] = []string{"answer"}
 
 	intent, err := harness.runIntake(intakeTestRequest())
 

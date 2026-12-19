@@ -1,0 +1,74 @@
+{
+  "block": "http.read_each",
+  "kind": "action",
+  "effects": "read",
+  "says": "Read one http or https URL per list item, with safe limits: url holds one {field} placeholder filled from each item of in.items (a list, or a text holding a JSON list); returns the responses in item order. The whole step stops with read_limit after 120 seconds or 10 MB of answers.",
+  "settings": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "url",
+      "max_items"
+    ],
+    "properties": {
+      "url": {
+        "type": "string",
+        "format": "uri",
+        "minLength": 1,
+        "pattern": "^[^{}]*\\{[A-Za-z_][A-Za-z0-9_.]*\\}[^{}]*$"
+      },
+      "max_items": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100
+      },
+      "response": {
+        "type": "string",
+        "enum": [
+          "json",
+          "text"
+        ]
+      },
+      "timeout_seconds": {
+        "type": "number",
+        "minimum": 1,
+        "maximum": 60
+      },
+      "max_bytes": {
+        "type": "integer",
+        "minimum": 256,
+        "maximum": 2000000
+      }
+    }
+  },
+  "out": {
+    "type": "object",
+    "required": [
+      "items"
+    ],
+    "properties": {
+      "items": {
+        "type": "array"
+      }
+    }
+  },
+  "example_settings": {
+    "url": "https://hacker-news.firebaseio.com/v0/item/{id}.json",
+    "max_items": 5
+  },
+  "example_out": {
+    "items": [
+      {
+        "id": 1,
+        "title": "Example story",
+        "url": "https://example.com/story",
+        "score": 100
+      }
+    ]
+  },
+  "writers": [
+    "node",
+    "python",
+    "n8n"
+  ]
+}

@@ -17,7 +17,7 @@ func NewErrReportNotFound(directory string) error {
 }
 
 func (e *ErrReportNotFound) Error() string {
-	return fmt.Sprintf("no verification report found in %s (run forge verify first)", e.Directory)
+	return fmt.Sprintf("no verification report found in %s; run the verify first (run_verify)", e.Directory)
 }
 
 func (e *ErrReportNotFound) ExitCode() int     { return sharederrors.ExitCodeNotFound }

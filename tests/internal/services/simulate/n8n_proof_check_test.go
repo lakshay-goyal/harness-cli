@@ -680,8 +680,9 @@ func TestN8nProductCheckExecutesSharedBlockCases(t *testing.T) {
 	}
 }
 
-// Re-validation: shared block cases run in a --network none container, so shared-case test copies replace
-// httpRequest with an offline Code stand-in; the normal product test copy keeps its real httpRequest.
+// Re-validation: shared block cases and product test copies both run in a --network none container, so neither
+// keeps a real httpRequest: shared cases get the offline stand-in, a product gets sample data (a real request can
+// never succeed there; the trial run's verify failed with getaddrinfo EAI_AGAIN).
 func TestN8nSharedBlockCasesUseOfflineHTTPStandInOnlyInTestCopy(t *testing.T) {
 	store := compileN8nHTTPReadProduct(t)
 	sawProductHTTP := false
@@ -704,8 +705,8 @@ func TestN8nSharedBlockCasesUseOfflineHTTPStandInOnlyInTestCopy(t *testing.T) {
 		}
 		if runs == 2 {
 			if !strings.HasPrefix(workflow.Name, "forge shared block case: ") {
-				if !hasHTTPRequest {
-					t.Errorf("normal product test copy must keep its real httpRequest node, got %+v", workflow.Nodes)
+				if hasHTTPRequest || hasOfflineHTTP || !strings.Contains(string(workflowJSON), "[1,2,3,4,5]") {
+					t.Errorf("normal product test copy must answer its web read with sample data, got %+v", workflow.Nodes)
 				}
 				sawProductHTTP = true
 			}

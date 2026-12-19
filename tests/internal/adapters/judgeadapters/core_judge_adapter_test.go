@@ -280,3 +280,21 @@ func judgeModelCalls(t *testing.T, sink *testutil.RecordingEventSink) []types.Mo
 	}
 	return calls
 }
+
+// A retried judge call runs under its own run id on the host but keeps the first try's event run id, and the core
+// run request must carry it.
+func TestCoreJudgeForwardsEventRunIDToTheCoreRequest(t *testing.T) {
+	core := &codexJudgeFakeCoreAdapter{Result: codexJudgeCompletedResult(`{"score":2}`)}
+	request := codexJudgeValidRequest()
+	request.RunID = "run-1-retry-smaller"
+	request.EventRunID = "run-1"
+
+	_, err := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile(), &testutil.RecordingEventSink{}).Judge(context.Background(), request)
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if len(core.Requests) != 1 || core.Requests[0].RunID != "run-1-retry-smaller" || core.Requests[0].EventRunID != "run-1" {
+		t.Errorf("core requests = %+v, want RunID run-1-retry-smaller and EventRunID run-1", core.Requests)
+	}
+}

@@ -35,7 +35,7 @@ func NewErrSimulationNotBuilt(path string) error {
 }
 
 func (e *ErrSimulationNotBuilt) Error() string {
-	return fmt.Sprintf("no compiled project at %s (run \"forge build\" first)", e.Path)
+	return fmt.Sprintf("no compiled project at %s yet; build the workflow first (run_build)", e.Path)
 }
 
 func (e *ErrSimulationNotBuilt) ExitCode() int     { return sharederrors.ExitCodeGateNotPassed }
@@ -122,7 +122,7 @@ func NewErrSimulationNotFound() error {
 }
 
 func (e *ErrSimulationNotFound) Error() string {
-	return "no simulation has run yet (run \"forge simulate\")"
+	return "no simulation has run yet; run the simulation first (run_simulation)"
 }
 
 func (e *ErrSimulationNotFound) ExitCode() int     { return sharederrors.ExitCodeNotFound }
@@ -217,3 +217,22 @@ func (e *ErrSimulationInfrastructure) ExitCode() int {
 	return sharederrors.ExitCodeDependencyUnavailable
 }
 func (e *ErrSimulationInfrastructure) ErrorCode() string { return "simulation_infra_error" }
+
+// ErrN8nImageDownloadFailed means the person agreed to download the pinned n8n image and the download failed.
+type ErrN8nImageDownloadFailed struct {
+	Image string
+	Err   error
+}
+
+// NewErrN8nImageDownloadFailed creates an ErrN8nImageDownloadFailed.
+func NewErrN8nImageDownloadFailed(image string, err error) error {
+	return &ErrN8nImageDownloadFailed{Image: image, Err: err}
+}
+
+func (e *ErrN8nImageDownloadFailed) Error() string {
+	return fmt.Sprintf("Forge could not download the n8n image %s that n8n workflows are checked in: %v. Check that Docker is running and the internet is reachable, then ask Forge to verify again (run_verify)", e.Image, e.Err)
+}
+
+func (e *ErrN8nImageDownloadFailed) Unwrap() error     { return e.Err }
+func (e *ErrN8nImageDownloadFailed) ExitCode() int     { return sharederrors.ExitCodeDependencyUnavailable }
+func (e *ErrN8nImageDownloadFailed) ErrorCode() string { return "n8n_image_download_failed" }

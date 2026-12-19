@@ -16,6 +16,9 @@ const promptOptionDescriptionSeparator = " — "
 // promptRecommendedMark follows an option the question recommends.
 const promptRecommendedMark = " (recommended)"
 
+// promptTypeYourOwnLine follows the options of a single_choice question that also takes a typed answer.
+const promptTypeYourOwnLine = "  Or type your own answer.\n"
+
 // renderQuestionBlock writes the question text, the why line, the options and the recommended line.
 // The answer line is written separately, once per attempt.
 func renderQuestionBlock(question sharedmodels.Question) string {
@@ -27,10 +30,26 @@ func renderQuestionBlock(question sharedmodels.Question) string {
 	if prompteradapters.IsChoiceQuestionKind(question.Kind) {
 		block.WriteString(renderOptionLines(question))
 	}
-	if !prompteradapters.IsChoiceQuestionKind(question.Kind) && strings.TrimSpace(question.Recommended) != "" {
+	if question.AllowOther {
+		block.WriteString(promptTypeYourOwnLine)
+	}
+	if shouldWriteRecommendedLine(question) {
 		block.WriteString("  Recommended: " + sanitizeTerminalText(question.Recommended) + "\n")
 	}
 	return block.String()
+}
+
+// shouldWriteRecommendedLine says whether the recommendation needs its own line: always for a question without
+// options, and for a typed-answer choice question whose recommendation is not one of its options.
+func shouldWriteRecommendedLine(question sharedmodels.Question) bool {
+	if strings.TrimSpace(question.Recommended) == "" {
+		return false
+	}
+	if !prompteradapters.IsChoiceQuestionKind(question.Kind) {
+		return true
+	}
+	_, isAnOption := prompteradapters.MatchQuestionOption(question, question.Recommended)
+	return question.AllowOther && !isAnOption
 }
 
 // renderOptionLines writes one numbered line per option.

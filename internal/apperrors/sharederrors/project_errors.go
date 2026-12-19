@@ -35,7 +35,7 @@ func NewErrProjectNotFound(directory string) error {
 }
 
 func (e *ErrProjectNotFound) Error() string {
-	return fmt.Sprintf("no forge project found in %s (run `forge init <name>` first)", e.Directory)
+	return fmt.Sprintf("no forge project found in %s; tell Forge your goal in the chat to start one (start_project)", e.Directory)
 }
 
 func (e *ErrProjectNotFound) ExitCode() int     { return ExitCodeNotFound }

@@ -461,6 +461,11 @@ func TestDemoDesignPassesLintWithAtMostOnePatchRound(t *testing.T) {
 		if spec.Nodes[index].ID == "approve" && spec.Nodes[index].Human != nil {
 			spec.Nodes[index].Human.Shows = nil
 		}
+		// The demo declares feed.read with a subject/body output the block never gives (BlockOutProblems refuses
+		// that); this test is about the lint patch round, so read_news is a tool node with that output here.
+		if spec.Nodes[index].ID == "read_news" {
+			spec.Nodes[index].Block, spec.Nodes[index].Settings, spec.Nodes[index].Uses = "", nil, "mcp:news/read_latest"
+		}
 	}
 	initial := designmodels.VariantProposal{
 		SchemaVersion: 1, Variant: designmodels.VariantLetterA, Style: designmodels.VariantStyleSimplest,

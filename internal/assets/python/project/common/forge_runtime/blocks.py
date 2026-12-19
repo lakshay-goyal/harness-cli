@@ -8,6 +8,7 @@ import email.utils
 import ipaddress
 import json
 import os
+import posixpath
 import re
 import socket
 import threading
@@ -96,6 +97,8 @@ def run_block(block, raw_settings, raw_inputs, context):
         return _run_feed_read(settings, context, node_id)
     if block == "http.read":
         return _run_http_read(settings, context, node_id)
+    if block == "http.read_each":
+        return _run_http_read_each(settings, inputs, context, node_id)
     if block == "list.filter":
         return _run_list_filter(settings, inputs, node_id)
     if block == "list.limit":
@@ -104,6 +107,8 @@ def run_block(block, raw_settings, raw_inputs, context):
         return _run_list_combine(settings, inputs, node_id)
     if block == "fields.set":
         return _run_fields_set(settings, inputs, node_id)
+    if block == "text.format":
+        return _run_text_format(settings, inputs, node_id)
     if block == "list.new_only":
         return _run_list_new_only(settings, inputs, context, node_id)
     if block == "flow.condition":
@@ -114,6 +119,8 @@ def run_block(block, raw_settings, raw_inputs, context):
         return _run_approval_ask(settings, inputs, context, node_id)
     if block == "log.write":
         return _run_log_write(settings, context, node_id)
+    if block == "file.write":
+        return _run_file_write(settings, inputs, context, node_id)
     if block == "text.write":
         return _run_text_write(settings, inputs, context, node_id)
     if block == "agent.task":
@@ -337,6 +344,60 @@ def _run_http_read(settings, context, node_id):
     return _safe_fetch(url_text, settings, context, node_id, method, headers, body)
 
 
+# The whole http.read_each step may take at most 120 seconds and read at most 10 MB, whatever max_items says.
+READ_EACH_TOTAL_SECONDS = 120
+READ_EACH_TOTAL_BYTES = 10_000_000
+
+
+def _run_http_read_each(settings, inputs, context, node_id):
+    """Reads one URL per list item, one after the other, so the answers keep the item order.
+
+    Each URL is the url template with its {field} placeholder filled from the item; any failed read fails the step.
+    """
+    items = _list_or_json_list_input(inputs, node_id)
+    max_items = max(0, int(_number_setting(settings, "max_items", DEFAULT_MAX_ITEMS)))
+    reads_json = settings.get("response") != "text"
+    clock = getattr(context, "clock", None)
+    started_at = clock.now() if clock is not None else datetime.datetime.now(datetime.timezone.utc)
+    total_bytes = 0
+    answers = []
+    for item in items[:max_items]:
+        moment = clock.now() if clock is not None else datetime.datetime.now(datetime.timezone.utc)
+        if (moment - started_at).total_seconds() > READ_EACH_TOTAL_SECONDS:
+            raise _error("read_limit", node_id, f"reading the list took longer than {READ_EACH_TOTAL_SECONDS} seconds")
+        url_text = _fill_url_template(str(settings.get("url", "")), item, node_id)
+        response = _safe_fetch(url_text, settings, context, node_id, "GET", {}, None)
+        total_bytes += len(response["body"].encode("utf-8"))
+        if total_bytes > READ_EACH_TOTAL_BYTES:
+            raise _error("read_limit", node_id, f"the answers are larger than {READ_EACH_TOTAL_BYTES} bytes in total")
+        answers.append(_read_each_answer(response, url_text, reads_json, node_id))
+    return {"items": answers}
+
+
+def _fill_url_template(template, item, node_id):
+    """Puts one item's value into every {field}, URL-encoded so a value can never change the host or the path."""
+
+    def replace(match):
+        value = _placeholder_value(item, match.group(1))
+        if value is None or isinstance(value, (dict, list)):
+            raise _error("missing_input", node_id, f"a list item has no plain value for {{{match.group(1)}}}")
+        return urllib.parse.quote(_plain_text(value), safe="!'()*")
+
+    return _PLACEHOLDER_PATTERN.sub(replace, template)
+
+
+def _read_each_answer(response, url_text, reads_json, node_id):
+    """Turns one response into the list entry: the parsed JSON body, or the body text."""
+    if response["status"] < 200 or response["status"] > 299:
+        raise _error("fetch_failed", node_id, f"reading {url_text} answered status {response['status']}")
+    if not reads_json:
+        return response["body"]
+    try:
+        return json.loads(response["body"])
+    except ValueError as cause:
+        raise _error("invalid_json", node_id, f"the answer from {url_text} is not JSON") from cause
+
+
 def _run_feed_read(settings, context, node_id):
     response = _safe_fetch(str(settings.get("url", "")), settings, context, node_id, "GET", {}, None)
     items = _parse_feed_xml(response["body"])
@@ -412,6 +473,47 @@ def _input_items(inputs, node_id):
     if not isinstance(items, list):
         raise _error("missing_input", node_id, "this block needs an items list")
     return items
+
+
+def _list_or_json_list_input(inputs, node_id):
+    """Reads in.items: a list, or a text that holds a JSON list (such as an http.read body)."""
+    raw = inputs.get("items", inputs.get("list")) if isinstance(inputs, dict) else None
+    if isinstance(raw, list):
+        return raw
+    if isinstance(raw, str):
+        try:
+            parsed = json.loads(raw)
+        except ValueError:
+            parsed = None
+        if isinstance(parsed, list):
+            return parsed
+    raise _error("missing_input", node_id, "this block needs an items list (a list, or a text holding a JSON list)")
+
+
+# The {field} placeholders of http.read_each and text.format templates.
+_PLACEHOLDER_PATTERN = re.compile(r"\{([A-Za-z_][A-Za-z0-9_.]*)\}")
+
+
+def _placeholder_value(item, field):
+    """Reads one {field} of a list item: a dict gives its (dotted) field, a plain value stands for itself."""
+    if isinstance(item, dict):
+        return _get_field(item, field)
+    return item
+
+
+def _plain_text(value):
+    """Writes a value the same way as the Node runtime: text as is, None as "", lists and dicts as JSON."""
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float) and value.is_integer():
+        return str(int(value))
+    if isinstance(value, (int, float)):
+        return str(value)
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
 def _get_field(item, field):
@@ -519,6 +621,20 @@ def _run_fields_set(settings, inputs, node_id):
     base = dict(inputs)
     base.update(fields)
     return base
+
+
+def _run_text_format(settings, inputs, node_id):
+    """Renders every item with the item template and joins them: header + items + footer, no model."""
+    items = _list_or_json_list_input(inputs, node_id)
+    max_items = max(0, int(_number_setting(settings, "max_items", len(items))))
+    template = str(settings.get("item", ""))
+    separator = settings["separator"] if isinstance(settings.get("separator"), str) else "\n"
+    header = settings["header"] if isinstance(settings.get("header"), str) else ""
+    footer = settings["footer"] if isinstance(settings.get("footer"), str) else ""
+    lines = []
+    for item in items[:max_items]:
+        lines.append(_PLACEHOLDER_PATTERN.sub(lambda match, item=item: _plain_text(_placeholder_value(item, match.group(1))), template))
+    return {"text": header + separator.join(lines) + footer}
 
 
 # ---------------------------------------------------------------------------
@@ -652,6 +768,76 @@ def _run_log_write(settings, context, node_id):
     finally:
         os.close(descriptor)
     return {"logged": True, "path": "logs/failures.log"}
+
+
+# ---------------------------------------------------------------------------
+# file.write: the real path only in a live run, the run's sandbox folder otherwise
+# ---------------------------------------------------------------------------
+
+def _run_file_write(settings, inputs, context, node_id):
+    requested_path = settings.get("path") if isinstance(settings.get("path"), str) else ""
+    if not requested_path.strip() or any(character in requested_path for character in "\x00\r\n"):
+        raise _error("invalid_path", node_id, "file.write needs a file path on one line")
+    text = inputs.get("text") if isinstance(inputs, dict) else None
+    if not isinstance(text, str):
+        raise _error("missing_input", node_id, "file.write needs in.text, the text to write")
+    # Only a live run writes real files; tests, proofs, simulations and evaluations write into the run's sandbox.
+    sandboxed = getattr(context, "live_files", False) is not True
+    if sandboxed:
+        target_path = sandbox_file_path(context, requested_path, node_id)
+    else:
+        target_path = _live_file_path(context, requested_path)
+    _write_text_file(target_path, text, settings.get("mode") == "append", node_id)
+    return {"path": requested_path, "bytes_written": len(text.encode("utf-8")), "sandboxed": sandboxed}
+
+
+def sandbox_file_path(context, requested_path, node_id=DEFAULT_NODE_ID):
+    """Maps any path (absolute, relative, with .. or a drive letter) to a file under <state>/sandbox/files."""
+    without_drive = re.sub(r"^[A-Za-z]:", "", requested_path.replace("\\", "/"))
+    relative = posixpath.normpath("/" + without_drive).lstrip("/")
+    if relative in ("", "."):
+        raise _error("invalid_path", node_id, f"file.write path {requested_path} names no file")
+    state_directory = getattr(context, "state_directory", None) or ".forge"
+    return os.path.join(state_directory, "sandbox", "files", *relative.split("/"))
+
+
+def _live_file_path(context, requested_path):
+    """The path as written; a relative path starts at the product folder."""
+    if os.path.isabs(requested_path):
+        return requested_path
+    return os.path.join(getattr(context, "project_directory", None) or os.getcwd(), requested_path)
+
+
+def _write_and_replace(temporary_path, path, text):
+    """Writes and syncs the temp file, then renames it over the target; the temp file is removed when that fails."""
+    try:
+        with open(temporary_path, "w", encoding="utf-8", newline="") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary_path, path)
+    except OSError:
+        if os.path.exists(temporary_path):
+            os.remove(temporary_path)
+        raise
+
+
+def _write_text_file(path, text, append, node_id):
+    """Replaces the file atomically (synced temp file, then rename; a symlink at the target is replaced) or appends and syncs."""
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        if append:
+            descriptor = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o644)
+            try:
+                os.write(descriptor, text.encode("utf-8"))
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+            return
+        temporary_path = f"{path}.forge-{os.getpid()}.tmp"
+        _write_and_replace(temporary_path, path, text)
+    except OSError as cause:
+        raise _error("write_failed", node_id, f"could not write {path}: {cause}") from cause
 
 
 # ---------------------------------------------------------------------------

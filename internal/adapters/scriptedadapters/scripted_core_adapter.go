@@ -155,7 +155,7 @@ func buildResultRunWithTools(request types.AgentRunRequest, scriptedResult types
 		return scriptedRun{}, err
 	}
 	for _, scriptedEvent := range scriptedEvents {
-		middleEvents = append(middleEvents, types.Event{RunID: request.RunID, Type: scriptedEvent.Type, Data: scriptedEvent.Data})
+		middleEvents = append(middleEvents, types.Event{RunID: coreadapters.EventRunIDOf(request), Type: scriptedEvent.Type, Data: scriptedEvent.Data})
 	}
 
 	events, err := wrapRunEvents(request, result, middleEvents)
@@ -190,14 +190,14 @@ func buildOneScriptedToolEvent(request types.AgentRunRequest, toolCall scriptToo
 	}
 	decision, notices := scriptedToolDecision(request, toolCall.Tool, inputJSON)
 	events := []types.Event{}
-	gateEvent, err := eventadapters.NewEvent(request.RunID, eventadapters.EventTypeGateDecision, types.GateDecisionData{
+	gateEvent, err := eventadapters.NewEvent(coreadapters.EventRunIDOf(request), eventadapters.EventTypeGateDecision, types.GateDecisionData{
 		ToolName: toolCall.Tool, Decision: scriptedDecisionWord(decision), Reason: decision.Reason,
 	})
 	if err != nil {
 		return nil, err
 	}
 	events = append(events, gateEvent)
-	events, err = appendLimitEvents(request.RunID, events, notices)
+	events, err = appendLimitEvents(coreadapters.EventRunIDOf(request), events, notices)
 	if err != nil {
 		return nil, err
 	}
@@ -205,7 +205,7 @@ func buildOneScriptedToolEvent(request types.AgentRunRequest, toolCall scriptToo
 	if !decision.Allow {
 		return events, nil
 	}
-	callEvent, err := eventadapters.NewEvent(request.RunID, eventadapters.EventTypeToolCall, types.ToolCallData{
+	callEvent, err := eventadapters.NewEvent(coreadapters.EventRunIDOf(request), eventadapters.EventTypeToolCall, types.ToolCallData{
 		ToolUseID: toolUseID, ToolName: toolCall.Tool, Input: inputJSON,
 	})
 	if err != nil {
@@ -215,7 +215,7 @@ func buildOneScriptedToolEvent(request types.AgentRunRequest, toolCall scriptToo
 	if request.ToolBudget != nil {
 		request.ToolBudget.ObserveToolCall(toolUseID, toolCall.Tool, inputJSON)
 	}
-	resultEvent, err := eventadapters.NewEvent(request.RunID, eventadapters.EventTypeToolResult, types.ToolResultData{
+	resultEvent, err := eventadapters.NewEvent(coreadapters.EventRunIDOf(request), eventadapters.EventTypeToolResult, types.ToolResultData{
 		ToolUseID: toolUseID, IsError: toolCall.IsError, Text: toolCall.Result,
 	})
 	if err != nil {
@@ -224,7 +224,7 @@ func buildOneScriptedToolEvent(request types.AgentRunRequest, toolCall scriptToo
 	events = append(events, resultEvent)
 	if request.ToolBudget != nil {
 		resultNotices := request.ToolBudget.ObserveToolResult(toolUseID, toolCall.IsError, toolCall.Result)
-		events, err = appendLimitEvents(request.RunID, events, resultNotices)
+		events, err = appendLimitEvents(coreadapters.EventRunIDOf(request), events, resultNotices)
 	}
 	return events, err
 }
@@ -283,7 +283,7 @@ func buildFailureRun(request types.AgentRunRequest, failure scriptFailure, entry
 	}
 	result := types.AgentRunResult{SessionID: sessionID, StopReason: coreadapters.StopReasonError, Usage: eventadapters.UsageWithModel(failure.Usage, request.Model)}
 
-	errorEvent, err := eventadapters.NewEvent(request.RunID, eventadapters.EventTypeError, types.ErrorData{Message: failure.Message, Code: scriptedFailureErrorCode})
+	errorEvent, err := eventadapters.NewEvent(coreadapters.EventRunIDOf(request), eventadapters.EventTypeError, types.ErrorData{Message: failure.Message, Code: scriptedFailureErrorCode})
 	if err != nil {
 		return scriptedRun{}, err
 	}
@@ -296,17 +296,17 @@ func buildFailureRun(request types.AgentRunRequest, failure scriptFailure, entry
 
 // wrapRunEvents puts run_started before the middle events, and usage and run_finished after them.
 func wrapRunEvents(request types.AgentRunRequest, result types.AgentRunResult, middleEvents []types.Event) ([]types.Event, error) {
-	runStarted, err := eventadapters.NewEvent(request.RunID, eventadapters.EventTypeRunStarted, types.RunStartedData{
+	runStarted, err := eventadapters.NewEvent(coreadapters.EventRunIDOf(request), eventadapters.EventTypeRunStarted, types.RunStartedData{
 		ProfileName: request.ProfileName, Model: request.Model, ResumeSessionID: request.ResumeSessionID,
 	})
 	if err != nil {
 		return nil, err
 	}
-	usage, err := eventadapters.NewEvent(request.RunID, eventadapters.EventTypeUsage, types.UsageData{Usage: result.Usage})
+	usage, err := eventadapters.NewEvent(coreadapters.EventRunIDOf(request), eventadapters.EventTypeUsage, types.UsageData{Usage: result.Usage})
 	if err != nil {
 		return nil, err
 	}
-	runFinished, err := eventadapters.NewEvent(request.RunID, eventadapters.EventTypeRunFinished, types.RunFinishedData{
+	runFinished, err := eventadapters.NewEvent(coreadapters.EventRunIDOf(request), eventadapters.EventTypeRunFinished, types.RunFinishedData{
 		ProfileName: request.ProfileName, SessionID: result.SessionID, ResumedFromSessionID: request.ResumeSessionID,
 		StopReason: result.StopReason, NumTurns: result.NumTurns, Usage: result.Usage,
 	})

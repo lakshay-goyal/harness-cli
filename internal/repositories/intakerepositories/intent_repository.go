@@ -120,6 +120,20 @@ func (repository *intentRepository) FindIntent() (*intakemodels.IntentContract, 
 	return intent, nil
 }
 
+// KeepPreviousIntent copies intent.yaml byte for byte to intent/previous/<contentHash>.yaml and returns the full
+// location of the copy.
+func (repository *intentRepository) KeepPreviousIntent(contentHash string) (string, error) {
+	data, err := repository.fileStore.ReadFile(intentFileName)
+	if err != nil {
+		return "", err
+	}
+	copyPath := intakemodels.PreviousSignedIntentFolder + "/" + contentHash + ".yaml"
+	if err := repository.fileStore.WriteFile(copyPath, data); err != nil {
+		return "", err
+	}
+	return repository.fileStore.RootDirectory() + "/" + copyPath, nil
+}
+
 // IntentExists reports whether intent.yaml was saved before.
 func (repository *intentRepository) IntentExists() (bool, error) {
 	return repository.fileStore.FileExists(intentFileName)

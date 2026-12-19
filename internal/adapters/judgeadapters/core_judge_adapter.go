@@ -91,6 +91,7 @@ func (adapter *coreJudgeAdapter) buildRunRequest(request types.JudgeRequest, pro
 	}
 	runRequest := types.AgentRunRequest{
 		RunID:              request.RunID,
+		EventRunID:         request.EventRunID,
 		ProfileName:        adapter.judgeProfile.Name,
 		SystemPrompt:       coreJudgeSystemPrompt,
 		Prompt:             prompt,

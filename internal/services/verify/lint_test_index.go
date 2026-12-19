@@ -2,12 +2,14 @@ package verify
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"sort"
 	"strings"
 
 	compiletarget "harness_cli/compile-target"
+	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
@@ -42,6 +44,7 @@ func (reader lintBuildStateReader) CurrentState() (*sharedmodels.ProjectState, e
 }
 
 const (
+	codeCustomBlock       = "code.custom"
 	lintNodeTestDirectory = "tests/nodes/"
 	lintNodeTestSuffix    = ".test.ts"
 	lintEvalSetFieldStart = "nodes."
@@ -186,10 +189,53 @@ func (evidence LintTestEvidence) nodeHasTestEvidence(spec *designmodels.Workflow
 			if found || err != nil {
 				return found, err
 			}
+			if HasN8nBlockCases(spec, node) {
+				return true, nil
+			}
 			return evidence.hasPythonSharedCases(spec, node)
 		}
 	}
 	return false, nil
+}
+
+// HasN8nBlockCases reports whether a node of an n8n product is tested by its block's shared cases: n8n builds no node
+// test files (L1 is not one of its layers); its block nodes are tested by the block's positive cases.json cases, which
+// run against the n8n writer in the pinned n8n container. code.custom is not: its generic cases do not test the
+// node's own code.
+func HasN8nBlockCases(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) bool {
+	if spec.Target == nil || !strings.EqualFold(strings.TrimSpace(spec.Target.Framework), intakemodels.FrameworkN8n) {
+		return false
+	}
+	if node.Block == "" || node.Block == codeCustomBlock {
+		return false
+	}
+	catalogue, err := definitions.DefaultBlockCatalogue()
+	if err != nil || !catalogue.FrameworkSupports(intakemodels.FrameworkN8n, node.Block) {
+		return false
+	}
+	return blockHasPositiveCase(catalogue, node.Block)
+}
+
+// blockHasPositiveCase reports whether the block's cases.json holds a case that expects no error.
+func blockHasPositiveCase(catalogue definitions.BlockCatalogue, blockName string) bool {
+	raw, err := catalogue.File(blockName, "cases.json")
+	if err != nil {
+		return false
+	}
+	var document struct {
+		Cases []struct {
+			ExpectError string `json:"expect_error"`
+		} `json:"cases"`
+	}
+	if json.Unmarshal(raw, &document) != nil {
+		return false
+	}
+	for _, testCase := range document.Cases {
+		if testCase.ExpectError == "" {
+			return true
+		}
+	}
+	return false
 }
 
 // hasNodeTestFile checks the generated test file of a node.

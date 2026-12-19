@@ -41,6 +41,10 @@ const IrreversibleActionsSlot = "irreversible_actions"
 // FrameworkSlot is the assumption slot that records which framework or service the workflow is built with.
 const FrameworkSlot = "framework"
 
+// PreviousSignedIntentFolder is where a signed contract is kept, inside the forge folder, when a change reopens it:
+// intent/previous/<content hash>.yaml.
+const PreviousSignedIntentFolder = "intent/previous"
+
 // The frameworks the framework slot offers (the options in intent_slots.yaml). TypeScript is Forge's own runtime,
 // which build, verify and simulate always use; every other choice is also exported to exports/<framework>/.
 const (

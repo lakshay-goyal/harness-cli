@@ -34,10 +34,18 @@ const (
 	DefaultReasoningEffort = "medium"
 	// InterruptedToolResult is the result of a tool call that never ran because the user pressed Esc.
 	InterruptedToolResult = "not run: the user interrupted the agent"
-	// maxConsecutiveToolFailures is how many errors in a row one tool may return in a turn before Forge refuses it.
-	maxConsecutiveToolFailures = 2
-	// repeatedFailureToolResult is the result of a refused call; %s is the tool name.
-	repeatedFailureToolResult = "not run: %s failed twice in a row in this turn; stop calling tools, explain both failures to the person and wait for their reply"
+	// maxSameToolErrorsInARow is how many times in a row one tool may return the same error in a turn before Forge
+	// refuses the same call again. A different error, or a call with different arguments, shows the model changed
+	// something, so it may run.
+	maxSameToolErrorsInARow = 2
+	// maxToolFailuresInARow is how many errors in a row, whatever their text, one tool may return in a turn before
+	// Forge refuses it, so a model cannot loop for ever on errors that keep changing.
+	maxToolFailuresInARow = 4
+	// repeatedFailureToolResult is the result of a call refused after the same error twice; %s is the tool name.
+	repeatedFailureToolResult = "not run: %s failed twice in a row in this turn with the same error and the same arguments. Do not repeat the same call. Change what the error names: call it again with different arguments (for run_design, pass guidance that avoids the problem), fix the input with another tool, or, when only the person can decide, ask them with ask_user and 2 to 4 options. Decide small things yourself"
+	// tooManyFailuresToolResult is the result of a call refused after maxToolFailuresInARow errors; %s is the tool
+	// name and %d the number of errors.
+	tooManyFailuresToolResult = "not run: %s failed %d times in a row in this turn; stop calling it, explain the failures to the person in plain words and ask them with ask_user and 2 to 4 options how to go on"
 	// defaultContextWindowTokens is used when the dependencies give no context window.
 	defaultContextWindowTokens = 128000
 	// sessionIDTimeFormat turns the session's start time into its id.
@@ -158,10 +166,10 @@ func (service *AgentServiceImpl) configuredPrompter(prompter types.Prompter) typ
 }
 
 // runAgentLoop calls the model, runs the tools it picks, and repeats until it answers without a tool call. Before
-// each call it keeps the conversation inside the context window. The failure counts start at zero every turn, so
+// each call it keeps the conversation inside the context window. The failure records start empty every turn, so
 // the person's new message lets a refused tool run again.
 func (service *AgentServiceImpl) runAgentLoop(ctx context.Context, session *types.Session, prompter types.Prompter, observer types.Observer, record *types.TurnRecord) error {
-	failedCallsByTool := map[string]int{}
+	failedCallsByTool := map[string]toolFailureRecord{}
 	stepsInSegment := 0
 	for {
 		service.ManageContext(ctx, session, record)
@@ -257,12 +265,12 @@ func (service *AgentServiceImpl) callModel(ctx context.Context, session *types.S
 			observer.TextDelta(delta.ContentText)
 		}
 	}
-	response, err := service.streamChatWithEvent(ctx, service.chatRequest(session), onDelta)
+	response, err := service.streamChatWithRetries(ctx, session, onDelta)
 	if err != nil && isReasoningRefusal(err) && session.ReasoningEffort != "" {
 		service.dependencies.Logger.Warn("model refused the reasoning blocks; retrying without reasoning", "error", err)
 		dropReasoningDetails(session)
 		session.ReasoningEffort = ""
-		response, err = service.streamChatWithEvent(ctx, service.chatRequest(session), onDelta)
+		response, err = service.streamChatWithRetries(ctx, session, onDelta)
 	}
 	if err != nil {
 		return types.ChatResponse{}, service.modelCallError(ctx, session.Model, err)
@@ -271,6 +279,27 @@ func (service *AgentServiceImpl) callModel(ctx context.Context, session *types.S
 	session.LastPromptTokens = response.Usage.PromptTokens
 	observer.ModelCallFinished(session)
 	return response, nil
+}
+
+// streamChatWithRetries makes the model call and, when it fails for a moment (a timeout, a dropped connection,
+// HTTP 429 or 5xx) before anything streamed, tries again after a short wait, at most len(transientRetryWaits) times,
+// so a network hiccup never ends the person's session. A call that streamed text is never repeated.
+func (service *AgentServiceImpl) streamChatWithRetries(ctx context.Context, session *types.Session, onDelta func(types.ChatDelta)) (types.ChatResponse, error) {
+	streamed := false
+	trackingDelta := func(delta types.ChatDelta) {
+		streamed = true
+		onDelta(delta)
+	}
+	for attempt := 0; ; attempt++ {
+		response, err := service.streamChatWithEvent(ctx, service.chatRequest(session), trackingDelta)
+		if err == nil || streamed || attempt >= len(transientRetryWaits) || !isTransientModelError(err) {
+			return response, err
+		}
+		service.dependencies.Logger.Warn("the model call failed for a moment; trying again", "attempt", attempt+1, "error", err)
+		if !waitUnlessCancelled(ctx, transientRetryWaits[attempt]) {
+			return response, err
+		}
+	}
 }
 
 // streamChatWithEvent makes one StreamChat call, measures how long reasoning streamed, and reports the call as
@@ -442,9 +471,9 @@ func (service *AgentServiceImpl) modelCallError(ctx context.Context, model strin
 
 // runToolCalls runs every tool call of one model answer in order and adds one result per call, so the next model
 // call always sees a result for each call it made (the chat API requires that), even after Esc or a refusal.
-// failedCallsByTool holds, per tool name, how many errors in a row that tool returned in this turn.
+// failedCallsByTool holds, per tool name, the errors in a row that tool returned in this turn.
 func (service *AgentServiceImpl) runToolCalls(ctx context.Context, session *types.Session, toolCalls []types.ChatToolCall,
-	prompter types.Prompter, observer types.Observer, failedCallsByTool map[string]int) {
+	prompter types.Prompter, observer types.Observer, failedCallsByTool map[string]toolFailureRecord) {
 	for _, toolCall := range toolCalls {
 		call := types.ToolCall{ID: toolCall.ID, Name: toolCall.Function.Name, Arguments: toolCall.Function.Arguments}
 		result := types.ToolResult{Text: InterruptedToolResult, IsError: true}
@@ -459,25 +488,58 @@ func (service *AgentServiceImpl) runToolCalls(ctx context.Context, session *type
 	}
 }
 
-// runOneToolCall runs one call, or refuses it after two failures in a row, tells the observer and updates the count.
-// A refused call does not change the count; an error adds one and any other result sets it back to zero.
+// runOneToolCall runs one call, or refuses it when the tool keeps failing, tells the observer and updates the
+// tool's failure record. A refused call does not change the record; recordToolResult says how a result does.
 func (service *AgentServiceImpl) runOneToolCall(ctx context.Context, call types.ToolCall, prompter types.Prompter,
-	observer types.Observer, failedCallsByTool map[string]int) types.ToolResult {
+	observer types.Observer, failedCallsByTool map[string]toolFailureRecord) types.ToolResult {
 	observer.ToolStarted(call)
-	if !guardToolMayRunAgain(call.Name, failedCallsByTool) {
-		service.dependencies.Logger.Warn("agent tool refused after repeated failures", "tool", call.Name, "failures", failedCallsByTool[call.Name])
-		refusal := types.ToolResult{Text: fmt.Sprintf(repeatedFailureToolResult, call.Name), IsError: true}
+	failures := failedCallsByTool[call.Name]
+	if !guardToolMayRunAgain(call.Name, failures, call.Arguments) {
+		service.dependencies.Logger.Warn("agent tool refused after repeated failures", "tool", call.Name,
+			"failures", failures.failuresInARow, "same_error_in_a_row", failures.sameErrorInARow)
+		refusal := types.ToolResult{Text: toolRefusalText(call.Name, failures), IsError: true}
 		observer.ToolFinished(call, refusal)
 		return refusal
 	}
 	result := service.dependencies.Tools.Run(ctx, call, prompter)
-	if result.IsError {
-		failedCallsByTool[call.Name]++
-	} else {
-		failedCallsByTool[call.Name] = 0
-	}
+	failedCallsByTool[call.Name] = recordToolResult(failures, call.Arguments, result)
 	observer.ToolFinished(call, result)
 	return result
+}
+
+// toolFailureRecord is what one turn remembers about the latest errors in a row of one tool.
+type toolFailureRecord struct {
+	failuresInARow  int    // errors in a row, whatever their text
+	sameErrorInARow int    // errors in a row whose text equals lastErrorText
+	lastErrorText   string // the text of the latest error, trimmed
+	lastArguments   string // the arguments of the latest failed call, trimmed
+}
+
+// recordToolResult returns the tool's failure record after one more result. A success clears the record. An error
+// adds one failure, and continues the same-error streak only when its text equals the last error: a different
+// error (for example fewer problems left) shows the model is making progress, so it starts a new streak.
+func recordToolResult(failures toolFailureRecord, arguments string, result types.ToolResult) toolFailureRecord {
+	if !result.IsError {
+		return toolFailureRecord{}
+	}
+	errorText := strings.TrimSpace(result.Text)
+	failures.lastArguments = canonicalArguments(arguments)
+	failures.failuresInARow++
+	if failures.sameErrorInARow > 0 && errorText == failures.lastErrorText {
+		failures.sameErrorInARow++
+	} else {
+		failures.sameErrorInARow = 1
+	}
+	failures.lastErrorText = errorText
+	return failures
+}
+
+// toolRefusalText says why a call was refused: the same error twice in a row, or too many errors in a row.
+func toolRefusalText(toolName string, failures toolFailureRecord) string {
+	if failures.failuresInARow >= maxToolFailuresInARow {
+		return fmt.Sprintf(tooManyFailuresToolResult, toolName, failures.failuresInARow)
+	}
+	return fmt.Sprintf(repeatedFailureToolResult, toolName)
 }
 
 // dropReasoningDetails removes the saved reasoning blocks from every message of the session.

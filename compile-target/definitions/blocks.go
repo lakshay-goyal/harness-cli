@@ -328,7 +328,34 @@ func (catalogue BlockCatalogue) ValidateSettings(blockName string, settings map[
 	if blockName == blockAgentTask {
 		problems = append(problems, agentTaskToolProblems(settings)...)
 	}
+	if blockName == blockFileWrite {
+		problems = append(problems, fileWritePathProblems(settings)...)
+	}
 	return problems
+}
+
+// blockFileWrite is the block that writes a local file.
+const blockFileWrite = "file.write"
+
+// fileWritePathProblems refuses a file.write path that is not a literal.
+func fileWritePathProblems(settings map[string]any) []BlockSettingProblem {
+	pathText, isText := settings["path"].(string)
+	if !isText {
+		return nil
+	}
+	if reason := FileWritePathProblem(pathText); reason != "" {
+		return []BlockSettingProblem{{Setting: "path", Reason: reason}}
+	}
+	return nil
+}
+
+// FileWritePathProblem returns "" when a file.write path is a literal, else the refusal. A {{ }} binding or an n8n
+// expression would let data from an earlier step choose which file is written.
+func FileWritePathProblem(pathText string) string {
+	if strings.Contains(pathText, "{{") || strings.Contains(pathText, "}}") || strings.HasPrefix(strings.TrimSpace(pathText), "=") {
+		return "must be a literal file path; a {{ }} binding or expression is not allowed"
+	}
+	return ""
 }
 
 // validateBlockValue checks one value against a JSON Schema subset (the keywords block schemas use).

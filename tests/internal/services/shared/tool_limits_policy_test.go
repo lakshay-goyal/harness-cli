@@ -84,7 +84,7 @@ func TestToolListForEveryRoleAndFrameworkMatchesTheTable(t *testing.T) {
 		shared.TaskQuestions:                   {},
 		shared.TaskDesign:                      {},
 		shared.TaskBlockSettings:               {},
-		shared.TaskResearchWithOfficialLink:    {"read_page"},
+		shared.TaskResearchWithOfficialLink:    {"read_page", "search_web"},
 		shared.TaskResearchWithoutOfficialLink: {"search_web", "read_page"},
 		shared.TaskBuilderNewStep:              {},
 		shared.TaskBuilderRepair:               {"Read"},

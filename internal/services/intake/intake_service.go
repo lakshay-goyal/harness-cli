@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -41,6 +42,19 @@ const (
 	defaultIntakeFailureNotify = "forge status"
 	defaultIntakeFailureEvent  = "run_failed"
 	defaultIntakeCanaryRuns    = "3"
+	minAnswerChoices           = 2   // fewer usable choices leave a question free text
+	maxAnswerChoices           = 4   // the most choices one question lists
+	maxAnswerChoiceLength      = 120 // runes in one choice
+	maxAssumptionChoices       = 6   // the most "change <name>" choices the assumption screen lists
+	maxForgeCriterionChoices   = 4   // the most "keep only check N" choices
+	assumptionsLookRight       = "looks right"
+	forgeCriteriaDrop          = "drop" // the answer that drops every check Forge suggested
+)
+
+// The checks a person can pick for "How will you know it worked?", built from their outputs answer.
+const (
+	userCriterionResultExists  = "After each run, this result exists: %s"
+	userCriterionResultHasItem = "After each run, this result holds at least one item: %s"
 )
 
 // The interviewer's tasks; the name is the first prompt line "Task: <name>.".
@@ -61,7 +75,7 @@ const (
 
 // The task rules of each interviewer call, one paragraph each (spec S29 §4.5).
 const (
-	intakeRulesProposeQuestions = "In `prefills`, give a value only for an open slot that the goal states outright, and copy the exact words of the goal into `evidence`. Never pre-fill framework, autonomy, irreversible_actions, owner_timezone, budget or failure_notify. If a source answer must be specific, an input prefills only a URL, feed, search phrase or a named system plus what to read. In `questions`, rewrite each open slot's question so a non-technical person understands it at once: plain everyday words, no jargon, at most 25 words, fitted to this goal, then a short example of a good answer (\"For example: ...\"); keep the meaning. For a follow-up you may give 2 to 4 short `options`."
+	intakeRulesProposeQuestions = "In `prefills`, give a value for every open slot that the goal or the person's earlier answers (`filled_slots`) already state, so the person is not asked again, and copy their exact words into `evidence` (several quotes may be joined with \"; \"). Never pre-fill framework, autonomy, irreversible_actions, owner_timezone, budget or failure_notify. If a source answer must be specific, an input prefills only a URL, feed, search phrase or a named system plus what to read. In `questions`, rewrite each open slot's question so a non-technical person understands it at once: plain everyday words, no jargon, at most 25 words, fitted to this goal; keep the meaning. Give every question 2 to 4 short `options`: the answers this person most likely means for this goal, most likely first, each a complete answer (never \"other\"; the person can always type their own). Put the most likely option in `recommended`, copied exactly. Do not add \"For example\" when you give options."
 	intakeRulesListQuotes       = "List what the user asked for, one ask per line, with an exact quote copied from the goal or an answer. Good example: ask \"email a daily digest\", quote \"email me a digest every day\". Bad example: ask \"send updates\", quote \"high quality updates\" (the words are not in the request). If a value cannot be known, return \"unknown\": \"reason\"."
 	intakeRulesDraftCriteria    = "Write one check per quote, 1 to 8 criteria. Each quote from the quotes block gets its own check; do not merge two quotes into one check and do not invent a check with no quote. Each one must be checkable: `deterministic` with a number or a yes/no fact, `simulated-clock` for time and schedule behaviour, or `judge` with a `rubric` path such as `rubrics/tone.md`. Return `evidence` as the exact words from the request or an answer. Good example: text \"At most 1 digest is sent per day\", check deterministic, evidence \"email me a digest every day\". Bad example: text \"At most 2 actions per run\", evidence \"email me a digest every day\" (the number 2 is not the user's). Do not use vague words such as \"good\", \"high quality\" or \"engaging\". Use only these check names: deterministic, judge, simulated-clock. If a value cannot be known, return \"unknown\": \"reason\"."
 	intakeRulesRewriteCriteria  = "Rewrite each criterion so the reason no longer applies. Keep its id, its intent and its evidence. Use only these check names: deterministic, judge, simulated-clock. If a value cannot be known, return \"unknown\": \"reason\"."
@@ -82,6 +96,12 @@ const intakeAnswerDefaultText = "(default)"
 
 // intakeCanaryRunsSlotID is the slot added while autonomy is L2 without canary runs (spec S29 D15).
 const intakeCanaryRunsSlotID = "canary_runs"
+
+// intentReopenedAuditKind is the audit kind written when a change reopens a signed contract.
+const intentReopenedAuditKind = "intent_reopened"
+
+// userCriterionQuestionID is the id and slot of the question asked when no success criterion could be drafted.
+const userCriterionQuestionID = "success_criteria"
 
 type intakeService struct {
 	dependencies types.IntakeDependencies
@@ -114,6 +134,9 @@ type intakeProgress struct {
 	plainSlots       map[string]bool                  // slots the user forgot or changed: never pre-filled from the goal or reworded
 	askedAnyQuestion bool                             // true once the interview asked any question (unclear wishes stay counted)
 	warnedBudget     bool                             // true once the sixth must-have warning was logged
+	goal             string                           // the goal of this interview, for schedule choices read from it
+	recommended      map[string]string                // slot id → the option the interviewer recommends for this goal
+	suggestedValues  map[string]string                // slot id → a prefill too weakly proved to fill the slot alone
 }
 
 // intakeRunStart is what starting an intake interview prepares before the draft exists.
@@ -122,14 +145,23 @@ type intakeRunStart struct {
 	goal    string
 	recipe  *intakemodels.Recipe
 	verdict sharedmodels.PolicyVerdict
+	// signedCopy is where the signed contract was kept when this run reopened it; "" when nothing was signed.
+	signedCopy string
 }
 
-// RunIntake interviews the user about the goal and saves .forge/intent.yaml as an unsigned draft.
+// RunIntake interviews the user about the goal and saves .forge/intent.yaml as an unsigned draft. A signed contract
+// is reopened when the request changes or forgets an answer: its signed version is kept and the draft must be signed
+// again. Without a change a signed contract is never replaced (ErrIntentAlreadySigned).
 func (service *intakeService) RunIntake(ctx context.Context, request requests.IntakeRequest, prompter types.Prompter) (*intakemodels.IntentContract, error) {
 	// 1-6. Check the input and use policy, then find a recipe for the goal and pin its version in forge.lock.
 	start, err := service.startIntakeRun(ctx, request)
 	if err != nil {
 		return nil, err
+	}
+	// A complete unsigned draft for the same goal, with no change asked, is kept as it is: nothing is left to ask,
+	// it only waits to be signed (an agent that resumes after an interruption calls start_project again).
+	if draft := service.completeDraftForGoal(start); draft != nil {
+		return draft, nil
 	}
 	intent, progress, err := service.prepareIntakeInterview(ctx, start, prompter)
 	if err != nil {
@@ -188,16 +220,43 @@ func (service *intakeService) finishIntakeRun(ctx context.Context, intent *intak
 		return nil, err
 	}
 	// 14. Report what still stops the draft from being signed.
-	return service.finishIntakeDraft(intent, start.recipe, progress)
+	return service.finishIntakeDraft(intent, start, progress)
+}
+
+// completeDraftForGoal returns the saved unsigned draft when it is for the same goal, passes every intent check and
+// the request changes, forgets and files nothing; else nil, and the interview runs.
+func (service *intakeService) completeDraftForGoal(start intakeRunStart) *intakemodels.IntentContract {
+	request := start.request
+	if len(request.ChangeAnswers) > 0 || len(request.ForgetAnswers) > 0 || request.AnswersFlagGiven || start.signedCopy != "" {
+		return nil
+	}
+	draft, err := service.dependencies.IntentRepository.FindIntent()
+	if err != nil || draft == nil || draft.Signature != nil || strings.TrimSpace(draft.Goal) != start.goal {
+		return nil
+	}
+	if len(service.dependencies.IntentService.CheckIntent(draft)) > 0 {
+		return nil
+	}
+	service.logger.Info("kept the complete unsigned draft for the same goal")
+	return draft
 }
 
 // startIntakeRun prepares the request, checks the use policy and matches and pins the recipe.
 func (service *intakeService) startIntakeRun(ctx context.Context, request requests.IntakeRequest) (intakeRunStart, error) {
-	request, goal, err := service.prepareIntakeRequest(request)
+	// The framework fixed at login cannot be changed here.
+	request, err := PrepareIntakeRequest(service.dependencies.Config, request)
 	if err != nil {
 		return intakeRunStart{}, err
 	}
-	verdict, err := service.checkUsePolicy(ctx, goal)
+	goal := strings.TrimSpace(request.Goal)
+	// The project must exist. An unsigned contract starts (or resumes) the intake phase now; a signed one stays as it
+	// is until every check that can refuse the change has passed.
+	signedIntent, err := service.prepareIntakePhase(request)
+	if err != nil {
+		return intakeRunStart{}, err
+	}
+	// A refusal blocks a running intake phase; a signed contract's passed phase is left as it is.
+	verdict, err := service.checkUsePolicy(ctx, goal, signedIntent == nil)
 	if err != nil {
 		return intakeRunStart{}, err
 	}
@@ -205,34 +264,82 @@ func (service *intakeService) startIntakeRun(ctx context.Context, request reques
 	if err != nil {
 		return intakeRunStart{}, err
 	}
-	return intakeRunStart{request: request, goal: goal, recipe: recipe, verdict: verdict}, nil
+	start := intakeRunStart{request: request, goal: goal, recipe: recipe, verdict: verdict}
+	if signedIntent == nil {
+		return start, nil
+	}
+	// Every check before the interview passed: reopen the signed contract and start the intake phase.
+	start.signedCopy, err = service.reopenSignedIntent(signedIntent, start)
+	return start, err
 }
 
-// prepareIntakeRequest validates the input, trims the goal and starts or resumes the intake phase.
-func (service *intakeService) prepareIntakeRequest(request requests.IntakeRequest) (requests.IntakeRequest, string, error) {
-	// The framework fixed at login cannot be changed here.
-	request, err := PrepareIntakeRequest(service.dependencies.Config, request)
+// prepareIntakePhase checks the project exists and returns the signed contract, if there is one. A signed contract is
+// returned only when the request asks for a change and no deployed workflow runs it, and nothing is changed yet.
+// Without a signed contract the intake phase starts (or resumes) here.
+func (service *intakeService) prepareIntakePhase(request requests.IntakeRequest) (*intakemodels.IntentContract, error) {
+	state, err := service.dependencies.PhaseService.CurrentState()
 	if err != nil {
-		return request, "", err
+		return nil, err
 	}
-	goal := strings.TrimSpace(request.Goal)
-	// The project must exist, a signed intent is never replaced by a new interview, and the intake phase
-	// starts (or resumes after an interrupted run).
-	if err := service.prepareIntakePhase(); err != nil {
-		return request, "", err
+	signedIntent, err := service.findSignedIntent()
+	if err != nil {
+		return nil, err
 	}
-	return request, goal, nil
+	if signedIntent == nil {
+		return nil, service.startIntakePhase()
+	}
+	if err := service.guardSignedIntentChangeRequested(request); err != nil {
+		return nil, err
+	}
+	if err := service.guardSignedIntentNotDeployed(state); err != nil {
+		return nil, err
+	}
+	return signedIntent, nil
 }
 
-// prepareIntakePhase checks the project exists and the intent is not signed, then starts the intake phase.
-func (service *intakeService) prepareIntakePhase() error {
-	if _, err := service.dependencies.PhaseService.CurrentState(); err != nil {
-		return err
+// reopenSignedIntent checks the changes are valid and change something, keeps a copy of the signed contract, saves it
+// without its signature, records the reopening in the audit log and starts the intake phase. Starting it marks every
+// later phase that ran stale, so research, design and build run again after signing. It returns where the copy is.
+func (service *intakeService) reopenSignedIntent(signedIntent *intakemodels.IntentContract, start intakeRunStart) (string, error) {
+	// 1. The changes must be valid and differ from what was signed; nothing is written before this.
+	if err := service.guardSignedIntentChangesSomething(signedIntent, start.goal, start.recipe, start.request); err != nil {
+		return "", err
 	}
-	if err := service.guardIntentNotSigned(); err != nil {
-		return err
+	// 2. Keep the signed contract byte for byte.
+	contentHash, err := service.dependencies.IntentService.IntentHash(signedIntent)
+	if err != nil {
+		return "", err
 	}
-	return service.startIntakePhase()
+	signedCopy, err := service.dependencies.IntentRepository.KeepPreviousIntent(contentHash)
+	if err != nil {
+		service.logger.Error("keeping a copy of the signed intent contract failed", "error", err)
+		return "", intakeerrors.NewErrSavingIntent(err)
+	}
+	// 3. Remove the signature, then record what happened and open the intake phase again.
+	signedIntent.Signature = nil
+	if err := service.saveIntent(signedIntent); err != nil {
+		return "", err
+	}
+	if err := service.dependencies.PhaseService.AppendAudit(intentReopenedAuditEntry(contentHash, start.request)); err != nil {
+		return "", err
+	}
+	if err := service.startIntakePhase(); err != nil {
+		return "", err
+	}
+	service.logger.Info("signed intent contract reopened", "content_hash", contentHash, "signed_copy", signedCopy)
+	return signedCopy, nil
+}
+
+// intentReopenedAuditEntry says which signed contract was reopened and for which slots. Only slot ids are written,
+// never the answers, which may hold personal data. The person asked for the change, so the person is the author.
+func intentReopenedAuditEntry(contentHash string, request requests.IntakeRequest) sharedmodels.AuditEntry {
+	changedSlots := []string{}
+	for _, change := range request.ChangeAnswers {
+		changedSlots = append(changedSlots, change.Slot)
+	}
+	changedSlots = append(changedSlots, request.ForgetAnswers...)
+	detail := fmt.Sprintf("signed contract %s reopened to change %s; it must be signed again", contentHash, strings.Join(changedSlots, ", "))
+	return sharedmodels.AuditEntry{Kind: intentReopenedAuditKind, Subject: string(sharedmodels.PhaseIntake), Detail: detail, By: sharedmodels.GateDeciderUser}
 }
 
 // startDraftWithSavedAnswers starts the draft and the interview's progress, then reuses the saved answers. Answers
@@ -244,6 +351,7 @@ func (service *intakeService) startDraftWithSavedAnswers(goal string, recipe *in
 	if err != nil {
 		return nil, nil, err
 	}
+	progress.goal = goal
 	progress.useSavedAnswers = !request.AnswersFlagGiven
 	progress.answersRun = request.AnswersFlagGiven
 	if err := service.saveAnswerChanges(intent, recipe, request, progress); err != nil {
@@ -279,6 +387,9 @@ func (service *intakeService) saveAnswerChanges(intent *intakemodels.IntentContr
 	slotsByID := openSlotsByID(service.dependencies.SlotEngine.OpenSlots(intent, recipeWithEverySlot(recipe)))
 	changedValues, err := guardAnswerChangesHaveKnownSlots(request.ChangeAnswers, slotsByID)
 	if err != nil {
+		return err
+	}
+	if err := guardScheduleChangesAreReadable(request.ChangeAnswers, slotsByID); err != nil {
 		return err
 	}
 	if err := service.dependencies.SavedAnswers.MoveAnswersToGoal(intent.Goal); err != nil {
@@ -407,6 +518,7 @@ func (service *intakeService) interviewAndAssumeDefaults(ctx context.Context, in
 	if err := service.askFrameworkExtraQuestion(ctx, intent, recipe, prompter, progress); err != nil {
 		return err
 	}
+	service.assumeRecommendedValues(intent, recipe, progress)
 	if err := service.assumeIntakeDefaults(intent, recipe); err != nil {
 		return err
 	}
@@ -448,6 +560,8 @@ func (service *intakeService) newIntakeProgress() (*intakeProgress, error) {
 		appliedPrefills: map[string]bool{},
 		runIdentifier:   runIdentifier,
 		plainSlots:      map[string]bool{},
+		recommended:     map[string]string{},
+		suggestedValues: map[string]string{},
 	}
 	return progress, nil
 }
@@ -524,6 +638,7 @@ func (service *intakeService) runInterview(ctx context.Context, intent *intakemo
 
 // runInterviewRound asks the model's proposed terminology, the top questions in the budget, then any must-have.
 func (service *intakeService) runInterviewRound(ctx context.Context, intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, useDefaults bool, prompter types.Prompter, progress *intakeProgress) error {
+	service.fillSameAsSlots(intent, recipe, progress)
 	states := service.interviewStates(intent, recipe)
 	if service.dependencies.SlotEngine.AmbiguityScore(states) == 0 {
 		return nil
@@ -532,9 +647,15 @@ func (service *intakeService) runInterviewRound(ctx context.Context, intent *int
 		return err
 	}
 	states = service.interviewStates(intent, recipe)
-	questions := service.roundQuestions(states, useDefaults, progress)
+	// A slot that repeats a base slot not yet answered takes no place in this round: the base slot's answer fills it.
+	questions := service.roundQuestions(withoutWaitingSlots(intent, states), useDefaults, progress)
 	slotsByID := intakeSlotsByID(states)
 	for _, question := range questions {
+		// An earlier answer may already have filled this slot; a slot that repeats another one waits for it.
+		service.fillSameAsSlots(intent, recipe, progress)
+		if !service.isSlotStillOpen(intent, recipe, question.Slot) || waitsForBaseSlot(intent, question.Slot) {
+			continue
+		}
 		if err := service.askWithRetries(ctx, intent, slotsByID[question.Slot], question, prompter, progress); err != nil {
 			return err
 		}
@@ -542,26 +663,147 @@ func (service *intakeService) runInterviewRound(ctx context.Context, intent *int
 	return service.askRemainingMustHaves(ctx, intent, recipe, useDefaults, prompter, progress)
 }
 
+// withoutWaitingSlots leaves out the states of slots that wait for their base slot.
+func withoutWaitingSlots(intent *intakemodels.IntentContract, states []intakemodels.SlotState) []intakemodels.SlotState {
+	kept := []intakemodels.SlotState{}
+	for _, state := range states {
+		if !waitsForBaseSlot(intent, state.Slot.ID) {
+			kept = append(kept, state)
+		}
+	}
+	return kept
+}
+
+// isSlotStillOpen reports whether the slot still needs an answer.
+func (service *intakeService) isSlotStillOpen(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, slotID string) bool {
+	for _, state := range service.interviewStates(intent, recipe) {
+		if state.Slot.ID == slotID {
+			return isSlotStateOpen(state)
+		}
+	}
+	return false
+}
+
+// fillSameAsSlots fills each open recipe slot that asks what a base slot already asks (data_sources is inputs,
+// delivery_channel is outputs) with the person's own answer to that base slot, so they are never asked twice.
+func (service *intakeService) fillSameAsSlots(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, progress *intakeProgress) {
+	for _, state := range service.interviewStates(intent, recipe) {
+		baseSlotID, isSameAs := recipeSlotsSameAsBaseSlot[state.Slot.ID]
+		if !isSameAs || !isSlotStateOpen(state) || progress.plainSlots[state.Slot.ID] {
+			continue
+		}
+		baseValue, hasValue := personAnswerOf(intent, baseSlotID)
+		if !hasValue {
+			continue
+		}
+		answer := sharedmodels.Answer{QuestionID: state.Slot.ID, Values: []string{baseValue}}
+		if err := service.dependencies.SlotEngine.ApplyAnswer(intent, state.Slot, answer); err != nil {
+			service.logger.Info("could not fill a slot from the answer it repeats", "slot", state.Slot.ID, "from", baseSlotID)
+		}
+	}
+}
+
+// assumeRecommendedValues takes the interviewer's recommendation, read from this goal, for each open slot that
+// was not asked and that Forge would otherwise fill with its fixed default (an optional slot, or a slot with a
+// default). It is recorded as assumed, so the assumption screen shows it and the person can change it.
+func (service *intakeService) assumeRecommendedValues(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, progress *intakeProgress) {
+	for _, state := range service.interviewStates(intent, recipe) {
+		choice, isRecommended := progress.recommended[state.Slot.ID]
+		if !isRecommended || !isSlotStateOpen(state) || !mayAssumeRecommendation(state.Slot, progress) {
+			continue
+		}
+		answer := sharedmodels.Answer{QuestionID: state.Slot.ID, Values: []string{choice}}
+		if err := service.dependencies.SlotEngine.ApplyAnswer(intent, state.Slot, answer); err != nil {
+			service.logger.Info("could not assume the interviewer's recommendation", "slot", state.Slot.ID)
+			continue
+		}
+		upsertAssumption(intent, state.Slot.ID, choice, true)
+	}
+}
+
+// rememberRecommendedOptions keeps the interviewer's recommendation for each slot with fixed options when it names
+// one of them (never "other"), so a slot that is not asked can be assumed from the goal instead of a fixed default.
+func rememberRecommendedOptions(states []intakemodels.SlotState, proposedQuestions []intakeProposedQuestion, progress *intakeProgress) {
+	statesByID := intakeStatesByID(states)
+	for _, proposedQuestion := range proposedQuestions {
+		state, isKnown := statesByID[proposedQuestion.Slot]
+		if !isKnown || len(state.Slot.Options) == 0 {
+			continue
+		}
+		choice := MatchingChoice(sanitizeIntakeModelText(proposedQuestion.Recommended), state.Slot.Options)
+		if choice != "" && !strings.EqualFold(choice, SlotOptionOther) {
+			progress.recommended[proposedQuestion.Slot] = choice
+		}
+	}
+}
+
 // askRemainingMustHaves asks a required slot with no default even after the 5-question budget, logging one warning.
 func (service *intakeService) askRemainingMustHaves(ctx context.Context, intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, useDefaults bool, prompter types.Prompter, progress *intakeProgress) error {
-	states := service.interviewStates(intent, recipe)
-	for _, state := range states {
-		if !isSlotStateOpen(state) || !isMustHaveSlot(state.Slot) {
+	service.fillSameAsSlots(intent, recipe, progress)
+	for _, state := range service.interviewStates(intent, recipe) {
+		if !isMustHaveToAsk(state, useDefaults) {
 			continue
 		}
-		if useDefaults && !state.Slot.Required {
+		// A slot that repeats a base slot asks the base slot first: its answer usually fills both.
+		if err := service.askBaseSlotFirst(ctx, intent, recipe, state.Slot.ID, prompter, progress); err != nil {
+			return err
+		}
+		if !service.isSlotStillOpen(intent, recipe, state.Slot.ID) {
 			continue
 		}
-		if progress.questionsAsked >= maxIntakeQuestions && !progress.warnedBudget {
-			progress.warnedBudget = true
-			service.logger.Warn("question budget spent; asking a must-have slot anyway", "slot", state.Slot.ID, "budget", maxIntakeQuestions)
-		}
-		question := service.rewordQuestion(buildQuestion(state), progress)
-		if err := service.askWithRetries(ctx, intent, state.Slot, question, prompter, progress); err != nil {
+		if err := service.askMustHaveState(ctx, intent, state, prompter, progress); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// isMustHaveToAsk reports whether an open must-have slot is asked after the round; --use-defaults asks only
+// required ones.
+func isMustHaveToAsk(state intakemodels.SlotState, useDefaults bool) bool {
+	if !isSlotStateOpen(state) || !isMustHaveSlot(state.Slot) {
+		return false
+	}
+	return !useDefaults || state.Slot.Required
+}
+
+// askBaseSlotFirst asks the base slot that the slot repeats when the person has not answered it yet, then fills
+// the slot from that answer.
+func (service *intakeService) askBaseSlotFirst(ctx context.Context, intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, slotID string, prompter types.Prompter, progress *intakeProgress) error {
+	baseState, isWaiting := service.openBaseSlotState(intent, recipe, slotID)
+	if !isWaiting {
+		return nil
+	}
+	if err := service.askMustHaveState(ctx, intent, baseState, prompter, progress); err != nil {
+		return err
+	}
+	service.fillSameAsSlots(intent, recipe, progress)
+	return nil
+}
+
+// askMustHaveState asks one slot after the round's questions, logging one warning once the budget is spent.
+func (service *intakeService) askMustHaveState(ctx context.Context, intent *intakemodels.IntentContract, state intakemodels.SlotState, prompter types.Prompter, progress *intakeProgress) error {
+	if progress.questionsAsked >= maxIntakeQuestions && !progress.warnedBudget {
+		progress.warnedBudget = true
+		service.logger.Warn("question budget spent; asking a must-have slot anyway", "slot", state.Slot.ID, "budget", maxIntakeQuestions)
+	}
+	question := service.withAnswerChoices(service.rewordQuestion(buildQuestion(state), progress), state, progress)
+	return service.askWithRetries(ctx, intent, state.Slot, question, prompter, progress)
+}
+
+// openBaseSlotState returns the open state of the base slot that the slot repeats, and true, when the person has
+// not answered that base slot yet.
+func (service *intakeService) openBaseSlotState(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, slotID string) (intakemodels.SlotState, bool) {
+	if !waitsForBaseSlot(intent, slotID) {
+		return intakemodels.SlotState{}, false
+	}
+	baseSlotID := recipeSlotsSameAsBaseSlot[slotID]
+	for _, state := range service.interviewStates(intent, recipe) {
+		if state.Slot.ID == baseSlotID && isSlotStateOpen(state) && state.Slot.Ask != SlotAskNever {
+			return state, true
+		}
+	}
+	return intakemodels.SlotState{}, false
 }
 
 // isMustHaveSlot is a required slot with no default and no ask-never rule.
@@ -586,6 +828,7 @@ func (service *intakeService) roundQuestions(states []intakemodels.SlotState, us
 	budgetLeft := maxIntakeQuestions - progress.questionsAsked
 	slotsByID := intakeSlotsByID(states)
 	questions := []sharedmodels.Question{}
+	statesByID := intakeStatesByID(states)
 	for _, question := range service.dependencies.SlotEngine.NextQuestions(states, budgetLeft) {
 		if useDefaults && !slotsByID[question.Slot].Required {
 			continue
@@ -595,9 +838,18 @@ func (service *intakeService) roundQuestions(states []intakemodels.SlotState, us
 			question.Default = offeredValue
 			question.Recommended = offeredValue
 		}
-		questions = append(questions, question)
+		questions = append(questions, service.withAnswerChoices(question, statesByID[question.Slot], progress))
 	}
 	return questions
+}
+
+// intakeStatesByID indexes the states by slot id.
+func intakeStatesByID(states []intakemodels.SlotState) map[string]intakemodels.SlotState {
+	statesByID := map[string]intakemodels.SlotState{}
+	for _, state := range states {
+		statesByID[state.Slot.ID] = state
+	}
+	return statesByID
 }
 
 // intakeSlotsByID indexes the slots of the states by slot id.
@@ -660,8 +912,8 @@ func (service *intakeService) applyAcceptedAnswer(intent *intakemodels.IntentCon
 
 // askSpecificityFollowUp asks one follow-up with valid options and saves unresolved if the answer stays vague.
 func (service *intakeService) askSpecificityFollowUp(intent *intakemodels.IntentContract, slot intakemodels.RecipeSlot, prompter types.Prompter, progress *intakeProgress) error {
-	options := FollowUpOptions(slot.ID, progress.modelOptions[slot.ID])
-	followUp := buildSpecificityFollowUpQuestion(slot, options)
+	options := FollowUpOptions(slot.ID, progress.modelOptions[slot.ID], intent.Goal)
+	followUp := buildSpecificityFollowUpQuestion(slot, options, intent.Goal)
 	progress.questionsAsked++
 	answer, err := service.askOnce(followUp, prompter, progress)
 	if err != nil {
@@ -681,15 +933,21 @@ func (service *intakeService) askSpecificityFollowUp(intent *intakemodels.Intent
 	return nil
 }
 
-// buildSpecificityFollowUpQuestion makes the one follow-up question with 2 to 4 Go-checked options.
-func buildSpecificityFollowUpQuestion(slot intakemodels.RecipeSlot, options []string) sharedmodels.Question {
+// buildSpecificityFollowUpQuestion makes the one follow-up question with the model's 2 to 4 Go-checked options.
+// Without options (the source follow-up) it is a free-text question that shows examples in its text and has no
+// default.
+func buildSpecificityFollowUpQuestion(slot intakemodels.RecipeSlot, options []string, goal string) sharedmodels.Question {
 	text := "That answer is too vague. " + specificityFollowUpText(slot.Specific)
+	if len(options) == 0 {
+		examples := "For example: " + strings.Join(FollowUpExamples(slot.ID), " or ") + "."
+		return sharedmodels.Question{ID: slot.ID + ".followup", Slot: slot.ID, Text: text + " " + examples, Kind: sharedmodels.QuestionKindFreeText}
+	}
 	question := sharedmodels.Question{
 		ID: slot.ID + ".followup", Slot: slot.ID, Text: text, Kind: sharedmodels.QuestionKindSingleChoice,
 		Recommended: options[0],
 	}
 	for _, option := range options {
-		question.Options = append(question.Options, sharedmodels.QuestionOption{Value: option, Label: option})
+		question.Options = append(question.Options, answerChoiceOption(slot.ID, option, goal))
 	}
 	question.Default = options[0]
 	return question
@@ -703,7 +961,7 @@ func specificityFollowUpText(check string) string {
 	case "recipient":
 		return "Who receives it? Give an email address, a channel, or me."
 	case slotSpecificSchedule:
-		return "When should it run? Give a schedule such as daily 09:00 or every 1 hours."
+		return "When should it run? Give a schedule Forge can read: a day and time, a daily time or an interval."
 	}
 	return "Give a specific answer."
 }
@@ -844,7 +1102,7 @@ type intakeFilledSlotData struct {
 // requestQuestionProposal asks the interviewer once for prefills and better wording. A failed or unusable
 // call is logged and ignored: the engine's own questions are then asked (D06).
 func (service *intakeService) requestQuestionProposal(ctx context.Context, intent *intakemodels.IntentContract, states []intakemodels.SlotState, progress *intakeProgress) error {
-	card := service.intakeTaskCard(intent, intakeTaskProposeQuestions+": ask the interview questions and pre-fill only what the goal states outright", "planning the workflow, building, research and choosing a framework", "a slot whose answer is not in the goal or saved answers", "JSON with prefills and reworded questions")
+	card := service.intakeTaskCard(intent, intakeTaskProposeQuestions+": ask the interview questions with likely answers as options, and pre-fill what the goal or earlier answers already state", "planning the workflow, building, research and choosing a framework", "a slot whose answer is not in the goal or the earlier answers", "JSON with prefills and reworded questions")
 	slotNames := intakeSlotNames(states)
 	taskRules := intakeRulesProposeQuestions
 	if len(slotNames) > 0 {
@@ -864,6 +1122,7 @@ func (service *intakeService) requestQuestionProposal(ctx context.Context, inten
 		return nil
 	}
 	service.applyPrefills(intent, states, proposal.Prefills, progress)
+	rememberRecommendedOptions(states, proposal.Questions, progress)
 	for _, proposedQuestion := range proposal.Questions {
 		progress.reworded[proposedQuestion.Slot] = sharedmodels.Question{Slot: proposedQuestion.Slot, Text: proposedQuestion.Text, Recommended: proposedQuestion.Recommended}
 		if len(proposedQuestion.Options) > 0 {
@@ -917,10 +1176,23 @@ func decodeIntakeStructuredOutput(structuredOutput json.RawMessage, target any) 
 // applyPrefills writes each safe, evidenced prefill into the intent; every other prefill is dropped silently.
 func (service *intakeService) applyPrefills(intent *intakemodels.IntentContract, states []intakemodels.SlotState, prefills []intakeProposedPrefill, progress *intakeProgress) {
 	openSlotsByID := openSlotsForPrefills(states)
-	normalizedGoal := normalizeIntakeEvidence(intent.Goal)
+	personWords := personOwnWords(intent)
 	for _, prefill := range prefills {
-		service.applyPrefill(intent, openSlotsByID, prefill, normalizedGoal, progress)
+		service.applyPrefill(intent, openSlotsByID, prefill, personWords, progress)
 	}
+}
+
+// personOwnWords lists the normalised texts the person wrote: the goal and every answer they gave. A value Forge
+// assumed is not the person's words, so it is never evidence for a prefill.
+func personOwnWords(intent *intakemodels.IntentContract) []string {
+	personWords := []string{normalizeIntakeEvidence(intent.Goal)}
+	for _, assumption := range intent.Assumptions {
+		if assumption.Assumed || assumption.Unresolved || IsBlank(assumption.Value) {
+			continue
+		}
+		personWords = append(personWords, normalizeIntakeEvidence(assumption.Value))
+	}
+	return personWords
 }
 
 // openSlotsForPrefills indexes the open slots by id for prefill checks.
@@ -935,13 +1207,15 @@ func openSlotsForPrefills(states []intakemodels.SlotState) map[string]intakemode
 }
 
 // applyPrefill writes one prefill when its slot is eligible and its value passes every check.
-func (service *intakeService) applyPrefill(intent *intakemodels.IntentContract, openSlotsByID map[string]intakemodels.RecipeSlot, prefill intakeProposedPrefill, normalizedGoal string, progress *intakeProgress) {
+func (service *intakeService) applyPrefill(intent *intakemodels.IntentContract, openSlotsByID map[string]intakemodels.RecipeSlot, prefill intakeProposedPrefill, personWords []string, progress *intakeProgress) {
 	slot, isOpen := openSlotsByID[prefill.Slot]
-	if !isOpen || !service.isPrefillSlotEligible(slot, prefill, normalizedGoal, progress) {
+	if !isOpen {
 		return
 	}
 	value := normalizeScheduleSlotValue(slot, sanitizeIntakeModelText(prefill.Value))
-	if !service.isPrefillValueAllowed(slot, value) {
+	if !service.isPrefillSlotEligible(slot, prefill, personWords, progress) || !service.isPrefillValueAllowed(slot, value) {
+		// Not proved enough to fill the slot alone, but still the likeliest answer: it is offered first as a choice.
+		progress.suggestedValues[slot.ID] = value
 		return
 	}
 	answer := sharedmodels.Answer{QuestionID: slot.ID, Values: []string{value}}
@@ -955,11 +1229,11 @@ func (service *intakeService) applyPrefill(intent *intakemodels.IntentContract, 
 }
 
 // isPrefillSlotEligible reports whether the slot may be prefilled with the given evidence.
-func (service *intakeService) isPrefillSlotEligible(slot intakemodels.RecipeSlot, prefill intakeProposedPrefill, normalizedGoal string, progress *intakeProgress) bool {
+func (service *intakeService) isPrefillSlotEligible(slot intakemodels.RecipeSlot, prefill intakeProposedPrefill, personWords []string, progress *intakeProgress) bool {
 	if slot.Ask == SlotAskAlways || slot.Ask == SlotAskNever {
 		return false
 	}
-	return service.isPrefillAllowed(slot.ID, prefill.Evidence, normalizedGoal, progress)
+	return service.isPrefillAllowed(slot.ID, prefill.Evidence, personWords, progress)
 }
 
 // isPrefillValueAllowed reports whether the prefilled value is clean and fits its slot.
@@ -990,6 +1264,101 @@ func (service *intakeService) rewordQuestion(question sharedmodels.Question, pro
 		return question
 	}
 	return reworded
+}
+
+// withAnswerChoices turns a free-text slot question into a pick-one question: 2 to 4 likely answers, with a box
+// under them for the person's own answer, so most answers are one key press. The choices are the value Forge read
+// from the request, the interviewer's options for this goal, then Forge's own (schedules only). Every choice passes
+// the same checks a typed answer must pass. With fewer than 2 usable choices the question stays free text.
+func (service *intakeService) withAnswerChoices(question sharedmodels.Question, state intakemodels.SlotState, progress *intakeProgress) sharedmodels.Question {
+	if question.Kind != sharedmodels.QuestionKindFreeText {
+		return question
+	}
+	choices := service.answerChoices(question, state, progress)
+	// A default that cannot be a choice would be taken by Enter in the terminal but not in the chat panel.
+	if len(choices) < minAnswerChoices || (!IsBlank(question.Default) && ExactChoice(question.Default, choices) == "") {
+		return question
+	}
+	offered := question
+	offered.Kind = sharedmodels.QuestionKindSingleChoice
+	offered.AllowOther = true
+	offered.Text = WithoutExampleSentence(question.Text)
+	offered.Options = []sharedmodels.QuestionOption{}
+	for _, choice := range choices {
+		offered.Options = append(offered.Options, answerChoiceOption(state.Slot.ID, choice, progress.goal))
+	}
+	offered.Recommended = MatchingChoice(question.Recommended, choices)
+	if offered.Recommended == "" && !IsBlank(question.Default) {
+		// The value one Enter used to keep (a saved answer, the slot's default) stays under the cursor.
+		offered.Recommended = ExactChoice(question.Default, choices)
+	}
+	if offered.Recommended == "" {
+		offered.Recommended = ExactChoice(suggestedChoice(state.Slot.ID, progress), choices)
+	}
+	if err := prompteradapters.CheckQuestion(offered); err != nil {
+		return question
+	}
+	return offered
+}
+
+// answerChoices lists the usable choices for one slot question, at most maxAnswerChoices, in the order they are
+// offered: the value read from the request, the question's default (a saved answer offered again, or the slot's
+// default such as "none"), the interviewer's options, then Forge's schedule choices.
+func (service *intakeService) answerChoices(question sharedmodels.Question, state intakemodels.SlotState, progress *intakeProgress) []string {
+	candidates := []string{}
+	if state.Filled {
+		candidates = append(candidates, state.Value)
+	}
+	if !IsBlank(question.Default) {
+		candidates = append(candidates, question.Default)
+	}
+	if !progress.plainSlots[state.Slot.ID] {
+		candidates = append(candidates, progress.suggestedValues[state.Slot.ID])
+		candidates = append(candidates, progress.modelOptions[state.Slot.ID]...)
+	}
+	candidates = append(candidates, fallbackAnswerChoices[state.Slot.ID]...)
+	if state.Slot.ID == slotSpecificSchedule {
+		candidates = append(candidates, FollowUpDefaultOptions(state.Slot.ID, progress.goal)...)
+	}
+	choices := []string{}
+	for _, candidate := range candidates {
+		choice := sanitizeIntakeModelText(candidate)
+		if len(choices) == maxAnswerChoices {
+			break
+		}
+		if service.isAnswerChoiceUsable(state.Slot, choice, choices) {
+			choices = append(choices, choice)
+		}
+	}
+	return choices
+}
+
+// suggestedChoice is the value to put under the cursor when nothing else is recommended: the prefill that was not
+// proved enough, or, for the schedule, the schedule the goal states.
+func suggestedChoice(slotID string, progress *intakeProgress) string {
+	if suggested := progress.suggestedValues[slotID]; suggested != "" || slotID != slotSpecificSchedule {
+		return suggested
+	}
+	if progress.plainSlots[slotID] {
+		return ""
+	}
+	_, goalSchedule, found := GoalSchedulePhrase(progress.goal)
+	if !found {
+		return ""
+	}
+	return goalSchedule
+}
+
+// answerChoiceOption is one choice as the person sees it. A schedule choice read from the goal shows the goal's own
+// words, and says which schedule it runs as.
+func answerChoiceOption(slotID string, choice string, goal string) sharedmodels.QuestionOption {
+	option := sharedmodels.QuestionOption{Value: choice, Label: choice}
+	goalPhrase, goalSchedule, hasGoalSchedule := GoalSchedulePhrase(goal)
+	if hasGoalSchedule && slotID == slotSpecificSchedule && choice == goalSchedule {
+		option.Label = goalPhrase
+		option.Description = "from your goal; runs as " + goalSchedule
+	}
+	return option
 }
 
 // runInterviewerCall makes one interviewer call. It returns the structured output and true when the
@@ -1314,8 +1683,123 @@ type intakeUntestableCriterionData struct {
 }
 
 // draftCriteria drafts success criteria in two short calls: exact requested quotes, then one check each. It keeps
-// user criteria, and keeps Forge criteria only when accepted (or as notes in an --answers run).
+// user criteria, and keeps Forge criteria only when accepted (or as notes in an --answers run). When that leaves no
+// criterion and a person answers, it asks the person once how they will know it worked.
 func (service *intakeService) draftCriteria(ctx context.Context, intent *intakemodels.IntentContract, prompter types.Prompter, progress *intakeProgress) error {
+	if err := service.draftCriteriaWithModel(ctx, intent, prompter, progress); err != nil {
+		return err
+	}
+	if len(intent.SuccessCriteria) > 0 || progress.answersRun || !prompteradapters.AsksPerson(prompter) {
+		return nil
+	}
+	return service.askUserCriterion(intent, prompter, progress)
+}
+
+// maxUserCriterionAttempts is how often the person is asked how they will know it worked: once, and once more with
+// the reason when the first answer cannot be tested.
+const maxUserCriterionAttempts = 2
+
+// askUserCriterion asks the person how they will know the workflow worked and keeps the answer, in their own
+// words, as the one user criterion. An answer that cannot be tested is asked once more, with the reason. A blank
+// answer keeps no criterion, so signing still says one is missing.
+func (service *intakeService) askUserCriterion(intent *intakemodels.IntentContract, prompter types.Prompter, progress *intakeProgress) error {
+	reason := ""
+	for attempt := 1; attempt <= maxUserCriterionAttempts; attempt++ {
+		answer, err := service.askOnce(userCriterionQuestion(reason, service.userCriterionChoices(intent)), prompter, progress)
+		if err != nil {
+			return err
+		}
+		criterionText := sanitizeIntakeModelText(firstAnswerText(answer.Values))
+		if IsBlank(criterionText) {
+			service.logger.Warn("no success criterion was given; the draft cannot be signed yet")
+			return nil
+		}
+		reason = service.userCriterionProblem(criterionText)
+		if reason == "" || attempt == maxUserCriterionAttempts {
+			service.keepUserCriterion(intent, criterionText)
+			return nil
+		}
+	}
+	return nil
+}
+
+// userCriterionQuestion is the question "How will you know it worked?", with the reason the last answer was refused.
+// With choices it is a pick-one question that also takes the person's own words.
+func userCriterionQuestion(reason string, choices []string) sharedmodels.Question {
+	question := sharedmodels.Question{
+		ID: userCriterionQuestionID, Slot: userCriterionQuestionID, Kind: sharedmodels.QuestionKindFreeText,
+		Text: "How will you know it worked? For example: a file report.md with at least one row exists after each run.",
+		Why:  "Forge could not draft a check from your request; your own words become the check the workflow must pass.",
+	}
+	if len(choices) > 0 {
+		question.Text = "How will you know it worked?"
+		question.Kind = sharedmodels.QuestionKindSingleChoice
+		question.AllowOther = true
+		for _, choice := range choices {
+			question.Options = append(question.Options, sharedmodels.QuestionOption{Value: choice, Label: choice})
+		}
+	}
+	if reason != "" {
+		question.Text = "That cannot be tested: it " + reason + ". " + question.Text
+	}
+	return question
+}
+
+// userCriterionChoices drafts checks from the result the person named (their outputs answer) when it is something
+// stored that a check can look at (a file, a sheet …), never a recipient such as "me". Only a choice that would be
+// accepted as a criterion is offered.
+func (service *intakeService) userCriterionChoices(intent *intakemodels.IntentContract) []string {
+	outputs, hasOutputs := personAnswerOf(intent, "outputs")
+	if !hasOutputs || !namesAStoredResult(outputs) {
+		return nil
+	}
+	choices := []string{}
+	for _, template := range []string{userCriterionResultExists, userCriterionResultHasItem} {
+		choice := fmt.Sprintf(template, outputs)
+		if len([]rune(choice)) <= maxAnswerChoiceLength && service.userCriterionProblem(choice) == "" {
+			choices = append(choices, choice)
+		}
+	}
+	if len(choices) < minAnswerChoices {
+		return nil
+	}
+	return choices
+}
+
+// userCriterionProblem says why the person's answer cannot be a criterion, or "" when it can.
+func (service *intakeService) userCriterionProblem(criterionText string) string {
+	if len([]rune(criterionText)) > maxIntakeModelTextLength {
+		return fmt.Sprintf("is longer than %d characters", maxIntakeModelTextLength)
+	}
+	candidate := &intakemodels.IntentContract{SuccessCriteria: []intakemodels.SuccessCriterion{userCriterion(criterionText)}}
+	untestable := service.dependencies.SlotEngine.FindUntestableCriteria(candidate)
+	if len(untestable) == 0 {
+		return ""
+	}
+	return untestable[0].Reason
+}
+
+// keepUserCriterion records the person's words as the one user criterion. The words are also saved as an answer, so
+// the evidence check finds them in the request. A text over the length limit is dropped.
+func (service *intakeService) keepUserCriterion(intent *intakemodels.IntentContract, criterionText string) {
+	if len([]rune(criterionText)) > maxIntakeModelTextLength {
+		service.logger.Warn("the success criterion answer is too long; the draft cannot be signed yet")
+		return
+	}
+	upsertAssumption(intent, userCriterionQuestionID, criterionText, false)
+	intent.SuccessCriteria = []intakemodels.SuccessCriterion{userCriterion(criterionText)}
+}
+
+// userCriterion is a deterministic criterion in the person's own words.
+func userCriterion(criterionText string) intakemodels.SuccessCriterion {
+	return intakemodels.SuccessCriterion{
+		ID: "SC1", Text: criterionText, Check: intakemodels.CriterionCheckDeterministic,
+		Origin: intakemodels.CriterionOriginUser, Evidence: criterionText,
+	}
+}
+
+// draftCriteriaWithModel makes the two criteria calls and keeps the accepted criteria.
+func (service *intakeService) draftCriteriaWithModel(ctx context.Context, intent *intakemodels.IntentContract, prompter types.Prompter, progress *intakeProgress) error {
 	data := buildDraftCriteriaData(intent)
 	quotes, err := service.listCriteriaQuotes(ctx, intent, data, progress)
 	if err != nil {
@@ -1542,10 +2026,11 @@ func (service *intakeService) askForgeCriteria(forgeCriteria []intakemodels.Succ
 		lines = append(lines, fmt.Sprintf("%d) %s", index+1, criterion.Text))
 	}
 	question := sharedmodels.Question{
-		ID: "forge_criteria", Slot: "forge_criteria", Kind: sharedmodels.QuestionKindFreeText,
-		Text:    "Forge suggests these checks separately from what you asked: " + strings.Join(lines, "; ") + ". Type accept <number> or accept all to keep them, or drop to drop them.",
-		Default: "drop", Recommended: "drop",
-		Why: "Forge suggestions count only if you accept them.",
+		ID: "forge_criteria", Slot: "forge_criteria", Kind: sharedmodels.QuestionKindSingleChoice, AllowOther: true,
+		Text:    "Forge also suggests these checks, which you did not ask for: " + strings.Join(lines, "; ") + ". Keep them?",
+		Default: forgeCriteriaDrop, Recommended: forgeCriteriaDrop,
+		Why:     "Forge suggestions count only if you accept them.",
+		Options: forgeCriteriaChoices(forgeCriteria),
 	}
 	answer, err := service.askOnce(question, prompter, progress)
 	if err != nil {
@@ -1554,10 +2039,26 @@ func (service *intakeService) askForgeCriteria(forgeCriteria []intakemodels.Succ
 	return forgeCriteriaAccepted(intakeAnswerValues(question, answer), forgeCriteria), nil
 }
 
+// forgeCriteriaChoices offers to keep all the suggested checks, to drop them, or (with several) to keep one of them.
+// Typing "accept 1 3" still keeps several.
+func forgeCriteriaChoices(forgeCriteria []intakemodels.SuccessCriterion) []sharedmodels.QuestionOption {
+	choices := []sharedmodels.QuestionOption{{Value: "accept all", Label: "Keep them all"}, {Value: forgeCriteriaDrop, Label: "Drop them"}}
+	if len(forgeCriteria) < 2 {
+		return choices
+	}
+	for index := range forgeCriteria {
+		if index == maxForgeCriterionChoices {
+			break
+		}
+		choices = append(choices, sharedmodels.QuestionOption{Value: fmt.Sprintf("accept %d", index+1), Label: fmt.Sprintf("Keep only check %d", index+1)})
+	}
+	return choices
+}
+
 // forgeCriteriaAccepted parses accept all, accept <number>, or drop.
 func forgeCriteriaAccepted(values []string, forgeCriteria []intakemodels.SuccessCriterion) []intakemodels.SuccessCriterion {
 	answer := strings.ToLower(strings.TrimSpace(firstAnswerText(values)))
-	if answer == "drop" || answer == "" {
+	if answer == forgeCriteriaDrop || answer == "" {
 		return nil
 	}
 	if isAcceptAllForgeAnswer(answer) {
@@ -1734,10 +2235,15 @@ func (service *intakeService) ensureCriterionRubrics(intent *intakemodels.Intent
 }
 
 // finishIntakeDraft returns the saved draft, together with ErrIntakeDraftIncomplete when it cannot be signed yet.
-func (service *intakeService) finishIntakeDraft(intent *intakemodels.IntentContract, recipe *intakemodels.Recipe, progress *intakeProgress) (*intakemodels.IntentContract, error) {
-	problems := service.collectSigningProblems(intent, recipe)
+// The error says so when this run reopened a signed contract.
+func (service *intakeService) finishIntakeDraft(intent *intakemodels.IntentContract, start intakeRunStart, progress *intakeProgress) (*intakemodels.IntentContract, error) {
+	problems := service.collectSigningProblems(intent, start.recipe)
+	location := service.dependencies.IntentRepository.StorageLocation()
+	if len(problems) > 0 && start.signedCopy != "" {
+		return intent, intakeerrors.NewErrReopenedIntakeDraftIncomplete(location, start.signedCopy, problems)
+	}
 	if len(problems) > 0 {
-		return intent, intakeerrors.NewErrIntakeDraftIncomplete(service.dependencies.IntentRepository.StorageLocation(), problems)
+		return intent, intakeerrors.NewErrIntakeDraftIncomplete(location, problems)
 	}
 	assumedSlots := 0
 	for _, assumption := range intent.Assumptions {
@@ -2130,7 +2636,7 @@ func (service *intakeService) applyDerivedAssumptions(intent *intakemodels.Inten
 	}
 	service.fillFrameworkAssumption(intent, statesByID, request, prompter)
 	framework := service.intakeFramework(intent)
-	service.fillOpenDerivedSlot(intent, statesByID, "owner_timezone", machineTimezone())
+	service.fillOpenDerivedSlot(intent, statesByID, "owner_timezone", personTimezone(intent))
 	service.fillOpenDerivedSlot(intent, statesByID, "irreversible_actions", "treat every send, payment and deletion as undoable only by a person")
 	service.fillOpenDerivedSlot(intent, statesByID, "budget", derivedSlotDefault(statesByID, "budget", "5"))
 	service.fillOpenDerivedSlot(intent, statesByID, "failure_notify", derivedSlotDefault(statesByID, "failure_notify", "forge status"))
@@ -2223,6 +2729,20 @@ func derivedSlotDefault(statesByID map[string]intakemodels.SlotState, slotID str
 	return fallback
 }
 
+// statedUTCPattern finds "UTC" or "GMT" written as a word, as in "every Monday at 9:00 UTC".
+var statedUTCPattern = regexp.MustCompile(`(?i)\b(utc|gmt)\b`)
+
+// personTimezone is UTC when the person wrote UTC or GMT in their goal or answers (the schedule reader drops that
+// word, so the zone must come from here), else this computer's zone.
+func personTimezone(intent *intakemodels.IntentContract) string {
+	for _, text := range intakeSourceTexts(intent) {
+		if statedUTCPattern.MatchString(text) {
+			return "UTC"
+		}
+	}
+	return machineTimezone()
+}
+
 // machineTimezone is this computer's IANA zone, or UTC when the system only names "Local".
 func machineTimezone() string {
 	zone := time.Local.String()
@@ -2234,6 +2754,9 @@ func machineTimezone() string {
 
 // processKindFromGoal picks list or AI summary from the goal's words.
 func processKindFromGoal(goal string) string {
+	if GoalAsksForNoAI(goal) {
+		return "list"
+	}
 	if goalNeedsAI(strings.ToLower(goal)) {
 		return "AI summary"
 	}
@@ -2296,9 +2819,19 @@ func (service *intakeService) askFrameworkExtraQuestion(ctx context.Context, int
 }
 
 // askContradictions asks each pure contradiction guard's question and applies the answer. In an --answers run
-// the stricter choice stays and nothing is asked.
+// the stricter choice stays and nothing is asked. With nobody asked yet, only a person is asked, and only about
+// the goal's schedule: a saved schedule can contradict the goal although the interview asked nothing else.
 func (service *intakeService) askContradictions(intent *intakemodels.IntentContract, prompter types.Prompter, progress *intakeProgress) error {
-	if progress.answersRun || !progress.askedAnyQuestion {
+	if progress.answersRun {
+		return nil
+	}
+	if err := service.askGoalScheduleContradiction(intent, prompter, progress); err != nil {
+		return err
+	}
+	if err := service.askGoalSourceContradiction(intent, prompter, progress); err != nil {
+		return err
+	}
+	if !progress.askedAnyQuestion {
 		return nil
 	}
 	framework := service.intakeFramework(intent)
@@ -2322,6 +2855,146 @@ func (service *intakeService) askContradictions(intent *intakemodels.IntentContr
 	return nil
 }
 
+// askGoalScheduleContradiction asks which schedule the person wants when the goal and the schedule answer differ,
+// unless the person already decided for this goal and these two schedules.
+func (service *intakeService) askGoalScheduleContradiction(intent *intakemodels.IntentContract, prompter types.Prompter, progress *intakeProgress) error {
+	if !progress.askedAnyQuestion && !prompteradapters.AsksPerson(prompter) {
+		return nil
+	}
+	question := goalScheduleQuestion(intent, progress)
+	if question == nil {
+		return nil
+	}
+	decisionKey := goalScheduleDecisionKey(intent)
+	isDecided, err := service.isContradictionDecided(decisionKey)
+	if err != nil || isDecided {
+		return err
+	}
+	answer, err := service.askOnce(*question, prompter, progress)
+	if err != nil {
+		return err
+	}
+	service.applyContradictionAnswer(intent, *question, answer, service.intakeFramework(intent))
+	return service.rememberGoalScheduleChoice(intent, *question, answer, decisionKey, progress)
+}
+
+// askGoalSourceContradiction asks which source the person wants when the goal names a site or system the source
+// answer does not mention, unless the person already decided for this goal and this answer.
+func (service *intakeService) askGoalSourceContradiction(intent *intakemodels.IntentContract, prompter types.Prompter, progress *intakeProgress) error {
+	if (!progress.askedAnyQuestion && !prompteradapters.AsksPerson(prompter)) || progress.plainSlots[slotInputs] {
+		return nil
+	}
+	question := GuardSourceAgainstGoal(intent)
+	if question == nil {
+		return nil
+	}
+	decisionKey := goalSourceDecisionKey(intent)
+	isDecided, err := service.isContradictionDecided(decisionKey)
+	if err != nil || isDecided {
+		return err
+	}
+	answer, err := service.askOnce(*question, prompter, progress)
+	if err != nil {
+		return err
+	}
+	chosen := chosenOrDefault(answer, *question)
+	if chosen != question.Options[0].Value {
+		// The person kept their own answer: the inputs stay as they are; only the decision is remembered.
+		return service.rememberGoalSourceDecision(intent, chosen, decisionKey)
+	}
+	applyGoalSourceChoice(intent, chosen)
+	return service.rememberGoalSourceChoice(intent, *question, chosen, decisionKey, progress)
+}
+
+// chosenOrDefault is the first answer text, or the question's default when the answer used it or is blank.
+func chosenOrDefault(answer sharedmodels.Answer, question sharedmodels.Question) string {
+	chosen := firstAnswerText(answer.Values)
+	if answer.UsedDefault || chosen == "" {
+		return question.Default
+	}
+	return chosen
+}
+
+// goalSourceDecisionKey names a goal-source decision by the goal's named sources and the normalized source answer.
+func goalSourceDecisionKey(intent *intakemodels.IntentContract) string {
+	answered := strings.Join(strings.Fields(strings.ToLower(goalSourceAnswer(intent))), " ")
+	return "goal source decision: goal " + strings.Join(goalReadSources(intent), ",") + " / answer " + answered
+}
+
+// applyGoalSourceChoice writes the chosen source to the inputs and the inputs assumption.
+func applyGoalSourceChoice(intent *intakemodels.IntentContract, source string) {
+	intent.Inputs = intakeInputsFromValue(source)
+	upsertAssumption(intent, slotInputs, source, false)
+}
+
+// rememberGoalSourceChoice saves the chosen source as the saved inputs answer, and the decision itself, so the
+// next interview for this goal asks neither again.
+func (service *intakeService) rememberGoalSourceChoice(intent *intakemodels.IntentContract, question sharedmodels.Question, source string, decisionKey string, progress *intakeProgress) error {
+	chosen := sharedmodels.Answer{QuestionID: slotInputs, Values: []string{source}}
+	if err := service.rememberSlotAnswer(intent, slotInputs, question, chosen, progress); err != nil {
+		return err
+	}
+	return service.rememberGoalSourceDecision(intent, source, decisionKey)
+}
+
+// rememberGoalSourceDecision saves the decision itself, so the next interview for this goal does not ask again.
+func (service *intakeService) rememberGoalSourceDecision(intent *intakemodels.IntentContract, source string, decisionKey string) error {
+	decision := intakemodels.SavedAnswer{Goal: intent.Goal, Question: decisionKey, Values: []string{source}}
+	return service.dependencies.SavedAnswers.RememberAnswer(decision)
+}
+
+// goalScheduleQuestion asks about a goal-schedule contradiction, unless the user changed or forgot the schedule in
+// this request: a changed answer wins over the goal's wording.
+func goalScheduleQuestion(intent *intakemodels.IntentContract, progress *intakeProgress) *sharedmodels.Question {
+	if progress.plainSlots[slotSpecificSchedule] {
+		return nil
+	}
+	return GuardScheduleAgainstGoal(intent)
+}
+
+// goalScheduleDecisionKey names a goal-schedule decision by what makes it the same question: the goal's schedule
+// and the answered schedule, both normalized. The goal's wording does not matter, so a reworded goal that keeps the
+// same schedule is not asked again.
+func goalScheduleDecisionKey(intent *intakemodels.IntentContract) string {
+	_, goalSchedule, _ := GoalSchedulePhrase(intent.Goal)
+	answered := strings.TrimSpace(intent.Trigger.Every)
+	if normalized, isReadable := NormalizeSchedule(answered); isReadable {
+		answered = normalized
+	}
+	return "goal schedule decision: goal " + goalSchedule + " / answer " + answered
+}
+
+// isContradictionDecided says whether the person already decided this contradiction. It matches the saved decision
+// of any goal on purpose: the key holds the meaning (the goal's value and the answer), so a reworded goal that keeps
+// the same meaning is not asked again.
+func (service *intakeService) isContradictionDecided(key string) (bool, error) {
+	savedAnswers, err := service.dependencies.SavedAnswers.LoadSavedAnswers()
+	if err != nil {
+		return false, err
+	}
+	for _, saved := range savedAnswers.Answers {
+		if saved.Slot == "" && saved.Question == key {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// rememberGoalScheduleChoice saves the schedule the user picked between goal and answer as the saved schedule
+// answer, and the decision itself, so the next interview for this goal asks neither again.
+func (service *intakeService) rememberGoalScheduleChoice(intent *intakemodels.IntentContract, question sharedmodels.Question, answer sharedmodels.Answer, decisionKey string, progress *intakeProgress) error {
+	chosen := sharedmodels.Answer{QuestionID: slotSpecificSchedule, Values: []string{intent.Trigger.Every}}
+	if err := service.rememberSlotAnswer(intent, slotSpecificSchedule, question, chosen, progress); err != nil {
+		return err
+	}
+	choice := firstAnswerText(answer.Values)
+	if answer.UsedDefault || choice == "" {
+		choice = question.Default
+	}
+	decision := intakemodels.SavedAnswer{Goal: intent.Goal, Question: decisionKey, Values: []string{choice}}
+	return service.dependencies.SavedAnswers.RememberAnswer(decision)
+}
+
 // applyContradictionAnswer writes the user's choice for one contradiction question.
 func (service *intakeService) applyContradictionAnswer(intent *intakemodels.IntentContract, question sharedmodels.Question, answer sharedmodels.Answer, framework string) {
 	value := firstAnswerText(answer.Values)
@@ -2329,6 +3002,8 @@ func (service *intakeService) applyContradictionAnswer(intent *intakemodels.Inte
 		value = question.Default
 	}
 	switch question.ID {
+	case goalScheduleQuestionID:
+		applyGoalScheduleChoice(intent, value)
 	case "contradiction.window_interval":
 		upsertAssumption(intent, "window", value, answer.UsedDefault)
 	case "contradiction.autonomy_wording":
@@ -2337,15 +3012,35 @@ func (service *intakeService) applyContradictionAnswer(intent *intakemodels.Inte
 			upsertAssumption(intent, "autonomy", "L3", false)
 		}
 	case "contradiction.recipient_only_me":
-		if value == slotAnswerOnlyMe {
-			upsertAssumption(intent, "outputs", "me", false)
-		}
-		if value == "allow" {
-			service.allowRecipientOutsideOnlyMe(intent)
-		}
+		service.applyRecipientChoice(intent, value)
 	case "contradiction.approval_sole_recipient":
 		service.applyApprovalChoice(intent, value, framework)
 	}
+}
+
+// applyRecipientChoice sends only to the owner, or relaxes the only-me constraint, as the user chose.
+func (service *intakeService) applyRecipientChoice(intent *intakemodels.IntentContract, value string) {
+	if value == slotAnswerOnlyMe {
+		upsertAssumption(intent, "outputs", "me", false)
+	}
+	if value == "allow" {
+		service.allowRecipientOutsideOnlyMe(intent)
+	}
+}
+
+// applyGoalScheduleChoice writes the goal's schedule to trigger.every when the user picked the goal's schedule; the
+// answered schedule stays when the user picked it.
+func applyGoalScheduleChoice(intent *intakemodels.IntentContract, value string) {
+	if value != goalScheduleChoiceGoal {
+		return
+	}
+	_, goalSchedule, found := GoalSchedulePhrase(intent.Goal)
+	if !found {
+		return
+	}
+	intent.Trigger.Every = goalSchedule
+	intent.Trigger.Cron = ""
+	upsertAssumption(intent, slotSpecificSchedule, goalSchedule, false)
 }
 
 // allowRecipientOutsideOnlyMe removes the only-me constraint the user chose to relax.
@@ -2390,18 +3085,60 @@ func (service *intakeService) askAssumptionScreen(ctx context.Context, intent *i
 	if len(lines) == 0 {
 		return nil
 	}
-	question := sharedmodels.Question{
-		ID: "assumption_screen", Slot: "assumption_screen", Kind: sharedmodels.QuestionKindFreeText,
-		Text:    "I will assume: " + strings.Join(lines, "; ") + ". Type looks right, or change <name> to change one.",
-		Default: "looks right", Recommended: "looks right",
-		Why: "These assumptions are shown again in the final report; you can change one by name.",
-	}
+	question := assumptionScreenQuestion(intent, lines, service.interviewStates(intent, recipe))
 	answer, err := service.askOnce(question, prompter, progress)
 	if err != nil {
 		return err
 	}
 	value := firstAnswerText(intakeAnswerValues(question, answer))
 	return service.applyAssumptionScreenAnswer(ctx, intent, recipe, value, prompter, progress)
+}
+
+// assumptionScreenQuestion lists Forge's assumptions with one choice to keep them all and one choice to change
+// each of them (at most maxAssumptionChoices); the person may also type "change <name>". Assumptions about the
+// interview's own slots come first; Forge's fixed assumptions (time zone, budget …) after them. An assumption that is
+// no slot cannot be changed here, so it gets no choice.
+func assumptionScreenQuestion(intent *intakemodels.IntentContract, lines []string, states []intakemodels.SlotState) sharedmodels.Question {
+	question := sharedmodels.Question{
+		ID: "assumption_screen", Slot: "assumption_screen", Kind: sharedmodels.QuestionKindSingleChoice, AllowOther: true,
+		Text:    "I will assume: " + strings.Join(lines, "; ") + ". Is that right?",
+		Default: assumptionsLookRight, Recommended: assumptionsLookRight,
+		Why:     "These assumptions are shown again in the final report; you can change one by name.",
+		Options: []sharedmodels.QuestionOption{{Value: assumptionsLookRight, Label: "Looks right"}},
+	}
+	statesByID := intakeStatesByID(states)
+	for _, interviewFirst := range []bool{true, false} {
+		for _, assumption := range intent.Assumptions {
+			state, isSlot := statesByID[assumption.Slot]
+			if !isSlot || isInterviewSlot(state.Slot) != interviewFirst || len(question.Options) > maxAssumptionChoices {
+				continue
+			}
+			if assumption.Assumed && !assumption.Unresolved && assumption.Slot != intakemodels.FrameworkSlot {
+				question.Options = append(question.Options, assumptionChangeChoice(assumption))
+			}
+		}
+	}
+	return question
+}
+
+// isInterviewSlot reports whether the interview asks the slot, as opposed to a slot Forge always derives.
+func isInterviewSlot(slot intakemodels.RecipeSlot) bool {
+	return slot.Ask != SlotAskNever && slot.Derive == ""
+}
+
+// assumptionChangeChoice is the choice that changes one assumption.
+func assumptionChangeChoice(assumption intakemodels.Assumption) sharedmodels.QuestionOption {
+	label := fmt.Sprintf("Change %s (now: %s)", assumption.Slot, truncateRunes(assumption.Value, maxAnswerChoiceLength))
+	return sharedmodels.QuestionOption{Value: "change " + assumption.Slot, Label: label}
+}
+
+// truncateRunes cuts the text to at most limit runes, ending with "…" when it was cut.
+func truncateRunes(text string, limit int) string {
+	runes := []rune(text)
+	if len(runes) <= limit {
+		return text
+	}
+	return string(runes[:limit-1]) + "…"
 }
 
 // applyAssumptionScreenAnswer keeps the assumptions on looks right, or asks the named slot again on change.
@@ -2420,15 +3157,51 @@ func (service *intakeService) applyAssumptionScreenAnswer(ctx context.Context, i
 		if state.Slot.ID != slotID {
 			continue
 		}
-		question := buildQuestion(state)
-		if !IsBlank(state.Value) {
-			question.Default = state.Value
-		}
+		question := service.changeAssumptionQuestion(state, progress)
 		question.Why = "You chose to change this assumption. Give the new value."
 		return service.askWithRetries(ctx, intent, state.Slot, question, prompter, progress)
 	}
 	service.logger.Info("assumption screen named an unknown slot", "slot", slotID)
 	return nil
+}
+
+// changeAssumptionQuestion asks a new value for an assumption the person wants to change. The assumed value is
+// what they want to change, so it is never offered as a choice nor put under the cursor; a free-text question
+// keeps it as the default, so Enter still keeps it.
+func (service *intakeService) changeAssumptionQuestion(state intakemodels.SlotState, progress *intakeProgress) sharedmodels.Question {
+	changing := state
+	changing.Filled = false
+	changing.Value = ""
+	question := buildQuestion(changing)
+	question.Default = ""
+	question = service.withAnswerChoices(question, changing, progress)
+	question = withoutChoice(question, state.Value)
+	if question.Kind == sharedmodels.QuestionKindFreeText && !IsBlank(state.Value) {
+		question.Default = state.Value
+	}
+	return question
+}
+
+// withoutChoice drops the option equal to the value from a question that takes a typed answer, and never
+// recommends it. With fewer than two options left the question becomes free text.
+func withoutChoice(question sharedmodels.Question, value string) sharedmodels.Question {
+	if strings.EqualFold(strings.TrimSpace(question.Recommended), strings.TrimSpace(value)) {
+		question.Recommended = ""
+	}
+	if !question.AllowOther {
+		return question
+	}
+	kept := []sharedmodels.QuestionOption{}
+	for _, option := range question.Options {
+		if !strings.EqualFold(strings.TrimSpace(option.Value), strings.TrimSpace(value)) {
+			kept = append(kept, option)
+		}
+	}
+	question.Options = kept
+	if len(kept) < minAnswerChoices {
+		question.Kind, question.AllowOther, question.Options = sharedmodels.QuestionKindFreeText, false, nil
+	}
+	return question
 }
 
 // intakeSlotNames lists the slot ids that the propose call may name, in state order.

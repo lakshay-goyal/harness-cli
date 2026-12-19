@@ -46,6 +46,22 @@ type EventRepository interface {
 	// FindLastSequence returns the highest seq of the log, or 0 when no event has one. It reads only the last line,
 	// unless that line has no seq (an older Forge wrote it) or is only half there.
 	FindLastSequence() (int64, error)
+	// ListEventLogs reads every log as strictly as ListEvents, one entry per file in the order ListEvents reads them,
+	// and reports a log whose last line is an append that never finished instead of hiding it. A reader that proves
+	// what one run did uses it, because the unfinished line may be an event of that run.
+	ListEventLogs() ([]EventLog, error)
+}
+
+// EventLog is one event log file read strictly: its events in file order, and the unfinished last line it ended
+// with, if any. An unfinished line has no line break after it and cannot be read: a Forge was stopped while it wrote
+// it, or is writing it now.
+type EventLog struct {
+	File   string  // the log inside the Forge folder, for example runs/<run-id>/events.jsonl
+	Events []Event // every readable event; the unfinished line is not one of them
+	// UnfinishedLine is the 1-based number of the unfinished last line; 0 when the log ends with a finished line.
+	UnfinishedLine int
+	// UnfinishedRunID is the run id the unfinished line names; "" when the line was cut before its run id.
+	UnfinishedRunID string
 }
 
 // EventTextRepository saves the full text of a long event once per run and hash.

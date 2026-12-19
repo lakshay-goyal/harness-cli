@@ -232,7 +232,7 @@ func scoreCriterion(criterion designmodels.TracedCriterion, evidence types.Trace
 		case cover.Kind == designmodels.CoverKindNode:
 			// The node exists: nothing to score.
 		case cover.Kind == designmodels.CoverKindJudge:
-			cover.Status, judgeNote = judgeCriterion(criterion.ID, evidence)
+			cover.Status, judgeNote = judgeCriterionOrN8nProof(criterion.ID, evidence)
 		case cover.ID == SimulationCoverID:
 			cover.Status = simulationStatus(evidence)
 		default:
@@ -250,8 +250,13 @@ func scoreCriterion(criterion designmodels.TracedCriterion, evidence types.Trace
 	return criterion, criterionResult
 }
 
-// nodeTestStatus is the L1 status of the first result for the node; missing or skipped evidence is unknown.
+// nodeTestStatus is the L1 status of the first result for the node; missing or skipped evidence is unknown. For a
+// framework without L1 (n8n) it is the L3 proof status.
 func nodeTestStatus(nodeID string, evidence types.TraceabilityEvidence) sharedmodels.CheckStatus {
+	if evidence.SimulationTestsNodes {
+		// n8n has no L1: its L3 proof runs every node of the workflow in the pinned container.
+		return simulationStatus(evidence)
+	}
 	if evidence.NodeTests == nil {
 		return sharedmodels.CheckStatusUnknown
 	}
@@ -261,6 +266,17 @@ func nodeTestStatus(nodeID string, evidence types.TraceabilityEvidence) sharedmo
 		}
 	}
 	return sharedmodels.CheckStatusUnknown
+}
+
+// judgeCriterionOrN8nProof is the holistic judge's status for the criterion. An n8n workflow writes no simulation
+// transcript for the judge to read, so when the judge could not judge it, the n8n proof sheet (which runs the whole
+// workflow in the pinned container and judges each scenario) stands in for it.
+func judgeCriterionOrN8nProof(criterionID string, evidence types.TraceabilityEvidence) (sharedmodels.CheckStatus, string) {
+	status, note := judgeCriterion(criterionID, evidence)
+	if !evidence.SimulationTestsNodes || status != sharedmodels.CheckStatusUnknown {
+		return status, note
+	}
+	return simulationStatus(evidence), ""
 }
 
 // simulationStatus is the effective L3 status, counting failed children; missing or skipped L3 is unknown.

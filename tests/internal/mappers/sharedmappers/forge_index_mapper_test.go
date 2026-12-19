@@ -13,7 +13,7 @@ import (
 const goalLineNumber = 6
 
 // emptyGoalPlaceholderLine is the line D04 writes when the goal is empty.
-const emptyGoalPlaceholderLine = "No goal yet. Write it here, or set it with `forge intake \"<goal>\"`."
+const emptyGoalPlaceholderLine = "No goal yet. Tell Forge the goal in the chat."
 
 // expectedInitPointDescription is the description of the one point that init writes.
 const expectedInitPointDescription = "phases and gates of this project."

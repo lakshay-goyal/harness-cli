@@ -132,7 +132,7 @@ func TestRecipesShowUnknownIDExitsNotFound(t *testing.T) {
 	if result.ExitCode != sharederrors.ExitCodeNotFound {
 		t.Errorf("expected exit 3, got %d", result.ExitCode)
 	}
-	if !strings.Contains(result.Stderr, `Error: recipe "social/unknown" not found (run "forge recipes list")`) {
+	if !strings.Contains(result.Stderr, `Error: no recipe is named "social/unknown"`) {
 		t.Errorf("unexpected stderr %q", result.Stderr)
 	}
 	if result.Stdout != "" {

@@ -17,6 +17,13 @@ import (
 	"harness_cli/internal/services/shared"
 )
 
+// The deterministic data blocks the skeleton binds by itself and the repair prompt always shows.
+const (
+	blockFileWrite    = "file.write"
+	blockHTTPReadEach = "http.read_each"
+	blockTextFormat   = "text.format"
+)
+
 // shortDesignBlock is one line of the short block list in the first design call: no schemas, no examples.
 type shortDesignBlock struct {
 	Block   string `json:"block"`
@@ -195,8 +202,25 @@ func skeletonBindingsForNode(spec *designmodels.WorkflowSpec, index int, node de
 		bindPreviousItem(bindings, previous, previousFields)
 	case "text.write", "agent.task":
 		bindPreviousTextFromListOrText(bindings, previous, previousFields)
+	case blockTextFormat, blockHTTPReadEach, blockFileWrite:
+		bindPreviousForDataBlock(bindings, node, previous, previousFields)
 	}
 	return bindings
+}
+
+// bindPreviousForDataBlock binds the deterministic data blocks: text.format reads the previous list, http.read_each
+// reads the previous list or the JSON list body of an http.read, and file.write writes the previous text.
+func bindPreviousForDataBlock(bindings map[string]string, node designmodels.SpecNode, previous designmodels.SpecNode, fields map[string]bool) {
+	switch {
+	case node.Block == blockFileWrite:
+		if fields["text"] {
+			bindings["text"] = previous.ID + ".out.text"
+		}
+	case node.Block == blockHTTPReadEach && !fields["items"] && previous.Block == "http.read" && fields["body"]:
+		bindings["items"] = previous.ID + ".out.body"
+	default:
+		bindPreviousListOrText(bindings, previous, fields)
+	}
 }
 
 // bindPreviousListOrText binds items from the previous node's items list, else its text.
@@ -400,6 +424,8 @@ func applyTemplateBindings(spec *designmodels.WorkflowSpec) {
 			bindPreviousListOrText(bindings, previous, previousFields)
 		case "text.write", "agent.task":
 			bindPreviousTextFromListOrText(bindings, previous, previousFields)
+		case blockTextFormat, blockHTTPReadEach, blockFileWrite:
+			bindPreviousForDataBlock(bindings, *node, previous, previousFields)
 		}
 		if len(bindings) > 0 {
 			node.In = bindings

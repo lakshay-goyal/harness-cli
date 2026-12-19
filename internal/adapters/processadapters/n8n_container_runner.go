@@ -16,6 +16,9 @@ import (
 // n8nContainerTimeout bounds one docker call of the optional n8n check.
 const n8nContainerTimeout = 5 * time.Minute
 
+// n8nImagePullTimeout bounds the download of the pinned image the person agreed to.
+const n8nImagePullTimeout = 20 * time.Minute
+
 // n8nCheckWorkflowID is the temporary top-level workflow id used to import and execute a test copy in the
 // pinned n8n 2.50.14 image, because `n8n execute` requires --id after the workflow is imported.
 const n8nCheckWorkflowID = "forge-check-workflow"
@@ -316,4 +319,49 @@ func parseN8nJSONOutput(stdout []byte) map[string]any {
 // DescribeN8nImage returns the docker image name for the pinned n8n version.
 func DescribeN8nImage(version string) string {
 	return fmt.Sprintf("n8nio/n8n:%s", version)
+}
+
+// NewN8nImageInstaller returns the installer of the pinned n8n image, for example n8nio/n8n:2.50.14.
+func NewN8nImageInstaller(processRunner types.ProcessRunner, image string) types.N8nImageInstaller {
+	return &dockerN8nContainerRunner{processRunner: processRunner, image: image}
+}
+
+// ImageName is the pinned image.
+func (runner *dockerN8nContainerRunner) ImageName() string {
+	return runner.image
+}
+
+// ImageMissing reports true when docker is installed and runs, and the pinned image is not on this computer.
+func (runner *dockerN8nContainerRunner) ImageMissing(ctx context.Context) bool {
+	available, reason := runner.available(ctx)
+	return !available && strings.HasSuffix(reason, "is not available locally")
+}
+
+// PullImage downloads the pinned image with docker pull.
+func (runner *dockerN8nContainerRunner) PullImage(ctx context.Context) error {
+	docker, err := runner.processRunner.LookPath("docker")
+	if err != nil {
+		return err
+	}
+	pullCtx, cancel := context.WithTimeout(ctx, n8nImagePullTimeout)
+	defer cancel()
+	result, err := runner.processRunner.Run(pullCtx, types.ProcessRequest{Command: []string{docker, "pull", runner.image}, Timeout: n8nImagePullTimeout})
+	if err != nil {
+		return err
+	}
+	if result.ExitCode != 0 {
+		return &N8nImagePullError{Image: runner.image, ExitCode: result.ExitCode, Output: strings.TrimSpace(string(result.Stderr))}
+	}
+	return nil
+}
+
+// N8nImagePullError is a docker pull of the pinned image that exited with an error.
+type N8nImagePullError struct {
+	Image    string
+	ExitCode int
+	Output   string
+}
+
+func (e *N8nImagePullError) Error() string {
+	return fmt.Sprintf("docker pull %s exited with %d: %s", e.Image, e.ExitCode, e.Output)
 }

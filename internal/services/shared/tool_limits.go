@@ -154,8 +154,9 @@ func ToolsForTaskForFramework(framework string, task string, profileTools []stri
 }
 
 // ToolsForTaskForMode returns the task's tools with the S10 step 4 fallback: when the SDK cannot run Forge's own
-// custom tools, the research tasks keep WebSearch and WebFetch; without a search provider they keep WebSearch
-// and read_page.
+// custom tools, the research tasks keep WebFetch and WebSearch; without a search_web provider they keep read_page
+// and search with WebSearch. Research with an official link always has a page reader and a search tool, so the
+// official link is where it starts, not the only place it may look.
 func ToolsForTaskForMode(framework string, task string, profileTools []string, customToolsAvailable bool, searchProviderAvailable bool) []string {
 	needed := neededToolsForMode(task, customToolsAvailable, searchProviderAvailable)
 	return filterProfileTools(needed, profileTools)
@@ -168,27 +169,38 @@ func neededToolsForMode(task string, customToolsAvailable bool, searchProviderAv
 	}
 	if !customToolsAvailable {
 		if task == TaskResearchWithOfficialLink {
-			return []string{ToolBudgetWebFetchTool}
+			return []string{ToolBudgetWebFetchTool, ToolBudgetWebSearchTool}
 		}
 		return []string{ToolBudgetWebSearchTool, ToolBudgetWebFetchTool}
 	}
-	if task == TaskResearchWithoutOfficialLink && !searchProviderAvailable {
-		return []string{ToolBudgetWebSearchTool, ToolBudgetProductReadTool}
+	if searchProviderAvailable {
+		return neededToolsForTask(task)
 	}
-	return neededToolsForTask(task)
+	if task == TaskResearchWithOfficialLink {
+		return []string{ToolBudgetProductReadTool, ToolBudgetWebSearchTool}
+	}
+	return []string{ToolBudgetWebSearchTool, ToolBudgetProductReadTool}
 }
+
+// researchOfficialStartLine is the tool line of a question with official links. An official link is where the
+// researcher starts, never the only place it may look: it may follow a deeper link the page lists or search.
+const researchOfficialStartLine = "Start with the official links: use %s to read the best one, then read a deeper link " +
+	"it lists (Related headings) or use %s to find a better page."
 
 // ResearchToolInstruction returns the tool line that matches the selected research tools, so prompts never
 // name a tool the model was not given.
 func ResearchToolInstruction(hasOfficialLink bool, customToolsAvailable bool, searchProviderAvailable bool) string {
 	if !customToolsAvailable {
 		if hasOfficialLink {
-			return "Use WebFetch on the official link to read one page and answer only this question from it."
+			return fmt.Sprintf(researchOfficialStartLine, ToolBudgetWebFetchTool, ToolBudgetWebSearchTool)
 		}
 		return "Use WebSearch to find sources and WebFetch to read them."
 	}
+	if hasOfficialLink && !searchProviderAvailable {
+		return fmt.Sprintf(researchOfficialStartLine, ToolBudgetProductReadTool, ToolBudgetWebSearchTool)
+	}
 	if hasOfficialLink {
-		return "Use read_page on the official link to read one page and answer only this question from it."
+		return fmt.Sprintf(researchOfficialStartLine, ToolBudgetProductReadTool, ToolBudgetProductSearchTool)
 	}
 	if !searchProviderAvailable {
 		return "Use WebSearch to find sources and read_page to read them."
@@ -208,7 +220,7 @@ func ResearchToolMode(customToolsAvailable bool) string {
 func neededToolsForTask(task string) []string {
 	switch task {
 	case TaskResearchWithOfficialLink:
-		return []string{ToolBudgetProductReadTool}
+		return []string{ToolBudgetProductReadTool, ToolBudgetProductSearchTool}
 	case TaskResearchWithoutOfficialLink:
 		return []string{ToolBudgetProductSearchTool, ToolBudgetProductReadTool}
 	case TaskBuilderRepair:

@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/monitorerrors"
 	"harness_cli/internal/models/deploymodels"
@@ -80,6 +81,28 @@ func TestEveryWayBackUsesTheOldPythonAndPassesTheWarningOn(t *testing.T) {
 			t.Errorf("restored %+v, want %+v", kit.deployService.restoreRequests, wantRestore)
 		}
 	})
+}
+
+// D87: a missing yes during an update says to start the update again and never offers a build, because a deployed
+// product refuses a build; the headless way to record the yes is still named.
+func TestUpdateWithoutTheYesNamesTheUpdateRouteNotABuild(t *testing.T) {
+	kit := newPythonUpdateTestKit(t)
+	kit.environment.AllowError = builderrors.NewErrPythonInstallNotAllowed("crewai", "exports/crewai/.venv",
+		"python_environment.crewai", builderrors.InstallAgainByBuildRoute)
+
+	_, err := kit.runUpdate(t, types.UpdateRequest{Change: "Post twice a day"})
+
+	var notAllowed *builderrors.ErrPythonInstallNotAllowed
+	if !errors.As(err, &notAllowed) {
+		t.Fatalf("err = %v, want ErrPythonInstallNotAllowed", err)
+	}
+	message := err.Error()
+	if strings.Contains(message, "build again") || !strings.Contains(message, "start that update again") {
+		t.Errorf("message = %q, want the update route and no build route", message)
+	}
+	if !strings.Contains(message, `{"id":"python_environment.crewai","values":["yes"]}`) {
+		t.Errorf("message = %q, want the headless way to record the yes", message)
+	}
 }
 
 // V06, D87: an update of a Python product asks for the yes before anything else: without one no architect is paid, no

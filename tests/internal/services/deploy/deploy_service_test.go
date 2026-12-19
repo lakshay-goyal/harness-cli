@@ -652,8 +652,8 @@ func TestUndeployEndsARunningDeployPhase(t *testing.T) {
 			t.Fatalf("expected no error, got %v", err)
 		}
 		deployRecord := fixture.phaseStatus(t, sharedmodels.PhaseDeploy)
-		if deployRecord.Status != sharedmodels.PhaseStatusBlocked || !strings.Contains(deployRecord.BlockedReason, "forge deploy") {
-			t.Errorf("expected deploy blocked with a reason naming forge deploy, got %+v", deployRecord)
+		if deployRecord.Status != sharedmodels.PhaseStatusBlocked || !strings.Contains(deployRecord.BlockedReason, "deploying again is not available from the chat yet") {
+			t.Errorf("expected deploy blocked with a reason saying the chat cannot deploy again yet, got %+v", deployRecord)
 		}
 	})
 

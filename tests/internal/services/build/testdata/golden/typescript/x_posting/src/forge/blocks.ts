@@ -19,6 +19,9 @@ export async function runBlockNode(definition: NodeDefinition, context: NodeCont
     surroundings: { trigger: context.surroundings.trigger, firedAt: context.surroundings.firedAt },
     fetchText: context.fetchText,
     resolveHost: context.resolveHost,
+    projectDirectory: context.projectDirectory,
+    // Only a live run writes real files; tests, proofs, simulations and evaluations write into the run's sandbox.
+    liveFiles: context.liveFiles === true,
   };
   if (definition.block === "email.send") {
     const writeDefinition: NodeDefinition = {

@@ -14,6 +14,9 @@ MIN_COVERAGE  := 60
 # 10-minute test timeout; feature 012 added the six-framework product runs and remote-repository scenarios.
 # Raise the budget only with a reason; never shorten or skip tests to fit it. See docs/testing.
 E2E_TIMEOUT   := 90m
+# The real pinned-n8n container tests take about 6.5 minutes when the image is on the machine, so Go's default
+# 10-minute package limit is too tight for tests/internal/services/simulate. Same rule as above. See docs/testing.
+UNIT_TIMEOUT  := 30m
 # The linter is pinned so every machine and CI report the same findings. It installs into ./bin.
 # Offline, `make lint` prints NOT RUN; in CI (CI is set) a linter that cannot install fails the build.
 GOLANGCI_LINT_VERSION := v2.16.0
@@ -34,13 +37,13 @@ run: ## Run forge without building, e.g. make run ARGS="status"
 	go run ./cmd/forge $(ARGS)
 
 test: ## Run unit and command tests
-	go test ./...
+	go test -timeout $(UNIT_TIMEOUT) ./...
 
 test-e2e: ## Run end-to-end tests against the real binary
 	go test -tags e2e -timeout $(E2E_TIMEOUT) ./tests/e2e/...
 
 test-race: ## Run Go tests with the race detector (ADR 0005)
-	go test -race ./tests/internal/... ./internal/...
+	go test -race -timeout $(UNIT_TIMEOUT) ./tests/internal/... ./internal/...
 
 test-sidecars: ## Run the TypeScript and Python sidecar suites (NOT RUN when the toolchain is missing)
 	./scripts/run_or_not_run.sh typescript-sidecar sidecars/typescript node 22.18 node --test
@@ -51,7 +54,7 @@ test-runtime: ## Run the TypeScript and Python runtime tests under internal/asse
 	PYTHONDONTWRITEBYTECODE=1 ./scripts/run_or_not_run.sh python-runtime internal/assets/python python3 3.11 python3 -m pytest -q -p no:cacheprovider tests
 
 cover: ## Run tests with coverage and fail below MIN_COVERAGE percent
-	go test -coverprofile=coverage.out -coverpkg=./internal/... ./tests/internal/...
+	go test -timeout $(UNIT_TIMEOUT) -coverprofile=coverage.out -coverpkg=./internal/... ./tests/internal/...
 	./scripts/check_coverage.sh coverage.out $(MIN_COVERAGE)
 
 fmt: ## Format all Go code

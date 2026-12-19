@@ -15,7 +15,7 @@ func NewErrNoSimulationRun() error {
 }
 
 func (e *ErrNoSimulationRun) Error() string {
-	return "no simulation run to accept: the latest verify report has no L3 simulation; run forge verify, or pass --run <run-id>"
+	return "no simulation run to accept: the latest verify report has no L3 simulation; run the verify first (run_verify), or rate a simulation run by its id (collect_acceptance with simulation_run_id)"
 }
 
 func (e *ErrNoSimulationRun) ExitCode() int     { return sharederrors.ExitCodeNotFound }
@@ -55,7 +55,7 @@ func (e *ErrAcceptanceRunIncomplete) Error() string {
 	if e.Message != "" {
 		reasonText = ": " + e.Message
 	}
-	return fmt.Sprintf("simulation run %q did not complete (status %q)%s; run forge simulate again", e.RunID, e.Status, reasonText)
+	return fmt.Sprintf("simulation run %q did not complete (status %q)%s; run the simulation again (run_simulation)", e.RunID, e.Status, reasonText)
 }
 
 func (e *ErrAcceptanceRunIncomplete) ExitCode() int     { return sharederrors.ExitCodeCheckFailed }
@@ -148,7 +148,7 @@ func NewErrSimulationRejected(runID string, passedCount int, totalCount int) err
 }
 
 func (e *ErrSimulationRejected) Error() string {
-	return fmt.Sprintf("simulation run %q was not accepted (%d of %d samples passed); fix the workflow and run forge simulate again", e.RunID, e.PassedCount, e.TotalCount)
+	return fmt.Sprintf("simulation run %q was not accepted (%d of %d samples passed); fix the workflow (repair_spec, or run_build to build it again), then run the simulation again (run_simulation)", e.RunID, e.PassedCount, e.TotalCount)
 }
 
 func (e *ErrSimulationRejected) ExitCode() int     { return sharederrors.ExitCodeBlocked }

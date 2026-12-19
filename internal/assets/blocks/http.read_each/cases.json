@@ -1,0 +1,214 @@
+{
+  "block": "http.read_each",
+  "cases": [
+    {
+      "name": "reads one URL per item and keeps the item order",
+      "settings": {
+        "url": "https://hacker-news.firebaseio.com/v0/item/{id}.json",
+        "max_items": 5
+      },
+      "inputs": {
+        "items": [
+          {
+            "id": 8863
+          },
+          {
+            "id": 8864
+          }
+        ]
+      },
+      "context": {
+        "fetch": [
+          {
+            "status": 200,
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "body": "{\"id\":8863,\"title\":\"First\",\"score\":10}"
+          },
+          {
+            "status": 200,
+            "headers": {
+              "Content-Type": "application/json"
+            },
+            "body": "{\"id\":8864,\"title\":\"Second\",\"score\":5}"
+          }
+        ]
+      },
+      "expect": {
+        "items": [
+          {
+            "id": 8863,
+            "title": "First",
+            "score": 10
+          },
+          {
+            "id": 8864,
+            "title": "Second",
+            "score": 5
+          }
+        ]
+      }
+    },
+    {
+      "name": "reads a JSON list text and stops at max_items",
+      "settings": {
+        "url": "https://hacker-news.firebaseio.com/v0/item/{id}.json",
+        "max_items": 1
+      },
+      "inputs": {
+        "items": "[8863, 8864, 8865]"
+      },
+      "context": {
+        "fetch": [
+          {
+            "status": 200,
+            "headers": {},
+            "body": "{\"id\":8863}"
+          }
+        ]
+      },
+      "expect": {
+        "items": [
+          {
+            "id": 8863
+          }
+        ]
+      }
+    },
+    {
+      "name": "keeps the body text when response is text",
+      "settings": {
+        "url": "https://example.com/pages/{slug}",
+        "max_items": 2,
+        "response": "text"
+      },
+      "inputs": {
+        "items": [
+          {
+            "slug": "a"
+          }
+        ]
+      },
+      "context": {
+        "fetch": [
+          {
+            "status": 200,
+            "headers": {},
+            "body": "plain page"
+          }
+        ]
+      },
+      "expect": {
+        "items": [
+          "plain page"
+        ]
+      }
+    },
+    {
+      "name": "an empty list reads nothing",
+      "settings": {
+        "url": "https://hacker-news.firebaseio.com/v0/item/{id}.json",
+        "max_items": 5
+      },
+      "inputs": {
+        "items": []
+      },
+      "expect": {
+        "items": []
+      }
+    },
+    {
+      "name": "a failed status fails the step",
+      "settings": {
+        "url": "https://hacker-news.firebaseio.com/v0/item/{id}.json",
+        "max_items": 5
+      },
+      "inputs": {
+        "items": [
+          1,
+          2
+        ]
+      },
+      "context": {
+        "fetch": [
+          {
+            "status": 200,
+            "headers": {},
+            "body": "{\"id\":1}"
+          },
+          {
+            "status": 500,
+            "headers": {},
+            "body": "oops"
+          }
+        ]
+      },
+      "expect_error": "fetch_failed"
+    },
+    {
+      "name": "a body that is not JSON fails the step",
+      "settings": {
+        "url": "https://hacker-news.firebaseio.com/v0/item/{id}.json",
+        "max_items": 5
+      },
+      "inputs": {
+        "items": [
+          1
+        ]
+      },
+      "context": {
+        "fetch": [
+          {
+            "status": 200,
+            "headers": {},
+            "body": "not json"
+          }
+        ]
+      },
+      "expect_error": "invalid_json"
+    },
+    {
+      "name": "refuses an item without the placeholder field",
+      "settings": {
+        "url": "https://hacker-news.firebaseio.com/v0/item/{id}.json",
+        "max_items": 5
+      },
+      "inputs": {
+        "items": [
+          {
+            "title": "no id"
+          }
+        ]
+      },
+      "context": {
+        "fetch": []
+      },
+      "expect_error": "missing_input"
+    },
+    {
+      "name": "refuses input that is not a list",
+      "settings": {
+        "url": "https://hacker-news.firebaseio.com/v0/item/{id}.json",
+        "max_items": 5
+      },
+      "inputs": {
+        "items": "<html></html>"
+      },
+      "expect_error": "missing_input"
+    },
+    {
+      "name": "refuses a filled URL that points to a local address",
+      "settings": {
+        "url": "http://{host}/a",
+        "max_items": 5
+      },
+      "inputs": {
+        "items": [
+          "127.0.0.1"
+        ]
+      },
+      "expect_error": "unsafe_url"
+    }
+  ]
+}

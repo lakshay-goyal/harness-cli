@@ -170,7 +170,7 @@ func TestRunIntakeProposalCallUsesInterviewerProfileAndDataBlock(t *testing.T) {
 	if !hasCard || !strings.HasPrefix(card, "TASK: propose_questions:") || !strings.Contains(card, "FRAMEWORK: ") || !strings.Contains(card, "THE USER ASKED FOR:") {
 		t.Errorf("expected the task card first, got %q", request.Prompt[:min(len(request.Prompt), 200)])
 	}
-	if !strings.HasSuffix(strings.TrimRight(restPrompt, "\n"), "\nTASK: propose_questions: ask the interview questions and pre-fill only what the goal states outright") {
+	if !strings.HasSuffix(strings.TrimRight(restPrompt, "\n"), "\nTASK: propose_questions: ask the interview questions with likely answers as options, and pre-fill what the goal or earlier answers already state") {
 		t.Errorf("expected the task repeated as the last line, got %q", restPrompt)
 	}
 	bodyPrompt, _, _ := strings.Cut(restPrompt, "\n\nTASK: ")
@@ -395,7 +395,8 @@ func TestRunIntakeFallsBackToEngineQuestionsWhenInterviewerFails(t *testing.T) {
 				if !isSlotQuestion {
 					continue
 				}
-				if asked.Text != engineQuestion.Text {
+				// A question that lists choices drops the engine's "For example" sentence and keeps the rest.
+				if asked.Text == "" || !strings.HasPrefix(engineQuestion.Text, asked.Text) {
 					t.Errorf("expected the engine text for %s, got %q", asked.Slot, asked.Text)
 				}
 			}

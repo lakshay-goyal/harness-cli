@@ -170,7 +170,10 @@ func TestProofScenarioRowsFailWhenTheirRuleIsBroken(t *testing.T) {
 		outcome := proofPassingOutcome(scenarios[0], "typescript")
 		testCase.breakIt(&outcome)
 		runner := proofFakeRunner{run: func(simulate.ProofScenario) (simulate.ProofOutcome, error) { return outcome, nil }}
-		sheet, err := simulate.RunProofScenarios(context.Background(), proofTestSpec(), proofTestIntent("typescript"), "typescript", runner, scenarios)
+		// A workflow that sends email, so the refused-send and approval rules apply to it.
+		sendingSpec := proofTestSpec()
+		sendingSpec.Nodes = append(sendingSpec.Nodes, designmodels.SpecNode{ID: "send", Kind: designmodels.NodeKindAction, Block: "email.send", Effects: designmodels.NodeEffectExternalWrite})
+		sheet, err := simulate.RunProofScenarios(context.Background(), sendingSpec, proofTestIntent("typescript"), "typescript", runner, scenarios)
 		if err != nil {
 			t.Fatal(err)
 		}

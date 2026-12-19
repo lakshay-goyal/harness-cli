@@ -209,16 +209,31 @@ func whyNoticeFails(result types.ProcessResult) string {
 // notAllowedError says that the install needs a yes and how to give it.
 func notAllowedError(run productEnvironmentRun) error {
 	return builderrors.NewErrPythonInstallNotAllowed(run.framework, compiletarget.PythonEnvironmentDirectoryOf(run.framework),
-		pythonEnvironmentQuestionPrefix+run.framework)
+		pythonEnvironmentQuestionPrefix+run.framework, installAgainRoute(run.isDeployed))
 }
 
+// installAgainRoute names how to be asked about the install again: by an update for a deployed product, else by a build.
+func installAgainRoute(isDeployed bool) string {
+	if isDeployed {
+		return builderrors.InstallAgainByUpdateRoute
+	}
+	return builderrors.InstallAgainByBuildRoute
+}
+
+// The chat routes that run the step again which asks about the Python download.
+const (
+	researchAgainRoute = "run the research again (run_research)"
+	buildAgainRoute    = "build again (run_build)"
+)
+
 // missingPythonWithoutYes is the finder's error with both ways out: install Python, or let Forge do it with uv.
-func missingPythonWithoutYes(missingPythonError error, run productEnvironmentRun) error {
+// againRoute runs the step that asked again, so the person can answer yes there.
+func missingPythonWithoutYes(missingPythonError error, run productEnvironmentRun, againRoute string) error {
 	var missingError *sharederrors.ErrFrameworkRuntimeMissing
 	if !errors.As(missingPythonError, &missingError) {
 		return missingPythonError
 	}
-	waysOut := missingError.InstallCommand + ", or let Forge download it into uv's own folder: add " +
-		builderrors.RecordedYesText(pythonEnvironmentQuestionPrefix+run.framework) + " and start again"
+	waysOut := missingError.InstallCommand + ", or let Forge download it into uv's own folder: ask Forge in the chat to " + againRoute +
+		" and answer yes when it asks; " + builderrors.HeadlessYesText(pythonEnvironmentQuestionPrefix+run.framework)
 	return sharederrors.NewErrFrameworkRuntimeMissing(missingError.Framework, missingError.Reason, waysOut)
 }

@@ -7,6 +7,8 @@ const (
 	LookupPlaceCache         = "cache"
 	LookupPlaceOfficialPage  = "official_page"
 	LookupPlaceWebSearch     = "web_search"
+	// LookupPlacePerson marks an answer the person typed when research could not find it.
+	LookupPlacePerson = "person"
 )
 
 // Research question and answer limits (S04 step 2, S10 steps 1 and 5).
@@ -40,6 +42,8 @@ type ResearchQuestion struct {
 	Decides    string `json:"decides,omitempty"`
 	MustHave   bool   `json:"must_have,omitempty"`
 	AnsweredBy string `json:"answered_by,omitempty"`
+	// Options are up to 4 likely answers the person can pick when the question is asked to them.
+	Options []string `json:"options,omitempty"`
 }
 
 // ResearchAnswer is the answer JSON shape of S10 step 5. Go fills Quote from the saved page.

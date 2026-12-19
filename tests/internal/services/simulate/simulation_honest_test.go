@@ -630,7 +630,7 @@ func TestSimulateWithAProjectThatDoesNotKnowThePlanSaysToBuildAgain(t *testing.T
 				t.Fatalf("expected the run back, got %v", err)
 			}
 			layer, runID := run.Layer, run.RunID
-			expectedNote := `the built project is older than this version of Forge and does not know its fault plan; run "forge build" again, then simulate again`
+			expectedNote := `the built project is older than this version of Forge and does not know its fault plan; build it again (run_build), then run the simulation again (run_simulation)`
 			if layer.Status != sharedmodels.CheckStatusUnknown || !simulationNotesContain(layer.Notes, expectedNote) {
 				t.Errorf("expected unknown with the note %q, got %s %v", expectedNote, layer.Status, layer.Notes)
 			}

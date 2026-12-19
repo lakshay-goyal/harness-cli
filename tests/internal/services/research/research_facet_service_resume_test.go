@@ -315,7 +315,7 @@ func TestRunFacetsWithProgressOfAnotherIntentReturnsConflict(t *testing.T) {
 		t.Errorf("unexpected hashes %+v", *conflictError)
 	}
 	researchFacetRequireErrorCode(t, err, sharederrors.ExitCodeConflict, "facet_progress_other_intent")
-	expectedMessage := "research/facets.json belongs to another intent (01234567, signed intent is 9f2c4a7e); reset the research to start again"
+	expectedMessage := "research/facets.json belongs to another intent (01234567, signed intent is 9f2c4a7e); run the research from scratch (run_research with from_scratch), which asks the person first"
 	if err.Error() != expectedMessage {
 		t.Errorf("expected message %q, got %q", expectedMessage, err.Error())
 	}

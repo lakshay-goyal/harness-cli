@@ -29,7 +29,8 @@ func RunHelperModel(ctx context.Context, coreAdapter types.CoreAdapter, request 
 // finish_reason length is "thought too long". When a model refuses off it retries once at low, saves that per model
 // and logs it once. Answer size policy: a plain-text answer over the limit is split into AnswerParts (FinalText keeps
 // the whole text; callers that consume plain text must prefer AnswerParts when non-empty); structured JSON is never
-// cut and gets one smaller retry whose error (including cancellation and thought-too-long) is propagated.
+// cut and gets one smaller retry whose error (including cancellation and thought-too-long) is propagated. Every retry
+// runs under its own run id (RetryRunIdentifier); the model_call event keeps the original request.RunID.
 func RunModelCall(ctx context.Context, coreAdapter types.CoreAdapter, request types.AgentRunRequest, role string,
 	task string, sink types.EventSink, clock func() time.Time, phaseService types.PhaseService, logger *slog.Logger) (types.AgentRunResult, error) {
 	// 1. Name the task's fixed thinking level and its token limit.

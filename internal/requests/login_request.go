@@ -17,6 +17,17 @@ const modelField = "model"
 // maxModelLength is far above OpenRouter's longest model id ("deepseek/deepseek-v4.1-flash" is 28).
 const maxModelLength = 120
 
+// modelVariantSeparator starts a model id's variant suffix, as in "deepseek/deepseek-r1:free".
+const modelVariantSeparator = ":"
+
+// nonChatModelVariants are the variant suffixes OpenRouter refuses on its chat endpoint (HTTP 404 "cannot be used
+// with the chat/completions endpoint"). Chat variants such as ":free", ":nitro", ":floor", ":online", ":thinking",
+// ":extended" and ":exacto" are fine.
+var nonChatModelVariants = []string{"batch"}
+
+// nonChatModelVariantReason is why a model id with a non-chat variant is refused.
+const nonChatModelVariantReason = "OpenRouter does not serve this variant for chat"
+
 // frameworkField is the field name used in ErrInvalidInput for the framework.
 const frameworkField = "framework"
 
@@ -54,8 +65,17 @@ func validateLoginModel(model string) error {
 	if model == "" {
 		return nil
 	}
+	return validateModelIdentifier(model)
+}
+
+// validateModelIdentifier checks a model id: not too long, only model-id characters, and a variant OpenRouter
+// serves for chat. `forge login`, the login box and /model all use it.
+func validateModelIdentifier(model string) error {
 	if err := validators.RequireMaxLength(modelField, model, maxModelLength); err != nil {
 		return err
 	}
-	return validators.RequireModelIdentifier(modelField, model)
+	if err := validators.RequireModelIdentifier(modelField, model); err != nil {
+		return err
+	}
+	return validators.RequireNoRefusedSuffix(modelField, model, modelVariantSeparator, nonChatModelVariants, nonChatModelVariantReason)
 }

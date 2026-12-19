@@ -28,10 +28,12 @@ type BlockStep struct {
 	Catalogue    definitions.BlockCatalogue
 }
 
-// N8nNodeOutput is one n8n node a writer maps, with its optional chat-model sub-node and report entry.
+// N8nNodeOutput is one n8n node a writer maps, with its optional chat-model sub-node, its optional helper node that
+// runs just before it (Before feeds Main; every input of the step goes to Before) and its report entry.
 type N8nNodeOutput struct {
 	Main   buildmodels.N8nNode
 	Model  *buildmodels.N8nNode
+	Before *buildmodels.N8nNode
 	Report buildmodels.N8nNodeReport
 }
 
@@ -124,13 +126,31 @@ func validateStepSettings(step BlockStep, catalogue definitions.BlockCatalogue) 
 	for _, problem := range catalogue.ValidateSettings(step.Node.Block, step.Node.Settings) {
 		return builderrors.NewErrBlockSettingsInvalid(step.Node.Block, problem.Setting, problem.Reason)
 	}
-	if setting, reason := findUnsafeWriterSetting(step.Node.Settings, ""); reason != "" {
+	if setting, reason := findUnsafeWriterSetting(settingsThatMustNotBeBlank(step.Node), ""); reason != "" {
 		return builderrors.NewErrBlockSettingsInvalid(step.Node.Block, setting, reason)
 	}
 	if step.Node.Block == "code.custom" {
 		return definitions.CodeCustomLanguageProblem(step.Framework, step.Node.Settings)
 	}
 	return nil
+}
+
+// blankAllowedSettings names, per block, the settings whose value may be only white space: a text.format separator,
+// header or footer such as a new line or a blank line is real text, not an empty value.
+var blankAllowedSettings = map[string][]string{"text.format": {"separator", "header", "footer"}}
+
+// settingsThatMustNotBeBlank returns the node's settings without the white-space-only values its block allows.
+func settingsThatMustNotBeBlank(node designmodels.SpecNode) map[string]any {
+	allowed := blankAllowedSettings[node.Block]
+	checked := map[string]any{}
+	for key, value := range node.Settings {
+		text, isText := value.(string)
+		if isText && strings.TrimSpace(text) == "" && containsText(allowed, key) {
+			continue
+		}
+		checked[key] = value
+	}
+	return checked
 }
 
 // findUnsafeWriterSetting refuses empty values, placeholders and secret-like values in settings.

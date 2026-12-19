@@ -20,3 +20,14 @@ type N8nContainerRunner interface {
 	ImportWorkflow(ctx context.Context, workflowJSON []byte) (N8nContainerRun, error)
 	ExecuteWorkflow(ctx context.Context, workflowJSON []byte, runs int) (N8nContainerRun, error)
 }
+
+// N8nImageInstaller finds out whether the pinned n8n image is on this computer and downloads it. Only a person's
+// yes starts a download: the check runs offline and never pulls by itself.
+type N8nImageInstaller interface {
+	// ImageName is the pinned image, for example n8nio/n8n:2.50.14.
+	ImageName() string
+	// ImageMissing reports true when docker is installed and the pinned image is not on this computer.
+	ImageMissing(ctx context.Context) bool
+	// PullImage downloads the pinned image.
+	PullImage(ctx context.Context) error
+}

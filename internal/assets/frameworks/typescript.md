@@ -19,6 +19,7 @@ Version: 1 · Checked: 2026-12-18
 - `trigger.schedule`: schedule metadata on the run; cron is in the workflow trigger.
 - `action`: `runActionNode` calls the named connector; writes go through `performWrite`.
 - `llm` / `text.write`: `runLlmNode` reads `prompts/<id>.md` and calls OpenRouter.
+- `file.write`: writes the real path only in a live `--run-once` run; tests, proofs and simulations write `<state>/sandbox/files/<path>` instead. `http.read_each` and `text.format` need no model.
 - `agent`: a body in `src/nodes/<id>/body.ts`; `code.custom`: source in `src/nodes/<id>/node.ts`.
 - `check` / `branch` / `transform` / `map` / `wait` / `human` / `store`: the matching `run*Node` helper in `run_node.ts`.
 

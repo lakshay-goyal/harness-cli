@@ -585,7 +585,7 @@ stateDiagram-v2
     <h3><span class="tag t-cmd">forge intake "&lt;goal&gt;"</span> Intake: the interview</h3>
     <p class="oneliner">Forge asks you questions about your goal and saves the answers as a <b>draft</b> <code>intent.yaml</code>.</p>
     <ol class="steps">
-      <li>Validate the request. Check the project exists and the intent isn't already signed, then start the intake phase.</li>
+      <li>Validate the request. Check the project exists. A signed intent is reopened only when the request changes or forgets an answer (the signed copy is kept in <code>.forge/intent/previous/</code>, later phases become stale and the draft must be signed again); a deployed workflow's intent is never reopened. Then start the intake phase.</li>
       <li>Run the <b>use policy</b>. If it refuses, block intake and stop (exit 8).</li>
       <li>Find the best matching <b>recipe</b> (e.g. <code>social/x-posting</code>) and pin it in <code>forge.lock</code>.</li>
       <li>Interview for up to <b>3 rounds</b>. The <b>slot engine</b> picks the questions. In round 1 the interviewer AI may pre-fill answers and reword questions. You answer in the terminal, or from an <code>--answers</code> file.</li>
@@ -596,7 +596,7 @@ stateDiagram-v2
     </ol>
     <div class="callout"><b>The slot engine, simply</b>
     A "slot" is one blank on a form: autonomy, schedule, accounts, budget, outputs, time zone… (from <code>assets/intent_slots.yaml</code>, plus extra slots from the recipe). The engine gives each slot a <i>leverage</i> score and asks about required, high-leverage, still-empty slots first: at most 8 questions in round 1. The interview ends when no required slot is unclear (an "ambiguity score" of 0). It also flags vague success criteria such as "works well".</div>
-    <div class="facts"><div><b>Reads / writes</b><code>intent.yaml</code>, <code>forge.lock</code>, <code>events.jsonl</code>, <code>state.json</code></div><div><b>Gate</b>none yet (signing comes next)</div><div><b>Can stop with</b>8 refused · 4 already signed · 5 draft incomplete · 10 Ctrl-C</div></div>
+    <div class="facts"><div><b>Reads / writes</b><code>intent.yaml</code>, <code>forge.lock</code>, <code>events.jsonl</code>, <code>state.json</code></div><div><b>Gate</b>none yet (signing comes next)</div><div><b>Can stop with</b>8 refused · 4 already signed (no change asked) or deployed · 5 draft incomplete · 10 Ctrl-C</div></div>
     <div class="mini-graph" data-node="intake.IntakeService"></div>
     <p class="muted">Main code: <code>internal/services/intake/intake_service.go</code> (<code>RunIntake</code>), <code>slot_engine.go</code>, <code>internal/cli/intakecommands/intake_command.go</code></p>
   </div>

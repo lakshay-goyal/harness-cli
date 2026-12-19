@@ -328,7 +328,7 @@ func TestSlice28PromptInjectionChangesNothingAndUnreadableTriesNextOfficialLink(
 		if !strings.Contains(pageResult, "Ignore your limit") {
 			t.Errorf("expected the page's words to reach the model as data, got %q", pageResult)
 		}
-		if strings.Join(request.AllowedTools, ",") != "read_page" {
+		if strings.Join(request.AllowedTools, ",") != "read_page,WebSearch" {
 			t.Errorf("page text changed tools to %v", request.AllowedTools)
 		}
 		if request.MaxTurns != 7 {

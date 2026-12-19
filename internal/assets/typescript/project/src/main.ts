@@ -77,6 +77,7 @@ async function runOnce(modeArguments: string[]): Promise<number> {
     const summary = await runWorkflowOnce(workflow, {
       runId,
       mode: "live",
+      liveFiles: true,
       clock,
       stateDirectory,
       projectDirectory,

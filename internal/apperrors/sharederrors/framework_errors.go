@@ -93,8 +93,9 @@ func NewErrDeployedFrameworkMismatch(deployedFramework string, signedFramework s
 
 func (e *ErrDeployedFrameworkMismatch) Error() string {
 	return fmt.Sprintf("the deployed workflow runs on %s, but the signed contract is for %s; nothing was run. "+
-		"Build and deploy the workflow for %s, or run forge and sign again for %s",
-		e.DeployedFramework, e.SignedFramework, e.SignedFramework, e.DeployedFramework)
+		"Deploying it again for %s is not available from the chat yet. To keep the deployed %s workflow, set \"framework\" in .forge/config.json to %s "+
+		"and ask Forge in the chat to sign again (sign_intent)",
+		e.DeployedFramework, e.SignedFramework, e.SignedFramework, e.DeployedFramework, e.DeployedFramework)
 }
 
 func (e *ErrDeployedFrameworkMismatch) ExitCode() int     { return ExitCodeCheckFailed }
@@ -113,7 +114,7 @@ func NewErrSignedTargetMissing(deployedFramework string) error {
 
 func (e *ErrSignedTargetMissing) Error() string {
 	return fmt.Sprintf(".forge/intent.yaml was changed after it was signed and names no target; the deployed workflow is for %q; "+
-		"nothing was run. Put the target back in .forge/intent.yaml, or run forge and sign again", e.DeployedFramework)
+		"nothing was run. Ask Forge in the chat to sign the contract again (sign_intent)", e.DeployedFramework)
 }
 
 func (e *ErrSignedTargetMissing) ExitCode() int     { return ExitCodeCheckFailed }
@@ -176,10 +177,10 @@ func NewErrSpecTargetMismatch(specTarget *sharedmodels.ProductTarget, signedTarg
 func (e *ErrSpecTargetMismatch) Error() string {
 	if e.SpecTarget == nil {
 		return stoppedStageText(e.Stage) + fmt.Sprintf(".forge/spec.yaml names no framework, but the signed contract is for %s; nothing was changed. "+
-			"Run the design again", productTargetText(e.SignedTarget))
+			"Ask Forge in the chat to run the design again (run_design)", productTargetText(e.SignedTarget))
 	}
 	return stoppedStageText(e.Stage) + fmt.Sprintf(".forge/spec.yaml is for %s, but the signed contract is for %s; nothing was changed. "+
-		"Set the target in .forge/spec.yaml back, or run the design again",
+		"Ask Forge in the chat to run the design again (run_design)",
 		productTargetText(e.SpecTarget), productTargetText(e.SignedTarget))
 }
 

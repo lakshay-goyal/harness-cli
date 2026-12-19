@@ -53,7 +53,7 @@ func NewErrFrameworkEvidenceMismatch(problems []FrameworkProblem) error {
 
 func (e *ErrFrameworkEvidenceMismatch) Error() string {
 	return "the framework is not the one of the signed contract; nothing was changed. " + frameworkProblemsText(e.Problems) +
-		". Put the file back, or build the workflow again for the signed framework"
+		". Ask Forge in the chat to make it again for the signed framework: the design (run_design) for spec.yaml, the build (run_build) for the product"
 }
 
 func (e *ErrFrameworkEvidenceMismatch) ExitCode() int     { return ExitCodeCheckFailed }
@@ -75,7 +75,7 @@ func (e *ErrFrameworkNotProven) Error() string {
 		return "the framework is not proven: there is nothing that names it; nothing was changed"
 	}
 	return "the framework is not proven; nothing was changed. " + frameworkProblemsText(e.Problems) +
-		". Run the stage that makes this file again"
+		". Ask Forge in the chat to run the stage that makes this file again (run_design, run_build, run_simulation or run_verify)"
 }
 
 func (e *ErrFrameworkNotProven) ExitCode() int     { return ExitCodeCheckFailed }

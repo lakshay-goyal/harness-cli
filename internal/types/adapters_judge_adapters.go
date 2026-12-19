@@ -13,7 +13,9 @@ type JudgeAdapter interface {
 
 // JudgeRequest is one rubric, the materials to judge and the verdict schema.
 type JudgeRequest struct {
-	RunID            string          `json:"run_id"`
+	RunID string `json:"run_id"`
+	// EventRunID is the run id the call's core events are saved under; blank means RunID (see AgentRunRequest).
+	EventRunID       string          `json:"-"`
 	RubricText       string          `json:"rubric_text"`
 	MaterialsJSON    json.RawMessage `json:"materials"`
 	OutputSchemaJSON json.RawMessage `json:"output_schema,omitempty"`

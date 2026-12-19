@@ -1220,8 +1220,8 @@ func TestBuildOnADeployedWorkflowIsRefusedAndChangesNoBody(t *testing.T) {
 
 	_, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "build")
 
-	if exitCode != 4 || !strings.Contains(errorOutput, "forge update") {
-		t.Errorf("expected exit 4 pointing to forge update, got %d: %s", exitCode, errorOutput)
+	if exitCode != 4 || !strings.Contains(errorOutput, "changing it is not available from the chat yet") {
+		t.Errorf("expected exit 4 saying the chat cannot change a deployed workflow yet, got %d: %s", exitCode, errorOutput)
 	}
 	bodyAfter, err := os.ReadFile(bodyPath)
 	if err != nil || !bytes.Equal(bodyAfter, bodyBefore) {

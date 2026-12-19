@@ -10,7 +10,7 @@ import (
 // maxListedIntakeProblems is how many problems an intake error message shows before it adds " …".
 const maxListedIntakeProblems = 5
 
-// ErrIntentAlreadySigned means `forge intake` found a signed intent.yaml and will not replace it.
+// ErrIntentAlreadySigned means an intake run found a signed intent.yaml and the request changes nothing in it.
 type ErrIntentAlreadySigned struct {
 	Location string
 }
@@ -21,16 +21,19 @@ func NewErrIntentAlreadySigned(location string) error {
 }
 
 func (e *ErrIntentAlreadySigned) Error() string {
-	return fmt.Sprintf("the intent contract at %s is already signed; edit it and run \"forge intent sign\" again, or delete it to start a new intake", e.Location)
+	return fmt.Sprintf("the intent contract at %s is already signed and the request changes nothing in it; to change a requirement, "+
+		"call start_project with change_answers (or forget_answers): that reopens the contract, and it must then be signed again with sign_intent", e.Location)
 }
 
 func (e *ErrIntentAlreadySigned) ExitCode() int     { return sharederrors.ExitCodeConflict }
 func (e *ErrIntentAlreadySigned) ErrorCode() string { return "intent_already_signed" }
 
-// ErrIntakeDraftIncomplete means the intake saved its draft, but the draft cannot be signed yet.
+// ErrIntakeDraftIncomplete means the intake saved its draft, but the draft cannot be signed yet. SignedCopy is set when
+// the run reopened a signed contract: it is where the signed version is kept.
 type ErrIntakeDraftIncomplete struct {
-	Location string
-	Problems []string
+	Location   string
+	Problems   []string
+	SignedCopy string
 }
 
 // NewErrIntakeDraftIncomplete creates an ErrIntakeDraftIncomplete with a copy of the problems.
@@ -38,12 +41,43 @@ func NewErrIntakeDraftIncomplete(location string, problems []string) error {
 	return &ErrIntakeDraftIncomplete{Location: location, Problems: copyIntakeProblems(problems)}
 }
 
+// NewErrReopenedIntakeDraftIncomplete creates an ErrIntakeDraftIncomplete for a run that reopened a signed contract.
+func NewErrReopenedIntakeDraftIncomplete(location string, signedCopy string, problems []string) error {
+	return &ErrIntakeDraftIncomplete{Location: location, Problems: copyIntakeProblems(problems), SignedCopy: signedCopy}
+}
+
 func (e *ErrIntakeDraftIncomplete) Error() string {
-	return fmt.Sprintf("the intent draft was saved to %s but cannot be signed yet (%s", e.Location, describeIntakeProblems(e.Problems))
+	message := fmt.Sprintf("the intent draft was saved to %s but cannot be signed yet (%s", e.Location, describeIntakeProblems(e.Problems))
+	if e.SignedCopy == "" {
+		return message
+	}
+	return message + fmt.Sprintf(". The signed contract was reopened for this change and is no longer signed (the signed version is kept at %s); "+
+		"fix the problems with start_project, then sign it again with sign_intent", e.SignedCopy)
 }
 
 func (e *ErrIntakeDraftIncomplete) ExitCode() int     { return sharederrors.ExitCodeGateNotPassed }
 func (e *ErrIntakeDraftIncomplete) ErrorCode() string { return "intake_draft_incomplete" }
+
+// ErrIntentReopenBlockedByDeploy means a change would reopen the signed contract, but a workflow built from it is
+// deployed (or the deploy phase has passed). The deployed workflow runs what was signed, so nothing is changed.
+type ErrIntentReopenBlockedByDeploy struct {
+	Location string
+	Reason   string
+}
+
+// NewErrIntentReopenBlockedByDeploy creates an ErrIntentReopenBlockedByDeploy; reason says what is deployed.
+func NewErrIntentReopenBlockedByDeploy(location string, reason string) error {
+	return &ErrIntentReopenBlockedByDeploy{Location: location, Reason: reason}
+}
+
+func (e *ErrIntentReopenBlockedByDeploy) Error() string {
+	return fmt.Sprintf("the signed intent contract at %s cannot be reopened because %s; the deployed workflow runs what was signed, "+
+		"so nothing was changed. No tool of this session changes or removes a deployed workflow: tell the person the change "+
+		"was not made and the workflow keeps running as signed", e.Location, e.Reason)
+}
+
+func (e *ErrIntentReopenBlockedByDeploy) ExitCode() int     { return sharederrors.ExitCodeConflict }
+func (e *ErrIntentReopenBlockedByDeploy) ErrorCode() string { return "intent_reopen_blocked_by_deploy" }
 
 // ErrIntentNotSignable means `forge intent sign` found problems that stop the signature.
 type ErrIntentNotSignable struct {

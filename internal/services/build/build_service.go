@@ -32,7 +32,7 @@ const (
 	buildSpecPathForDefault   = "" // GetSpec("") loads the project's spec.yaml
 	buildCompileDefaultTarget = "" // Compile's "" target is typescript
 	buildCompileDefaultFolder = "" // Compile's "" folder is the project store
-	buildAction               = "forge build"
+	buildAction               = "the build"
 	buildGateNoteFormat       = "%d nodes, %d built, %d reused, L1 pass on %d tested nodes"
 )
 

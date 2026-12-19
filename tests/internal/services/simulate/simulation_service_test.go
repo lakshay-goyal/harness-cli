@@ -1009,7 +1009,7 @@ func TestSimulatePreconditionsStopBeforeTheHarness(t *testing.T) {
 		{name: "E03 FORGE_DIR outside the project", change: simulationSetStateDirectory("/tmp/my project/state"), expectedErrorCode: "simulation_misconfigured", expectedExitCode: 2, expectedText: "FORGE_DIR"},
 		{name: "relative project directory", change: simulationSetProjectDirectories("my project", "my project/.forge"), expectedErrorCode: "simulation_misconfigured", expectedExitCode: 2},
 		{name: "nil random source", change: simulationSetRandomSource(nil), expectedErrorCode: "simulation_misconfigured", expectedExitCode: 2},
-		{name: "E04 not built", change: simulationRemoveCompiledEntry, expectedErrorCode: "simulation_not_built", expectedExitCode: 5, expectedText: "forge build"},
+		{name: "E04 not built", change: simulationRemoveCompiledEntry, expectedErrorCode: "simulation_not_built", expectedExitCode: 5, expectedText: "build the workflow first (run_build)"},
 		{name: "E05 node missing", change: simulationSetNodeVersion("", errors.New(`exec: "node": executable file not found in $PATH`)), expectedErrorCode: "node_not_installed", expectedExitCode: 9, expectErrorLog: true},
 		{name: "E05 node too old", change: simulationSetNodeVersion("v20.11.1", nil), expectedErrorCode: "node_too_old", expectedExitCode: 9},
 		{name: "node version unreadable from the runner", change: simulationSetNodeVersion("", builderrors.NewErrNodeVersionUnreadable("node", "garbage")), expectedErrorCode: "node_version_unreadable", expectedExitCode: 9, expectErrorLog: true},

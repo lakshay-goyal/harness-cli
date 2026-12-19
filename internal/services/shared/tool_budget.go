@@ -71,6 +71,10 @@ type ToolBudget struct {
 	pendingTools      map[string]string
 	pendingInputs     map[string]string
 	inFlight          map[string]bool
+	allowedWaiting    map[string]int      // allowed calls per key whose result has not arrived
+	uncheckedIDs      map[string][]string // tool_use_ids seen in a tool_call event, per key, not yet checked (oldest first)
+	decisionByID      map[string]bool     // for a checked tool_use_id: true when allowed, false when denied
+	unboundDecisions  map[string][]bool   // decisions per key made before their tool_call event arrived (oldest first)
 	searchResults     map[string][]string
 	refusalsByTool    map[string]int
 	removedTools      map[string]bool
@@ -230,6 +234,10 @@ func (budget *ToolBudget) ensureLocked() {
 	budget.pendingTools = map[string]string{}
 	budget.pendingInputs = map[string]string{}
 	budget.inFlight = map[string]bool{}
+	budget.allowedWaiting = map[string]int{}
+	budget.uncheckedIDs = map[string][]string{}
+	budget.decisionByID = map[string]bool{}
+	budget.unboundDecisions = map[string][]bool{}
 	budget.searchResults = map[string][]string{}
 	budget.refusalsByTool = map[string]int{}
 	budget.removedTools = map[string]bool{}
@@ -267,6 +275,38 @@ func (budget *ToolBudget) CheckCall(toolName string, inputJSON json.RawMessage) 
 	defer budget.mutex.Unlock()
 	budget.ensureLocked()
 
+	decision, notices := budget.decideCallLocked(toolName, inputJSON)
+	// Remember the decision until the result arrives, so a denial's own error result is not taken for a failed
+	// fetch. Known limits: a call allowed here that the host then fails closed (gate timeout) is matched to its
+	// SDK error and marks the input failed; a tool_call input over 32 KB is capped by the adapter, so its key
+	// differs from this one and the call is not matched.
+	key := toolCallKey(toolName, inputJSON)
+	budget.bindDecisionToIDLocked(key, decision.Allow)
+	if decision.Allow {
+		budget.allowedWaiting[key]++
+	}
+	return decision, notices
+}
+
+// bindDecisionToIDLocked gives the decision to the oldest tool_use_id seen for this key and not yet checked.
+// When the tool_call event has not arrived yet (the gate came first), the decision waits in a per-key queue and
+// ObserveToolCall takes it later. Either order ends with every decision bound to its own id.
+func (budget *ToolBudget) bindDecisionToIDLocked(key string, allowed bool) {
+	waitingIDs := budget.uncheckedIDs[key]
+	if len(waitingIDs) == 0 {
+		budget.unboundDecisions[key] = append(budget.unboundDecisions[key], allowed)
+		return
+	}
+	budget.decisionByID[waitingIDs[0]] = allowed
+	if len(waitingIDs) == 1 {
+		delete(budget.uncheckedIDs, key)
+		return
+	}
+	budget.uncheckedIDs[key] = waitingIDs[1:]
+}
+
+// decideCallLocked applies the budget rules in order. The caller holds mutex.
+func (budget *ToolBudget) decideCallLocked(toolName string, inputJSON json.RawMessage) (sharedmodels.ToolCallDecision, []types.ToolLimitData) {
 	if budget.limitReached {
 		budget.refused++
 		rule, reason := budget.limitRule, budget.limitReason
@@ -527,15 +567,28 @@ func (budget *ToolBudget) noteRefusalLocked(toolName string) []types.ToolLimitDa
 	return []types.ToolLimitData{{Role: budget.Role, Tool: toolName, Count: 2, Reason: ToolLimitReasonRefusedTwice}}
 }
 
-// ObserveToolCall remembers which input a tool_use_id belongs to.
+// ObserveToolCall remembers which input a tool_use_id belongs to. It does not mark the call in flight: the host
+// sends this event before the gate asks CheckCall, and only CheckCall may decide the call is running.
 func (budget *ToolBudget) ObserveToolCall(toolUseID string, toolName string, inputJSON json.RawMessage) {
 	budget.mutex.Lock()
 	defer budget.mutex.Unlock()
 	budget.ensureLocked()
-	budget.pendingKeys[toolUseID] = toolCallKey(toolName, inputJSON)
+	key := toolCallKey(toolName, inputJSON)
+	budget.pendingKeys[toolUseID] = key
 	budget.pendingTools[toolUseID] = toolName
 	budget.pendingInputs[toolUseID] = string(inputJSON)
-	budget.inFlight[budget.pendingKeys[toolUseID]] = true
+	waitingDecisions := budget.unboundDecisions[key]
+	if len(waitingDecisions) == 0 {
+		budget.uncheckedIDs[key] = append(budget.uncheckedIDs[key], toolUseID)
+		return
+	}
+	// The gate was asked first: this id takes the oldest decision made for its key.
+	budget.decisionByID[toolUseID] = waitingDecisions[0]
+	if len(waitingDecisions) == 1 {
+		delete(budget.unboundDecisions, key)
+		return
+	}
+	budget.unboundDecisions[key] = waitingDecisions[1:]
 }
 
 // ObserveToolResult saves a successful result for repeats, or marks a failed input so it is refused next time.
@@ -552,7 +605,21 @@ func (budget *ToolBudget) ObserveToolResult(toolUseID string, isError bool, text
 	delete(budget.pendingKeys, toolUseID)
 	delete(budget.pendingTools, toolUseID)
 	delete(budget.pendingInputs, toolUseID)
-	delete(budget.inFlight, key)
+	budget.dropUncheckedIDLocked(key, toolUseID)
+	allowed, decided := budget.decisionByID[toolUseID]
+	delete(budget.decisionByID, toolUseID)
+	if decided && !allowed {
+		// The result of a call the budget denied: it says nothing about the input.
+		return nil
+	}
+	if !decided || budget.allowedWaiting[key] == 0 {
+		// The call never passed an allowed check, for example the gate refused it by another rule.
+		return nil
+	}
+	budget.allowedWaiting[key]--
+	if budget.allowedWaiting[key] == 0 {
+		delete(budget.inFlight, key)
+	}
 	if isError {
 		budget.failedInputs[key] = true
 		return nil
@@ -565,6 +632,22 @@ func (budget *ToolBudget) ObserveToolResult(toolUseID string, isError bool, text
 		return nil
 	}
 	return budget.observeWebTextLocked(toolName, text)
+}
+
+// dropUncheckedIDLocked forgets an id that got its result without ever being checked, for example a call the
+// gate refused by a non-budget rule, so it cannot take the decision of a later call.
+func (budget *ToolBudget) dropUncheckedIDLocked(key string, toolUseID string) {
+	remainingIDs := []string{}
+	for _, waitingID := range budget.uncheckedIDs[key] {
+		if waitingID != toolUseID {
+			remainingIDs = append(remainingIDs, waitingID)
+		}
+	}
+	if len(remainingIDs) == 0 {
+		delete(budget.uncheckedIDs, key)
+		return
+	}
+	budget.uncheckedIDs[key] = remainingIDs
 }
 
 // rememberSearchResultLocked keeps a search result under its normalized query, for the similar-search rule.

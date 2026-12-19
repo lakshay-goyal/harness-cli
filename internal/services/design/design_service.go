@@ -37,7 +37,8 @@ import (
 const (
 	minimumVariantCount             = 1
 	maximumVariantCount             = 3
-	proposalAttempts                = 2
+	proposalAttempts                = 3 // the first proposal and two repairs, each told how to fix what was wrong
+	maxReportedLintProblems         = 3 // lint errors named in no_pickable_variant
 	maximumProposalBytes            = 1 << 20
 	maximumVariantTitleRunes        = 80
 	maximumVariantSummaryRunes      = 600
@@ -89,7 +90,10 @@ const (
 	contextPromptChangeLine    = "Apply change_request to the design and keep every other requirement, quoted data unchanged."
 	variantPromptReturnLine    = "Return exactly one proposal through the output schema: \"variant\" is \"%s\", \"style\" is \"%s\", and \"spec\" is a complete workflow spec that passes every lint rule listed in the design context."
 	variantPromptFillLine      = "Fill the open settings, rules and required node fields in the spec_skeleton block. Keep the chosen blocks, ids, order, schemas and edges. Return the proposal through the output schema."
-	repairPromptRejectedLine   = "Your proposal for variant %s was rejected. The problems are listed as data below. Return a corrected proposal through the output schema."
+	repairPromptRejectedLine   = "Your proposal for variant %s was rejected. The problems are listed as data below, each with how to fix it, and block_settings lists the settings each block takes. Return a corrected proposal through the output schema."
+	blockChoiceRuleLine        = "Pick each block for what its says line does. Use an llm block (text.write, agent.task) only for a step that needs a model. To build text from data use a transform block such as text.format or fields.set; to write a local file use file.write; to fetch one URL per list item use http.read_each (after an http.read that returns the list of ids, with max_items for the top N); when no block does a step, use code.custom. Never plan a block for something it does not do."
+	settingsRuleLine           = "Use only the settings each block lists (block settings in spec_skeleton); never add a setting a block does not have. A setting value is plain text or exactly one binding like {{ node.out.field }}; placeholders such as {title} belong only in text.format and http.read_each templates."
+	noAIRuleLine               = "The person asked for no AI step: use no llm block (text.write, agent.task); build every text with text.format, fields.set or code.custom."
 	lintRepairPromptLine       = "Your proposal for variant %s failed these lint rules. The errors are listed as data below. Return a small patch {\"changes\":[...]} with set, remove, add_node, remove_node, add_edge or remove_edge through the output schema."
 	simplestStyleLine          = "Make this variant the simplest that works. Keep the fewest moving parts."
 	cheapestStyleLine          = "Make this variant the cheapest to run."
@@ -226,7 +230,7 @@ func (service *DesignServiceImpl) proposeVariants(ctx context.Context, count int
 	if err != nil {
 		return nil, service.blockDesign(runIdentifier, err)
 	}
-	run := designRun{runIdentifier: runIdentifier, framework: framework, startedAt: startedAt, profile: profile, systemPrompt: systemPrompt, inputs: inputs, prompter: prompter}
+	run := designRun{runIdentifier: runIdentifier, framework: framework, startedAt: startedAt, profile: profile, systemPrompt: systemPrompt, inputs: inputs, prompter: prompter, changeNote: shared.DesignGuidance(ctx)}
 	if err := service.runDesignContext(ctx, &run); err != nil {
 		return nil, service.blockDesign(runIdentifier, err)
 	}
@@ -839,12 +843,7 @@ func (service *DesignServiceImpl) buildDesignContextPrompt(run designRun, failed
 	prompt.WriteString(contextPromptDataLine + "\n")
 	prompt.WriteString(contextPromptChooseLine + "\n")
 	prompt.WriteString(contextPromptPlanLine + "\n")
-	if strings.TrimSpace(run.changeNote) != "" {
-		prompt.WriteString(contextPromptChangeLine + "\n")
-	}
-	if hint := frameworkDesignerHint(run.framework); hint != "" {
-		prompt.WriteString(hint + "\n")
-	}
+	writeContextRuleLines(&prompt, run)
 	blocks, err := shortDesignBlocks(run.framework)
 	if err != nil {
 		return "", designerrors.NewErrDesignInternal("prompt", err)
@@ -873,6 +872,30 @@ func (service *DesignServiceImpl) buildDesignContextPrompt(run designRun, failed
 	}
 	card := service.designTaskCard(run, "plan_design: plan the design, then choose blocks and order", designTaskReturnBlockPlan)
 	return shared.PrependTaskCard(card, prompt.String()), nil
+}
+
+// writeFillRuleLines writes the fill instruction, the settings rule and, when the person asked for no AI, that rule.
+func writeFillRuleLines(prompt *strings.Builder, run designRun) {
+	prompt.WriteString(variantPromptFillLine + "\n")
+	prompt.WriteString(settingsRuleLine + "\n")
+	if line := noAIPromptLine(run.inputs.Intent); line != "" {
+		prompt.WriteString(line + "\n")
+	}
+}
+
+// writeContextRuleLines writes the block-choice rule, then the lines this run needs: no AI, the change request and
+// the framework's designer hint.
+func writeContextRuleLines(prompt *strings.Builder, run designRun) {
+	prompt.WriteString(blockChoiceRuleLine + "\n")
+	if line := noAIPromptLine(run.inputs.Intent); line != "" {
+		prompt.WriteString(line + "\n")
+	}
+	if strings.TrimSpace(run.changeNote) != "" {
+		prompt.WriteString(contextPromptChangeLine + "\n")
+	}
+	if hint := frameworkDesignerHint(run.framework); hint != "" {
+		prompt.WriteString(hint + "\n")
+	}
 }
 
 // designTaskCard builds the task card of one design call from the draft intent.
@@ -994,7 +1017,7 @@ func (service *DesignServiceImpl) reproposeChangedSingle(ctx context.Context, ou
 		profile:       profile,
 		systemPrompt:  systemPrompt,
 		inputs:        inputs,
-		changeNote:    strings.TrimSpace(changeText),
+		changeNote:    joinChangeRequests(shared.DesignGuidance(ctx), changeText),
 	}
 	if err := service.runDesignContext(ctx, &run); err != nil {
 		return nil, restore(err)
@@ -1035,7 +1058,7 @@ func writeDataBlock(prompt *strings.Builder, blockName string, value any) error 
 
 // proposeAndSaveVariant asks for a checked proposal in a fresh session and saves the five files of one variant.
 func (service *DesignServiceImpl) proposeAndSaveVariant(ctx context.Context, run designRun, letter string) (designmodels.DesignVariant, error) {
-	// 1. Ask for a proposal in a fresh session, with one repair when it has problems. Only the saved skeleton passes on.
+	// 1. Ask for a proposal in a fresh session, with up to two repairs when it has problems. Only the saved skeleton passes on.
 	accepted, err := service.proposeVariant(ctx, run, letter)
 	if err != nil {
 		return designmodels.DesignVariant{}, err
@@ -1222,7 +1245,7 @@ func (service *DesignServiceImpl) applyPatchLintRepair(run designRun, letter str
 // saveNonPatchLintRepair validates and saves a full-proposal repair answer.
 func (service *DesignServiceImpl) saveNonPatchLintRepair(run designRun, letter string, result types.AgentRunResult, repairSessionIdentifier string, current lintedProposal, extraCostUSD float64, extraUnknownTokens int, extraCostQuality sharedmodels.CostQuality) (lintedProposal, error) {
 	style := variantStyleForLetter(letter)
-	proposal, schemaNote, problems := service.checkProposal(result, letter, style)
+	proposal, schemaNote, problems := service.checkProposal(result, letter, style, run.inputs.Intent)
 	if len(problems) > 0 {
 		service.logger.Warn("design lint repair rejected", "run_id", run.runIdentifier, "letter", letter, "problems", len(problems))
 		return withRepairCost(current, extraCostUSD, extraUnknownTokens, extraCostQuality), nil
@@ -1365,11 +1388,13 @@ func buildLintRepairPrompt(letter string, problems []string, framework string, c
 	prompt.WriteString(shared.ProductLine(framework) + "\n")
 	prompt.WriteString("variant: " + letter + " · repair lint\n")
 	prompt.WriteString(fmt.Sprintf(lintRepairPromptLine, letter) + "\n")
-	if err := writeDataBlock(&prompt, "current_spec", currentSpec); err != nil {
-		return "", designerrors.NewErrDesignInternal("prompt", err)
-	}
-	if err := writeDataBlock(&prompt, "problems", problems); err != nil {
-		return "", designerrors.NewErrDesignInternal("prompt", err)
+	writeErrors := errors.Join(
+		writeDataBlock(&prompt, "current_spec", currentSpec),
+		writeDataBlock(&prompt, "problems", problems),
+		writeDataBlock(&prompt, "how_to_fix", RepairHints(problems)),
+	)
+	if writeErrors != nil {
+		return "", designerrors.NewErrDesignInternal("prompt", writeErrors)
 	}
 	return prompt.String(), nil
 }
@@ -1387,7 +1412,8 @@ func (service *DesignServiceImpl) saveVariantSpec(letter string, spec *designmod
 	return specPath, specHash, nil
 }
 
-// proposeVariant asks the architect for one variant and repairs a bad proposal once in a fresh session (R08–R10).
+// proposeVariant asks the architect for one variant and repairs a bad proposal up to twice, each in a fresh
+// session told how to fix each problem (R08–R10, D163).
 func (service *DesignServiceImpl) proposeVariant(ctx context.Context, run designRun, letter string) (acceptedProposal, error) {
 	style := variantStyleForLetter(letter)
 	approvalLine := approvalPromptLine(run.inputs.Intent)
@@ -1416,24 +1442,53 @@ func (service *DesignServiceImpl) proposeVariant(ctx context.Context, run design
 		attemptSession := sessionToResume(result, request)
 		var proposal designmodels.VariantProposal
 		var schemaNote string
-		proposal, schemaNote, problems = service.checkProposal(result, letter, style)
+		proposal, schemaNote, problems = service.checkProposal(result, letter, style, run.inputs.Intent)
 		if len(problems) == 0 {
 			return acceptedProposal{proposal: proposal, sessionIdentifier: attemptSession, attempts: attempt,
 				costUSD: totalCostUSD, unknownCostTokens: unknownCostTokens, costQuality: costQuality, schemaNote: schemaNote}, nil
 		}
 		service.logger.Warn("design proposal rejected", "run_id", run.runIdentifier, "letter", letter, "attempt", attempt, "problems", len(problems))
-		savedSpec := proposal.Spec
-		if savedSpec == nil {
-			savedSpec = run.skeleton
+		if attempt == proposalAttempts {
+			break
 		}
-		repairPrompt, err := buildRepairPrompt(letter, problems, run.framework, savedSpec)
-		if err != nil {
+		if request, err = service.proposalRepairRequest(run, letter, attempt, problems, proposal.Spec); err != nil {
 			return acceptedProposal{}, err
 		}
-		repairCard := service.designTaskCard(run, "plan_design: repair variant "+letter+" and fix only the listed problems", designTaskReturnProposal)
-		request = service.buildAgentRequest(run, run.runIdentifier+"-"+letter+"-repair", shared.PrependTaskCard(repairCard, repairPrompt), assets.VariantProposalSchemaJSON)
 	}
 	return acceptedProposal{}, designerrors.NewErrVariantProposalInvalid(letter, style, problems)
+}
+
+// proposalRepairRequest builds the fresh repair call after a rejected attempt: the saved spec (or the skeleton when
+// the proposal had none), the problems with how to fix them, and the block settings.
+func (service *DesignServiceImpl) proposalRepairRequest(run designRun, letter string, attempt int, problems []string, savedSpec *designmodels.WorkflowSpec) (types.AgentRunRequest, error) {
+	if savedSpec == nil {
+		savedSpec = run.skeleton
+	}
+	repairPrompt, err := buildRepairPrompt(letter, problems, run, savedSpec)
+	if err != nil {
+		return types.AgentRunRequest{}, err
+	}
+	repairCard := service.designTaskCard(run, "plan_design: repair variant "+letter+" and fix only the listed problems", designTaskReturnProposal)
+	return service.buildAgentRequest(run, repairRunIdentifier(run.runIdentifier, letter, attempt), shared.PrependTaskCard(repairCard, repairPrompt), assets.VariantProposalSchemaJSON), nil
+}
+
+// repairRunIdentifier names the repair after an attempt: "<run>-<letter>-repair", then "-repair-2" and so on.
+func repairRunIdentifier(runIdentifier string, letter string, attempt int) string {
+	if attempt == 1 {
+		return runIdentifier + "-" + letter + "-repair"
+	}
+	return fmt.Sprintf("%s-%s-repair-%d", runIdentifier, letter, attempt)
+}
+
+// joinChangeRequests joins the agent's guidance and the person's change text into one change request.
+func joinChangeRequests(guidance string, changeText string) string {
+	parts := []string{}
+	for _, part := range []string{guidance, changeText} {
+		if trimmed := strings.TrimSpace(part); trimmed != "" {
+			parts = append(parts, trimmed)
+		}
+	}
+	return strings.Join(parts, "\n")
 }
 
 // sessionToResume is the session a run returned, or the session it resumed when it returned none.
@@ -1511,7 +1566,7 @@ func (service *DesignServiceImpl) buildVariantPrompt(run designRun, letter strin
 	prompt.WriteString(variantStyleLine(style) + "\n")
 	prompt.WriteString(approvalLine + "\n")
 	prompt.WriteString(fmt.Sprintf(variantPromptReturnLine, letter, style) + "\n")
-	prompt.WriteString(variantPromptFillLine + "\n")
+	writeFillRuleLines(&prompt, run)
 	if strings.TrimSpace(run.planCoverage) != "" {
 		prompt.WriteString(run.planCoverage + ".\n")
 	}
@@ -1567,24 +1622,45 @@ func lintRuleLines(rules []types.Rule) []string {
 }
 
 // buildRepairPrompt writes the prompt that asks for a corrected proposal; the problems are quoted as data.
-func buildRepairPrompt(letter string, problems []string, framework string, savedSpec *designmodels.WorkflowSpec) (string, error) {
+func buildRepairPrompt(letter string, problems []string, run designRun, savedSpec *designmodels.WorkflowSpec) (string, error) {
 	var prompt strings.Builder
-	prompt.WriteString(shared.ProductLine(framework) + "\n")
+	prompt.WriteString(shared.ProductLine(run.framework) + "\n")
 	prompt.WriteString("variant: " + letter + " · repair\n")
 	prompt.WriteString(fmt.Sprintf(repairPromptRejectedLine, letter) + "\n")
-	if err := writeDataBlock(&prompt, "saved_spec", savedSpec); err != nil {
-		return "", designerrors.NewErrDesignInternal("prompt", err)
+	prompt.WriteString(settingsRuleLine + "\n")
+	if line := noAIPromptLine(run.inputs.Intent); line != "" {
+		prompt.WriteString(line + "\n")
 	}
-	if err := writeDataBlock(&prompt, "problems", problems); err != nil {
-		return "", designerrors.NewErrDesignInternal("prompt", err)
+	writeErrors := errors.Join(
+		writeDataBlock(&prompt, "saved_spec", savedSpec),
+		writeDataBlock(&prompt, "problems", problems),
+		writeDataBlock(&prompt, "how_to_fix", RepairHints(problems)),
+		writeDataBlock(&prompt, "block_settings", blockSettingsForRepair(savedSpec)),
+	)
+	if strings.TrimSpace(run.changeNote) != "" {
+		writeErrors = errors.Join(writeErrors, writeDataBlock(&prompt, changePromptDataName, run.changeNote))
+	}
+	if writeErrors != nil {
+		return "", designerrors.NewErrDesignInternal("prompt", writeErrors)
 	}
 	return prompt.String(), nil
+}
+
+// logAutoFixes logs how many node fields Go set to their block's own values; the notes stay out of the log.
+// A broken block catalogue only skips the fixes: the spec check that follows reports what is wrong.
+func (service *DesignServiceImpl) logAutoFixes(letter string, notes []string, fixError error) {
+	if fixError != nil {
+		service.logger.Warn("design proposal could not be fixed to its blocks", "letter", letter, "error", fixError)
+	}
+	if len(notes) > 0 {
+		service.logger.Info("design proposal fixed to its blocks", "letter", letter, "fixes", len(notes))
+	}
 }
 
 // checkProposal decodes and checks one proposal run in the §4.5 order and returns every problem found (R09). Schema
 // names are corrected first, so lint, the saved spec and the build all see the same names; the second value is the
 // line that tells the user about it ("" for none). Two names that would become equal are a problem for the repair.
-func (service *DesignServiceImpl) checkProposal(result types.AgentRunResult, letter string, style string) (designmodels.VariantProposal, string, []string) {
+func (service *DesignServiceImpl) checkProposal(result types.AgentRunResult, letter string, style string, intent *intakemodels.IntentContract) (designmodels.VariantProposal, string, []string) {
 	problems := []string{}
 	schemaNote := ""
 	proposal, decodeProblem := decodeProposal(result.StructuredOutputJSON)
@@ -1593,12 +1669,16 @@ func (service *DesignServiceImpl) checkProposal(result types.AgentRunResult, let
 	}
 	if decodeProblem == "" {
 		correctedSpec, schemaRenames, schemaNameProblems := NormalizeSchemaNames(proposal.Spec)
-		proposal.Spec = correctedSpec
+		fixedSpec, fixNotes, fixError := AutoFixBlockNodes(correctedSpec)
+		proposal.Spec = fixedSpec
 		schemaNote = DescribeSchemaRenames(schemaRenames)
+		service.logAutoFixes(letter, fixNotes, fixError)
 		problems = append(problems, proposalSpecProblemTexts(schemaNameProblems)...)
 		problems = append(problems, checkProposalHeader(proposal, letter, style)...)
 		problems = append(problems, checkProposalText(&proposal)...)
 		problems = append(problems, service.checkProposalSpec(proposal.Spec)...)
+		problems = append(problems, NoAIProblems(proposal.Spec, intent)...)
+		problems = append(problems, BlockOutProblems(proposal.Spec)...)
 		problems = append(problems, checkProposalEdgeLengths(result.StructuredOutputJSON)...)
 	}
 	if result.StopReason != coreadapters.StopReasonCompleted {

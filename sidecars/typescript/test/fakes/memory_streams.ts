@@ -8,11 +8,16 @@ export type WriteDone = (error?: Error | null) => void;
 export class MemoryStdout {
   text = "";
   writeCalls = 0;
+  // afterWrite, when set, sees each written text at once, like a Forge that reacts the moment it reads a frame.
+  afterWrite: ((text: string) => void) | null = null;
 
   // write has the shape of the FrameWriter's WriteFunction: it reports "written" on the next microtask.
   readonly write = (text: string, done: WriteDone): boolean => {
     this.text += text;
     this.writeCalls += 1;
+    if (this.afterWrite !== null) {
+      this.afterWrite(text);
+    }
     queueMicrotask(() => done(null));
     return true;
   };

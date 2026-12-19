@@ -158,6 +158,10 @@ func buildSampleCase(spec *designmodels.WorkflowSpec, stage string, stubNodes []
 			stubList = append(stubList, node.ID)
 		}
 	}
+	feeds, err := sampleFeedAnswers(spec)
+	if err != nil {
+		return nil, err
+	}
 	return map[string]any{
 		"schema_version": 1,
 		"id":             "build-sample-" + stage,
@@ -169,10 +173,7 @@ func buildSampleCase(spec *designmodels.WorkflowSpec, stage string, stubNodes []
 		"answers": map[string]any{
 			"connectors": connectors,
 			"models":     map[string]any{"*": modelAnswers},
-			"feeds": map[string]any{"*": map[string]any{
-				"status": 200, "headers": map[string]any{"content-type": "application/rss+xml"},
-				"body": proofSampleFeedXML(),
-			}},
+			"feeds":      feeds,
 		},
 		"expect": map[string]any{statusKey: "succeeded"},
 	}, nil
@@ -196,6 +197,20 @@ func addConnectorSampleAnswer(connectors map[string]any, node designmodels.SpecN
 		return
 	}
 	connectors[connector+"."+operation] = []any{map[string]any{"returns": sample}}
+}
+
+// sampleFeedAnswers gives every URL the sample RSS feed, and each http.read_each step its JSON list and item
+// answers, so a real http.read_each step reads JSON in the sample run.
+func sampleFeedAnswers(spec *designmodels.WorkflowSpec) (map[string]any, error) {
+	feeds, err := definitions.ReadEachSampleFeeds(spec, false)
+	if err != nil {
+		return nil, err
+	}
+	feeds["*"] = map[string]any{
+		"status": 200, "headers": map[string]any{"content-type": "application/rss+xml"},
+		"body": proofSampleFeedXML(),
+	}
+	return feeds, nil
 }
 
 // proofSampleFeedXML is the sample RSS feed a real feed.read step reads in a whole-workflow sample run.

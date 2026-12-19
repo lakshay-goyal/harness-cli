@@ -17,6 +17,7 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/models/verifymodels"
+	"harness_cli/internal/repositories/simulaterepositories"
 	"harness_cli/internal/repositories/verifyrepositories"
 	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
@@ -999,11 +1000,11 @@ func TestAcceptanceErrorsHaveExitCodeCodeAndMessage(t *testing.T) {
 		wantMessage  string
 	}{
 		{"no run", verifyerrors.NewErrNoSimulationRun(), 3, "no_simulation_run",
-			"no simulation run to accept: the latest verify report has no L3 simulation; run forge verify, or pass --run <run-id>"},
+			"no simulation run to accept: the latest verify report has no L3 simulation; run the verify first (run_verify), or rate a simulation run by its id (collect_acceptance with simulation_run_id)"},
 		{"run not found", verifyerrors.NewErrSimulationRunNotFound("sim-1"), 3, "simulation_run_not_found",
 			`simulation run "sim-1" not found (no sim/sim-1/summary.json)`},
 		{"incomplete", verifyerrors.NewErrAcceptanceRunIncomplete("sim-1", "failed", "bad"), 6, "acceptance_run_incomplete",
-			`simulation run "sim-1" did not complete (status "failed"): bad; run forge simulate again`},
+			`simulation run "sim-1" did not complete (status "failed"): bad; run the simulation again (run_simulation)`},
 		{"no samples", verifyerrors.NewErrNoAcceptanceSamples("sim-1"), 7, "no_acceptance_samples",
 			`simulation run "sim-1" produced no outputs or failures to review`},
 		{"loading", verifyerrors.NewErrLoadingAcceptanceInput("verify report", cause), 1, "loading_acceptance_input_failed",
@@ -1013,7 +1014,7 @@ func TestAcceptanceErrorsHaveExitCodeCodeAndMessage(t *testing.T) {
 		{"saving", verifyerrors.NewErrSavingAcceptanceLabels(cause), 1, "saving_acceptance_labels_failed",
 			"could not save acceptance labels: boom"},
 		{"rejected", verifyerrors.NewErrSimulationRejected("sim-1", 1, 4), 7, "simulation_rejected",
-			`simulation run "sim-1" was not accepted (1 of 4 samples passed); fix the workflow and run forge simulate again`},
+			`simulation run "sim-1" was not accepted (1 of 4 samples passed); fix the workflow (repair_spec, or run_build to build it again), then run the simulation again (run_simulation)`},
 		{"cancelled", verifyerrors.NewErrAcceptanceCancelled(cause), 10, "acceptance_cancelled", ""},
 	}
 	for _, testCase := range cases {
@@ -1034,5 +1035,41 @@ func TestAcceptanceErrorsHaveExitCodeCodeAndMessage(t *testing.T) {
 		if testCase.wantMessage == "" && !strings.Contains(testCase.err.Error(), "boom") {
 			t.Errorf("%s: message %q should mention the cause", testCase.name, testCase.err.Error())
 		}
+	}
+}
+
+// The trial run: an n8n run is proved in the pinned container and writes no sim/<run>/summary.json, so
+// collect_acceptance failed with "simulation run not found" and the simulate phase could never pass. The person now
+// accepts the proof in one question and the simulation_accepted gate is recorded as for any run.
+func TestCollectAcceptanceAcceptsAnN8nRunFromItsProofSheet(t *testing.T) {
+	const n8nRunID = "run-20261219T123919-9af722"
+	setup := newAcceptanceSetup(t)
+	target := &sharedmodels.ProductTarget{Framework: "n8n"}
+	proof := &verifymodels.ProofSheet{Rows: []verifymodels.ProofRow{
+		{ID: "full_run", Status: verifymodels.ProofStatusPassed},
+		{ID: "source_fails", Status: verifymodels.ProofStatusPassed},
+		{ID: "real_email", Status: verifymodels.ProofStatusNotDone},
+	}}
+	run := &verifymodels.SimulationRun{SchemaVersion: verifymodels.CurrentSimulationSchemaVersion, RunID: n8nRunID, Target: target,
+		Layer: verifymodels.LayerResult{Simulation: &verifymodels.SimulationResult{RunID: n8nRunID, Target: target, Proof: proof}}}
+	if err := simulaterepositories.NewSimulationRepository(setup.memoryStore, setup.memoryStore).SaveRun(run); err != nil {
+		t.Fatalf("could not save the n8n run: %v", err)
+	}
+
+	result, err := setup.collect(n8nRunID)
+
+	if err != nil || result.Decision != verifymodels.AcceptanceDecisionApproved {
+		t.Fatalf("result = %+v, err = %v; want the proof accepted", result, err)
+	}
+	if len(setup.prompter.questions) != 1 || !strings.Contains(setup.prompter.questions[0].Text, "2 of 2 proof checks passed") {
+		t.Errorf("questions = %+v, want one question naming the proof", setup.prompter.questions)
+	}
+	if len(setup.phase.gates) != 1 || setup.phase.gates[0].Gate != sharedmodels.GateSimulationAccepted {
+		t.Errorf("gates = %+v, want the simulation_accepted gate", setup.phase.gates)
+	}
+
+	otherSetup := newAcceptanceSetup(t)
+	if _, err := otherSetup.collect("run-20261219T123919-aaaaaa"); err == nil {
+		t.Errorf("a missing run that is not an n8n proof run must still be refused")
 	}
 }
