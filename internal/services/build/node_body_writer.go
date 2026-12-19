@@ -13,8 +13,12 @@ import (
 
 	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/services/design"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -71,22 +75,62 @@ func BuilderMarkerLine(nodeID string, specHash string) string {
 
 // ParseNodeBodyOutput decodes and checks a builder answer (R11). The error text is the rule that broke.
 func ParseNodeBodyOutput(raw json.RawMessage, node designmodels.SpecNode) (buildmodels.NodeBodyOutput, error) {
+	output, _, err := parseNodeBodyOutput(raw, node)
+	return output, err
+}
+
+// parseNodeBodyOutput decodes the answer once and returns it with its decoded plan (zero for unknown).
+func parseNodeBodyOutput(raw json.RawMessage, node designmodels.SpecNode) (buildmodels.NodeBodyOutput, designmodels.DesignPlan, error) {
 	output, err := decodeNodeBodyAnswer(raw)
 	if err != nil {
-		return buildmodels.NodeBodyOutput{}, errors.New(nodeBodyDecodeProblemPrefix + err.Error())
+		return buildmodels.NodeBodyOutput{}, designmodels.DesignPlan{}, errors.New(nodeBodyDecodeProblemPrefix + err.Error())
 	}
 	if problem := nodeBodyAnswerProblem(output, node); problem != "" {
-		return buildmodels.NodeBodyOutput{}, errors.New(problem)
+		return buildmodels.NodeBodyOutput{}, designmodels.DesignPlan{}, errors.New(problem)
+	}
+	if strings.TrimSpace(output.Unknown) != "" {
+		return output, designmodels.DesignPlan{}, nil
+	}
+	if len(bytes.TrimSpace(output.PlanJSON)) == 0 {
+		return buildmodels.NodeBodyOutput{}, designmodels.DesignPlan{}, errors.New("plan is required")
+	}
+	plan, problems := design.DecodeDesignPlanJSON(output.PlanJSON)
+	if len(problems) > 0 {
+		return buildmodels.NodeBodyOutput{}, designmodels.DesignPlan{}, errors.New(problems[0])
+	}
+	return output, plan, nil
+}
+
+// ParseNodeBodyOutputWithIntent parses a builder answer and checks its short plan against the signed intent:
+// every requirement served, fixed values agree, sources known and no extra step.
+func ParseNodeBodyOutputWithIntent(raw json.RawMessage, node designmodels.SpecNode, intent *intakemodels.IntentContract) (buildmodels.NodeBodyOutput, error) {
+	output, plan, err := parseNodeBodyOutput(raw, node)
+	if err != nil || strings.TrimSpace(output.Unknown) != "" {
+		return output, err
+	}
+	result, planErr := design.CheckCodePlan(plan, intent)
+	if planErr != nil {
+		var missingIntent *designerrors.ErrPlanMissingIntent
+		if errors.As(planErr, &missingIntent) {
+			return buildmodels.NodeBodyOutput{}, planErr
+		}
+		if len(result.FailedPoints) > 0 {
+			return buildmodels.NodeBodyOutput{}, errors.New(strings.Join(result.FailedPoints, "; "))
+		}
+		return buildmodels.NodeBodyOutput{}, planErr
 	}
 	return output, nil
 }
 
 // nodeBodyAnswerFields is the answer as decoded. Pointers tell a missing field (or null) from an empty string.
 type nodeBodyAnswerFields struct {
-	NodeID   *string `json:"node_id"`
-	BodyTS   *string `json:"body_ts"`
-	PromptMD *string `json:"prompt_md"`
-	Notes    *string `json:"notes"`
+	NodeID   *string                   `json:"node_id"`
+	BodyTS   *string                   `json:"body_ts"`
+	PromptMD *string                   `json:"prompt_md"`
+	Notes    *string                   `json:"notes"`
+	Unknown  *string                   `json:"unknown,omitempty"`
+	Problems []buildmodels.NodeProblem `json:"problems,omitempty"`
+	Plan     json.RawMessage           `json:"plan,omitempty"`
 }
 
 // decodeNodeBodyAnswer reads exactly one JSON object with exactly the four string fields.
@@ -100,10 +144,41 @@ func decodeNodeBodyAnswer(raw json.RawMessage) (buildmodels.NodeBodyOutput, erro
 	if _, err := decoder.Token(); err != io.EOF {
 		return buildmodels.NodeBodyOutput{}, errors.New("there is more data after the object")
 	}
+	unknown := ""
+	if fields.Unknown != nil {
+		if strings.TrimSpace(*fields.Unknown) == "" {
+			return buildmodels.NodeBodyOutput{}, errors.New("unknown needs a reason")
+		}
+		unknown = strings.TrimSpace(*fields.Unknown)
+	}
+	if unknown != "" {
+		return buildmodels.NodeBodyOutput{Unknown: unknown}, nil
+	}
 	if missingField := missingNodeBodyField(fields); missingField != "" {
 		return buildmodels.NodeBodyOutput{}, errors.New("missing field " + missingField)
 	}
-	return buildmodels.NodeBodyOutput{NodeID: *fields.NodeID, BodyTS: *fields.BodyTS, PromptMD: *fields.PromptMD, Notes: *fields.Notes}, nil
+	if problem := nodeProblemsProblem(fields.Problems); problem != "" {
+		return buildmodels.NodeBodyOutput{}, errors.New(problem)
+	}
+	return buildmodels.NodeBodyOutput{NodeID: *fields.NodeID, BodyTS: *fields.BodyTS, PromptMD: *fields.PromptMD, Notes: *fields.Notes, Problems: fields.Problems, PlanJSON: fields.Plan}, nil
+}
+
+// nodeProblemsProblem checks the optional builder problem hints: known kind and non-blank detail.
+func nodeProblemsProblem(problems []buildmodels.NodeProblem) string {
+	if len(problems) > 20 {
+		return "problems must have at most 20 entries"
+	}
+	for index, problem := range problems {
+		switch problem.Kind {
+		case "missing_file", "unclear_rule", "impossible_input", "other":
+		default:
+			return "problems[" + fmt.Sprint(index) + "].kind must be missing_file, unclear_rule, impossible_input or other"
+		}
+		if strings.TrimSpace(problem.Detail) == "" {
+			return "problems[" + fmt.Sprint(index) + "].detail must not be blank"
+		}
+	}
+	return ""
 }
 
 // missingNodeBodyField returns the first field that is missing or null, or "".
@@ -125,17 +200,23 @@ func missingNodeBodyField(fields nodeBodyAnswerFields) string {
 
 // nodeBodyAnswerProblem checks the §4.3 rules in table order and returns the first broken one, or "".
 func nodeBodyAnswerProblem(output buildmodels.NodeBodyOutput, node designmodels.SpecNode) string {
+	if strings.TrimSpace(output.Unknown) != "" {
+		if len(output.Unknown) > 300 {
+			return "unknown reason is longer than 300 bytes"
+		}
+		return ""
+	}
 	if output.NodeID != node.ID {
-		return fmt.Sprintf("node_id must be %q, got %q", node.ID, output.NodeID)
+		return shared.WrongShapeProblem("node_id", fmt.Sprintf("must be %q, got %q", node.ID, output.NodeID))
 	}
 	if strings.TrimSpace(output.BodyTS) == "" {
-		return "body_ts is empty"
+		return shared.WrongShapeProblem("body_ts", "is empty")
 	}
 	if len(output.BodyTS) > maxNodeBodyBytes {
-		return fmt.Sprintf("body_ts is %d bytes; the limit is %d", len(output.BodyTS), maxNodeBodyBytes)
+		return shared.WrongShapeProblem("body_ts", fmt.Sprintf("is %d bytes; the limit is %d", len(output.BodyTS), maxNodeBodyBytes))
 	}
 	if fieldName := firstNodeBodyFieldThatIsNotText(output); fieldName != "" {
-		return fieldName + " is not valid text"
+		return shared.WrongShapeProblem(fieldName, "is not valid text")
 	}
 	return nodePromptAndNotesProblem(output, node.Kind)
 }
@@ -215,11 +296,25 @@ func matchesOneWritePattern(relativePath string, pattern string) bool {
 type NodeBodyWriter struct {
 	projectFileStore types.FileStore
 	writeAllowlist   []string
+	prefix           string // "" for the project root, "exports/agent-sdk" for an Agent SDK export
 }
 
 // NewNodeBodyWriter builds a writer that may write only the paths the allowlist matches.
 func NewNodeBodyWriter(projectFileStore types.FileStore, writeAllowlist []string) *NodeBodyWriter {
 	return &NodeBodyWriter{projectFileStore: projectFileStore, writeAllowlist: writeAllowlist}
+}
+
+// NewPrefixedNodeBodyWriter builds a writer whose paths live under prefix (for example exports/agent-sdk).
+func NewPrefixedNodeBodyWriter(projectFileStore types.FileStore, writeAllowlist []string, prefix string) *NodeBodyWriter {
+	return &NodeBodyWriter{projectFileStore: projectFileStore, writeAllowlist: writeAllowlist, prefix: prefix}
+}
+
+// fullPath puts the writer's export prefix in front of one project path.
+func (writer *NodeBodyWriter) fullPath(relativePath string) string {
+	if writer.prefix == "" {
+		return relativePath
+	}
+	return writer.prefix + "/" + relativePath
 }
 
 // PathsFor returns the paths the builder may write for a node (prompt first), checked against the allowlist.
@@ -234,7 +329,11 @@ func (writer *NodeBodyWriter) PathsFor(node designmodels.SpecNode) ([]string, er
 			return nil, builderrors.NewErrBuildWriteNotAllowed(nodePath)
 		}
 	}
-	return nodePaths, nil
+	fullPaths := make([]string, 0, len(nodePaths))
+	for _, nodePath := range nodePaths {
+		fullPaths = append(fullPaths, writer.fullPath(nodePath))
+	}
+	return fullPaths, nil
 }
 
 // WriteNodeBody writes the prompt (llm only) and then the marked body. Returns the paths written.
@@ -245,16 +344,16 @@ func (writer *NodeBodyWriter) WriteNodeBody(node designmodels.SpecNode, output b
 	}
 	writtenPaths := []string{}
 	if NodeKindHasPrompt(node.Kind) {
-		if err := writer.writeNodeFile(NodePromptPath(node.ID), output.PromptMD); err != nil {
+		if err := writer.writeNodeFile(writer.fullPath(NodePromptPath(node.ID)), output.PromptMD); err != nil {
 			return writtenPaths, err
 		}
-		writtenPaths = append(writtenPaths, NodePromptPath(node.ID))
+		writtenPaths = append(writtenPaths, writer.fullPath(NodePromptPath(node.ID)))
 	}
 	markedBody := BuilderMarkerLine(node.ID, specHash) + "\n" + output.BodyTS
-	if err := writer.writeNodeFile(NodeBodyPath(node.ID), markedBody); err != nil {
+	if err := writer.writeNodeFile(writer.fullPath(NodeBodyPath(node.ID)), markedBody); err != nil {
 		return writtenPaths, err
 	}
-	writtenPaths = append(writtenPaths, NodeBodyPath(node.ID))
+	writtenPaths = append(writtenPaths, writer.fullPath(NodeBodyPath(node.ID)))
 	return writtenPaths, nil
 }
 
@@ -269,7 +368,7 @@ func (writer *NodeBodyWriter) writeNodeFile(relativePath string, content string)
 // CurrentBody returns the body text and whether it carries the marker for this spec hash.
 // Only a first line that is exactly the marker counts. A missing body is "", false, nil.
 func (writer *NodeBodyWriter) CurrentBody(nodeID string, specHash string) (string, bool, error) {
-	bodyText, err := writer.readNodeFile(NodeBodyPath(nodeID))
+	bodyText, err := writer.readNodeFile(writer.fullPath(NodeBodyPath(nodeID)))
 	if err != nil {
 		return "", false, err
 	}
@@ -279,7 +378,7 @@ func (writer *NodeBodyWriter) CurrentBody(nodeID string, specHash string) (strin
 
 // CurrentPrompt returns prompts/<id>.md, or "" when missing.
 func (writer *NodeBodyWriter) CurrentPrompt(nodeID string) (string, error) {
-	return writer.readNodeFile(NodePromptPath(nodeID))
+	return writer.readNodeFile(writer.fullPath(NodePromptPath(nodeID)))
 }
 
 // readNodeFile reads one file; a missing file is "", and any other failure is ErrLoadingNodeBody.

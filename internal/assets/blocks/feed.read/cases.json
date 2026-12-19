@@ -1,0 +1,155 @@
+{
+  "block": "feed.read",
+  "cases": [
+    {
+      "name": "parses capital links, non-Latin text, missing dates and time zones",
+      "settings": {
+        "url": "https://example.com/feed.xml"
+      },
+      "inputs": {},
+      "context": {
+        "fetch": {
+          "status": 200,
+          "headers": {},
+          "body": "<?xml version=\"1.0\"?>\n<rss version=\"2.0\"><channel>\n<item><title>AI &amp; ニュース</title><link>https://Example.com/Capital-Path</link><pubDate>Wed, 16 Dec 2026 09:00:00 GMT</pubDate></item>\n<item><title>Без даты</title><link>https://example.com/NoDate</link></item>\n<item><title>Offset</title><link>https://example.com/Offset</link><pubDate>2026-12-16T10:30:00+01:00</pubDate></item>\n</channel></rss>"
+        }
+      },
+      "expect": {
+        "items": [
+          {
+            "title": "AI & ニュース",
+            "link": "https://Example.com/Capital-Path",
+            "published_at": "2026-12-16T09:00:00.000Z"
+          },
+          {
+            "title": "Без даты",
+            "link": "https://example.com/NoDate"
+          },
+          {
+            "title": "Offset",
+            "link": "https://example.com/Offset",
+            "published_at": "2026-12-16T09:30:00.000Z"
+          }
+        ]
+      }
+    },
+    {
+      "name": "empty feed gives an empty list",
+      "settings": {
+        "url": "https://example.com/feed.xml"
+      },
+      "inputs": {},
+      "context": {
+        "fetch": {
+          "status": 200,
+          "headers": {},
+          "body": "<rss><channel></channel></rss>"
+        }
+      },
+      "expect": {
+        "items": []
+      }
+    },
+    {
+      "name": "refuses a local address",
+      "settings": {
+        "url": "http://127.0.0.1/feed.xml"
+      },
+      "inputs": {},
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses a DOCTYPE",
+      "settings": {
+        "url": "https://example.com/feed.xml"
+      },
+      "inputs": {},
+      "context": {
+        "fetch": {
+          "status": 200,
+          "headers": {},
+          "body": "<!DOCTYPE rss><rss></rss>"
+        }
+      },
+      "expect_error": "doctype_refused"
+    },
+    {
+      "name": "refuses a response over the size limit",
+      "settings": {
+        "url": "https://example.com/feed.xml",
+        "max_bytes": 20
+      },
+      "inputs": {},
+      "context": {
+        "fetch": {
+          "status": 200,
+          "headers": {},
+          "body": "<rss><channel><item><title>a very long title</title></item></channel></rss>"
+        }
+      },
+      "expect_error": "response_too_large"
+    },
+    {
+      "name": "refuses a hostname whose DNS resolves to localhost",
+      "settings": {
+        "url": "https://local.example/feed.xml"
+      },
+      "inputs": {},
+      "context": {
+        "resolve": [
+          "127.0.0.1"
+        ]
+      },
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses a redirect to a local address",
+      "settings": {
+        "url": "https://example.com/feed.xml"
+      },
+      "inputs": {},
+      "context": {
+        "fetch": [
+          {
+            "status": 302,
+            "headers": {
+              "location": "http://127.0.0.1/internal.xml"
+            },
+            "body": ""
+          }
+        ]
+      },
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses an IPv4-mapped IPv6 address",
+      "settings": {
+        "url": "http://[::ffff:127.0.0.1]/feed.xml"
+      },
+      "inputs": {},
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses a read that passes the time limit",
+      "settings": {
+        "url": "https://example.com/feed.xml",
+        "timeout_seconds": 1
+      },
+      "inputs": {},
+      "context": {
+        "fetch": {
+          "hang": true
+        }
+      },
+      "expect_error": "timeout"
+    },
+    {
+      "name": "refuses localhost with a trailing dot",
+      "settings": {
+        "url": "http://localhost./feed.xml"
+      },
+      "inputs": {},
+      "expect_error": "unsafe_url"
+    }
+  ]
+}

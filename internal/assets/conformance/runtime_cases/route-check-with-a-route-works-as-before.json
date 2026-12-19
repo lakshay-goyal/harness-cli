@@ -1,0 +1,84 @@
+{
+  "schema_version": 1,
+  "id": "route-check-with-a-route-works-as-before",
+  "about": "A failed check with route(fix) is not an error: fix runs, publish is skipped, the run succeeds.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "guard",
+        "kind": "check",
+        "on_fail": "route(fix)"
+      },
+      {
+        "id": "fix",
+        "kind": "transform"
+      },
+      {
+        "id": "publish",
+        "kind": "transform"
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "guard"
+      ],
+      [
+        "guard",
+        "fix"
+      ],
+      [
+        "guard",
+        "publish"
+      ]
+    ]
+  },
+  "answers": {
+    "steps": {
+      "guard": [
+        {
+          "returns": {
+            "passed": false,
+            "failures": [
+              "too long"
+            ]
+          }
+        }
+      ],
+      "fix": [
+        {
+          "returns": {
+            "fixed": true
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "check fails",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "ran": [
+          "trigger",
+          "guard",
+          "fix"
+        ],
+        "skipped": [
+          "publish"
+        ]
+      }
+    }
+  ]
+}

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -38,9 +39,9 @@ const (
 	researchFacetTestTokenBudget      = 200000
 	researchFacetTestToday            = "2026-11-28"
 	researchFacetTestAllowlistEntry   = ".forge/research/**"
-	researchFacetProgressPath         = "research/facets.json"
-	researchFacetOutputDirectory      = "research/facet_outputs"
-	researchFacetClaimsPath           = "research/claims.jsonl"
+	researchFacetProgressPath         = "runs/current/work/research/facets.json"
+	researchFacetOutputDirectory      = "runs/current/work/research/facet_outputs"
+	researchFacetClaimsPath           = "runs/current/work/research/claims.jsonl"
 	researchFacetClaimTextMarker      = "CLAIMTEXTMARKER"
 	researchFacetQuoteMarker          = "QUOTEMARKER"
 	researchFacetPromptPrefix         = "Research facet: "
@@ -72,12 +73,13 @@ func researchFacetTestIndex(facet string) int {
 
 // researchFacetFromPrompt reads the facet name from the prompt's first line "Research facet: <facet>. Objective: …".
 func researchFacetFromPrompt(prompt string) string {
-	firstLine, _, _ := strings.Cut(prompt, "\n")
-	if !strings.HasPrefix(firstLine, researchFacetPromptPrefix) {
-		return ""
+	for _, line := range strings.Split(prompt, "\n") {
+		if strings.HasPrefix(line, researchFacetPromptPrefix) {
+			facet, _, _ := strings.Cut(strings.TrimPrefix(line, researchFacetPromptPrefix), ".")
+			return facet
+		}
 	}
-	facet, _, _ := strings.Cut(strings.TrimPrefix(firstLine, researchFacetPromptPrefix), ".")
-	return facet
+	return ""
 }
 
 // facetFakeAnswer scripts how the fake core answers for one facet.
@@ -89,6 +91,7 @@ type facetFakeAnswer struct {
 	cancelParent       context.CancelFunc // called during the run (a user pressing Ctrl-C)
 	eventCount         int
 	costUSD            float64
+	costSource         string          // "" means a usage without a source, as before
 	readProgressFrom   types.FileStore // read facets.json during the run (T14)
 }
 
@@ -185,7 +188,7 @@ func researchFacetResult(facet string, answer facetFakeAnswer) types.AgentRunRes
 		SessionID:  "session-" + facet,
 		StopReason: stopReason,
 		NumTurns:   7,
-		Usage:      types.Usage{Model: researchFacetTestModel, CostUSD: answer.costUSD},
+		Usage:      types.Usage{Model: researchFacetTestModel, CostUSD: answer.costUSD, CostSource: answer.costSource},
 	}
 	if answer.structuredOutput != "" {
 		result.StructuredOutputJSON = json.RawMessage(answer.structuredOutput)
@@ -212,13 +215,17 @@ func researchFacetEmitEvents(sink types.EventSink, runID string, facet string, e
 
 // fakeResearchPhaseService answers CurrentState with configurable gates. No other method may be called.
 type fakeResearchPhaseService struct {
+	mutex             sync.Mutex
 	gates             []sharedmodels.GateRecord
 	err               error
 	currentStateCalls int
+	difficulty        *sharedmodels.ComplexityScore
 }
 
 // CurrentState returns a project in the research phase holding the configured gates.
 func (phase *fakeResearchPhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
+	phase.mutex.Lock()
+	defer phase.mutex.Unlock()
 	phase.currentStateCalls++
 	if phase.err != nil {
 		return nil, phase.err
@@ -230,6 +237,7 @@ func (phase *fakeResearchPhaseService) CurrentState() (*sharedmodels.ProjectStat
 		Name:          "demo",
 		Phase:         sharedmodels.PhaseResearch,
 		Gates:         gates,
+		Difficulty:    phase.difficulty,
 		CreatedAt:     testutil.FixedTime,
 		UpdatedAt:     testutil.FixedTime,
 	}, nil
@@ -247,8 +255,26 @@ func (phase *fakeResearchPhaseService) CompletePhase(sharedmodels.ProjectPhase) 
 func (phase *fakeResearchPhaseService) BlockPhase(sharedmodels.ProjectPhase, string) error {
 	return errors.New("research facets never block a phase")
 }
-func (phase *fakeResearchPhaseService) AddBuildCost(float64) error {
+func (phase *fakeResearchPhaseService) AddBuildCost(float64, bool) error {
 	return errors.New("research facets never add build cost (D04)")
+}
+
+// AddUnknownCostTokens is the same for tokens without a known price.
+func (phase *fakeResearchPhaseService) AddUnknownCostTokens(int) error {
+	return errors.New("research facets never add unknown cost tokens (D04)")
+}
+
+// AddCodexUsage is the same for one Codex call.
+func (phase *fakeResearchPhaseService) AddCodexUsage(int) error {
+	return errors.New("research facets never add codex usage (D04)")
+}
+
+// ContinuePhase changes nothing, like the real one.
+func (*fakeResearchPhaseService) ContinuePhase(sharedmodels.ProjectPhase) error { return nil }
+
+// CancelPhase is the same as BlockPhase: both stop the phase with a reason.
+func (phase *fakeResearchPhaseService) CancelPhase(phaseToCancel sharedmodels.ProjectPhase, reason string) error {
+	return phase.BlockPhase(phaseToCancel, reason)
 }
 func (phase *fakeResearchPhaseService) AppendAudit(sharedmodels.AuditEntry) error {
 	return errors.New("research facets never append audit entries")
@@ -296,7 +322,7 @@ type fakeResearcherProfileService struct {
 // newFakeResearcherProfileService returns the shipped researcher shape plus NotebookEdit, so the test sees every write tool removed.
 func newFakeResearcherProfileService() *fakeResearcherProfileService {
 	profile := testutil.TestAgentProfile(sharedmodels.ProfileResearcher, sharedmodels.ProfileModePlan,
-		[]string{"WebSearch", "WebFetch", "Read", "Glob", "Grep", "Write", "Edit", "NotebookEdit"},
+		[]string{"read_page", "search_web", "WebSearch", "WebFetch", "Read", "Glob", "Grep", "Write", "Edit", "NotebookEdit"},
 		[]string{researchFacetTestAllowlistEntry},
 		[]string{".forge/judge/**", ".forge/sessions/**"})
 	profile.Model = researchFacetTestModel
@@ -330,11 +356,14 @@ func (profiles *fakeResearcherProfileService) GetToolCatalog() (*sharedmodels.To
 }
 
 // recordingFacetSink keeps every forwarded event. When failOnCall > 0 that call (1-based) returns failError
-// and saves a snapshot of facets.json, to prove the progress was saved before forwarding.
+// and saves a snapshot of facets.json. A progress event is kept but not counted for failOnCall: parallel workers send
+// them in any order, and losing one never stops research (D91 point 5).
 type recordingFacetSink struct {
+	mutex                   sync.Mutex // research workers emit from several goroutines since feature 012
 	events                  []types.Event
 	failOnCall              int
 	failError               error
+	progressError           error // when set, every progress event fails with it
 	calls                   int
 	progressStore           types.FileStore
 	progressAtFailure       *researchmodels.FacetProgress
@@ -343,12 +372,26 @@ type recordingFacetSink struct {
 
 // Emit keeps the event, or fails on the configured call.
 func (sink *recordingFacetSink) Emit(event types.Event) error {
+	sink.mutex.Lock()
+	defer sink.mutex.Unlock()
+	if event.Type == eventadapters.EventTypeProgress {
+		return sink.keepProgressEvent(event)
+	}
 	sink.calls++
 	if sink.failOnCall > 0 && sink.calls == sink.failOnCall {
 		if sink.progressStore != nil {
 			sink.progressAtFailure, sink.progressAtFailureReadIn = researchFacetReadProgress(sink.progressStore)
 		}
 		return sink.failError
+	}
+	sink.events = append(sink.events, event)
+	return nil
+}
+
+// keepProgressEvent keeps a progress event, or fails when progressError is set. The caller holds the mutex.
+func (sink *recordingFacetSink) keepProgressEvent(event types.Event) error {
+	if sink.progressError != nil {
+		return sink.progressError
 	}
 	sink.events = append(sink.events, event)
 	return nil
@@ -458,6 +501,7 @@ type researchFacetTestFixture struct {
 	memoryStore   *storage.MemoryFileStore
 	fileStore     types.FileStore // the store the service uses; tests may wrap memoryStore
 	core          *fakeFacetCore
+	coreOverride  types.CoreAdapter
 	phase         *fakeResearchPhaseService
 	intentService *fakeResearchIntentService
 	profiles      *fakeResearcherProfileService
@@ -492,14 +536,20 @@ func newResearchFacetTestFixture() *researchFacetTestFixture {
 
 // service builds the real ResearchFacetService with real repositories on the fixture's store.
 func (fixture *researchFacetTestFixture) service() types.ResearchFacetService {
+	coreAdapter := types.CoreAdapter(fixture.core)
+	if fixture.coreOverride != nil {
+		coreAdapter = fixture.coreOverride
+	}
 	dependencies := types.ResearchFacetDependencies{
 		PhaseService:            fixture.phase,
 		IntentService:           fixture.intentService,
 		ProfileService:          fixture.profiles,
-		CoreAdapter:             fixture.core,
+		CoreAdapter:             coreAdapter,
 		EventSink:               fixture.sink,
 		ResearchRepository:      researchrepositories.NewResearchRepository(fixture.fileStore),
+		AnswerRepository:        researchrepositories.NewResearchAnswerRepository(fixture.fileStore),
 		FacetProgressRepository: researchrepositories.NewFacetProgressRepository(fixture.fileStore),
+		WebSearcher:             facetNoopSearcher{},
 	}
 	return research.NewResearchFacetService(dependencies, fixture.settings, fixture.logger, fixture.clock)
 }
@@ -547,7 +597,8 @@ type facetTestOutput struct {
 }
 
 type facetTestClaim struct {
-	Claim     string            `json:"claim"`
+	Fact      string            `json:"fact"`
+	Meaning   string            `json:"meaning"`
 	Level     string            `json:"level"`
 	Sources   []facetTestSource `json:"sources"`
 	AppliesTo []string          `json:"applies_to"`
@@ -565,8 +616,9 @@ func researchFacetTestOutput(facet string, claimCount int) facetTestOutput {
 	output := facetTestOutput{Facet: facet, Claims: []facetTestClaim{}}
 	for claimNumber := 1; claimNumber <= claimCount; claimNumber++ {
 		output.Claims = append(output.Claims, facetTestClaim{
-			Claim: fmt.Sprintf("%s %s claim %d", researchFacetClaimTextMarker, facet, claimNumber),
-			Level: researchmodels.ClaimLevelShould,
+			Fact:    fmt.Sprintf("%s %s claim %d", researchFacetClaimTextMarker, facet, claimNumber),
+			Meaning: fmt.Sprintf("%s %s meaning %d", researchFacetClaimTextMarker, facet, claimNumber),
+			Level:   researchmodels.ClaimLevelShould,
 			Sources: []facetTestSource{{
 				URL:       fmt.Sprintf("https://example.com/%s/%d", facet, claimNumber),
 				Quote:     fmt.Sprintf("%s %s quote %d", researchFacetQuoteMarker, facet, claimNumber),
@@ -673,9 +725,10 @@ func researchFacetStagedClaims(facet string, claimCount int) []researchmodels.Cl
 	claims := []researchmodels.Claim{}
 	for _, output := range researchFacetTestOutput(facet, claimCount).Claims {
 		claims = append(claims, researchmodels.Claim{
-			Facet: facet,
-			Claim: output.Claim,
-			Level: output.Level,
+			Facet:   facet,
+			Fact:    output.Fact,
+			Meaning: output.Meaning,
+			Level:   output.Level,
 			Sources: []researchmodels.ClaimSource{{
 				URL:       output.Sources[0].URL,
 				Quote:     output.Sources[0].Quote,
@@ -897,4 +950,25 @@ func researchFacetCountLogLines(lines []researchFacetLogLine, level string, mess
 		}
 	}
 	return count
+}
+
+func (phase *fakeResearchPhaseService) SetDifficulty(sharedmodels.ComplexityScore) error { return nil }
+func (phase *fakeResearchPhaseService) SetThinkingFallback(string, string) error         { return nil }
+
+// SetUserDifficulty records the user's difficulty number for this fake.
+func (phase *fakeResearchPhaseService) SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error) {
+	score := sharedmodels.ComplexityScore{Number: number, SetBy: sharedmodels.ComplexitySetByUser}
+	return score, phase.SetDifficulty(score)
+}
+
+// RecordThinkingFallback reports a changed fallback for this fake.
+func (phase *fakeResearchPhaseService) RecordThinkingFallback(model string, level string) (bool, error) {
+	return false, nil
+}
+
+// facetNoopSearcher is a non-nil search provider for legacy facet tests, so tool selection uses Forge's tools.
+type facetNoopSearcher struct{}
+
+func (facetNoopSearcher) Search(context.Context, string) ([]types.WebSearchResult, error) {
+	return []types.WebSearchResult{}, nil
 }

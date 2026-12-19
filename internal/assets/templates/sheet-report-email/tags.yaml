@@ -1,0 +1,18 @@
+schema_version: 1
+title: Sheet report by email
+description: Read figures from a sheet on a schedule, write a short report, ask for approval and email it.
+written_by: forge
+keywords: [sheet, report, spreadsheet, email, schedule, summary]
+trigger: [schedule]
+source: [http, sheet]
+output: [email]
+processing: [fields, summarise, approval]
+framework: all
+version: v1
+
+best_practice:
+  - Find columns by name and compute numbers with plain code.
+  - Show the source row for every number in the report.
+failure_modes:
+  - A renamed column silently drops a number.
+  - A failed send is retried without an idempotency key.

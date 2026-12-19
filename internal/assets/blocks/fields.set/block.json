@@ -1,0 +1,37 @@
+{
+  "block": "fields.set",
+  "kind": "transform",
+  "effects": "none",
+  "says": "Set or replace named fields on an item.",
+  "settings": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "fields"
+    ],
+    "properties": {
+      "fields": {
+        "type": "object",
+        "minProperties": 1
+      }
+    }
+  },
+  "out": {
+    "type": "object",
+    "properties": {}
+  },
+  "example_settings": {
+    "fields": {
+      "summary": "Example summary"
+    }
+  },
+  "example_out": {
+    "title": "Example",
+    "summary": "Example summary"
+  },
+  "writers": [
+    "node",
+    "python",
+    "n8n"
+  ]
+}

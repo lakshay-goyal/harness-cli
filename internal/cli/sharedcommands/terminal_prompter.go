@@ -2,6 +2,7 @@ package sharedcommands
 
 import (
 	"bufio"
+	"context"
 	"errors"
 	"io"
 	"os"
@@ -26,20 +27,26 @@ const terminalPrompterLineEndingBytes = 2
 type TerminalPrompter struct {
 	lineScanner *bufio.Scanner // made once; buffer max = adapters.MaxAnswerTextBytes plus the line ending
 	output      io.Writer
-	EchoAnswers bool // true when the input is not an interactive terminal
+	EchoAnswers bool               // true when the input is not an interactive terminal
+	markWaiting func(waiting bool) // pauses the command heartbeat while an answer is read; nil for no heartbeat
 }
 
-// NewTerminalPrompter makes a prompter that reads lines from input and writes questions to output.
-// Commands pass command.InOrStdin() and command.OutOrStdout().
-func NewTerminalPrompter(input io.Reader, output io.Writer) *TerminalPrompter {
+// NewTerminalPrompter makes a prompter that reads lines from input and writes questions to output. While it waits
+// for an answer it pauses the command heartbeat carried by ctx.
+// Commands pass command.Context(), command.InOrStdin() and command.OutOrStdout().
+func NewTerminalPrompter(ctx context.Context, input io.Reader, output io.Writer) *TerminalPrompter {
 	lineScanner := bufio.NewScanner(input)
 	lineScanner.Buffer(make([]byte, 0, terminalPrompterInitialBufferBytes), prompteradapters.MaxAnswerTextBytes+terminalPrompterLineEndingBytes)
 	return &TerminalPrompter{
 		lineScanner: lineScanner,
 		output:      output,
 		EchoAnswers: !IsInteractiveInput(input),
+		markWaiting: func(waiting bool) { markCommandWaiting(ctx, waiting) },
 	}
 }
+
+// AsksPerson says that a person answers here: at the terminal, or with the answers they typed into the pipe.
+func (prompter *TerminalPrompter) AsksPerson() bool { return true }
 
 // Ask writes the question, reads answers until one is valid, and returns it.
 func (prompter *TerminalPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
@@ -47,7 +54,11 @@ func (prompter *TerminalPrompter) Ask(question sharedmodels.Question) (sharedmod
 	if err := prompteradapters.CheckQuestion(question); err != nil {
 		return sharedmodels.Answer{}, err
 	}
-	// 2. Show the question once.
+	// 2. Show the question once, pausing the command heartbeat while the answer is read.
+	if prompter.markWaiting != nil {
+		prompter.markWaiting(true)
+		defer prompter.markWaiting(false)
+	}
 	if err := prompter.writeText(renderQuestionBlock(question)); err != nil {
 		return sharedmodels.Answer{}, err
 	}
@@ -136,28 +147,29 @@ func parseTerminalLine(question sharedmodels.Question, line string) (sharedmodel
 		}
 		texts = numberedTexts
 	}
-	values, err := prompteradapters.ResolveAnswerTexts(question, texts)
+	values, err := prompteradapters.ResolvePersonAnswerTexts(question, texts)
 	if err != nil {
 		return sharedmodels.Answer{}, prompteradapters.InvalidAnswerReason(err), nil
 	}
 	return sharedmodels.Answer{QuestionID: question.ID, Values: values, UsedDefault: false}, "", nil
 }
 
-// turnOptionNumbersIntoValues replaces each digits-only token by the option at that 1-based position.
-// A token that already matches an option value or label is kept as it is.
+// turnOptionNumbersIntoValues replaces each digits-only token by the option at that 1-based position, with the
+// rule of prompteradapters.OptionAtTypedPosition. A token that matches an option value or label is kept as it is,
+// and so is any other number when the question also takes a typed answer (AllowOther).
 func turnOptionNumbersIntoValues(question sharedmodels.Question, texts []string) ([]string, string) {
 	convertedTexts := make([]string, 0, len(texts))
 	for _, text := range texts {
+		if optionValue, isPosition := prompteradapters.OptionAtTypedPosition(question, text); isPosition {
+			convertedTexts = append(convertedTexts, optionValue)
+			continue
+		}
 		_, matchesOption := prompteradapters.MatchQuestionOption(question, text)
-		if matchesOption || !isPromptOptionNumber(strings.TrimSpace(text)) {
+		if matchesOption || question.AllowOther || !isPromptOptionNumber(strings.TrimSpace(text)) {
 			convertedTexts = append(convertedTexts, text)
 			continue
 		}
-		position, err := strconv.Atoi(strings.TrimSpace(text))
-		if err != nil || position < 1 || position > len(question.Options) {
-			return nil, "pick a number from 1 to " + strconv.Itoa(len(question.Options))
-		}
-		convertedTexts = append(convertedTexts, question.Options[position-1].Value)
+		return nil, "pick a number from 1 to " + strconv.Itoa(len(question.Options))
 	}
 	return convertedTexts, ""
 }

@@ -24,6 +24,8 @@ Spec §5 lists `bench_scorecard_service_scoring.go`; per D39 that code lives in 
 
 ## Rules
 - A task is `infra_blocked` with the first matching reason of spec §4.3; runs Forge refused or failed are still scored.
+- Since feature 012 (D35) no oracle check is met unless the simulation layer passed: rules such as "no emails on
+  weekends" also hold on the empty ledger of a failed run. `oracle_reason` in the task row says why.
 - Recall, gap matching, first-emit validity, verified, oracle and false-pass follow spec R06 to R13.
 - At most 10 verified claims per task are re-checked with `QuoteVerifierService.CheckClaim`.
 

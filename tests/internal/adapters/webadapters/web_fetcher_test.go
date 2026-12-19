@@ -401,6 +401,7 @@ func TestFetchAcceptsOnlyTextMediaTypesAndKnownCharsets(t *testing.T) {
 		{"html utf-8", "text/html; charset=utf-8", 200, "<p>héllo</p>", "", "", "text/html", "<p>héllo</p>"},
 		{"xhtml", "application/xhtml+xml", 200, "<p>x</p>", "", "", "application/xhtml+xml", "<p>x</p>"},
 		{"plain without charset", "text/plain", 200, "plain text", "", "", "text/plain", "plain text"},
+		{"markdown read as plain text", "text/markdown; charset=utf-8", 200, "# n8n Docs\n- [HTTP](https://docs.n8n.io/http.md)", "", "", "text/plain", "# n8n Docs\n- [HTTP](https://docs.n8n.io/http.md)"},
 		{"upper case type and quoted charset", "TEXT/HTML; charset=\"UTF-8\"", 200, "<p>x</p>", "", "", "text/html", "<p>x</p>"},
 		{"us-ascii", "text/plain; charset=us-ascii", 200, "ascii", "", "", "text/plain", "ascii"},
 		{"iso-8859-1 decoded", "text/plain; charset=iso-8859-1", 200, "caf\xe9", "", "", "text/plain", "café"},

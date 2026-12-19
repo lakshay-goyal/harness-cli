@@ -2,6 +2,7 @@ package verify
 
 import (
 	"context"
+	"sort"
 	"strings"
 
 	"harness_cli/internal/adapters/eventadapters"
@@ -39,9 +40,10 @@ func NewEventLogTrajectorySource(eventRepository types.EventRepository, specServ
 
 // agentEvalRunGroup is the events of one recorded agent eval run, in file order.
 type agentEvalRunGroup struct {
-	runID  string
-	caseID string
-	events []types.Event
+	runID       string
+	caseID      string
+	events      []types.Event
+	infraReason string // set when the run's record may be missing an event; its events are then not used
 }
 
 // CollectTrajectories returns the last recorded eval runs of one agent node for this exact spec (R22, R23).
@@ -52,14 +54,18 @@ func (source *eventLogTrajectorySource) CollectTrajectories(ctx context.Context,
 		return nil, err
 	}
 
-	// 2. Read the event log once.
-	events, err := source.eventRepository.ListEvents()
+	// 2. Read the event log once. This is strict, because the events prove what the agent did: a line that cannot be read
+	//    could be the one that fails the run, and a run whose last event may be missing is left out.
+	recorded, err := readRecordedAgentEvalEvents(source.eventRepository)
 	if err != nil {
 		return nil, err
 	}
 
-	// 3. Group this node's runs in first-seen order and keep only the newest ones.
-	groups := groupAgentEvalRuns(events, AgentEvalRunID(specHash, node.ID, ""))
+	// 3. Group this node's runs in first-seen order, add the runs that may have lost an event and were not run again,
+	//    and keep only the newest ones.
+	runIDPrefix := AgentEvalRunID(specHash, node.ID, "")
+	groups := groupAgentEvalRuns(recorded.events, runIDPrefix)
+	groups = append(groups, unfinishedAgentEvalRuns(recorded.unfinishedRuns, groups, runIDPrefix)...)
 	if len(groups) > MaxAgentEvalRunsPerNode {
 		groups = groups[len(groups)-MaxAgentEvalRunsPerNode:]
 	}
@@ -70,6 +76,30 @@ func (source *eventLogTrajectorySource) CollectTrajectories(ctx context.Context,
 		trajectories = append(trajectories, agentEvalTrajectory(group))
 	}
 	return trajectories, nil
+}
+
+// unfinishedAgentEvalRuns returns one infra group, in run id order, for every run of this node that may have lost an
+// event and has no events left, so it is reported as infra and never scored as a pass. A run that ran again in another
+// log already has its group.
+func unfinishedAgentEvalRuns(unfinishedRuns map[string]string, groups []*agentEvalRunGroup, runIDPrefix string) []*agentEvalRunGroup {
+	groupedRunIDs := map[string]bool{}
+	for _, group := range groups {
+		groupedRunIDs[group.runID] = true
+	}
+	runIDs := []string{}
+	for runID := range unfinishedRuns {
+		caseID, isThisNodesRun := strings.CutPrefix(runID, runIDPrefix)
+		if isThisNodesRun && caseID != "" && !groupedRunIDs[runID] {
+			runIDs = append(runIDs, runID)
+		}
+	}
+	sort.Strings(runIDs)
+	infraGroups := []*agentEvalRunGroup{}
+	for _, runID := range runIDs {
+		infraGroups = append(infraGroups, &agentEvalRunGroup{runID: runID, caseID: strings.TrimPrefix(runID, runIDPrefix),
+			infraReason: unfinishedRuns[runID]})
+	}
+	return infraGroups
 }
 
 // groupAgentEvalRuns collects the events whose run id starts with the prefix and has a case id after it,
@@ -96,6 +126,9 @@ func groupAgentEvalRuns(events []types.Event, runIDPrefix string) []*agentEvalRu
 // agentEvalTrajectory builds one trajectory with its outcome checks. Any event that does not decode makes the
 // whole run an infra run, so a broken record is never scored as an agent failure or a pass.
 func agentEvalTrajectory(group *agentEvalRunGroup) types.AgentTrajectory {
+	if group.infraReason != "" {
+		return types.AgentTrajectory{RunID: group.runID, CaseID: group.caseID, InfraReason: group.infraReason}
+	}
 	trajectory, err := TrajectoryFromEvents(group.runID, group.caseID, group.events)
 	if err != nil {
 		return types.AgentTrajectory{RunID: group.runID, CaseID: group.caseID, InfraReason: err.Error()}

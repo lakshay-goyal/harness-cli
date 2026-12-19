@@ -43,7 +43,7 @@ func TestProjectRepositorySavesAndFindsTheSameState(t *testing.T) {
 	if err != nil {
 		t.Fatalf("find failed: %v", err)
 	}
-	if foundState.SchemaVersion != 2 || foundState.Name != savedState.Name || foundState.Phase != savedState.Phase {
+	if foundState.SchemaVersion != 3 || foundState.Name != savedState.Name || foundState.Phase != savedState.Phase {
 		t.Errorf("expected %+v, got %+v", savedState, foundState)
 	}
 	if !foundState.CreatedAt.Equal(savedState.CreatedAt) || !foundState.UpdatedAt.Equal(savedState.UpdatedAt) {
@@ -94,8 +94,8 @@ func TestProjectRepositoryUpgradesAVersionOneFileOnLoad(t *testing.T) {
 	if err != nil {
 		t.Fatalf("find failed: %v", err)
 	}
-	if foundState.SchemaVersion != 2 || len(foundState.Phases) != 8 {
-		t.Errorf("expected a version 2 state with 8 phases, got version %d with %d phases", foundState.SchemaVersion, len(foundState.Phases))
+	if foundState.SchemaVersion != 3 || len(foundState.Phases) != 8 {
+		t.Errorf("expected a version 3 state with 8 phases, got version %d with %d phases", foundState.SchemaVersion, len(foundState.Phases))
 	}
 	if foundState.Phases[sharedmodels.PhaseResearch].Status != sharedmodels.PhaseStatusPassed || foundState.Phases[sharedmodels.PhaseDesign].Status != sharedmodels.PhaseStatusPending {
 		t.Errorf("expected research passed and design pending, got %+v", foundState.Phases)
@@ -109,7 +109,7 @@ func TestProjectRepositoryUpgradesAVersionOneFileOnLoad(t *testing.T) {
 // T07 (R05): FindProjectState returns the typed newer-version error.
 func TestProjectRepositoryFindReturnsUnsupportedVersionError(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
-	_ = fileStore.WriteFile("state.json", []byte(`{"schema_version": 3, "name": "demo"}`))
+	_ = fileStore.WriteFile("state.json", []byte(`{"schema_version": 4, "name": "demo"}`))
 	repository := sharedrepositories.NewProjectRepository(fileStore)
 
 	_, err := repository.FindProjectState()
@@ -118,8 +118,8 @@ func TestProjectRepositoryFindReturnsUnsupportedVersionError(t *testing.T) {
 	if !errors.As(err, &unsupportedError) {
 		t.Fatalf("expected ErrUnsupportedProjectStateVersion, got %v", err)
 	}
-	if unsupportedError.FoundVersion != 3 {
-		t.Errorf("expected found version 3, got %d", unsupportedError.FoundVersion)
+	if unsupportedError.FoundVersion != 4 {
+		t.Errorf("expected found version 4, got %d", unsupportedError.FoundVersion)
 	}
 }
 

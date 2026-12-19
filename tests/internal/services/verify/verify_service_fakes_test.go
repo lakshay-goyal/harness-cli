@@ -341,7 +341,7 @@ func (service *verifyLadderSpecHashFailingService) SpecHash(spec *designmodels.W
 	return "", service.err
 }
 
-// verifyLadderCountingEventRepository is the real event repository that counts its ListEvents calls.
+// verifyLadderCountingEventRepository is the real event repository that counts how often the whole log is listed.
 type verifyLadderCountingEventRepository struct {
 	types.EventRepository
 	listCount int
@@ -351,6 +351,12 @@ type verifyLadderCountingEventRepository struct {
 func (repository *verifyLadderCountingEventRepository) ListEvents() ([]types.Event, error) {
 	repository.listCount++
 	return repository.EventRepository.ListEvents()
+}
+
+// ListEventLogs counts the call and lists the real logs one file at a time.
+func (repository *verifyLadderCountingEventRepository) ListEventLogs() ([]types.EventLog, error) {
+	repository.listCount++
+	return repository.EventRepository.ListEventLogs()
 }
 
 // verifyLadderReadFailingStore is a memory store whose reads fail with ErrDiskFull (not "not found").
@@ -386,6 +392,7 @@ type verifyLadderServiceFixture struct {
 	traceabilityService     *verifyLadderFakeTraceabilityService
 	htmlWriter              *verifyLadderFakeHTMLWriter      // nil means no HTML writer
 	agentEvalRunner         *verifyLadderFakeAgentEvalRunner // nil means no runner
+	frameworkChangeService  types.FrameworkChangeService     // nil means a fake that always passes
 	clock                   func() time.Time
 	logOutput               *bytes.Buffer
 }
@@ -496,6 +503,10 @@ func (fixture *verifyLadderServiceFixture) dependencies() types.VerifyDependenci
 	}
 	if fixture.htmlWriter != nil {
 		dependencies.HTMLWriter = fixture.htmlWriter
+	}
+	dependencies.FrameworkChangeService = fixture.frameworkChangeService
+	if dependencies.FrameworkChangeService == nil {
+		dependencies.FrameworkChangeService = &testutil.FakeFrameworkChangeService{}
 	}
 	if fixture.agentEvalRunner != nil {
 		dependencies.AgentEvalRunner = fixture.agentEvalRunner
@@ -646,3 +657,8 @@ func verifyLadderLayerNames(report *verifymodels.VerifyReport) []string {
 	}
 	return names
 }
+
+func (service *verifyLadderFakePhaseService) SetDifficulty(sharedmodels.ComplexityScore) error {
+	return nil
+}
+func (service *verifyLadderFakePhaseService) SetThinkingFallback(string, string) error { return nil }

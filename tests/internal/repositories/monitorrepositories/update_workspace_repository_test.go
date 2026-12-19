@@ -301,6 +301,17 @@ func TestUpdateWorkspaceRepositoryCopyLiveCopiesListedFilesAndSkipsMissing(t *te
 		}
 	})
 
+	t.Run("config.json is copied, so the candidate knows the fixed framework", func(t *testing.T) {
+		forgeStore, projectStore := updateWorkspaceTestSeedLive(t)
+		updateWorkspaceTestWrite(t, forgeStore, "config.json", `{"framework":"n8n"}`)
+
+		_, err := monitorrepositories.NewUpdateWorkspaceRepository(forgeStore, projectStore).CopyLive(updateWorkspaceTestCandidate(), []string{"draft"})
+
+		if got := updateWorkspaceTestRead(t, forgeStore, updateWorkspaceTestCandidateForge+"/config.json"); err != nil || got != `{"framework":"n8n"}` {
+			t.Errorf("candidate config.json = %q, err = %v; want the live one", got, err)
+		}
+	})
+
 	t.Run("E08 research and other optional files missing", func(t *testing.T) {
 		forgeStore := storage.NewMemoryFileStore()
 		for _, path := range []string{"state.json", "intent.yaml", "spec.yaml"} {
@@ -647,6 +658,8 @@ func TestUpdateWorkspaceRepositoryDeleteWorkspaceSweepsGeneratedFiles(t *testing
 		forgePrefix + "audit.jsonl",
 		forgePrefix + "sessions/ses-1.json",
 		forgePrefix + "judge/holistic/run-1.json",
+		projectPrefix + "exports/crewai/main.py",
+		projectPrefix + "exports/crewai/.venv/lib/python3.12/site-packages/crewai/agents/agent.py", // V11: no list names it
 	}
 	for _, generatedPath := range generatedPaths {
 		updateWorkspaceTestWrite(t, forgeStore, generatedPath, "generated")
@@ -878,7 +891,7 @@ func TestUpdateWorkspaceRepositoryReturnsStoreErrors(t *testing.T) {
 // tests/fixtures/<node>/recorded and /mutants, tests/evals and rubrics.
 func TestUpdateWorkspaceRepositoryCopyLiveCopiesNestedFixturesEvalsAndRubrics(t *testing.T) {
 	forgeStore, projectStore := updateWorkspaceTestSeedLive(t)
-	nestedPaths := []string{"tests/fixtures/draft/recorded/calendar.json", "tests/fixtures/draft/mutants/dead_link.json",
+	nestedPaths := []string{"tests/fixtures/draft/cases/good_example.json", "tests/fixtures/draft/recorded/calendar.json", "tests/fixtures/draft/mutants/dead_link.json",
 		"tests/evals/draft.jsonl", "rubrics/voice.md"}
 	for _, nestedPath := range nestedPaths {
 		updateWorkspaceTestWrite(t, projectStore, nestedPath, "live")

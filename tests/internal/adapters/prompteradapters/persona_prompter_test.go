@@ -133,6 +133,12 @@ func personaTestDesignPickQuestion(recommended string) sharedmodels.Question {
 	return sharedmodels.Question{ID: "design.pick_variant", Kind: sharedmodels.QuestionKindSingleChoice, Text: "Pick a design variant", Options: personaTestOptions("a", "b"), Recommended: recommended}
 }
 
+// personaTestSingleDesignQuestion is the S05 one-variant design question with accept, change and alternatives.
+func personaTestSingleDesignQuestion() sharedmodels.Question {
+	return sharedmodels.Question{ID: "design.single_variant", Kind: sharedmodels.QuestionKindSingleChoice, Text: "What do you want to do with this design?",
+		Options: personaTestOptions("accept", "change", "alternatives"), Recommended: "accept"}
+}
+
 // personaTestAcceptQuestion is the S49 acceptance gate question.
 func personaTestAcceptQuestion() sharedmodels.Question {
 	return sharedmodels.Question{ID: "acceptance.decision", Kind: sharedmodels.QuestionKindConfirm, Text: "Accept the labelled samples?", Default: sharedmodels.ConfirmAnswerNo}
@@ -513,8 +519,8 @@ func TestPersonaEmitsQuestionAndAnswerEvents(t *testing.T) {
 	}
 	for index, expectedType := range []string{eventadapters.EventTypeQuestion, eventadapters.EventTypeAnswer, eventadapters.EventTypeQuestion, eventadapters.EventTypeAnswer} {
 		event := sink.Events[index]
-		if event.Type != expectedType || event.RunID != personaTestRunID || event.SchemaVersion != 1 || !event.At.Equal(testutil.FixedTime) {
-			t.Errorf("event %d: expected %s with the run id, schema_version 1 and the fixed time, got %+v", index, expectedType, event)
+		if event.Type != expectedType || event.RunID != personaTestRunID || event.SchemaVersion != 2 || !event.At.Equal(testutil.FixedTime) {
+			t.Errorf("event %d: expected %s with the run id, schema_version 2 and the fixed time, got %+v", index, expectedType, event)
 		}
 	}
 	questionData := personaTestEventData(t, sink.Events[0])
@@ -607,7 +613,7 @@ func TestPersonaIsDeterministic(t *testing.T) {
 
 // T25 (R19, E33–E37): gate questions are answered only from the gates block, fail closed, and never from hidden requirements.
 func TestPersonaAnswersGateQuestionsOnlyFromTheGatesBlock(t *testing.T) {
-	gateIDs := map[string]string{"pipeline.sign_intent": "sign_intent", "design.pick_variant": "design_pick", "acceptance.decision": "accept"}
+	gateIDs := map[string]string{"pipeline.sign_intent": "sign_intent", "design.pick_variant": "design_pick", "design.single_variant": "design_pick", "acceptance.decision": "accept"}
 	for questionID, expectedGate := range gateIDs {
 		gate, isGate := prompteradapters.GateForQuestion(sharedmodels.Question{ID: questionID})
 		if !isGate || gate != expectedGate {
@@ -687,6 +693,71 @@ func TestPersonaAnswersGateQuestionsOnlyFromTheGatesBlock(t *testing.T) {
 			}
 			if len(prompter.Transcript()) != 0 {
 				t.Errorf("expected nothing recorded, got %+v", prompter.Transcript())
+			}
+		})
+	}
+}
+
+// M1 (S05-028): the one-variant design question is the design_pick gate: recommended and letter a accept,
+// a missing gate fails closed with exit 5, any other letter is not an option.
+func TestPersonaAnswersSingleDesignGateAndFailsClosed(t *testing.T) {
+	approveCases := []struct {
+		name      string
+		gateValue string
+		expected  []string
+	}{
+		{name: "recommended", gateValue: sharedmodels.PersonaGatePickRecommended, expected: []string{"accept"}},
+		{name: "letter a", gateValue: "a", expected: []string{"accept"}},
+	}
+	for _, testCase := range approveCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			persona := personaTestJobSearchPersona()
+			persona.Gates = map[string]string{sharedmodels.PersonaGateDesignPick: testCase.gateValue}
+			prompter := personaTestNewPrompter(t, persona, nil)
+
+			answer := personaTestAsk(t, prompter, personaTestSingleDesignQuestion())
+
+			if !reflect.DeepEqual(answer.Values, testCase.expected) || answer.UsedDefault {
+				t.Errorf("expected %q, got %q (default %v)", testCase.expected, answer.Values, answer.UsedDefault)
+			}
+			exchange := personaTestLastExchange(t, prompter)
+			if exchange.Gate != sharedmodels.PersonaGateDesignPick || !exchange.PersonaApproved {
+				t.Errorf("expected gate design_pick approved, got %+v", exchange)
+			}
+			if strings.Join(prompter.ApprovedGates(), ",") != sharedmodels.PersonaGateDesignPick {
+				t.Errorf("expected design_pick in approved gates, got %v", prompter.ApprovedGates())
+			}
+		})
+	}
+
+	refusedCases := []struct {
+		name           string
+		gates          map[string]string
+		expectedReason string
+	}{
+		{name: "not listed", gates: map[string]string{sharedmodels.PersonaGateSignIntent: sharedmodels.PersonaGateApprove}, expectedReason: "not listed in gates"},
+		{name: "letter b not available", gates: map[string]string{sharedmodels.PersonaGateDesignPick: "b"}, expectedReason: `variant "b" is not an option`},
+	}
+	for _, testCase := range refusedCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			persona := personaTestJobSearchPersona()
+			persona.Gates = testCase.gates
+			prompter := personaTestNewPrompter(t, persona, nil)
+
+			_, err := prompter.Ask(personaTestSingleDesignQuestion())
+
+			var unanswered *bencherrors.ErrPersonaGateUnanswered
+			if !errors.As(err, &unanswered) {
+				t.Fatalf("expected ErrPersonaGateUnanswered, got %T: %v", err, err)
+			}
+			if unanswered.Gate != sharedmodels.PersonaGateDesignPick || unanswered.Reason != testCase.expectedReason {
+				t.Errorf("expected design_pick / %q, got %+v", testCase.expectedReason, unanswered)
+			}
+			if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeGateNotPassed {
+				t.Errorf("expected exit 5, got %d", sharederrors.ExitCodeFor(err))
+			}
+			if len(prompter.Transcript()) != 0 || len(prompter.ApprovedGates()) != 0 {
+				t.Errorf("expected no transcript and no approved gates, got %+v and %v", prompter.Transcript(), prompter.ApprovedGates())
 			}
 		})
 	}
@@ -843,5 +914,105 @@ func TestPersonaDesignPickRecommendedWithoutARecommendationIsUnanswered(t *testi
 	}
 	if len(personaTestEventsOfType(sink.Events, eventadapters.EventTypeAnswer)) != 0 || len(prompter.Transcript()) != 0 {
 		t.Errorf("expected no answer event and nothing recorded")
+	}
+}
+
+// personaTestTypedOtherQuestion is a single choice about the persona's sources that also takes a typed answer.
+func personaTestTypedOtherQuestion() sharedmodels.Question {
+	return sharedmodels.Question{ID: "intake.inputs", Slot: "inputs", Text: "Where do the postings come from?",
+		Kind: sharedmodels.QuestionKindSingleChoice, Options: personaTestOptions("LinkedIn", "Indeed"), AllowOther: true}
+}
+
+func TestPersonaTypesItsOwnAnswerWhenNoOptionFitsAndTheQuestionAllowsIt(t *testing.T) {
+	prompter := personaTestNewPrompter(t, personaTestJobSearchPersona(), nil)
+
+	answer := personaTestAsk(t, prompter, personaTestTypedOtherQuestion())
+
+	expected := []string{"I get Greenhouse and Lever job alert emails; use those."}
+	if !reflect.DeepEqual(answer.Values, expected) || answer.UsedDefault {
+		t.Fatalf("expected the persona's own words %v, got %+v", expected, answer)
+	}
+	if exchange := personaTestLastExchange(t, prompter); !reflect.DeepEqual(exchange.RevealedRequirementIDs, []string{"H3"}) {
+		t.Fatalf("expected H3 revealed, got %v", exchange.RevealedRequirementIDs)
+	}
+}
+
+func TestPersonaTypesItsAnswerNotItsFirstChoiceWhenNoOptionMatchesAndTheQuestionAllowsIt(t *testing.T) {
+	prompter := personaTestNewPrompter(t, personaTestJobSearchPersona(), nil)
+	question := sharedmodels.Question{ID: "intake.filters", Slot: "filters", Text: "Which roles should it keep?",
+		Kind: sharedmodels.QuestionKindSingleChoice, Options: personaTestOptions("on-site", "hybrid"), AllowOther: true}
+
+	answer := personaTestAsk(t, prompter, question)
+
+	expected := []string{"Remote only, and the team must be in a European time zone."}
+	if !reflect.DeepEqual(answer.Values, expected) {
+		t.Fatalf("expected the persona's typed answer %v, got %+v", expected, answer)
+	}
+	if exchange := personaTestLastExchange(t, prompter); !reflect.DeepEqual(exchange.RevealedRequirementIDs, []string{"H1"}) {
+		t.Fatalf("expected H1 revealed, got %v", exchange.RevealedRequirementIDs)
+	}
+}
+
+func TestPersonaJoinsEveryTouchedAnswerWhenNoOptionMatchesAndRevealsAllOfThem(t *testing.T) {
+	persona := personaTestJobSearchPersona()
+	persona.HiddenRequirements = []sharedmodels.HiddenRequirement{
+		{ID: "H1", Text: "t1", Slots: []string{"schedule"}, Answer: "Every Monday.", Choices: []string{"weekly"}, Recall: persona.HiddenRequirements[0].Recall},
+		{ID: "H2", Text: "t2", Slots: []string{"schedule"}, Answer: "At 9am.", Recall: persona.HiddenRequirements[0].Recall},
+	}
+	prompter := personaTestNewPrompter(t, persona, nil)
+	question := sharedmodels.Question{ID: "intake.schedule", Slot: "schedule", Text: "When should it run?",
+		Kind: sharedmodels.QuestionKindSingleChoice, Options: personaTestOptions("hourly", "daily"), AllowOther: true}
+
+	answer := personaTestAsk(t, prompter, question)
+
+	if !reflect.DeepEqual(answer.Values, []string{"Every Monday. At 9am."}) {
+		t.Fatalf("expected both answers joined, got %+v", answer)
+	}
+	if exchange := personaTestLastExchange(t, prompter); !reflect.DeepEqual(exchange.RevealedRequirementIDs, []string{"H1", "H2"}) {
+		t.Fatalf("expected H1 and H2 revealed, got %v", exchange.RevealedRequirementIDs)
+	}
+}
+
+func TestPersonaPicksTheMatchingOptionOfTheFirstMatchingRequirementOnlyWhenTypedAnswersAreAllowed(t *testing.T) {
+	persona := personaTestJobSearchPersona()
+	persona.HiddenRequirements = []sharedmodels.HiddenRequirement{
+		{ID: "H1", Text: "t1", Slots: []string{"schedule"}, Answer: "Every Monday.", Choices: []string{"weekly"}, Recall: persona.HiddenRequirements[0].Recall},
+		{ID: "H2", Text: "t2", Slots: []string{"schedule"}, Answer: "At 9am.", Recall: persona.HiddenRequirements[0].Recall},
+	}
+	prompter := personaTestNewPrompter(t, persona, nil)
+	question := sharedmodels.Question{ID: "intake.schedule", Slot: "schedule", Text: "When should it run?",
+		Kind: sharedmodels.QuestionKindSingleChoice, Options: personaTestOptions("daily", "weekly"), AllowOther: true}
+
+	answer := personaTestAsk(t, prompter, question)
+
+	if !reflect.DeepEqual(answer.Values, []string{"weekly"}) {
+		t.Fatalf("expected the matching option weekly, got %+v", answer)
+	}
+	if exchange := personaTestLastExchange(t, prompter); !reflect.DeepEqual(exchange.RevealedRequirementIDs, []string{"H1"}) {
+		t.Fatalf("expected only H1 revealed, got %v", exchange.RevealedRequirementIDs)
+	}
+}
+
+func TestPersonaStillPicksAMatchingOptionWhenTheQuestionAllowsTypedAnswers(t *testing.T) {
+	prompter := personaTestNewPrompter(t, personaTestJobSearchPersona(), nil)
+	question := sharedmodels.Question{ID: "intake.filters", Slot: "filters", Text: "Which roles should it keep?",
+		Kind: sharedmodels.QuestionKindSingleChoice, Options: personaTestOptions("on-site", "Remote"), AllowOther: true}
+
+	answer := personaTestAsk(t, prompter, question)
+
+	if !reflect.DeepEqual(answer.Values, []string{"Remote"}) {
+		t.Fatalf("expected the matching option value Remote, got %+v", answer)
+	}
+}
+
+func TestPersonaTakesATypedDefaultOfAnUntouchedTypedOtherQuestion(t *testing.T) {
+	prompter := personaTestNewPrompter(t, personaTestJobSearchPersona(), nil)
+	question := sharedmodels.Question{ID: "intake.cadence", Slot: "cadence", Text: "How often should it run?",
+		Kind: sharedmodels.QuestionKindSingleChoice, Options: personaTestOptions("hourly", "daily"), AllowOther: true, Default: "every weekday at 9"}
+
+	answer := personaTestAsk(t, prompter, question)
+
+	if !reflect.DeepEqual(answer.Values, []string{"every weekday at 9"}) || !answer.UsedDefault {
+		t.Fatalf("expected the typed default, got %+v", answer)
 	}
 }

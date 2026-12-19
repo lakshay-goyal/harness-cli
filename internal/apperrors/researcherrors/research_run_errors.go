@@ -21,7 +21,7 @@ func NewErrResearchIntentNotSigned(reason string) error {
 }
 
 func (e *ErrResearchIntentNotSigned) Error() string {
-	return fmt.Sprintf("research needs a signed intent contract (%s); run \"forge intent sign\" first", e.Reason)
+	return fmt.Sprintf("research needs a signed intent contract (%s); sign the intent first (sign_intent)", e.Reason)
 }
 
 func (e *ErrResearchIntentNotSigned) ExitCode() int     { return sharederrors.ExitCodeGateNotPassed }
@@ -57,7 +57,7 @@ func NewErrFacetProgressForOtherIntent(progressHash string, intentHash string) e
 }
 
 func (e *ErrFacetProgressForOtherIntent) Error() string {
-	return fmt.Sprintf("research/facets.json belongs to another intent (%s, signed intent is %s); reset the research to start again",
+	return fmt.Sprintf("research/facets.json belongs to another intent (%s, signed intent is %s); run the research from scratch (run_research with from_scratch), which asks the person first",
 		shortResearchHash(e.ProgressHash), shortResearchHash(e.IntentHash))
 }
 
@@ -219,3 +219,26 @@ func (e *ErrResearchInternal) Error() string {
 func (e *ErrResearchInternal) Unwrap() error     { return e.Err }
 func (e *ErrResearchInternal) ExitCode() int     { return sharederrors.ExitCodeInternalError }
 func (e *ErrResearchInternal) ErrorCode() string { return "research_internal_error" }
+
+// ErrResearchForOtherFramework means the saved research was done for another framework than the signed intent names.
+type ErrResearchForOtherFramework struct {
+	ResearchFramework string // "" when the research names none
+	SignedFramework   string
+}
+
+// NewErrResearchForOtherFramework creates an ErrResearchForOtherFramework.
+func NewErrResearchForOtherFramework(researchFramework string, signedFramework string) error {
+	return &ErrResearchForOtherFramework{ResearchFramework: researchFramework, SignedFramework: signedFramework}
+}
+
+func (e *ErrResearchForOtherFramework) Error() string {
+	researchFramework := e.ResearchFramework
+	if researchFramework == "" {
+		researchFramework = "an unknown framework"
+	}
+	return fmt.Sprintf("the saved research is for %s, but the signed contract is for %s; run the research again",
+		researchFramework, e.SignedFramework)
+}
+
+func (e *ErrResearchForOtherFramework) ExitCode() int     { return sharederrors.ExitCodeCheckFailed }
+func (e *ErrResearchForOtherFramework) ErrorCode() string { return "research_for_other_framework" }

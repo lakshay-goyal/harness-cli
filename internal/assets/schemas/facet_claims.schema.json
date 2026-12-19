@@ -2,21 +2,103 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "type": "object",
   "additionalProperties": false,
-  "required": ["facet", "claims"],
+  "anyOf": [
+    {"required": ["unknown"]},
+    {"required": ["facet", "claims"]}
+  ],
   "properties": {
-    "facet": {"type": "string", "enum": ["best_practice", "platform", "legal", "failure_modes", "prior_art", "benchmarks"]},
-    "claims": {"type": "array", "maxItems": 20, "items": {"type": "object", "additionalProperties": false,
-      "required": ["claim", "level", "sources", "applies_to"],
-      "properties": {
-        "claim": {"type": "string", "minLength": 1, "maxLength": 500},
-        "level": {"type": "string", "enum": ["must", "should", "could", "info"]},
-        "sources": {"type": "array", "minItems": 1, "maxItems": 5, "items": {"type": "object", "additionalProperties": false,
-          "required": ["url", "quote"],
-          "properties": {
-            "url": {"type": "string", "pattern": "^https?://\\S+$", "maxLength": 2000},
-            "quote": {"type": "string", "minLength": 1, "maxLength": 1000},
-            "published": {"type": "string", "pattern": "^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$"},
-            "primary": {"type": "boolean"}}}},
-        "applies_to": {"type": "array", "maxItems": 10, "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"}}}}}
+    "facet": {
+      "type": "string",
+      "enum": [
+        "best_practice",
+        "platform",
+        "legal",
+        "failure_modes",
+        "prior_art",
+        "benchmarks"
+      ]
+    },
+    "unknown": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "Legal way out when the page gives no answer: the reason."
+    },
+    "claims": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fact",
+          "meaning",
+          "level",
+          "sources",
+          "applies_to"
+        ],
+        "properties": {
+          "fact": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "meaning": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          },
+          "level": {
+            "type": "string",
+            "enum": [
+              "must",
+              "should",
+              "could",
+              "info"
+            ]
+          },
+          "sources": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 5,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "url",
+                "quote"
+              ],
+              "properties": {
+                "url": {
+                  "type": "string",
+                  "pattern": "^https?://\\S+$",
+                  "maxLength": 2000
+                },
+                "quote": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 1000
+                },
+                "published": {
+                  "type": "string",
+                  "pattern": "^[0-9]{4}-[0-9]{2}(-[0-9]{2})?$"
+                },
+                "primary": {
+                  "type": "boolean"
+                }
+              }
+            }
+          },
+          "applies_to": {
+            "type": "array",
+            "maxItems": 10,
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z][a-z0-9_]*$"
+            }
+          }
+        }
+      }
+    }
   }
 }

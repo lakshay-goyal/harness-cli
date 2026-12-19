@@ -23,6 +23,7 @@ func ToSimulationDTO(run *verifymodels.SimulationRun) simulatedtos.SimulationDTO
 		Seed:       run.Seed,
 		Faults:     run.Faults,
 		Status:     string(run.Layer.Status),
+		ExitCode:   run.HarnessExitCode,
 		Metrics:    map[string]string{},
 		Timeline:   []string{},
 		Assertions: []simulatedtos.SimulationAssertionDTO{},
@@ -43,7 +44,36 @@ func ToSimulationDTO(run *verifymodels.SimulationRun) simulatedtos.SimulationDTO
 	for _, note := range run.Layer.Notes {
 		simulationDTO.Notes = append(simulationDTO.Notes, simulationPrintableText(note))
 	}
+	proof := run.Proof
+	if proof == nil && run.Layer.Simulation != nil {
+		proof = run.Layer.Simulation.Proof
+	}
+	if proof != nil {
+		simulationDTO.Proof = toProofSheetDTO(proof)
+	}
 	return simulationDTO
+}
+
+// toProofSheetDTO maps the proof sheet, cleaning every text.
+func toProofSheetDTO(sheet *verifymodels.ProofSheet) *simulatedtos.ProofSheetDTO {
+	dto := &simulatedtos.ProofSheetDTO{
+		Header:         simulationPrintableText(sheet.Header()),
+		Product:        simulationPrintableText(sheet.Product),
+		Framework:      simulationPrintableText(sheet.Framework),
+		FrameworkSteps: sheet.FrameworkSteps,
+		Rows:           []simulatedtos.ProofRowDTO{},
+		Notes:          []string{},
+	}
+	for _, row := range sheet.Rows {
+		dto.Rows = append(dto.Rows, simulatedtos.ProofRowDTO{
+			ID: simulationPrintableText(row.ID), Label: simulationPrintableText(row.Label),
+			Status: simulationPrintableText(row.Status), Detail: simulationPrintableText(row.Detail),
+		})
+	}
+	for _, note := range sheet.Notes {
+		dto.Notes = append(dto.Notes, simulationPrintableText(note))
+	}
+	return dto
 }
 
 // ToTimelineLine is "On Mon 30 Nov 09:00 it would call x.posts.create (node publish): {…}", with control

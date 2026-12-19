@@ -196,6 +196,9 @@ func personaAnswerFromTouchedRequirements(question sharedmodels.Question, touche
 			break // these kinds take their answer from the first requirement that has one
 		}
 	}
+	if len(texts) == 0 && personaTypesFreeTextAnswer(question) {
+		return personaTypedAnswerFromAllRequirements(question, touched)
+	}
 	if len(texts) == 0 {
 		return nil, nil, nil
 	}
@@ -203,6 +206,33 @@ func personaAnswerFromTouchedRequirements(question sharedmodels.Question, touche
 		texts = []string{strings.Join(texts, " ")}
 	}
 	values, err := ResolveAnswerTexts(question, texts)
+	if err != nil {
+		return nil, nil, err
+	}
+	return values, revealedIDs, nil
+}
+
+// personaTypesFreeTextAnswer says whether a question that no choice matched is answered like a free-text question:
+// a single choice that takes a typed answer (AllowOther).
+func personaTypesFreeTextAnswer(question sharedmodels.Question) bool {
+	return question.Kind == sharedmodels.QuestionKindSingleChoice && question.AllowOther
+}
+
+// personaTypedAnswerFromAllRequirements types the persona's own words: every touched requirement's non-blank
+// Answer joined with a space, revealing all of those requirements.
+func personaTypedAnswerFromAllRequirements(question sharedmodels.Question, touched []sharedmodels.HiddenRequirement) ([]string, []string, error) {
+	answers, revealedIDs := []string{}, []string{}
+	for _, requirement := range touched {
+		if strings.TrimSpace(requirement.Answer) == "" {
+			continue
+		}
+		answers = append(answers, requirement.Answer)
+		revealedIDs = append(revealedIDs, requirement.ID)
+	}
+	if len(answers) == 0 {
+		return nil, nil, nil
+	}
+	values, err := ResolveAnswerTexts(question, []string{strings.Join(answers, " ")})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -220,11 +250,17 @@ func personaAnswerTextsOfRequirement(question sharedmodels.Question, requirement
 		}
 		return []string{requirement.Confirm}
 	case sharedmodels.QuestionKindSingleChoice:
-		return personaFirstAcceptedChoices(question, requirement.Choices, 1)
+		return personaSingleChoiceTexts(question, requirement)
 	case sharedmodels.QuestionKindMultiChoice:
 		return personaFirstAcceptedChoices(question, requirement.Choices, len(requirement.Choices))
 	}
 	return nil
+}
+
+// personaSingleChoiceTexts returns the requirement's first choice that matches an option, or nothing. The typed
+// answer of an AllowOther question with no matching choice is built in personaAnswerFromTouchedRequirements.
+func personaSingleChoiceTexts(question sharedmodels.Question, requirement sharedmodels.HiddenRequirement) []string {
+	return personaFirstAcceptedChoices(question, requirement.Choices, 1)
 }
 
 // personaFirstAcceptedChoices returns up to limit option values, in the requirement's choice order, that match an option.

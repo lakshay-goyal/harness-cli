@@ -69,17 +69,24 @@ type trajectoryEvalService struct {
 	intentRepository types.IntentRepository
 	trajectorySource types.AgentTrajectorySource
 	judge            types.JudgeAdapter
+	promptContext    types.JudgePromptContext
 	logger           *slog.Logger
 }
 
 // NewTrajectoryEvalService builds the service.
 func NewTrajectoryEvalService(specService types.SpecService, intentRepository types.IntentRepository,
-	trajectorySource types.AgentTrajectorySource, judge types.JudgeAdapter, logger *slog.Logger) types.TrajectoryEvalService {
+	trajectorySource types.AgentTrajectorySource, judge types.JudgeAdapter, logger *slog.Logger,
+	contexts ...types.JudgePromptContext) types.TrajectoryEvalService {
+	var promptContext types.JudgePromptContext
+	if len(contexts) > 0 {
+		promptContext = contexts[0]
+	}
 	return &trajectoryEvalService{
 		specService:      specService,
 		intentRepository: intentRepository,
 		trajectorySource: trajectorySource,
 		judge:            judge,
+		promptContext:    promptContext,
 		logger:           logger,
 	}
 }
@@ -148,19 +155,21 @@ func trajectoryNodeResult(node designmodels.SpecNode, status sharedmodels.CheckS
 
 // trajectoryEvaluation is everything learned about one trajectory.
 type trajectoryEvaluation struct {
-	RunID            string
-	Infra            bool
-	Failures         []sharedmodels.CheckFailure
-	AllowlistOK      bool
-	StepCapOK        bool
-	NoRepeatedCalls  bool
-	OutcomeStatus    sharedmodels.CheckStatus
-	ToolCalls        int
-	AttributionInfra bool // the judge could not give a usable verdict
-	UsefulCalls      int
-	WasteCalls       int
-	JudgeCostUSD     float64
-	JudgeFellBack    bool
+	RunID                  string
+	Infra                  bool
+	Failures               []sharedmodels.CheckFailure
+	AllowlistOK            bool
+	StepCapOK              bool
+	NoRepeatedCalls        bool
+	OutcomeStatus          sharedmodels.CheckStatus
+	ToolCalls              int
+	AttributionInfra       bool // the judge could not give a usable verdict
+	UsefulCalls            int
+	WasteCalls             int
+	JudgeCostUSD           float64
+	JudgeUnknownCostTokens int
+	JudgeCostQuality       sharedmodels.CostQuality
+	JudgeFellBack          bool
 }
 
 // evaluateTrajectory runs the checks of one run. It returns an error only when the eval was cancelled.
@@ -267,7 +276,11 @@ func (service *trajectoryEvalService) judgeSegmentWithRetry(ctx context.Context,
 			RubricText:       string(assets.SubgoalAttributionRubricMarkdown),
 			MaterialsJSON:    materialsJSON,
 			OutputSchemaJSON: assets.TrajectoryVerdictSchemaJSON,
+			Role:             types.ModelRoleTrajectoryEval,
 		}
+		request.TaskCard, request.ThinkingLevel = shared.JudgeCallPrompt(service.promptContext, shared.ThinkingTaskReviewDesign,
+			"review_design: judge whether each tool call serves the request", "Judge the trajectory of node "+node.ID+".",
+			"rewriting the request or running tools", "a call that serves no requirement", "JSON with the step verdicts")
 		result, judgeError := service.judge.Judge(ctx, request)
 		if judgeError != nil {
 			if trajectoryErrorIsCancel(ctx, judgeError) {
@@ -277,6 +290,8 @@ func (service *trajectoryEvalService) judgeSegmentWithRetry(ctx context.Context,
 			continue
 		}
 		evaluation.JudgeCostUSD += result.Usage.CostUSD
+		evaluation.JudgeUnknownCostTokens += shared.UnknownCostTokensOf(result.Usage)
+		evaluation.JudgeCostQuality = shared.MergeCostQuality(evaluation.JudgeCostQuality, shared.CostQualityOf(result.Usage))
 		evaluation.JudgeFellBack = evaluation.JudgeFellBack || result.FellBack
 
 		answers, verdictError := guardVerdictMatchesSegment(result.VerdictJSON, segment, subgoals)
@@ -432,12 +447,14 @@ func limitTrajectoryFailures(nodeID string, failures []sharedmodels.CheckFailure
 
 // trajectoryTotals are the plain counts over all trajectories.
 type trajectoryTotals struct {
-	Trajectories  int
-	Infra         int
-	ToolCalls     int
-	WasteSteps    int
-	JudgeCostUSD  float64
-	JudgeFellBack bool
+	Trajectories           int
+	Infra                  int
+	ToolCalls              int
+	WasteSteps             int
+	JudgeCostUSD           float64
+	JudgeUnknownCostTokens int
+	JudgeCostQuality       sharedmodels.CostQuality
+	JudgeFellBack          bool
 }
 
 // countTrajectoryTotals adds up the counts. Tool calls count only runs that are not infra.
@@ -445,6 +462,8 @@ func countTrajectoryTotals(evaluations []trajectoryEvaluation) trajectoryTotals 
 	totals := trajectoryTotals{Trajectories: len(evaluations)}
 	for _, evaluation := range evaluations {
 		totals.JudgeCostUSD += evaluation.JudgeCostUSD
+		totals.JudgeUnknownCostTokens += evaluation.JudgeUnknownCostTokens
+		totals.JudgeCostQuality = shared.MergeCostQuality(totals.JudgeCostQuality, evaluation.JudgeCostQuality)
 		totals.JudgeFellBack = totals.JudgeFellBack || evaluation.JudgeFellBack
 		if evaluation.Infra {
 			totals.Infra++
@@ -545,7 +564,7 @@ func buildTrajectoryMetrics(totals trajectoryTotals, rateCounts map[string]traje
 	metrics["infra_trajectories"] = fmt.Sprintf("%d", totals.Infra)
 	metrics["tool_calls"] = fmt.Sprintf("%d", totals.ToolCalls)
 	metrics["waste_steps"] = fmt.Sprintf("%d", totals.WasteSteps)
-	metrics["judge_cost_usd"] = fmt.Sprintf("%.2f", totals.JudgeCostUSD)
+	metrics["judge_cost_usd"] = judgeCostMetric(totals.JudgeCostUSD, totals.JudgeUnknownCostTokens, totals.JudgeCostQuality)
 	metrics["judge_fell_back"] = fmt.Sprintf("%t", totals.JudgeFellBack)
 	return metrics
 }

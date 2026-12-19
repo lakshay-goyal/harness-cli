@@ -3,6 +3,7 @@ package intake
 import (
 	"errors"
 	"log/slog"
+	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -18,6 +19,15 @@ import (
 
 // recipeFrontMatterField is the field name used when a recipe file cannot be split or decoded.
 const recipeFrontMatterField = "front matter"
+
+// filePathWordTrim are the quote marks and punctuation around a goal word that is checked for being a file path.
+const filePathWordTrim = "\"'`“”‘’()[]{}<>,.;:!?"
+
+// fileNamePattern is a file name with a known file extension, such as report.md, data.csv or notes.txt.
+var fileNamePattern = regexp.MustCompile(`(?i)^[\p{L}\p{N}_.-]+\.(md|markdown|txt|csv|tsv|json|jsonl|yaml|yml|xml|html|htm|pdf|doc|docx|xls|xlsx|log|png|jpg|jpeg)$`)
+
+// localPathPattern is the start of a local file path: /, ./, ../, ~/ or a drive letter.
+var localPathPattern = regexp.MustCompile(`^(/|\./|\.\./|~/|[A-Za-z]:[\\/])`)
 
 type recipeService struct {
 	recipeRepository types.RecipeRepository
@@ -91,8 +101,9 @@ func (service *recipeService) MatchRecipe(goal string) (*intakemodels.RecipeSumm
 		return nil, err
 	}
 
-	// 3. Score every recipe against the words of the goal.
-	goalWords := SplitIntoWords(goal)
+	// 3. Score every recipe against the words of the goal; a file path or file name such as /data/report.md names
+	// where the result goes, not what kind of workflow it is.
+	goalWords := SplitIntoWords(WithoutFilePaths(goal))
 	scores := []int{}
 	for _, summary := range summaries {
 		scores = append(scores, scoreRecipe(summary, goalWords))
@@ -225,6 +236,32 @@ func (service *recipeService) guardAndLogExistingPin(pinnedItem sharedmodels.Loc
 	}
 	service.logger.Info("recipe already pinned", "recipe_id", recipe.ID, "version", recipe.Version)
 	return nil
+}
+
+// WithoutFilePaths drops every word of the text that is a local file path or a file name: a word that starts like
+// a path (/, ./, ../, ~/ or a drive letter such as C:\\), or whose last part is a name with a known file extension
+// such as report.md or out/report.md.
+// Web addresses and domain names (x.com, docs.google.com/…) stay, because they name services.
+func WithoutFilePaths(text string) string {
+	kept := []string{}
+	for _, word := range strings.Fields(text) {
+		if !isFilePathWord(strings.Trim(word, filePathWordTrim)) {
+			kept = append(kept, word)
+		}
+	}
+	return strings.Join(kept, " ")
+}
+
+// isFilePathWord reports whether one word of a goal is a local file path or a file name.
+func isFilePathWord(word string) bool {
+	if strings.Contains(word, "://") {
+		return false
+	}
+	if localPathPattern.MatchString(word) {
+		return true
+	}
+	lastPart := word[strings.LastIndexAny(word, `/\`)+1:]
+	return fileNamePattern.MatchString(lastPart)
 }
 
 // SplitIntoWords lowercases the text and splits it into runs of letters, digits and combining marks.

@@ -35,6 +35,8 @@ type Question struct {
 	Default     string           `json:"default,omitempty" yaml:"default,omitempty"`
 	Recommended string           `json:"recommended,omitempty" yaml:"recommended,omitempty"`
 	Why         string           `json:"why,omitempty" yaml:"why,omitempty"`
+	// AllowOther marks a single_choice question that also accepts a typed answer that is not one of the options.
+	AllowOther bool `json:"allow_other,omitempty" yaml:"allow_other,omitempty"`
 }
 
 // Answer is the checked answer to one question. UsedDefault means the user took the default.

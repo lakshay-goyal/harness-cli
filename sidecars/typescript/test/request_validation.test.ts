@@ -134,6 +134,7 @@ test("validateAgentRunParams checks number limits, array items, schema shape, se
     { name: "token_budget 1e3", params: requestValidationParams({ token_budget: 1e3 }) },
     { name: "empty allowed_tools", params: requestValidationParams({ allowed_tools: [] }) },
     { name: "every supported tool", params: requestValidationParams({ allowed_tools: ["Read", "Write", "Edit", "NotebookEdit", "Glob", "Grep", "WebSearch", "WebFetch"] }) },
+    { name: "Forge custom tools", params: requestValidationParams({ allowed_tools: ["read_page", "search_web"] }) },
     { name: "empty write_allowlist", params: requestValidationParams({ write_allowlist: [] }) },
     { name: "null output_schema_json", params: requestValidationParams({ output_schema_json: null }) },
     { name: "object output_schema_json", params: requestValidationParams({ output_schema_json: { type: "object" } }) },
@@ -154,5 +155,31 @@ test("validateAgentRunParams checks number limits, array items, schema shape, se
       assert.equal(validation.error, null);
       assert.notEqual(validation.params, null);
     });
+  }
+});
+
+test("validateAgentRunParams accepts thinking levels off to high and refuses another value", async () => {
+  const { validateAgentRunParams } = await import("../src/request_validation.ts");
+  for (const level of ["off", "low", "medium", "high"]) {
+    const validated = validateAgentRunParams({ run_id: "run-1", phase: "build", profile_name: "builder", prompt: "hi", model: "m", thinking_level: level });
+    assert.equal(validated.error, null);
+    assert.equal(validated.params?.thinking_level, level);
+  }
+  const refused = validateAgentRunParams({ run_id: "run-1", phase: "build", profile_name: "builder", prompt: "hi", model: "m", thinking_level: "max" });
+  assert.equal(refused.error?.code, -32602);
+});
+
+// Feature 012 slice 27 fix: thinking_token_limit is validated as an optional positive integer.
+test("validateAgentRunParams accepts thinking_token_limit and refuses bad values", async () => {
+  const { validateAgentRunParams } = await import("../src/request_validation.ts");
+  for (const limit of [1000, 4000, 8000, 16000]) {
+    const validated = validateAgentRunParams({ run_id: "run-1", phase: "build", profile_name: "builder", prompt: "hi", model: "m", thinking_level: "high", thinking_token_limit: limit });
+    assert.equal(validated.error, null);
+    assert.equal(validated.params?.thinking_token_limit, limit);
+  }
+  for (const badLimit of [0, -1, 1.5, "1000"]) {
+    const refused = validateAgentRunParams({ run_id: "run-1", phase: "build", profile_name: "builder", prompt: "hi", model: "m", thinking_token_limit: badLimit });
+    assert.notEqual(refused.error, null);
+    assert.match(refused.error?.message ?? "", /^invalid params: thinking_token_limit /);
   }
 });

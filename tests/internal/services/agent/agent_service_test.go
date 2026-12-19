@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -184,7 +185,9 @@ func TestRunTurnCancelledMidTurnAnswersEveryToolCallAndReportsCancelled(t *testi
 }
 
 func TestRunTurnWrapsAModelFailureInErrCallingModel(t *testing.T) {
-	chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{{Err: &openrouteradapters.ChatStatusError{StatusCode: 502, Body: "bad gateway"}}}}
+	// A 502 is tried again twice (transient), so a lasting one fails three times before it is the person's error.
+	badGateway := testutil.ScriptedChatCall{Err: &openrouteradapters.ChatStatusError{StatusCode: 502, Body: "bad gateway"}}
+	chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{badGateway, badGateway, badGateway}}
 	AgentService := newTestAgent(chatClient, t.TempDir())
 
 	err := AgentService.RunTurn(context.Background(), AgentService.NewSession("m"), "go", &testutil.FakeQuestionPrompter{}, &recordingObserver{})
@@ -255,6 +258,19 @@ func toolCallAnswer(callID string, toolName string, arguments string) testutil.S
 	return testutil.ScriptedChatCall{Response: testutil.AssistantToolCall(callID, toolName, arguments)}
 }
 
+// toolDescriptionByName returns the description of the named tool of the agent's toolbox.
+func toolDescriptionByName(t *testing.T, toolName string) string {
+	t.Helper()
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{SavedAnswerService: newTestSavedAnswerService(), Logger: testutil.DiscardLogger()}, types.ToolboxSettings{ProjectDirectory: t.TempDir()})
+	for _, definition := range toolbox.Definitions() {
+		if definition.Function.Name == toolName {
+			return definition.Function.Description
+		}
+	}
+	t.Fatalf("the toolbox has no tool %q", toolName)
+	return ""
+}
+
 // toolResultTexts lists the text of every tool message of the session, in order.
 func toolResultTexts(session *types.Session) []string {
 	texts := []string{}
@@ -284,13 +300,41 @@ func TestSystemPromptForbidsRerunningAStepThatHasResults(t *testing.T) {
 	}
 }
 
-func TestSystemPromptSaysToStopAfterTheSameToolFailsTwice(t *testing.T) {
+func TestSystemPromptSaysToWorkAroundAFailureAndAskOnlyAboutImportantDecisions(t *testing.T) {
 	prompt := assets.AgentSystemPrompt
 
-	holdsStop := strings.Contains(prompt, "When the same tool fails twice in a row, stop calling tools")
+	for _, wanted := range []string{
+		"Do not stop on a failure you can work around",
+		"call\n    the tool again with different arguments",
+		"`run_design` with `guidance`",
+		"ask with `ask_user` and 2 to 4 options",
+		"Never ask the person to type \"try again\"",
+		"repeats the same arguments after the same\n  error twice, and any tool after four errors in a row",
+	} {
+		if !strings.Contains(prompt, wanted) {
+			t.Errorf("system prompt does not hold %q", wanted)
+		}
+	}
+	if strings.Contains(prompt, "When the same tool fails twice in a row with the same error, stop calling tools") {
+		t.Errorf("system prompt still tells the agent to stop calling tools after two same errors")
+	}
+}
 
-	if !holdsStop {
-		t.Fatalf("system prompt does not tell the agent to stop after the same tool fails twice in a row")
+func TestSystemPromptAndStartProjectSayThatSuccessCriteriaAreNotASlot(t *testing.T) {
+	prompt := assets.AgentSystemPrompt
+	startProjectDescription := toolDescriptionByName(t, "start_project")
+
+	promptSaysCallAgain := strings.Contains(prompt, "When `start_project` says the only problem left is the success criteria, call it again") &&
+		strings.Contains(prompt, "no `change_answers`: the intake writes the criteria again")
+	promptSaysNotASlot := strings.Contains(prompt, "never pass a `success_criteria` slot")
+	descriptionSaysNotASlot := strings.Contains(startProjectDescription,
+		"success_criteria is not a slot: when the only problem left is the success criteria, call start_project again with no change_answers")
+
+	if !promptSaysCallAgain || !promptSaysNotASlot {
+		t.Errorf("system prompt does not say to call start_project again without change_answers when only the success criteria are left")
+	}
+	if !descriptionSaysNotASlot {
+		t.Errorf("start_project description = %q, want it to say success_criteria is not a slot", startProjectDescription)
 	}
 }
 
@@ -321,7 +365,7 @@ func TestRunTurnRefusesAToolThatFailedTwiceInARow(t *testing.T) {
 		if index < 2 && !strings.HasPrefix(result, "error:") {
 			t.Errorf("tool result %d = %q, want the tool's own error (the handler ran)", index+1, result)
 		}
-		wantRefusal := "not run: read_project_file failed twice in a row in this turn; stop calling tools, explain both failures to the person and wait for their reply"
+		wantRefusal := "not run: read_project_file failed twice in a row in this turn with the same error and the same arguments. Do not repeat the same call. Change what the error names: call it again with different arguments (for run_design, pass guidance that avoids the problem), fix the input with another tool, or, when only the person can decide, ask them with ask_user and 2 to 4 options. Decide small things yourself"
 		if index >= 2 && result != wantRefusal {
 			t.Errorf("tool result %d = %q, want the refusal %q", index+1, result, wantRefusal)
 		}
@@ -393,13 +437,31 @@ func TestRunTurnCountsFailuresPerToolUntilASuccess(t *testing.T) {
 			wantLastResult: "not run: read_project_file failed twice in a row in this turn",
 		},
 		{
-			name: "bad arguments count as failures, so a third call with good arguments is refused",
+			name: "bad arguments count as failures, so a third call with the same bad arguments is refused",
+			script: []testutil.ScriptedChatCall{
+				toolCallAnswer("call_1", "read_project_file", `{"path":1}`),
+				toolCallAnswer("call_2", "read_project_file", `{"path":1}`),
+				toolCallAnswer("call_3", "read_project_file", `{"path":1}`),
+			},
+			wantLastResult: "not run: read_project_file failed twice in a row in this turn",
+		},
+		{
+			name: "moving keys or spaces around is not a change: the call is refused",
+			script: []testutil.ScriptedChatCall{
+				toolCallAnswer("call_1", "read_project_file", `{"path":"missing.md"}`),
+				toolCallAnswer("call_2", "read_project_file", `{"path":"missing.md"}`),
+				toolCallAnswer("call_3", "read_project_file", `{ "path" : "missing.md" }`),
+			},
+			wantLastResult: "not run: read_project_file failed twice in a row in this turn",
+		},
+		{
+			name: "after the same error twice, a call with changed arguments still runs",
 			script: []testutil.ScriptedChatCall{
 				toolCallAnswer("call_1", "read_project_file", `{"path":1}`),
 				toolCallAnswer("call_2", "read_project_file", `{"path":1}`),
 				toolCallAnswer("call_3", "read_project_file", existingFile),
 			},
-			wantLastResult: "not run: read_project_file failed twice in a row in this turn",
+			wantLastResult: "digest at 7am",
 		},
 		{
 			name: "an unknown tool name that failed twice is refused the same way",
@@ -454,6 +516,85 @@ func TestRunTurnCountsFailuresPerToolUntilASuccess(t *testing.T) {
 	}
 }
 
+func TestRunTurnRefusesAToolOnlyForTheSameErrorTwiceOrTooManyErrorsInARow(t *testing.T) {
+	sameErrorRefusal := "not run: read_project_file failed twice in a row in this turn with the same error and the same arguments. Do not repeat the same call. Change what the error names: call it again with different arguments (for run_design, pass guidance that avoids the problem), fix the input with another tool, or, when only the person can decide, ask them with ask_user and 2 to 4 options. Decide small things yourself"
+	tooManyErrorsRefusal := "not run: read_project_file failed 4 times in a row in this turn; stop calling it, explain the failures to the person in plain words and ask them with ask_user and 2 to 4 options how to go on"
+	testCases := []struct {
+		name        string
+		paths       []string // one read_project_file call per path, each in its own model answer
+		wantResults []string // per call: "error" (the tool ran and failed), "ok" (it ran and read notes.md) or the exact refusal
+	}{
+		{
+			name:        "two different errors then a success: the third call runs",
+			paths:       []string{"missing-one.md", "missing-two.md", "notes.md"},
+			wantResults: []string{"error", "error", "ok"},
+		},
+		{
+			name:        "a different error starts a new streak, so the same call after the same error twice is refused",
+			paths:       []string{"missing-one.md", "missing-two.md", "missing-two.md", "missing-two.md"},
+			wantResults: []string{"error", "error", "error", sameErrorRefusal},
+		},
+		{
+			name:        "after the same error twice, a call with other arguments runs",
+			paths:       []string{"missing-two.md", "missing-two.md", "notes.md"},
+			wantResults: []string{"error", "error", "ok"},
+		},
+		{
+			name:        "four errors in a row are the cap, even when every error is different",
+			paths:       []string{"missing-one.md", "missing-two.md", "missing-three.md", "missing-four.md", "notes.md"},
+			wantResults: []string{"error", "error", "error", "error", tooManyErrorsRefusal},
+		},
+		{
+			name:        "a success in between clears the cap count",
+			paths:       []string{"missing-one.md", "missing-two.md", "missing-three.md", "notes.md", "missing-four.md", "missing-five.md"},
+			wantResults: []string{"error", "error", "error", "ok", "error", "error"},
+		},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			projectDirectory := t.TempDir()
+			if err := os.WriteFile(filepath.Join(projectDirectory, "notes.md"), []byte("digest at 7am"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			script := []testutil.ScriptedChatCall{}
+			for index, path := range testCase.paths {
+				script = append(script, toolCallAnswer("call_"+strconv.Itoa(index+1), "read_project_file", `{"path":"`+path+`"}`))
+			}
+			script = append(script, testutil.ScriptedChatCall{Response: testutil.AssistantText("done")})
+			AgentService := newTestAgent(&testutil.FakeChatClient{Script: script}, projectDirectory)
+			session := AgentService.NewSession("m")
+
+			err := AgentService.RunTurn(context.Background(), session, "read the files", &testutil.FakeQuestionPrompter{}, &recordingObserver{})
+
+			if err != nil {
+				t.Fatalf("RunTurn() error = %v", err)
+			}
+			results := toolResultTexts(session)
+			if len(results) != len(testCase.wantResults) {
+				t.Fatalf("tool results = %q, want %d (one per call)", results, len(testCase.wantResults))
+			}
+			for index, wantResult := range testCase.wantResults {
+				if !toolResultMatches(results[index], wantResult) {
+					t.Errorf("tool result %d = %q, want %q (all: %q)", index+1, results[index], wantResult, results)
+				}
+			}
+		})
+	}
+}
+
+// toolResultMatches reports whether a tool result is the wanted one: "error" is any error of the tool itself, "ok"
+// is the text of notes.md, and anything else must match exactly.
+func toolResultMatches(result string, wantResult string) bool {
+	switch wantResult {
+	case "error":
+		return strings.HasPrefix(result, "error:")
+	case "ok":
+		return result == "digest at 7am"
+	default:
+		return result == wantResult
+	}
+}
+
 func TestRunTurnStartsEachTurnWithNoToolFailures(t *testing.T) {
 	missingFile := `{"path":"missing.md"}`
 	chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{
@@ -477,5 +618,39 @@ func TestRunTurnStartsEachTurnWithNoToolFailures(t *testing.T) {
 	results := toolResultTexts(session)
 	if len(results) != 3 || !strings.HasPrefix(results[2], "error:") {
 		t.Fatalf("tool results = %q, want the call of the new turn to run (start with error:)", results)
+	}
+}
+
+// run_research's only argument, from_scratch, never fixes a failure, so after the same error twice even a call with
+// changed arguments is refused (D1713); run_design may run again with guidance.
+func TestRunTurnAllowsAChangedRetryOnlyForToolsWhoseArgumentsCanFixTheFailure(t *testing.T) {
+	testCases := []struct {
+		toolName  string
+		wantRetry bool
+	}{
+		{toolName: "run_research", wantRetry: false},
+		{toolName: "run_design", wantRetry: true},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.toolName, func(t *testing.T) {
+			chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{
+				toolCallAnswer("call_1", testCase.toolName, `{"variants":"x"}`),
+				toolCallAnswer("call_2", testCase.toolName, `{"variants":"x"}`),
+				toolCallAnswer("call_3", testCase.toolName, `{"from_scratch":true,"guidance":"other"}`),
+				{Response: testutil.AssistantText("done")},
+			}}
+			AgentService := newTestAgent(chatClient, t.TempDir())
+			session := AgentService.NewSession("m")
+
+			if err := AgentService.RunTurn(context.Background(), session, "go", &testutil.FakeQuestionPrompter{}, &recordingObserver{}); err != nil {
+				t.Fatalf("RunTurn() error = %v", err)
+			}
+
+			results := toolResultTexts(session)
+			refused := strings.HasPrefix(results[2], "not run: "+testCase.toolName+" failed twice")
+			if refused == testCase.wantRetry {
+				t.Errorf("third result = %q, want a retry: %v (all: %q)", results[2], testCase.wantRetry, results)
+			}
+		})
 	}
 }

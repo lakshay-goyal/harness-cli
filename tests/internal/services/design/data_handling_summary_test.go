@@ -21,7 +21,7 @@ import (
 
 // dataHandlingHarness holds one memory store and the real S05, S38 and S80 parts built on it.
 type dataHandlingHarness struct {
-	store                  *storage.MemoryFileStore
+	store                  *designPathStore
 	specRepository         types.SpecRepository
 	specService            types.SpecService
 	variantRepository      types.VariantRepository
@@ -35,7 +35,7 @@ type dataHandlingHarness struct {
 func newDataHandlingHarness(t *testing.T) *dataHandlingHarness {
 	t.Helper()
 
-	store := storage.NewMemoryFileStore()
+	store := &designPathStore{MemoryFileStore: storage.NewMemoryFileStore()}
 	harness := &dataHandlingHarness{
 		store:                  store,
 		specRepository:         designrepositories.NewSpecRepository(store),
@@ -127,11 +127,11 @@ func (harness *dataHandlingHarness) hasFile(t *testing.T, path string) bool {
 func dataHandlingTestStyleOf(letter string) string {
 	switch letter {
 	case designmodels.VariantLetterA:
-		return designmodels.VariantStyleConservative
+		return designmodels.VariantStyleSimplest
 	case designmodels.VariantLetterB:
-		return designmodels.VariantStyleBalanced
+		return designmodels.VariantStyleCheapest
 	}
-	return designmodels.VariantStyleAutonomous
+	return designmodels.VariantStyleCareful
 }
 
 // dataHandlingTestSpec builds a small spec with the given nodes.

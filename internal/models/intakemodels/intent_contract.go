@@ -41,6 +41,10 @@ const IrreversibleActionsSlot = "irreversible_actions"
 // FrameworkSlot is the assumption slot that records which framework or service the workflow is built with.
 const FrameworkSlot = "framework"
 
+// PreviousSignedIntentFolder is where a signed contract is kept, inside the forge folder, when a change reopens it:
+// intent/previous/<content hash>.yaml.
+const PreviousSignedIntentFolder = "intent/previous"
+
 // The frameworks the framework slot offers (the options in intent_slots.yaml). TypeScript is Forge's own runtime,
 // which build, verify and simulate always use; every other choice is also exported to exports/<framework>/.
 const (
@@ -59,23 +63,26 @@ func FrameworkOptions() []string {
 
 // IntentContract is what Forge saves in .forge/intent.yaml: what the user wants automated and how success is measured.
 type IntentContract struct {
-	SchemaVersion       int                  `yaml:"schema_version" json:"schema_version"`
-	Goal                string               `yaml:"goal" json:"goal"`
-	OwnerTimezone       string               `yaml:"owner_timezone" json:"owner_timezone"`
-	Trigger             IntentTrigger        `yaml:"trigger" json:"trigger"`
-	Inputs              []NamedSource        `yaml:"-" json:"inputs,omitempty"`  // written by the repository in one-key form
-	Outputs             []NamedSource        `yaml:"-" json:"outputs,omitempty"` // written by the repository in one-key form
-	Autonomy            AutonomyLevel        `yaml:"autonomy" json:"autonomy"`
-	CanaryRuns          int                  `yaml:"canary_runs,omitempty" json:"canary_runs,omitempty"`
-	IrreversibleActions []IrreversibleAction `yaml:"irreversible_actions,omitempty" json:"irreversible_actions,omitempty"`
-	Constraints         []string             `yaml:"constraints,omitempty" json:"constraints,omitempty"`
-	SuccessCriteria     []SuccessCriterion   `yaml:"success_criteria" json:"success_criteria"`
-	Budget              IntentBudget         `yaml:"budget" json:"budget"`
-	FailurePolicy       FailurePolicy        `yaml:"failure_policy" json:"failure_policy"`
-	Assumptions         []Assumption         `yaml:"assumptions,omitempty" json:"assumptions,omitempty"`
-	RegulatedDomain     string               `yaml:"regulated_domain,omitempty" json:"regulated_domain,omitempty"`
-	RecipeID            string               `yaml:"recipe_id,omitempty" json:"recipe_id,omitempty"`
-	Signature           *IntentSignature     `yaml:"signature,omitempty" json:"signature,omitempty"`
+	SchemaVersion       int                         `yaml:"schema_version" json:"schema_version"`
+	Goal                string                      `yaml:"goal" json:"goal"`
+	Target              *sharedmodels.ProductTarget `yaml:"target,omitempty" json:"target,omitempty"` // nil only in an intent signed before the framework was a field
+	OwnerTimezone       string                      `yaml:"owner_timezone" json:"owner_timezone"`
+	Trigger             IntentTrigger               `yaml:"trigger" json:"trigger"`
+	Inputs              []NamedSource               `yaml:"-" json:"inputs,omitempty"`  // written by the repository in one-key form
+	Outputs             []NamedSource               `yaml:"-" json:"outputs,omitempty"` // written by the repository in one-key form
+	Autonomy            AutonomyLevel               `yaml:"autonomy" json:"autonomy"`
+	CanaryRuns          int                         `yaml:"canary_runs,omitempty" json:"canary_runs,omitempty"`
+	IrreversibleActions []IrreversibleAction        `yaml:"irreversible_actions,omitempty" json:"irreversible_actions,omitempty"`
+	Constraints         []string                    `yaml:"constraints,omitempty" json:"constraints,omitempty"`
+	SuccessCriteria     []SuccessCriterion          `yaml:"success_criteria" json:"success_criteria"`
+	Budget              IntentBudget                `yaml:"budget" json:"budget"`
+	FailurePolicy       FailurePolicy               `yaml:"failure_policy" json:"failure_policy"`
+	Assumptions         []Assumption                `yaml:"assumptions,omitempty" json:"assumptions,omitempty"`
+	RegulatedDomain     string                      `yaml:"regulated_domain,omitempty" json:"regulated_domain,omitempty"`
+	RecipeID            string                      `yaml:"recipe_id,omitempty" json:"recipe_id,omitempty"`
+	// DeepResearch is true only when a person's explicit goal says "deep research". Headless runs never set it.
+	DeepResearch bool             `yaml:"deep_research,omitempty" json:"deep_research,omitempty"`
+	Signature    *IntentSignature `yaml:"signature,omitempty" json:"signature,omitempty"`
 }
 
 // IntentTrigger says what starts a run: a schedule (every or cron), a webhook, polling (every) or the user.
@@ -98,12 +105,22 @@ type IrreversibleAction struct {
 	Financial bool   `yaml:"financial" json:"financial"`
 }
 
+// Criterion origin values: the user's own words or a Forge suggestion.
+const (
+	CriterionOriginUser  = "user"
+	CriterionOriginForge = "forge"
+)
+
 // SuccessCriterion is one testable promise: deterministic, judged against a rubric, or checked on a simulated clock.
 type SuccessCriterion struct {
-	ID     string `yaml:"id" json:"id"`
-	Text   string `yaml:"text" json:"text"`
-	Check  string `yaml:"check" json:"check"`
-	Rubric string `yaml:"rubric,omitempty" json:"rubric,omitempty"`
+	ID       string `yaml:"id" json:"id"`
+	Text     string `yaml:"text" json:"text"`
+	Check    string `yaml:"check" json:"check"`
+	Rubric   string `yaml:"rubric,omitempty" json:"rubric,omitempty"`
+	Origin   string `yaml:"origin,omitempty" json:"origin,omitempty"`
+	Evidence string `yaml:"evidence,omitempty" json:"evidence,omitempty"`
+	// Note is true for a Forge criterion kept as a note by an --answers run; notes never block signing.
+	Note bool `yaml:"note,omitempty" json:"note,omitempty"`
 }
 
 // IntentBudget is how much the workflow may spend on LLM calls each month.
@@ -119,9 +136,10 @@ type FailurePolicy struct {
 
 // Assumption is one interview slot's value, and whether Forge assumed it instead of the user answering.
 type Assumption struct {
-	Slot    string `yaml:"slot" json:"slot"`
-	Value   string `yaml:"value" json:"value"`
-	Assumed bool   `yaml:"assumed" json:"assumed"`
+	Slot       string `yaml:"slot" json:"slot"`
+	Value      string `yaml:"value" json:"value"`
+	Assumed    bool   `yaml:"assumed" json:"assumed"`
+	Unresolved bool   `yaml:"unresolved,omitempty" json:"unresolved,omitempty"`
 }
 
 // IntentSignature records who approved the contract, when, and the content hash they approved.

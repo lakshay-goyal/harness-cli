@@ -86,9 +86,12 @@ func printBuildText(output io.Writer, buildDTO builddtos.BuildDTO) {
 		}
 	}
 	fmt.Fprintf(output, "Files: %d templated, %d written by the builder · %d test files\n", buildDTO.TemplatedFiles, buildDTO.LLMFiles, buildDTO.TestFiles)
+	for _, warning := range buildDTO.Warnings {
+		fmt.Fprintf(output, "Warning: %s\n", warning)
+	}
 	printBuildExportLine(output, buildDTO.Export)
 	printBuildSecretLine(output, buildDTO.Secrets)
-	fmt.Fprintf(output, "Builder cost this run: $%s · gate %s %s\n", buildDTO.CostUSD, sharedmodels.GateBuildCompiled, buildGateText(buildDTO.GateApproved))
+	fmt.Fprintf(output, "Builder cost this run: %s · gate %s %s\n", buildDTO.CostText, sharedmodels.GateBuildCompiled, buildGateText(buildDTO.GateApproved))
 	if buildDTO.GateApproved {
 		fmt.Fprintln(output, "Next: forge verify")
 	}
@@ -110,16 +113,30 @@ func printBuildExportLine(output io.Writer, exportDTO builddtos.BuildExportDTO) 
 	if !exportDTO.Exported || exportDTO.Files == 0 {
 		return
 	}
-	fmt.Fprintf(output, "Export: %s project in %s · %d files · %d bodies ported · load check %s\n", exportDTO.Framework,
-		exportDTO.Directory, exportDTO.Files, len(exportDTO.PortedNodes), buildExportCheckText(exportDTO.Checked))
+	line := fmt.Sprintf("Export: %s project in %s · %d files · %d bodies ported · %s", exportDTO.Framework,
+		exportDTO.Directory, exportDTO.Files, len(exportDTO.PortedNodes), buildExportCheckText(exportDTO))
+	if exportDTO.TestStatus != "" && (exportDTO.Framework != "n8n" || exportDTO.Checked) {
+		line += " · " + exportDTO.TestStatus
+	}
+	fmt.Fprintln(output, line)
 }
 
-// buildExportCheckText is "passed" for a checked export and "not run" for one without a load check (n8n JSON).
-func buildExportCheckText(checked bool) string {
-	if checked {
-		return "passed"
+// buildExportCheckText says what is known about the export: it loads and can run, it was only built, or for n8n
+// the import check has not run (n8n imports workflow.json in the user's n8n; forge simulate runs the pinned check).
+func buildExportCheckText(exportDTO builddtos.BuildExportDTO) string {
+	if exportDTO.BuiltNotRun {
+		return "built, not run: " + exportDTO.NotRunReason
 	}
-	return "not run"
+	if exportDTO.Framework == "n8n" {
+		if exportDTO.Checked {
+			return "import check passed"
+		}
+		return "import check not run: import workflow.json in n8n or run forge simulate"
+	}
+	if exportDTO.Checked {
+		return "load check passed"
+	}
+	return "load check not run"
 }
 
 // shortBuildSpecHash is the first 12 characters of the spec hash, or the whole hash when it is shorter.
@@ -155,7 +172,7 @@ func buildRunsText(nodeDTO builddtos.BuildNodeDTO) string {
 	if nodeDTO.BuilderRuns == 1 {
 		runWord = "run"
 	}
-	return fmt.Sprintf("%d %s  $%s", nodeDTO.BuilderRuns, runWord, nodeDTO.CostUSD)
+	return fmt.Sprintf("%d %s  %s", nodeDTO.BuilderRuns, runWord, nodeDTO.CostText)
 }
 
 // buildGateText is "approved" or "not approved".

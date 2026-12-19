@@ -68,7 +68,7 @@ func gapBriefTestClaims() []researchmodels.Claim {
 	return []researchmodels.Claim{{
 		ID:     "C14",
 		Facet:  researchmodels.ClaimFacetPlatform,
-		Claim:  "Bulk senders to Gmail must support one-click unsubscribe.",
+		Fact:   "Bulk senders to Gmail must support one-click unsubscribe.",
 		Level:  researchmodels.ClaimLevelMust,
 		Status: researchmodels.ClaimStatusVerified,
 		Sources: []researchmodels.ClaimSource{{

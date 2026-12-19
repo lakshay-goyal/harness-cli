@@ -1,0 +1,18 @@
+schema_version: 1
+title: Webhook to message
+description: Start on an HTTP webhook call and send a short message by email. Available in n8n until webhook writers exist for Node and Python.
+written_by: forge
+keywords: [webhook, message, email, incoming, notification]
+trigger: [webhook]
+source: [webhook]
+output: [email]
+processing: [fields]
+framework: n8n
+version: v1
+
+best_practice:
+  - Require a shared secret on incoming webhook calls.
+  - Keep the message short and validate every field before sending.
+failure_modes:
+  - An unauthenticated webhook call triggers a message.
+  - A retry sends the same message twice without an idempotency key.

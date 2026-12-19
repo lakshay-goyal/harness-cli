@@ -17,6 +17,9 @@ type UpdateResultDTO struct {
 	GoodCanaryRuns     int                  `json:"good_canary_runs"`
 	Cause              string               `json:"cause"`
 	Reasons            []string             `json:"reasons"`
+	Warning            string               `json:"warning,omitempty"`     // the restored version cannot run yet, and what repairs it
+	SchemaNote         string               `json:"schema_note,omitempty"` // which schema names Forge corrected
+	Warnings           []string             `json:"warnings,omitempty"`    // lint warnings of the proposal
 }
 
 // ShadowComparisonDTO is the result of the update's shadow run; nil when no shadow ran.

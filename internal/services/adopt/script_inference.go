@@ -13,11 +13,13 @@ import (
 	"unicode/utf8"
 
 	"harness_cli/internal/adapters/coreadapters"
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/adopterrors"
 	"harness_cli/internal/models/adoptmodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/design"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
@@ -49,7 +51,9 @@ const AdoptScriptProposalSchemaJSON = `{ "$schema": "http://json-schema.org/draf
     "schema_version": { "const": 1 },
     "goal": { "type": "string", "minLength": 1, "maxLength": 300 },
     "summary": { "type": "string", "minLength": 1, "maxLength": 600 },
-    "spec": { "type": "object", "required": ["version", "trigger", "nodes", "edges"] },
+    "spec": { "type": "object", "required": ["version", "trigger", "nodes", "edges"],
+      "properties": { "nodes": { "type": "array", "items": { "type": "object",
+        "properties": { "on_fail": { "type": "string", "pattern": "^(stop|route\\([a-z][a-z0-9_]*\\))$" } } } } } },
     "prompts": { "type": "array", "items": { "type": "object", "additionalProperties": false, "required": ["node_id", "text"],
       "properties": { "node_id": { "type": "string" }, "text": { "type": "string", "maxLength": 20000 } } } },
     "assumptions": { "type": "array", "maxItems": 100, "items": { "type": "object", "additionalProperties": false,
@@ -125,7 +129,9 @@ func (service *AdoptServiceImpl) InferSpecFromScript(ctx context.Context, source
 
 	// 3. Repair once in the same session when the proposal has problems.
 	if len(problems) > 0 {
-		repairRequest := service.buildScriptRunRequest(*profile, systemPrompt, specID+"-repair", buildScriptRepairPrompt(problems), result.SessionID)
+		eventadapters.EmitRepair(service.eventSink, runRequest.RunID, "script proposal: "+problems[0], 1)
+		repairPrompt := shared.PrependTaskCard(service.adoptTaskCard(sourcePath), buildScriptRepairPrompt(problems))
+		repairRequest := service.buildScriptRunRequest(*profile, systemPrompt, specID+"-repair", repairPrompt, result.SessionID)
 		result, err = service.runScriptInference(ctx, repairRequest)
 		if err != nil {
 			return adoptmodels.AdoptedWorkflow{}, err
@@ -146,29 +152,57 @@ func (service *AdoptServiceImpl) buildScriptPrompt(sourcePath string, sourceText
 	safeText := strings.ReplaceAll(redacted, adoptScriptCloseTag, adoptScriptCloseTagSafe)
 	safePath := strings.NewReplacer(`"`, "_", "<", "_", ">", "_", "\n", "_", "\r", "_").Replace(shared.RedactText(sourcePath, service.secretScanner))
 	language := ScriptLanguage(path.Ext(sourcePath))
-	return fmt.Sprintf("%s<script_source language=%q file=%q>\n%s\n</script_source>\n", adoptScriptPromptHeader, language, safePath, safeText)
+	prompt := fmt.Sprintf("%s<script_source language=%q file=%q>\n%s\n</script_source>\n", adoptScriptPromptHeader, language, safePath, safeText)
+	return shared.PrependTaskCard(service.adoptTaskCard(sourcePath), prompt)
+}
+
+// adoptTaskCard builds the card of an adoption prompt: the signed goal when one exists, else the script path.
+func (service *AdoptServiceImpl) adoptTaskCard(sourcePath string) string {
+	var intent *intakemodels.IntentContract
+	if service.intentService != nil {
+		intent, _ = service.intentService.GetIntent()
+	}
+	framework := shared.FrameworkForTaskCard(intent, "")
+	if framework == intakemodels.FrameworkTypeScript && service.frameworkChangeService != nil {
+		if signedFramework, _, err := service.frameworkChangeService.FrameworkToSign(&intakemodels.IntentContract{Goal: "adopt " + sourcePath}); err == nil && signedFramework != "" {
+			framework = signedFramework
+		}
+	}
+	if intent != nil && intent.Goal != "" {
+		return shared.BuildTaskCardForIntent("plan_design: adopt the automation from "+sourcePath+" as a Forge workflow spec",
+			framework, intent, "other files, new requirements and changing the script",
+			"a part of the script that cannot be expressed as a spec", "JSON with the workflow spec, prompts, assumptions and unmapped parts")
+	}
+	return shared.BuildTaskCard(shared.TaskCardInput{
+		Task: "plan_design: adopt the automation from " + sourcePath + " as a Forge workflow spec", Framework: framework,
+		Request: "adopt " + sourcePath, NotPartOfThisTask: "other files, new requirements and changing the script",
+		Open: "a part of the script that cannot be expressed as a spec", Return: "JSON with the workflow spec, prompts, assumptions and unmapped parts",
+	})
 }
 
 // buildScriptRunRequest fills one architect request. The write allowlist is empty: the model writes no file.
 func (service *AdoptServiceImpl) buildScriptRunRequest(profile sharedmodels.AgentProfile, systemPrompt string, runName string, prompt string, resumeSessionID string) types.AgentRunRequest {
-	return types.AgentRunRequest{
+	request := types.AgentRunRequest{
 		RunID:            "adopt-" + runName,
 		ProfileName:      sharedmodels.ProfileArchitect,
 		SystemPrompt:     systemPrompt,
 		Prompt:           prompt,
 		Model:            profile.Model,
-		AllowedTools:     profile.AllowedTools,
 		WriteAllowlist:   []string{},
-		MaxTurns:         profile.MaxTurns,
 		TokenBudget:      profile.TokenBudget,
 		OutputSchemaJSON: json.RawMessage(AdoptScriptProposalSchemaJSON),
 		ResumeSessionID:  resumeSessionID,
 	}
+	shared.ApplyTaskPolicy(&request, shared.TaskPolicyOptions{
+		Task: shared.TaskDesign, Role: sharedmodels.ProfileArchitect, Profile: profile,
+	})
+	return request
 }
 
 // runScriptInference runs the core once. A cancel or a deadline becomes ErrAdoptCancelled (R23).
 func (service *AdoptServiceImpl) runScriptInference(ctx context.Context, request types.AgentRunRequest) (types.AgentRunResult, error) {
-	result, err := service.coreAdapter.Run(ctx, request, service.eventSink)
+	result, err := shared.RunModelCall(ctx, service.coreAdapter, request, types.ModelRoleAdoptInference,
+		shared.ThinkingTaskPlanDesign, service.eventSink, service.currentTime, service.phaseService, service.logger)
 	if err == nil {
 		return result, nil
 	}
@@ -243,6 +277,7 @@ func findProposalFieldProblems(proposal adoptScriptProposal) []string {
 		problems = append(problems, "spec is missing")
 	} else {
 		problems = append(problems, findProposalPromptProblems(proposal)...)
+		problems = append(problems, findProposalSchemaProblems(proposal.Spec)...)
 	}
 	if len(proposal.Assumptions) > maxAdoptProposedItems {
 		problems = append(problems, "too many assumptions (at most 100)")
@@ -251,6 +286,24 @@ func findProposalFieldProblems(proposal adoptScriptProposal) []string {
 		problems = append(problems, "too many unmapped parts (at most 100)")
 	}
 	return append(problems, findProposalAssumptionProblems(proposal.Assumptions)...)
+}
+
+// findProposalSchemaProblems reports the schemas the build refuses and Forge cannot correct by itself: two names that
+// would become equal, and an llm answer that is neither an object nor a text.
+func findProposalSchemaProblems(spec *designmodels.WorkflowSpec) []string {
+	problems := []string{}
+	_, _, nameProblems := design.NormalizeSchemaNames(spec)
+	for _, problem := range nameProblems {
+		problems = append(problems, problem.Path+": "+problem.Message)
+	}
+	for _, node := range spec.Nodes {
+		schema, isDefined := spec.Schemas[node.Out.Schema]
+		isUsable := schema.Type == shared.SchemaTypeObject || schema.Type == shared.SchemaTypeString
+		if node.Kind == designmodels.NodeKindLLM && isDefined && !isUsable {
+			problems = append(problems, fmt.Sprintf("the output schema %q of llm node %q must be an object", node.Out.Schema, node.ID))
+		}
+	}
+	return problems
 }
 
 // isOutsideRuneRange is true for blank text and for text longer than maxRunes characters.
@@ -321,10 +374,10 @@ func findProposalAssumptionProblems(assumptions []adoptProposedAssumption) []str
 
 // buildWorkflowFromProposal forces the id and intent, marks writes, and turns the proposal into files and findings (R16).
 func (service *AdoptServiceImpl) buildWorkflowFromProposal(proposal adoptScriptProposal, specID string) adoptmodels.AdoptedWorkflow {
-	spec := proposal.Spec
+	spec, schemaAssumptions := correctProposalSchemas(proposal.Spec)
 	spec.ID = specID
 	spec.Intent = adoptIntentPath
-	workflow := adoptmodels.AdoptedWorkflow{Spec: spec, Goal: service.redactText(strings.TrimSpace(proposal.Goal))}
+	workflow := adoptmodels.AdoptedWorkflow{Spec: spec, Goal: service.redactText(strings.TrimSpace(proposal.Goal)), Assumptions: schemaAssumptions}
 
 	for index := range spec.Nodes {
 		node := &spec.Nodes[index]
@@ -347,6 +400,52 @@ func (service *AdoptServiceImpl) buildWorkflowFromProposal(proposal adoptScriptP
 		workflow.NotImported = append(workflow.NotImported, adoptmodels.AdoptFinding{Part: service.redactText(unmapped.Part), Reason: service.redactText(unmapped.Reason)})
 	}
 	return workflow
+}
+
+// correctProposalSchemas gives every schema a name the build accepts and turns a text answer of an llm node into an
+// object. Each change is an assumption the user sees.
+func correctProposalSchemas(proposedSpec *designmodels.WorkflowSpec) (*designmodels.WorkflowSpec, []intakemodels.Assumption) {
+	assumptions := []intakemodels.Assumption{}
+	spec, renames, _ := design.NormalizeSchemaNames(proposedSpec) // checkScriptProposal already reported the problems
+	if renameLine := design.DescribeSchemaRenames(renames); renameLine != "" {
+		assumptions = append(assumptions, intakemodels.Assumption{Slot: "spec.schemas", Value: renameLine, Assumed: true})
+	}
+	for nodeIndex := range spec.Nodes {
+		node := &spec.Nodes[nodeIndex]
+		schema, isDefined := spec.Schemas[node.Out.Schema]
+		if node.Kind != designmodels.NodeKindLLM || !isDefined || schema.Type != shared.SchemaTypeString {
+			continue
+		}
+		// Another node may share this text schema and must keep it, so a shared schema is copied for this node.
+		if countSchemaUsers(spec, node.Out.Schema) > 1 {
+			node.Out.Schema = freeSchemaName(spec, node.Out.Schema+"Answer")
+		}
+		spec.Schemas[node.Out.Schema] = objectWithText(schema)
+		assumptions = append(assumptions, intakemodels.Assumption{Slot: "spec.nodes." + node.ID + ".out.schema", Value: "an object with the field " + adoptAnswerTextField, Assumed: true})
+	}
+	return spec, assumptions
+}
+
+// countSchemaUsers returns how many nodes name the schema as their output.
+func countSchemaUsers(spec *designmodels.WorkflowSpec, schemaName string) int {
+	users := 0
+	for _, node := range spec.Nodes {
+		if node.Out.Schema == schemaName {
+			users++
+		}
+	}
+	return users
+}
+
+// freeSchemaName returns the wanted name, or the name with a number added when a schema already has it.
+func freeSchemaName(spec *designmodels.WorkflowSpec, wantedName string) string {
+	candidate := wantedName
+	for number := 2; ; number++ {
+		if _, isTaken := spec.Schemas[candidate]; !isTaken {
+			return candidate
+		}
+		candidate = fmt.Sprintf("%s%d", wantedName, number)
+	}
 }
 
 // pointNodeAtPrompt sets the prompt path of the node with the given id.

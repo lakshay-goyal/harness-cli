@@ -18,7 +18,7 @@ import (
 const (
 	designAnswersFlag         = "answers"
 	designNoPickFlag          = "no-pick"
-	designDefaultVariantCount = 3
+	designDefaultVariantCount = 1
 )
 
 // NewDesignCommand builds `forge design [--variants <n>] [--answers <file>] [--no-pick] [--json]`
@@ -33,7 +33,7 @@ func NewDesignCommand(designService types.DesignService) *cobra.Command {
 
 	designCommand := &cobra.Command{
 		Use:   "design",
-		Short: "Propose 2 or 3 spec variants, score them and pick one",
+		Short: "Propose 1 to 3 spec variants, score them and pick one",
 		Args:  requireNoDesignArguments,
 		RunE: func(command *cobra.Command, arguments []string) error {
 			// 1. Check that the flags fit together.
@@ -63,7 +63,7 @@ func NewDesignCommand(designService types.DesignService) *cobra.Command {
 				}
 				return runError
 			}
-			printDesignResultText(command.OutOrStdout(), resultDTO)
+			printDesignResultText(command.OutOrStdout(), resultDTO, isTerminalPrompter(prompter))
 			return runError
 		},
 	}
@@ -75,7 +75,7 @@ func NewDesignCommand(designService types.DesignService) *cobra.Command {
 
 // addDesignFlags adds the flags of forge design. The plain and the disclosing command share it.
 func addDesignFlags(designCommand *cobra.Command, variantCount *int, answersPath *string, noPick *bool, printJSON *bool) {
-	designCommand.Flags().IntVar(variantCount, "variants", designDefaultVariantCount, "how many variants to propose (2 or 3)")
+	designCommand.Flags().IntVar(variantCount, "variants", designDefaultVariantCount, "how many variants to propose (1 to 3)")
 	designCommand.Flags().StringVar(answersPath, designAnswersFlag, "", "answer the pick question from a JSON or YAML answer file")
 	designCommand.Flags().BoolVar(noPick, designNoPickFlag, false, "only propose the variants; pick later with forge design pick")
 	designCommand.Flags().BoolVar(printJSON, "json", false, "print the result as JSON")
@@ -151,14 +151,36 @@ func chooseDesignPrompter(command *cobra.Command, noPick bool, answersPath strin
 	if printJSON {
 		questionOutput = command.ErrOrStderr()
 	}
-	return sharedcommands.NewTerminalPrompter(command.InOrStdin(), questionOutput), nil
+	return sharedcommands.NewTerminalPrompter(command.Context(), command.InOrStdin(), questionOutput), nil
 }
 
-// printDesignResultText prints the variant table, the recommendation and the pick line (spec S38 §4.9).
-func printDesignResultText(output io.Writer, resultDTO designdtos.DesignResultDTO) {
+// isTerminalPrompter reports whether a person reads the pick question: only the terminal prompter shows it. An answer
+// file or no prompter shows nothing.
+func isTerminalPrompter(prompter types.Prompter) bool {
+	_, isTerminal := prompter.(*sharedcommands.TerminalPrompter)
+	return isTerminal
+}
+
+// printDesignResultText prints the flow story, framework note, checks line, variant table, recommendation and pick line.
+func printDesignResultText(output io.Writer, resultDTO designdtos.DesignResultDTO, questionWasShown bool) {
 	fmt.Fprintf(output, "design · %d variants · run %s\n", len(resultDTO.Variants), resultDTO.DesignRunID)
+	if resultDTO.FlowStory != "" {
+		fmt.Fprintln(output, resultDTO.FlowStory)
+	}
+	if resultDTO.FrameworkNote != "" {
+		fmt.Fprintln(output, resultDTO.FrameworkNote)
+	}
+	if resultDTO.ChecksLine != "" {
+		fmt.Fprintln(output, resultDTO.ChecksLine)
+	}
 	for _, summary := range resultDTO.Variants {
+		// The pick question already showed the schema note, so the table shows it only when no question was shown to a person.
+		schemaNote := summary.SchemaNote
+		summary.SchemaNote = ""
 		fmt.Fprintf(output, "  %s %-12s %s\n", summary.Letter, summary.Style, designmappers.ToVariantLineText(summary))
+		if schemaNote != "" && !questionWasShown {
+			fmt.Fprintf(output, "    %s\n", schemaNote)
+		}
 	}
 	if resultDTO.Recommended != "" {
 		fmt.Fprintf(output, "recommended: %s\n", resultDTO.Recommended)

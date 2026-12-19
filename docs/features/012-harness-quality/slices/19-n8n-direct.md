@@ -1,0 +1,33 @@
+# Slice 19: n8n direct build, import check and proof
+
+Ledger: S01-017, 092, 112, 113; S02-010, 037, 042, 054 to 063, 068, 070, 073, 076 to 079, 083, 090, 100, 107, 119 to 121; S05-102, 112; S06-023, 065, 074, 083, 100.
+Spec: S01 steps 4, 5 (n8n row), 6; S02 step 5 (n8n details) and step 7/8 n8n rows; S06 part 5 n8n rows. Decisions D02 (own block files, nodes.json only dev check), D03 (pinned n8n container ADR), D08/D09 (direct builds, three runtimes), D109 (forge_workflow.json), D117 (route lint warning), D120 (four n8n files). Depends on slices 14a, 16 (blocks/catalogue), 17 (BuildStrategy), 18 (proof service).
+
+## Facts
+- n8n target today: `compile-target/n8n/target.go:22-29,106-133` writes 3 files (compile-report, workflow, workflow.mock); no `forge_workflow.json` yet (D109 requires it; D120 tests expect 4). Writer `:641-655`; report `:499-513`; mapping trigger `:158-179`, action `:202-219`, LLM `:222-237` (chainLlm+lmChatAnthropic, needs lmChatOpenRouter), check/transform `:240-254`, wait `:257-283`, human `:286-297`, store `:300-303`, connections/positions `:369-496,558-568`.
+- Catalogue `internal/assets/n8n/node_types.json:4-18` has 9 core + 4 connectors (gmail 2.1, google_sheets, slack, x); missing rssFeedRead, filter, if, removeDuplicates, limit, aggregate, set, lmChatOpenRouter. Guards `compile-target/n8n/guards.go:15-60,98-174` (agent/branch/map refused `:143-155`); `n8n_assets.go:9`; errors `internal/apperrors/builderrors/n8n_errors.go:13-53` (no ErrN8nImportFailed); adopt reverse `internal/services/adopt/n8n_importer.go:92-93`, `n8n_importer_mapping.go:38-44,65-118,583-630`.
+- Build/deploy/simulate today: still TS-first `build_service.go:109,127,149-156`; output store `compile-target/compile_service.go:304-313`; deploy guards `deploy_service_guards.go:117-147`, program `deploy_service.go:117,1164-1192` (n8n wrongly starts node src/main.ts); simulate/verify fixed `src/main.ts` (`simulation_service_guards.go:29-40`, `simulation_service.go:367-386`, `llm_eval_service.go:54,578`, `simulatedmodels/simulation.go:22`). No n8n runner/ProductRunner/proof_service/productProgram/framework_steps/DetectFramework yet in this checkout.
+- Versions: `internal/assets/frameworks/versions.json` (slice 6) pins n8n 2.50.14, Node 24; deploy adapters have no docker/container code yet (D03 ADR needed).
+- Tests/goldens: `tests/internal/services/build/n8n_node_mapping_test.go:37-602`, `n8n_target_test.go:474` (3 files), golden `n8n_target_golden_test.go:17,83-84` `testdata/golden/n8n/*/n8n/{workflow,workflow.mock,compile-report}.json`; e2e `wave_07_e2e_test.go:770-794`, `adopt_signed_e2e_test.go:20`, `wave_08_e2e_test.go:312-316,635-644`, `framework_fixed_paths_e2e_test.go:82-105`; lint `can_be_built_rule.go:41-63`, n8n guards `:167-174`.
+
+## Behaviour
+1. Direct n8n strategy registered in BuildStrategy/app (n8n alone runtime); no TypeScript build first; `exports/n8n/` directly with `workflow.json`, `workflow.mock.json`, `forge_workflow.json` label+spec hash, `compile-report.json`, `SETUP.md` later (slice 23). Update tests/expectations/D120 to four files. Add ErrN8nImportFailed.
+2. Fill real settings and connections from blocks (slice 16 catalogue): scheduleTrigger cron, rssFeedRead url, httpRequest method+url, filter/if conditions (if two outputs), removeDuplicates exact operation/logic/dedupeValue, limit maxItems/keep, aggregate aggregateAllItemData, chainLlm up to 1.9 + lmChatOpenRouter 1 with credential openRouterApi, gmail 2-2.2 send (sendTo,subject,emailType,message) and sendAndWait (responseType approval, options.limitWaitTime), dataTable 1-1.1 settings confirmed at build. No empty settings, no placeholder; failure routes use node error output with onError/retryOnFail names confirmed by import test; route on new specs wired (D45/D117 warning no longer needed for n8n). Older versions like gmail 2.1 still accepted.
+3. Licence: never copy n8n `nodes.json` or a generated file into Forge; write own block files/catalogue; add dev script `scripts/check_n8n_catalogue` checking names/versions/required settings against a developer-provided n8n file; record D03 ADR and legal-confirm action (owner decision item, not blocker for code).
+4. Approval difference: n8n approval is an email (sendAndWait); Forge tells the user approving every email means two emails each run and can send directly instead only if user agrees (S02-010/119). n8n removeDuplicates marks seen when the node runs before sending; on failed send retry send and write titles+links to failure log; show this difference in result (S02-042).
+5. Check levels: Level 1 rules + no needs_setup step; Level 2 temporary n8n imports the file (pinned container, temporary folder, no internet, ADR 0003/0012); Level 3 test copy from workflow.mock.json replaces only feed address, AI answer, approval, send and runs twice; early check whether RemoveDuplicates keeps memory; when unavailable say "not checked: reason", never passed. Reading file back with existing ImportN8nWorkflow returns same steps.
+6. Proof runner: n8n runner uses S02 test copy/import; proves file imports and no node has empty setting; 24h scenario checks schedule with `internal/cron` and runs workflow twice not 24 times and sheet says so; demo proof sheet passes every row except real email.
+7. Deploy/run: deploying n8n no longer starts TypeScript; regular run is n8n after user activates it; detect framework via forge_workflow.json/workflow.json/spec hash; `framework_steps` proof; S01-017 complete workflow imported/tested.
+
+## Tests (red first)
+| Row | Test |
+|---|---|
+| T1 | Direct n8n build outputs exports/n8n/ four files + label/hash; no TS build/export; strategy registered; ErrN8nImportFailed |
+| T2 | Settings/connections mapping for every block/node; exact versions/settings; no empty settings; onError/retryOnFail; gmail approval double-email decision; duplicate-memory difference |
+| T3 | Import test with pinned temporary n8n container (skip→not checked with reason when unavailable); three levels and not-checked never passed; container ADR; script check_n8n_catalogue; licence files not copied |
+| T4 | Proof runner: import, no empty setting, scenarios, 24h cron twice note, same results as Node/Python where shared; demo proof sheet n8n |
+| T5 | Deploy/run uses n8n not node; detector n8n label/hash; framework_steps; same block cases n8n optional check; ImportN8nWorkflow roundtrip |
+| T6 | Lint route n8n wired/no warning; demo design/CheckSpec compiles for n8n; docs/glossary updated |
+
+## Out of scope
+Other frameworks (20-22), templates/SETUP content (23), real email send (never), legal confirmation by owner (record action), bench.

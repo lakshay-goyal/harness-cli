@@ -1,0 +1,189 @@
+{
+  "schema_version": 1,
+  "id": "route-retries-come-before-the-route",
+  "about": "A write that fails twice and then works never opens the route; one that fails on every try opens it once, after the last try.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "under_test",
+        "kind": "action",
+        "effects": "external_write",
+        "connector": "mail",
+        "operation": "send",
+        "retries": 2,
+        "idempotency_key": [
+          {
+            "run_id": true
+          }
+        ],
+        "on_fail": "route(log_failure)"
+      },
+      {
+        "id": "after",
+        "kind": "transform",
+        "inputs": {
+          "seen": {
+            "node": "under_test"
+          }
+        }
+      },
+      {
+        "id": "log_failure",
+        "kind": "transform",
+        "inputs": {
+          "code": {
+            "node": "under_test",
+            "field": "error_code"
+          },
+          "failed": {
+            "node": "under_test",
+            "field": "failed_node"
+          },
+          "message": {
+            "node": "under_test",
+            "field": "message"
+          }
+        }
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "under_test"
+      ],
+      [
+        "under_test",
+        "after"
+      ],
+      [
+        "under_test",
+        "log_failure"
+      ]
+    ]
+  },
+  "answers": {
+    "connectors": {
+      "mail.send": [
+        {
+          "fails": {
+            "status": 503
+          }
+        },
+        {
+          "fails": {
+            "status": 503
+          }
+        },
+        {
+          "returns": {
+            "id": 1
+          }
+        },
+        {
+          "fails": {
+            "status": 503
+          }
+        },
+        {
+          "fails": {
+            "status": 503
+          }
+        },
+        {
+          "fails": {
+            "status": 503
+          }
+        }
+      ]
+    },
+    "steps": {
+      "after": [
+        {
+          "returns": {
+            "done": true
+          }
+        }
+      ],
+      "log_failure": [
+        {
+          "returns": {
+            "logged": true
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "works on the third try",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "ran": [
+          "trigger",
+          "under_test",
+          "after"
+        ],
+        "skipped": [
+          "log_failure"
+        ],
+        "calls": [
+          {
+            "target": "mail.send"
+          },
+          {
+            "target": "mail.send"
+          },
+          {
+            "target": "mail.send"
+          },
+          {
+            "target": "step:after"
+          }
+        ]
+      }
+    },
+    {
+      "name": "fails on every try",
+      "run_id": "run-20261128T100000-0b1c2d",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "under_test",
+        "error_code": "retry_exhausted",
+        "ran": [
+          "trigger",
+          "under_test",
+          "log_failure"
+        ],
+        "skipped": [
+          "after"
+        ],
+        "calls": [
+          {
+            "target": "mail.send"
+          },
+          {
+            "target": "mail.send"
+          },
+          {
+            "target": "mail.send"
+          },
+          {
+            "target": "step:log_failure"
+          }
+        ]
+      }
+    }
+  ]
+}

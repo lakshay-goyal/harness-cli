@@ -107,7 +107,7 @@ func DecodeClaimRecheckOutput(outputJSON []byte, facet string) (*types.ClaimRech
 
 // checkClaimRecheckAnswer applies S30's field rules to the answered claim and returns the broken path, or "".
 func checkClaimRecheckAnswer(answer types.ClaimRecheckOutputClaim) string {
-	facetClaim := types.FacetClaimOutput{Claim: answer.Claim, Level: answer.Level, AppliesTo: answer.AppliesTo}
+	facetClaim := types.FacetClaimOutput{Fact: answer.Fact, Meaning: answer.Meaning, Level: answer.Level, AppliesTo: answer.AppliesTo}
 	for _, source := range answer.Sources {
 		facetClaim.Sources = append(facetClaim.Sources, types.FacetSourceOutput(source))
 	}
@@ -124,7 +124,7 @@ func ClaimValueChanged(oldClaim researchmodels.Claim, newClaim researchmodels.Cl
 	if oldClaim.Level != newClaim.Level {
 		return true
 	}
-	return normalizeClaimRecheckText(oldClaim.Claim) != normalizeClaimRecheckText(newClaim.Claim)
+	return normalizeClaimRecheckText(oldClaim.Fact) != normalizeClaimRecheckText(newClaim.Fact)
 }
 
 // normalizeClaimRecheckText lower-cases, collapses white space, trims and drops one trailing period.

@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 
@@ -24,7 +25,7 @@ const stateVersionOneJSON = `{"schema_version": 1, "name": "demo", "goal": "post
 const stateVersionNinetyNineJSON = `{"schema_version": 99, "name": "demo"}`
 
 // forgeEnvironment returns the parent environment without inherited FORGE_* variables,
-// plus FORGE_DIR=<workingDirectory>/.forge, plus extraVariables ("NAME=value").
+// plus FORGE_DIR=<workingDirectory>/.forge, plus offlinePriceEnvironment, plus extraVariables ("NAME=value").
 func forgeEnvironment(workingDirectory string, extraVariables ...string) []string {
 	environment := []string{}
 	for _, entry := range os.Environ() {
@@ -34,7 +35,17 @@ func forgeEnvironment(workingDirectory string, extraVariables ...string) []strin
 		environment = append(environment, entry)
 	}
 	environment = append(environment, "FORGE_DIR="+filepath.Join(workingDirectory, ".forge"))
+	environment = append(environment, offlinePriceEnvironment(workingDirectory)...)
 	return append(environment, extraVariables...)
+}
+
+// offlinePriceEnvironment keeps an e2e run away from the network and from the person's own files: no price list
+// download, and a global Forge folder inside workingDirectory.
+func offlinePriceEnvironment(workingDirectory string) []string {
+	return []string{
+		config.ModelPricesAPIBaseURLEnvName + "=" + config.ModelPricesOffValue,
+		config.ForgeHomeEnvName + "=" + filepath.Join(workingDirectory, ".forge-home"),
+	}
 }
 
 // withInternalCommands adds the harness-internal switch to an environment. Existing e2e tests exercise the
@@ -118,15 +129,101 @@ func writeForgeFile(t *testing.T, workingDirectory string, fileName string, cont
 	}
 }
 
-// readForgeFile returns the bytes of <workingDirectory>/.forge/<fileName>.
+// readForgeFile returns the bytes of <workingDirectory>/.forge/<fileName>, or of the newest run work file
+// at the same relative path when the old top-level path is gone (the clean .forge layout).
 func readForgeFile(t *testing.T, workingDirectory string, fileName string) []byte {
 	t.Helper()
-
+	if fileName == "events.jsonl" {
+		return readAllForgeEvents(t, workingDirectory)
+	}
+	if content, found := readForgeFileAt(workingDirectory, fileName); found {
+		return content
+	}
 	content, err := os.ReadFile(filepath.Join(workingDirectory, ".forge", fileName))
 	if err != nil {
 		t.Fatalf("could not read .forge/%s: %v", fileName, err)
 	}
 	return content
+}
+
+// readForgeFileAt reads the old root file or the newest runs/<id>/work file of a moved relative path.
+func readForgeFileAt(workingDirectory string, fileName string) ([]byte, bool) {
+	newestPath, newestTime := "", int64(0)
+	matches, _ := filepath.Glob(filepath.Join(workingDirectory, ".forge", "runs", "*", "work", fileName))
+	for _, match := range matches {
+		info, err := os.Stat(match)
+		if err == nil && info.ModTime().UnixNano() >= newestTime {
+			newestTime = info.ModTime().UnixNano()
+			newestPath = match
+		}
+	}
+	if newestPath != "" {
+		if content, err := os.ReadFile(newestPath); err == nil {
+			return content, true
+		}
+	}
+	rootPath := filepath.Join(workingDirectory, ".forge", fileName)
+	if content, err := os.ReadFile(rootPath); err == nil {
+		return content, true
+	}
+	if fileName == "research/brief.md" {
+		if content, err := os.ReadFile(filepath.Join(workingDirectory, ".forge", "research.md")); err == nil {
+			return content, true
+		}
+	}
+	return nil, false
+}
+
+// forgeFileExists reports whether a forge file exists at the old path or at a new run work path.
+func forgeFileExists(workingDirectory string, fileName string) bool {
+	if fileName == "research/brief.md" {
+		if _, err := os.Stat(filepath.Join(workingDirectory, ".forge", "research.md")); err == nil {
+			return true
+		}
+	}
+	if _, err := os.Stat(filepath.Join(workingDirectory, ".forge", fileName)); err == nil {
+		return true
+	}
+	matches, _ := filepath.Glob(filepath.Join(workingDirectory, ".forge", "runs", "*", "work", fileName))
+	return len(matches) > 0
+}
+
+// readAllForgeEvents merges the old events.jsonl and every runs/<id>/events.jsonl in seq order.
+func readAllForgeEvents(t *testing.T, workingDirectory string) []byte {
+	t.Helper()
+	type eventLine struct {
+		line string
+		seq  int64
+	}
+	lines := []eventLine{}
+	paths := []string{filepath.Join(workingDirectory, ".forge", "events.jsonl")}
+	runPaths, _ := filepath.Glob(filepath.Join(workingDirectory, ".forge", "runs", "*", "events.jsonl"))
+	paths = append(paths, runPaths...)
+	for _, onePath := range paths {
+		data, err := os.ReadFile(onePath)
+		if err != nil {
+			continue
+		}
+		for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+			if strings.TrimSpace(line) == "" {
+				continue
+			}
+			var header struct {
+				Seq int64 `json:"seq"`
+			}
+			_ = json.Unmarshal([]byte(line), &header)
+			lines = append(lines, eventLine{line: line, seq: header.Seq})
+		}
+	}
+	sort.SliceStable(lines, func(first int, second int) bool { return lines[first].seq < lines[second].seq })
+	var buffer bytes.Buffer
+	for _, entry := range lines {
+		buffer.WriteString(entry.line + "\n")
+	}
+	if buffer.Len() == 0 {
+		t.Fatalf("could not read any .forge events log")
+	}
+	return buffer.Bytes()
 }
 
 // T06 (R06, E03): inherited FORGE_* variables are dropped, FORGE_DIR is set once, extras are kept.

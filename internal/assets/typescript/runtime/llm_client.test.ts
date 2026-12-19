@@ -12,7 +12,7 @@ import {
   RetryExhaustedError,
   TimeoutError,
 } from "./errors.ts";
-import { createAnthropicLlmClient, createFixtureLlmClient, defaultLlmModel } from "./llm_client.ts";
+import { createAnthropicLlmClient, createCountingLlmClient, createFixtureLlmClient, defaultLlmModel } from "./llm_client.ts";
 import type { AnthropicMessage, AnthropicSdkModule, AnthropicSdkOptions, LlmRequest, LlmResponse } from "./llm_client.ts";
 import { notLoggedInMessage } from "./openrouter.ts";
 import { defaultRetryPolicy, withRetry } from "./retry.ts";
@@ -430,4 +430,49 @@ test("complete sends the prompt untouched", async () => {
   const prompt = "héllo 😀 " + "long ".repeat(5000);
   await client.complete({ prompt, maxTokens: 10 });
   assert.deepEqual(fake.createParameters[0]!["messages"], [{ role: "user", content: prompt }]);
+});
+
+// 012 slice 1, T8: the counting client adds up calls and tokens, and a failed call still counts as a call.
+test("the counting client counts calls and tokens, failed calls included", async () => {
+  const replies: (() => LlmResponse)[] = [
+    () => ({ text: "a", json: null, model: "m", stopReason: "end_turn", inputTokens: 100, outputTokens: 20 }) as LlmResponse,
+    () => {
+      throw new Error("the model is down");
+    },
+  ];
+  const countingClient = createCountingLlmClient({ complete: async () => replies.shift()!() });
+
+  const response = await countingClient.complete({ prompt: "x", maxTokens: 10 });
+  await assert.rejects(countingClient.complete({ prompt: "x", maxTokens: 10 }), /the model is down/);
+
+  assert.equal(response.text, "a");
+  assert.equal(countingClient.calls, 2);
+  assert.equal(countingClient.tokens, 120);
+});
+
+// D40: the counting client also adds up the tokens per model, so Forge can price them. The model is the id that is asked
+// for, or the default model when the node names none; a failed call leaves its model with 0 tokens.
+test("the counting client adds up the tokens of each model", async () => {
+  const answer = (inputTokens: number, outputTokens: number) => ({ text: "a", json: null, model: "dated-id", stopReason: "end_turn", inputTokens, outputTokens }) as LlmResponse;
+  const answers = [answer(100, 20), answer(10, 5), answer(7, 3)];
+  const countingClient = createCountingLlmClient({
+    complete: async () => {
+      const next = answers.shift();
+      if (next === undefined) {
+        throw new Error("the model is down");
+      }
+      return next;
+    },
+  });
+
+  await countingClient.complete({ prompt: "x", maxTokens: 10, model: "qwen/qwen4-35b-a3b" });
+  await countingClient.complete({ prompt: "x", maxTokens: 10 });
+  await countingClient.complete({ prompt: "x", maxTokens: 10, model: "qwen/qwen4-35b-a3b" });
+  await assert.rejects(countingClient.complete({ prompt: "x", maxTokens: 10, model: "down/model" }));
+
+  assert.deepEqual(countingClient.modelCalls, [
+    { model: "qwen/qwen4-35b-a3b", input_tokens: 107, output_tokens: 23 },
+    { model: "claude-opus-5-5", input_tokens: 10, output_tokens: 5 },
+    { model: "down/model", input_tokens: 0, output_tokens: 0 },
+  ]);
 });

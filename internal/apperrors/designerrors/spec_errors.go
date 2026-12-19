@@ -35,7 +35,7 @@ func NewErrSpecNotFound(location string) error {
 }
 
 func (e *ErrSpecNotFound) Error() string {
-	return fmt.Sprintf("no workflow spec at %s (run \"forge design\" first)", e.Location)
+	return fmt.Sprintf("no workflow spec at %s yet; run the design first (run_design)", e.Location)
 }
 
 func (e *ErrSpecNotFound) ExitCode() int     { return sharederrors.ExitCodeNotFound }

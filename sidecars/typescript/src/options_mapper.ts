@@ -9,6 +9,7 @@ import type { CanUseTool, PreToolUseHook, QueryOptions } from "./sdk_types.ts";
 // gateHookTimeoutSeconds is how long the SDK waits for the PreToolUse hook; a timeout blocks the tool.
 const gateHookTimeoutSeconds = 10;
 
+
 // GateCallbacks are the two SDK callbacks the tool gate provides (ToolGate in tool_gate.ts).
 export type GateCallbacks = { preToolUseHook: PreToolUseHook; canUseTool: CanUseTool };
 
@@ -21,6 +22,8 @@ export function toQueryOptions(request: AgentRunParams, gateCallbacks: GateCallb
     permissionMode: "default",
     settingSources: [],
     persistSession: true,
+    // Only the stream events have the final tokens of each call and the cost OpenRouter names.
+    includePartialMessages: true,
     // No matcher: the gate hook runs for every tool. A hook failure blocks the tool.
     hooks: { PreToolUse: [{ hooks: [gateCallbacks.preToolUseHook.bind(gateCallbacks)], timeout: gateHookTimeoutSeconds, onFailure: "block" }] },
     canUseTool: gateCallbacks.canUseTool.bind(gateCallbacks),
@@ -48,6 +51,26 @@ function addOptionalOptions(options: QueryOptions, request: AgentRunParams): voi
   if (request.working_directory !== undefined && request.working_directory !== "") {
     options.cwd = request.working_directory;
   }
+  addThinkingOptions(options, request);
+}
+
+// addThinkingOptions sends the fixed thinking level: off disables thinking; low, medium and high use adaptive thinking
+// with that effort. Without thinking_level the options stay exactly as they are today.
+function addThinkingOptions(options: QueryOptions, request: AgentRunParams): void {
+  if (request.thinking_level === undefined) {
+    return;
+  }
+  if (request.thinking_level === "off") {
+    options.thinking = { type: "disabled" };
+    return;
+  }
+  if (request.thinking_token_limit !== undefined && request.thinking_token_limit > 0) {
+    // The pinned SDK has no output-token option; cap thinking with its declared budget only.
+    options.thinking = { type: "enabled", budgetTokens: request.thinking_token_limit };
+    return;
+  }
+  options.thinking = { type: "adaptive" };
+  options.effort = request.thinking_level;
 }
 
 // withoutSchemaDialect returns a copy of the schema without its top-level "$schema" key. Claude Code checks

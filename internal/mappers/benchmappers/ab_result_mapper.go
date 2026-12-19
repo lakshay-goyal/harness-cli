@@ -29,13 +29,31 @@ func ToABResultDTO(result *benchmodels.ABResult) benchdtos.ABResultDTO {
 		OutputDirectory:     result.OutputDirectory,
 		TaskTimeoutSeconds:  result.TaskTimeoutSeconds,
 		Workers:             result.Workers,
+		Repetitions:         result.Repetitions,
+		Models:              result.Models,
+		MaxCostUSD:          result.MaxCostUSD,
 		BaselineFirstCount:  result.BaselineFirstCount,
 		CandidateFirstCount: result.CandidateFirstCount,
 		Pairs:               pairDTOs,
 		Verdict:             result.Verdict,
 		Reasons:             reasons,
 		Headline:            toABHeadlineDTO(result.Headline),
+		TenComparison:       toBenchCompareDTO(result.TenComparison),
 	}
+}
+
+// toBenchCompareDTO copies the optional ten-request comparison.
+func toBenchCompareDTO(comparison *benchmodels.BenchCompareResult) *benchdtos.BenchCompareDTO {
+	if comparison == nil {
+		return nil
+	}
+	rows := []benchdtos.BenchCompareRowDTO{}
+	for _, row := range comparison.Rows {
+		rows = append(rows, benchdtos.BenchCompareRowDTO{Name: row.Name, Before: row.Before, After: row.After, Status: row.Status, Reason: row.Reason})
+	}
+	reasons := append([]string{}, comparison.Reasons...)
+	return &benchdtos.BenchCompareDTO{Verdict: comparison.Verdict, Reasons: reasons,
+		BaselinePassRate: comparison.BaselinePassRate, CandidatePassRate: comparison.CandidatePassRate, Rows: rows}
 }
 
 // toABArmDTO copies one arm.
@@ -111,6 +129,10 @@ func toABScorecardHeadlineDTO(headline benchmodels.ScorecardHeadline) benchdtos.
 		FalsePassRate:           toABScorecardRateDTO(headline.FalsePassRate),
 		TotalCostUSD:            headline.TotalCostUSD,
 		MeanCostUSD:             headline.MeanCostUSD,
+		UnknownCostTokens:       headline.UnknownCostTokens,
+		HasUnknownCost:          headline.HasUnknownCost,
+		CostIsEstimate:          headline.CostIsEstimate,
+		LegacyCostUSD:           headline.LegacyCostUSD,
 		MeanWallMinutes:         headline.MeanWallMinutes,
 		MaxWallMinutes:          headline.MaxWallMinutes,
 		LatencyTargetMetRate:    toABScorecardRateDTO(headline.LatencyTargetMetRate),

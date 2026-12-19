@@ -80,9 +80,29 @@ func (service *phaseDecoratorTestPhaseService) BlockPhase(phase sharedmodels.Pro
 }
 
 // AddBuildCost records the call with its amount.
-func (service *phaseDecoratorTestPhaseService) AddBuildCost(costUSD float64) error {
+func (service *phaseDecoratorTestPhaseService) AddBuildCost(costUSD float64, isEstimate bool) error {
 	*service.callLog = append(*service.callLog, fmt.Sprintf("AddBuildCost(%v)", costUSD))
 	return service.addBuildCostError
+}
+
+// AddUnknownCostTokens is the same for tokens without a known price.
+func (service *phaseDecoratorTestPhaseService) AddUnknownCostTokens(tokens int) error {
+	*service.callLog = append(*service.callLog, fmt.Sprintf("AddUnknownCostTokens(%v)", tokens))
+	return service.addBuildCostError
+}
+
+// AddCodexUsage is the same for one Codex call.
+func (service *phaseDecoratorTestPhaseService) AddCodexUsage(tokens int) error {
+	*service.callLog = append(*service.callLog, fmt.Sprintf("AddCodexUsage(%v)", tokens))
+	return service.addBuildCostError
+}
+
+// ContinuePhase changes nothing, like the real one.
+func (*phaseDecoratorTestPhaseService) ContinuePhase(sharedmodels.ProjectPhase) error { return nil }
+
+// CancelPhase is the same as BlockPhase: both stop the phase with a reason.
+func (service *phaseDecoratorTestPhaseService) CancelPhase(phase sharedmodels.ProjectPhase, reason string) error {
+	return service.BlockPhase(phase, reason)
 }
 
 // AppendAudit records the call with the kind of the entry.
@@ -300,7 +320,7 @@ func TestForgeIndexingPhaseServicePassesOtherMethodsThrough(t *testing.T) {
 			return service.BlockPhase(sharedmodels.PhaseBuild, "out of money")
 		}},
 		{"AddBuildCost", "AddBuildCost(1.25)", errCost, func(_ *testing.T, service types.PhaseService) error {
-			return service.AddBuildCost(1.25)
+			return service.AddBuildCost(1.25, false)
 		}},
 		{"AppendAudit", "AppendAudit(phase_blocked)", errAppend, func(_ *testing.T, service types.PhaseService) error {
 			return service.AppendAudit(sharedmodels.AuditEntry{Kind: sharedmodels.AuditKindPhaseBlocked})
@@ -395,4 +415,15 @@ func TestForgeIndexingPhaseServiceNeverLogsForgeIndexText(t *testing.T) {
 	if strings.Contains(logBuffer.String(), phaseDecoratorTestSecretLine) || strings.Contains(logBuffer.String(), "sk-or-test") {
 		t.Errorf("the log holds FORGE.md text: %q", logBuffer.String())
 	}
+}
+
+func (service *phaseDecoratorTestPhaseService) SetDifficulty(sharedmodels.ComplexityScore) error {
+	return nil
+}
+func (service *phaseDecoratorTestPhaseService) SetUserDifficulty(int) (sharedmodels.ComplexityScore, error) {
+	return sharedmodels.ComplexityScore{}, nil
+}
+func (service *phaseDecoratorTestPhaseService) SetThinkingFallback(string, string) error { return nil }
+func (service *phaseDecoratorTestPhaseService) RecordThinkingFallback(string, string) (bool, error) {
+	return false, nil
 }

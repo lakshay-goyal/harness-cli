@@ -33,7 +33,11 @@ func NewNodeRunner(nodeCommand string, processRunner types.ProcessRunner, clock 
 
 // Run runs node once and returns its exit code, output and how long it took.
 func (runner *processNodeRunner) Run(ctx context.Context, request types.NodeRunRequest) (types.NodeRunResult, error) {
-	command := append([]string{runner.nodeCommand}, request.Arguments...)
+	program := request.Program
+	if program == "" {
+		program = runner.nodeCommand
+	}
+	command := append([]string{program}, request.Arguments...)
 	startedAt := runner.clock()
 	processResult, err := runner.processRunner.Run(ctx, types.ProcessRequest{
 		Command:          command,

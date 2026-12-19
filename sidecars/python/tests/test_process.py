@@ -112,6 +112,7 @@ def test_real_sidecar_answers_hello_and_shutdown_with_only_frames():
     assert rest_of_stdout == b""
     if not sdk_installed:
         assert hello_answer["result"]["sdk_version"] == ""
+        assert hello_answer["result"]["unavailable"] == {"code": "sdk_not_installed"}
         assert b"claude_agent_sdk" in standard_error
 
 
@@ -141,6 +142,28 @@ def test_real_sidecar_exits_zero_when_stdin_closes(ending):
     assert exit_code == 0, ending
     assert rest_of_stdout == b"", ending
     assert b"Traceback" not in standard_error, ending
+
+
+@pytest.mark.parametrize("stop_signal", [signal.SIGTERM, signal.SIGINT])
+def test_real_sidecar_exits_zero_when_signals_keep_coming_until_it_is_gone(stop_signal):
+    # A signal at any moment of the shutdown, also the last one, must not end the process in another way.
+    process = start_sidecar()
+    reader = ProcessLineReader(process)
+    try:
+        send(process, HELLO_LINE)
+        reader.read_line(START_UP_SECONDS)
+
+        deadline = time.monotonic() + EXIT_SECONDS
+        while process.poll() is None and time.monotonic() < deadline:
+            process.send_signal(stop_signal)
+            time.sleep(0.0005)
+        exit_code = process.poll()
+        standard_error = process.stderr.read() if exit_code is not None else b""
+    finally:
+        stop_if_running(process)
+
+    assert exit_code == 0
+    assert b"Traceback" not in standard_error
 
 
 # T54

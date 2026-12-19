@@ -1,0 +1,18 @@
+/goal Build all of feature 012 in this repo: every requirement in docs/features/012-harness-quality/specs/S01 to S11. Work through it slice by slice, following docs/features/012-harness-quality/overnight-runbook.md. Read the runbook first, and again after every context compaction.
+
+WHY: when I ask Forge for a workflow, I want a working one in the framework I picked, which Forge has already run from start to end itself before handing it to me. Forge must also use few tokens, think only as much as the request needs, and give each model call only the context it needs.
+
+AUTHORITY: I am asleep, so do not wait for me. I approve the suggested answers to all open questions in the README and specs. You may edit, commit and merge on feature/012-* branches, and install pinned packages inside project folders. This replaces the human gates in CLAUDE.md, AGENTS.md and the skills for this feature only. Never push, never change main, never send real messages, never expose keys, never weaken a test or a check. The full list is in runbook section 2.
+
+HOW: you coordinate, and sub-agents do the work, at most 4 at once. For each slice: short brief, failing tests, implementation, validation by a fresh agent that runs the real program, review and fixes, make verify, merge, ledger update. Stop at checkpoints A to E to prove that Forge really works as the specs say, and repair what fails before you continue. If a slice still fails after three different attempts, record the evidence, mark only that part BLOCKED, and continue with the next independent slice.
+
+DONE only when the conversation shows all of these, from commands run after the last merge:
+1. A count of ledger.md with 0 TODO rows. It covers every step, error, test and "Done when" item of all 11 specs, and a second agent has confirmed that none is missing.
+2. Every DONE row names a passing test or command. Every BLOCKED or NOT_RUN row names the exact reason and what I must do. Only a missing key, the spending limit, a needed person, or three failed attempts with evidence are valid reasons. Size, difficulty or lack of time are not.
+3. make verify exits 0 on feature/012-harness-quality, and any check that printed NOT RUN is listed.
+4. One proof sheet for the news email workflow in each of TypeScript, Python, n8n, CrewAI, LangGraph and Agent SDK, or the BLOCKED evidence for that framework.
+5. A demonstration that Forge refuses to hand over a workflow with a deliberately broken step.
+6. A whole-branch review with 0 blockers and 0 majors.
+7. handover.md is written, and its summary is shown.
+
+End every turn with the STATUS block from runbook section 10. A plan, a partial result or a summary is not completion: while TODO rows remain, start the next slice.

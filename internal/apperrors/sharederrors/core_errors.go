@@ -95,23 +95,34 @@ func (e *ErrInvalidEvent) Error() string {
 func (e *ErrInvalidEvent) ExitCode() int     { return ExitCodeInternalError }
 func (e *ErrInvalidEvent) ErrorCode() string { return "invalid_event" }
 
-// ErrEventLogCorrupt means one line of events.jsonl cannot be read back.
+// ErrEventLogCorrupt means one line of an event log cannot be read back. A half line at the very end of a log, left by
+// a Forge stopped while it wrote, is never this error: it counts as never written.
 type ErrEventLogCorrupt struct {
+	File       string // the log inside the Forge folder, for example runs/<run-id>/events.jsonl; "" when not known
 	LineNumber int
 	Reason     string
 	Err        error
 }
 
-// NewErrEventLogCorrupt creates an ErrEventLogCorrupt for a 1-based line number. err may be nil.
-func NewErrEventLogCorrupt(lineNumber int, reason string, err error) error {
-	return &ErrEventLogCorrupt{LineNumber: lineNumber, Reason: reason, Err: err}
+// NewErrEventLogCorrupt creates an ErrEventLogCorrupt for a log file and a 1-based line number. err may be nil.
+func NewErrEventLogCorrupt(file string, lineNumber int, reason string, err error) error {
+	return &ErrEventLogCorrupt{File: file, LineNumber: lineNumber, Reason: reason, Err: err}
 }
 
+// eventLogCorruptAdvice says what a person can do: nothing in the chat edits the event log.
+const eventLogCorruptAdvice = "nothing in the chat can repair the event log, but you may move that line out of the file " +
+	"into a note of your own, then ask Forge in the chat to continue"
+
 func (e *ErrEventLogCorrupt) Error() string {
-	if e.Err == nil {
-		return fmt.Sprintf("events.jsonl line %d is corrupt: %s", e.LineNumber, e.Reason)
+	file := "events.jsonl"
+	if e.File != "" {
+		file = ".forge/" + e.File
 	}
-	return fmt.Sprintf("events.jsonl line %d is corrupt: %s: %v", e.LineNumber, e.Reason, e.Err)
+	reason := e.Reason
+	if e.Err != nil {
+		reason = fmt.Sprintf("%s: %v", e.Reason, e.Err)
+	}
+	return fmt.Sprintf("line %d of the event log %s is corrupt: %s; %s", e.LineNumber, file, reason, eventLogCorruptAdvice)
 }
 
 func (e *ErrEventLogCorrupt) Unwrap() error     { return e.Err }

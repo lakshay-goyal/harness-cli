@@ -82,7 +82,7 @@ func (service *updateCommandFakeService) AbortUpdate(ctx context.Context) (monit
 	return service.abortResult, service.abortError
 }
 
-func (service *updateCommandFakeService) ReinstallLiveVersion(ctx context.Context) (monitormodels.UpdateResult, error) {
+func (service *updateCommandFakeService) ReinstallLiveVersion(ctx context.Context, prompter types.Prompter) (monitormodels.UpdateResult, error) {
 	service.calls = append(service.calls, "reinstall")
 	return service.reinstallResult, service.reinstallError
 }
@@ -339,10 +339,29 @@ func TestUpdateCommandPrintsRollbackBeforeError(t *testing.T) {
 	}
 }
 
+// V01, D76: an abort that brought a version back which cannot run yet says so after its result, with the repair command;
+// --json has the same text.
+func TestUpdateCommandAbortPrintsTheWarningOfTheRestoredVersion(t *testing.T) {
+	aborted := updateCommandResultWith(monitormodels.UpdateStatusAborted, 0)
+	aborted.Warning = "its Python environment is not ready; run forge update --reinstall"
+	updateService := &updateCommandFakeService{abortResult: aborted}
+
+	result := clitest.RunCommand(t, monitorcommands.NewUpdateCommand(updateService), "", "--abort")
+
+	if result.ExitCode != sharederrors.ExitCodeSuccess || !strings.HasSuffix(result.Stdout, "Warning: its Python environment is not ready; run forge update --reinstall.\n") {
+		t.Errorf("exit = %d, stdout = %q; want the warning last", result.ExitCode, result.Stdout)
+	}
+	jsonResult := clitest.RunCommand(t, monitorcommands.NewUpdateCommand(updateService), "", "--abort", "--json")
+	if warning := updateCommandDecodeOneObject(t, jsonResult.Stdout)["warning"]; warning != aborted.Warning {
+		t.Errorf("warning = %v, want %q", warning, aborted.Warning)
+	}
+}
+
 // T38 (R06, R40, R45, R47; spec E44): --reinstall prints the reinstalled or nothing-to-do line, refuses a change next
 // to it with exit 2, and the live-mismatch error of a plain update reaches the user once with exit 4.
 func TestUpdateCommandReinstallPrintsResult(t *testing.T) {
 	reinstalled := monitormodels.UpdateResult{UpdateID: updateCommandTestUpdateID, Status: monitormodels.UpdateStatusReinstalled, LiveVersion: "v1.2.0", CandidateVersion: "v1.2.0", ReportPath: "reports/verify-2026-11-28T09-00.json", CanaryRunsRequired: 3}
+	repaired := monitormodels.UpdateResult{Status: monitormodels.UpdateStatusRepaired, LiveVersion: "v1.2.0", CandidateVersion: "v1.2.0"}
 	upToDate := monitormodels.UpdateResult{Status: monitormodels.UpdateStatusUpToDate, LiveVersion: "v1.2.0", CandidateVersion: "v1.2.0"}
 	lineCases := []struct {
 		name   string
@@ -350,6 +369,7 @@ func TestUpdateCommandReinstallPrintsResult(t *testing.T) {
 		want   string
 	}{
 		{name: "reinstalled", result: reinstalled, want: "Reinstalled v1.2.0: it is deployed again (canary of 3 runs); report: reports/verify-2026-11-28T09-00.json.\n"},
+		{name: "only the Python packages", result: repaired, want: "Installed the Python packages of the deployed version again; its next run can start.\n"},
 		{name: "up to date", result: upToDate, want: "Nothing to reinstall: v1.2.0 is already deployed.\n"},
 	}
 	for _, testCase := range lineCases {
@@ -387,4 +407,30 @@ func TestUpdateCommandReinstallPrintsResult(t *testing.T) {
 			t.Errorf("expected exit 4 and the mismatch error once, got %d, %q and %q", result.ExitCode, result.Stdout, result.Stderr)
 		}
 	})
+}
+
+// 012 slice 8, round 2: the user reads which schema names Forge corrected; without a correction nothing is printed.
+func TestUpdateCommandPrintsTheCorrectedSchemaNames(t *testing.T) {
+	result := updateCommandCanaryResult()
+	result.SchemaNote = "Schema names corrected: digest is now Digest."
+	updateService := &updateCommandFakeService{updateResult: result}
+
+	output := clitest.RunCommand(t, monitorcommands.NewUpdateCommand(updateService), "", "publish on LinkedIn too")
+
+	if output.ExitCode != sharederrors.ExitCodeSuccess || !strings.Contains(output.Stdout, "\nSchema names corrected: digest is now Digest.\nnext: forge update --check\n") {
+		t.Errorf("expected the line before the next step, got %+v", output)
+	}
+}
+
+// 012 slice 8 review 2, R02: every warning of the proposal is printed on its own line before the next step.
+func TestUpdateCommandPrintsTheWarnings(t *testing.T) {
+	result := updateCommandCanaryResult()
+	result.Warnings = []string{"lint warning L0-17 nodes[1].on_fail: the generated project ignores this text"}
+	updateService := &updateCommandFakeService{updateResult: result}
+
+	output := clitest.RunCommand(t, monitorcommands.NewUpdateCommand(updateService), "", "publish on LinkedIn too")
+
+	if !strings.Contains(output.Stdout, "\nWarning: lint warning L0-17 nodes[1].on_fail: the generated project ignores this text\nnext: forge update --check\n") {
+		t.Errorf("expected the warning line before the next step, got %+v", output)
+	}
 }

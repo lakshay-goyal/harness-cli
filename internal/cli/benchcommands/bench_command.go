@@ -35,12 +35,16 @@ func NewBenchCommand(benchRunnerService types.BenchRunnerService) *cobra.Command
 // [--task-timeout dur] [--binary path] [--label name]`.
 func newBenchRunCommand(benchRunnerService types.BenchRunnerService) *cobra.Command {
 	options := benchmodels.BenchRunOptions{}
+	var maxCostUSD float64
 
 	runCommand := &cobra.Command{
 		Use:   "run",
 		Short: "Run every ForgeBench task through forge exec, one isolated folder per task",
 		Args:  requireNoBenchArguments,
 		RunE: func(command *cobra.Command, arguments []string) error {
+			if command.Flags().Changed("max-cost") {
+				options.MaxCostUSD = &maxCostUSD
+			}
 			// 1. Call the service; it checks the options, loads the tasks and runs them.
 			run, err := benchRunnerService.RunBench(command.Context(), options)
 
@@ -61,6 +65,9 @@ func newBenchRunCommand(benchRunnerService types.BenchRunnerService) *cobra.Comm
 	flags.DurationVar(&options.TaskTimeout, "task-timeout", bench.DefaultBenchTaskTimeout, "longest time one task may run, 1m to 6h")
 	flags.StringVar(&options.BinaryPath, "binary", "", "forge binary to run each task with (default: this forge)")
 	flags.StringVar(&options.Label, "label", "", "optional run label, e.g. baseline")
+	flags.IntVar(&options.Repetitions, "repetitions", 1, "how many times each request runs, 1 to 5")
+	flags.StringVar(&options.Models, "models", "", "comma list of model ids to run each request with")
+	flags.Float64Var(&maxCostUSD, "max-cost", 0, "stop starting new runs at this known cost in US dollars; required with --models")
 	return runCommand
 }
 
@@ -93,8 +100,18 @@ type benchRunSummaryRow struct {
 func newBenchRunSummary(run *benchmodels.BenchRun) benchRunSummary {
 	rows := []benchRunSummaryRow{}
 	for _, taskRun := range run.Tasks {
+		rowName := taskRun.TaskID
+		if taskRun.CombinationID != "" {
+			rowName = taskRun.CombinationID
+		}
+		if taskRun.Model != "" {
+			rowName += " [" + taskRun.Model + "]"
+		}
+		if taskRun.Repetition > 1 {
+			rowName += fmt.Sprintf(" #%d", taskRun.Repetition)
+		}
 		rows = append(rows, benchRunSummaryRow{
-			TaskID: taskRun.TaskID,
+			TaskID: rowName,
 			Status: string(taskRun.Status),
 			Detail: benchTaskDetail(taskRun),
 			Wall:   strconv.FormatFloat(taskRun.WallSeconds, 'f', 0, 64) + "s",
@@ -111,7 +128,7 @@ func newBenchRunSummary(run *benchmodels.BenchRun) benchRunSummary {
 
 // benchTaskDetail is the infra reason of an error_infra task, or "exit n" for a task whose child exited.
 func benchTaskDetail(taskRun benchmodels.BenchTaskRun) string {
-	if taskRun.Status == benchmodels.BenchTaskStatusErrorInfra {
+	if taskRun.Status == benchmodels.BenchTaskStatusErrorInfra || taskRun.Status == benchmodels.BenchTaskStatusNotRun {
 		return string(taskRun.InfraReason)
 	}
 	if taskRun.ExitCode < 0 {
@@ -122,8 +139,13 @@ func benchTaskDetail(taskRun benchmodels.BenchTaskRun) string {
 
 // printBenchRunSummary prints the headline, one aligned line per task and where run.json is.
 func printBenchRunSummary(output io.Writer, summary benchRunSummary) {
-	fmt.Fprintf(output, "Bench run %s: %d tasks · %d completed · %d error_infra · %d cancelled\n",
-		summary.RunID, summary.TaskCount, summary.Counts.Completed, summary.Counts.ErrorInfra, summary.Counts.Cancelled)
+	if summary.Counts.NotRun > 0 {
+		fmt.Fprintf(output, "Bench run %s: %d tasks · %d completed · %d error_infra · %d cancelled · %d not_run\n",
+			summary.RunID, summary.TaskCount, summary.Counts.Completed, summary.Counts.ErrorInfra, summary.Counts.Cancelled, summary.Counts.NotRun)
+	} else {
+		fmt.Fprintf(output, "Bench run %s: %d tasks · %d completed · %d error_infra · %d cancelled\n",
+			summary.RunID, summary.TaskCount, summary.Counts.Completed, summary.Counts.ErrorInfra, summary.Counts.Cancelled)
+	}
 
 	taskIDWidth, statusWidth, detailWidth := benchSummaryColumnWidths(summary.Rows)
 	for _, row := range summary.Rows {

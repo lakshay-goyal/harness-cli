@@ -284,6 +284,8 @@ func (service *execService) fillExecResult(result types.ExecResult, pipelineResu
 	result.Status = execStatusOf(pipelineResult)
 	result.LastPhase = string(pipelineResult.LastPhase)
 	result.TotalCostUSD = pipelineResult.TotalCostUSD
+	result.TotalUnknownCostTokens = pipelineResult.TotalUnknownCostTokens
+	result.CostQuality = pipelineResult.CostQuality
 	result.Phases = service.readPhaseStatuses()
 	result.QuestionsAsked = prompter.QuestionsAsked
 	result.AnswersFromDefaults = prompter.AnswersFromDefaults
@@ -418,6 +420,11 @@ type execAnswerEventData struct {
 	UsedDefault    bool   `json:"used_default"`
 	OverriddenRule string `json:"overridden_rule,omitempty"`
 	From           string `json:"from,omitempty"`
+}
+
+// AsksPerson says what the answer source says: an answers file, a persona and the defaults are no person.
+func (prompter *HeadlessPrompter) AsksPerson() bool {
+	return prompteradapters.AsksPerson(prompter.Source)
 }
 
 // Ask answers one question by the headless rules: an override is never asked and is always no, a default yes

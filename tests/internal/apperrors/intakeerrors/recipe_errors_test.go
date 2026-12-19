@@ -17,7 +17,7 @@ func TestRecipeErrorsHaveTheDocumentedCodesAndMessages(t *testing.T) {
 		expectedExitCode int
 		expectedMessage  string
 	}{
-		{"not found", intakeerrors.NewErrRecipeNotFound("a/b"), "recipe_not_found", sharederrors.ExitCodeNotFound, `recipe "a/b" not found (run "forge recipes list")`},
+		{"not found", intakeerrors.NewErrRecipeNotFound("a/b"), "recipe_not_found", sharederrors.ExitCodeNotFound, `no recipe is named "a/b"`},
 		{"version not found", intakeerrors.NewErrRecipeVersionNotFound("a/b", "v2.0.0", "v1.0.0"), "recipe_version_not_found", sharederrors.ExitCodeNotFound, `recipe "a/b" has version v1.0.0 in this Forge build, not v2.0.0`},
 		{"invalid", intakeerrors.NewErrRecipeInvalid("a/b/RECIPE.md", "title", "is blank"), "recipe_invalid", sharederrors.ExitCodeInternalError, "recipe library is broken: a/b/RECIPE.md: title is blank"},
 		{"loading recipes", intakeerrors.NewErrLoadingRecipes(recipeErrorsCause), "loading_recipes_failed", sharederrors.ExitCodeInternalError, "could not read the recipe library: cause"},

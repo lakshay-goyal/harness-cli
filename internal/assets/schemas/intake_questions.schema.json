@@ -13,6 +13,7 @@
       "required": ["slot", "text"],
       "properties": {"slot": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
         "text": {"type": "string", "minLength": 1, "maxLength": 300},
-        "recommended": {"type": "string", "maxLength": 300}}}}
+        "recommended": {"type": "string", "maxLength": 300},
+        "options": {"type": "array", "minItems": 2, "maxItems": 4, "items": {"type": "string", "minLength": 1, "maxLength": 120}}}}}
   }
 }

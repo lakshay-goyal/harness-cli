@@ -474,3 +474,31 @@ func TestRunNodeTestsReadsTheSpecFromACustomPath(t *testing.T) {
 		t.Errorf("layer = %+v, err = %v", layer, err)
 	}
 }
+
+// F3 (slice 19 review): an n8n spec has no Node test files; the L1 runner never starts Node and says not checked.
+func TestRunNodeTestsForN8nSkipsNodeAndSaysNotChecked(t *testing.T) {
+	const specText = `version: 1
+id: demo
+intent: demo
+target: {framework: n8n}
+trigger: {type: manual}
+nodes:
+  - {id: publish, kind: action}
+`
+	fixture := newL1Fixture(t, specText, nil, 1)
+
+	layer, err := fixture.service.RunNodeTests(context.Background(), nil)
+
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if fixture.fakeRunner.versionCalls != 0 || len(fixture.fakeRunner.runRequests) != 0 {
+		t.Errorf("n8n L1 must not check Node version or run Node test files: version %d runs %d", fixture.fakeRunner.versionCalls, len(fixture.fakeRunner.runRequests))
+	}
+	if layer.Status == sharedmodels.CheckStatusPass {
+		t.Errorf("n8n L1 must never pass when not checked: %+v", layer)
+	}
+	if !strings.Contains(strings.Join(layer.Notes, " | "), "not checked") || !strings.Contains(strings.Join(layer.Notes, " | "), "n8n") {
+		t.Errorf("n8n L1 must say not checked with a reason, got notes %v", layer.Notes)
+	}
+}

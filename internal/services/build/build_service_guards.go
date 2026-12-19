@@ -30,10 +30,15 @@ func (service *buildService) guardBuildSettings() error {
 	return nil
 }
 
+// bodyPathWriter lists the body and prompt paths of a node that a builder may write.
+type bodyPathWriter interface {
+	PathsFor(node designmodels.SpecNode) ([]string, error)
+}
+
 // guardBuilderMayWriteEveryBody refuses the build when the allowlist misses a body or prompt path it would write (R04).
-func guardBuilderMayWriteEveryBody(writer *NodeBodyWriter, spec *designmodels.WorkflowSpec) error {
+func guardBuilderMayWriteEveryBody(writer bodyPathWriter, spec *designmodels.WorkflowSpec) error {
 	for _, node := range spec.Nodes {
-		if !NodeKindHasBody(node.Kind) {
+		if node.Block != "" || !NodeKindHasBody(node.Kind) {
 			continue
 		}
 		if _, err := writer.PathsFor(node); err != nil {

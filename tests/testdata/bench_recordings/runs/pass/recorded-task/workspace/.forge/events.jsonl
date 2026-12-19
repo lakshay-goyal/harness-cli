@@ -1,0 +1,3 @@
+{"at":"2026-11-28T09:00:00Z","run_id":"run-1","type":"run_started","data":{},"schema_version":1}
+{"at":"2026-11-28T09:01:00Z","run_id":"run-1","type":"phase_finished","data":{"phase":"build","result":"passed","ms":60000},"schema_version":1}
+{"at":"2026-11-28T09:02:00Z","run_id":"run-1","type":"run_finished","data":{"stop_reason":"end_turn"},"schema_version":1}

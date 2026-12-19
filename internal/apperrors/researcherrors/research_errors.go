@@ -70,7 +70,7 @@ func NewErrResearchArtifactNotFound(fileName string) error {
 }
 
 func (e *ErrResearchArtifactNotFound) Error() string {
-	return fmt.Sprintf("no %s yet (run \"forge research\" first)", e.FileName)
+	return fmt.Sprintf("no %s yet; run the research first (run_research)", e.FileName)
 }
 
 func (e *ErrResearchArtifactNotFound) ExitCode() int     { return sharederrors.ExitCodeNotFound }

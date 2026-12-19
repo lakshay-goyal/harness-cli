@@ -1,0 +1,28 @@
+{
+  "block": "trigger.webhook",
+  "cases": [
+    {
+      "name": "keeps the body and headers",
+      "settings": {
+        "path": "news",
+        "method": "POST"
+      },
+      "inputs": {
+        "body": {
+          "topic": "AI ニュース"
+        },
+        "headers": {
+          "content-type": "application/json"
+        }
+      },
+      "expect": {
+        "body": {
+          "topic": "AI ニュース"
+        },
+        "headers": {
+          "content-type": "application/json"
+        }
+      }
+    }
+  ]
+}

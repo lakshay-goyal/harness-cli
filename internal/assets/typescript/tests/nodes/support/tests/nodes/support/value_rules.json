@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "formats": {
+    "date": {
+      "description": "YYYY-MM-DD",
+      "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])$",
+      "samples": ["2026-01-15", "2026-02-28", "2026-12-31"]
+    },
+    "date-time": {
+      "description": "RFC 3339 date-time with Z or an offset",
+      "pattern": "^\\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\\d|3[01])T([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(\\.\\d+)?(Z|[+-]([01]\\d|2[0-3]):[0-5]\\d)$",
+      "samples": ["2026-01-15T09:30:00Z", "2026-02-28T23:59:59Z", "2026-12-31T00:00:00+01:00"]
+    },
+    "uri": {
+      "description": "absolute URI with a scheme",
+      "pattern": "^[A-Za-z][A-Za-z0-9+.-]*://[^\\s]+$",
+      "samples": ["https://example.com/resource", "https://example.org/a?b=1", "https://example.net/path/to/page"]
+    },
+    "email": {
+      "description": "local part, at sign and a domain with a dot",
+      "pattern": "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$",
+      "samples": ["person@example.com", "ops@example.org", "team@example.net"]
+    }
+  }
+}

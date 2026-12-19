@@ -516,7 +516,7 @@ func TestReportErrorsReportTheirExitAndErrorCodes(t *testing.T) {
 		expectedCause error
 	}{
 		{"not found", monitorerrors.NewErrReportNotFound(".forge/reports"), 3, "report_not_found",
-			"no verification report found in .forge/reports (run forge verify first)", nil},
+			"no verification report found in .forge/reports; run the verify first (run_verify)", nil},
 		{"saving", monitorerrors.NewErrSavingReport(testutil.ErrDiskFull), 1, "report_save_failed",
 			"could not save the verification report: disk full", testutil.ErrDiskFull},
 		{"loading", monitorerrors.NewErrLoadingReport(reportCanonicalPath, testutil.ErrDiskFull), 1, "report_load_failed",

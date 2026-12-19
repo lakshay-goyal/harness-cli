@@ -2,14 +2,18 @@ package verify
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"sort"
 	"strings"
 
+	compiletarget "harness_cli/compile-target"
+	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/designerrors"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/design"
@@ -40,6 +44,7 @@ func (reader lintBuildStateReader) CurrentState() (*sharedmodels.ProjectState, e
 }
 
 const (
+	codeCustomBlock       = "code.custom"
 	lintNodeTestDirectory = "tests/nodes/"
 	lintNodeTestSuffix    = ".test.ts"
 	lintEvalSetFieldStart = "nodes."
@@ -180,15 +185,126 @@ func (evidence LintTestEvidence) nodeHasTestEvidence(spec *designmodels.Workflow
 	}
 	for _, kind := range build.NodeKindsWithTestFiles() {
 		if kind == node.Kind {
-			return evidence.hasNodeTestFile(node)
+			found, err := evidence.hasNodeTestFile(node)
+			if found || err != nil {
+				return found, err
+			}
+			if HasN8nBlockCases(spec, node) {
+				return true, nil
+			}
+			return evidence.hasPythonSharedCases(spec, node)
 		}
 	}
 	return false, nil
 }
 
+// HasN8nBlockCases reports whether a node of an n8n product is tested by its block's shared cases: n8n builds no node
+// test files (L1 is not one of its layers); its block nodes are tested by the block's positive cases.json cases, which
+// run against the n8n writer in the pinned n8n container. code.custom is not: its generic cases do not test the
+// node's own code.
+func HasN8nBlockCases(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) bool {
+	if spec.Target == nil || !strings.EqualFold(strings.TrimSpace(spec.Target.Framework), intakemodels.FrameworkN8n) {
+		return false
+	}
+	if node.Block == "" || node.Block == codeCustomBlock {
+		return false
+	}
+	catalogue, err := definitions.DefaultBlockCatalogue()
+	if err != nil || !catalogue.FrameworkSupports(intakemodels.FrameworkN8n, node.Block) {
+		return false
+	}
+	return blockHasPositiveCase(catalogue, node.Block)
+}
+
+// blockHasPositiveCase reports whether the block's cases.json holds a case that expects no error.
+func blockHasPositiveCase(catalogue definitions.BlockCatalogue, blockName string) bool {
+	raw, err := catalogue.File(blockName, "cases.json")
+	if err != nil {
+		return false
+	}
+	var document struct {
+		Cases []struct {
+			ExpectError string `json:"expect_error"`
+		} `json:"cases"`
+	}
+	if json.Unmarshal(raw, &document) != nil {
+		return false
+	}
+	for _, testCase := range document.Cases {
+		if testCase.ExpectError == "" {
+			return true
+		}
+	}
+	return false
+}
+
 // hasNodeTestFile checks the generated test file of a node.
 func (evidence LintTestEvidence) hasNodeTestFile(node designmodels.SpecNode) (bool, error) {
 	return evidence.fileExists(LintNodeTestFilePath(node.ID))
+}
+
+// hasPythonSharedCases checks the shared node cases of a directly built Python-family product. A bare fixture or
+// mutant name resolves to exports/<framework>/tests/fixtures/<node>/{cases,mutants}/<name>.json.
+func (evidence LintTestEvidence) hasPythonSharedCases(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) (bool, error) {
+	productPrefix, ok := pythonProductPrefix(spec)
+	if !ok {
+		return false, nil
+	}
+	found, err := evidence.hasFixtureCases(productPrefix, node)
+	if found || err != nil {
+		return found, err
+	}
+	return evidence.hasMutantCases(productPrefix, node)
+}
+
+// pythonProductPrefix returns the export folder prefix of a Python-family target.
+func pythonProductPrefix(spec *designmodels.WorkflowSpec) (string, bool) {
+	if spec.Target == nil {
+		return "", false
+	}
+	framework := strings.ToLower(strings.TrimSpace(spec.Target.Framework))
+	if framework != intakemodels.FrameworkPython && framework != intakemodels.FrameworkCrewAI && framework != intakemodels.FrameworkLangGraph {
+		return "", false
+	}
+	return compiletarget.ExportDirectoryOf(framework) + "/", true
+}
+
+// hasFixtureCases checks that one of the node's fixture files exists under productPrefix.
+func (evidence LintTestEvidence) hasFixtureCases(productPrefix string, node designmodels.SpecNode) (bool, error) {
+	for _, entry := range node.Verify.Fixtures {
+		path := ""
+		if node.Kind == designmodels.NodeKindAction {
+			path = build.PythonActionCasePath(node.ID, entry)
+		} else {
+			fixture := build.ResolveFixtureEntry(node.ID, "cases", entry)
+			if fixture.Problem == "" {
+				path = fixture.Path
+			}
+		}
+		if path == "" {
+			continue
+		}
+		found, err := evidence.fileExists(productPrefix + path)
+		if found || err != nil {
+			return found, err
+		}
+	}
+	return false, nil
+}
+
+// hasMutantCases checks that one of the node's mutant files exists under productPrefix.
+func (evidence LintTestEvidence) hasMutantCases(productPrefix string, node designmodels.SpecNode) (bool, error) {
+	for _, entry := range node.Verify.Mutants {
+		fixture := build.ResolveFixtureEntry(node.ID, "mutants", entry)
+		if fixture.Problem != "" || fixture.Path == "" {
+			continue
+		}
+		found, err := evidence.fileExists(productPrefix + fixture.Path)
+		if found || err != nil {
+			return found, err
+		}
+	}
+	return false, nil
 }
 
 // fileExists checks one project file. A failing check is a load error naming the file.

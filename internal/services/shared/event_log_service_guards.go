@@ -81,7 +81,7 @@ func (service *eventLogService) rejectEvent(field string, reason string) error {
 	return sharederrors.NewErrInvalidEvent(field, reason)
 }
 
-// isKnownEventType reports whether eventType is exactly one of the twelve event types.
+// isKnownEventType reports whether eventType is exactly one of eventadapters.EventTypes.
 func isKnownEventType(eventType string) bool {
 	// The pipeline's own two event types are known too (S69), so its progress is not refused.
 	if eventType == pipelinemodels.PipelineEventTypeStep || eventType == pipelinemodels.PipelineEventTypeFinished {

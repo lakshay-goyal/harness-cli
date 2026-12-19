@@ -1,0 +1,56 @@
+{
+  "block": "list.limit",
+  "cases": [
+    {
+      "name": "keeps the first items",
+      "settings": {
+        "max": 2
+      },
+      "inputs": {
+        "items": [
+          1,
+          2,
+          3
+        ]
+      },
+      "expect": {
+        "items": [
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "name": "empty list",
+      "settings": {
+        "max": 2
+      },
+      "inputs": {
+        "items": []
+      },
+      "expect": {
+        "items": []
+      }
+    },
+    {
+      "name": "keeps the last items from the end",
+      "settings": {
+        "max": 2,
+        "from_end": true
+      },
+      "inputs": {
+        "items": [
+          1,
+          2,
+          3
+        ]
+      },
+      "expect": {
+        "items": [
+          2,
+          3
+        ]
+      }
+    }
+  ]
+}

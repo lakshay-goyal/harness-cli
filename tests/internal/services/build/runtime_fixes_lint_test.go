@@ -1,0 +1,178 @@
+package build_test
+
+import (
+	"strings"
+	"testing"
+
+	"harness_cli/compile-target/definitions"
+	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/intakemodels"
+	"harness_cli/internal/services/design"
+	"harness_cli/internal/services/lintrules"
+	"harness_cli/internal/testutil"
+)
+
+// These tests are slice 14a of feature 012 (row T10): the build and the lint know the optional binding "?" and
+// the on_fail route on every kind of step. They are red until slice 14a is built.
+
+// runtimeFixesObeyingFrameworks are the four frameworks whose engines obey stop and route on every step (D45, D117).
+var runtimeFixesObeyingFrameworks = []string{
+	intakemodels.FrameworkTypeScript, intakemodels.FrameworkPython, intakemodels.FrameworkCrewAI, intakemodels.FrameworkLangGraph,
+}
+
+// T10 (D45, D117): on a step that is not a check, route(<id>) must name a direct successor in typescript, python, crewai
+// and langgraph, because their engines now act on it; a route to a later step is refused with a problem at on_fail.
+func TestRouteOnAStepThatIsNotACheckMustNameADirectSuccessor(t *testing.T) {
+	targets := oneCheckAllTargets(t)
+	for _, framework := range runtimeFixesObeyingFrameworks {
+		t.Run(framework, func(t *testing.T) {
+			spec := oldSpecWithTarget(newXPostingCompileSpec(), framework)
+			spec.Nodes[1].OnFail = "route(publish)" // draft is an llm step; its only successor is guard
+
+			paths := oneCheckPaths(targets[framework].CheckSpec(spec, testutil.NewXPostingIntent()))
+
+			if len(paths) != 1 || paths[0] != definitions.NodePath(1)+".on_fail" {
+				t.Errorf("expected one problem at the on_fail of the llm step, got %q", paths)
+			}
+			if oneCheckCompiles(targets[framework], spec) == nil {
+				t.Error("expected Compile to refuse the route to a step that is not a direct successor")
+			}
+		})
+	}
+}
+
+// T10 (D45): a route to a direct successor stays accepted on a step that is not a check, in the four frameworks.
+func TestRouteToADirectSuccessorOnAStepThatIsNotACheckIsAccepted(t *testing.T) {
+	targets := oneCheckAllTargets(t)
+	for _, framework := range runtimeFixesObeyingFrameworks {
+		t.Run(framework, func(t *testing.T) {
+			spec := oldSpecWithTarget(newXPostingCompileSpec(), framework)
+			spec.Nodes[1].OnFail = "route(guard)"
+
+			problems := targets[framework].CheckSpec(spec, testutil.NewXPostingIntent())
+
+			if len(problems) != 0 {
+				t.Errorf("expected no problem, got %+v", problems)
+			}
+		})
+	}
+}
+
+// T10/T6 (D45, D117): slice 19 wires route(x) on n8n through the node's error output, so a route on a step that
+// is not a check is accepted with no warning and still compiles.
+func TestN8nWiresARouteOnAStepThatIsNotACheckWithNoWarning(t *testing.T) {
+	target := oneCheckAllTargets(t)[intakemodels.FrameworkN8n]
+	spec := oldSpecWithTarget(newXPostingCompileSpec(), intakemodels.FrameworkN8n)
+	spec.Nodes[1].OnFail = "route(guard)"
+
+	problems := target.CheckSpec(spec, testutil.NewXPostingIntent())
+
+	if len(problems) != 0 {
+		t.Fatalf("expected no problem or warning for a wired n8n route, got %+v", problems)
+	}
+	if compileError := oneCheckCompiles(target, spec); compileError != nil {
+		t.Errorf("a wired n8n route must compile, got %v", compileError)
+	}
+}
+
+// T10 (slice 22): the Agent SDK engine wires stop and route, so a route on the agent step is accepted with no warning.
+func TestAgentSDKAcceptsARouteOnTheAgentStep(t *testing.T) {
+	target := oneCheckAllTargets(t)[intakemodels.FrameworkAgentSDK]
+	spec := oldSpecWithTarget(newAgentSDKJobSearchSpec(), intakemodels.FrameworkAgentSDK)
+	spec.Nodes = append(spec.Nodes, designmodels.SpecNode{ID: "finish", Kind: designmodels.NodeKindTransform})
+	spec.Nodes[1].OnFail = "route(finish)"
+	spec.Edges = append(spec.Edges, [2]string{"find_jobs", "finish"})
+
+	problems := target.CheckSpec(spec, agentSDKJobSearchIntent())
+
+	if len(problems) != 0 {
+		t.Errorf("expected no warning or refusal for a route on the agent step, got %+v", problems)
+	}
+	if err := oneCheckCompiles(target, spec); err != nil {
+		t.Errorf("expected the route to compile, got %v", err)
+	}
+}
+
+// T10 (slice 22): a route on the trigger to its direct successor is accepted on the Agent SDK engine with no warning.
+func TestAgentSDKAcceptsARouteOnTheTrigger(t *testing.T) {
+	target := oneCheckAllTargets(t)[intakemodels.FrameworkAgentSDK]
+	spec := oldSpecWithTarget(newAgentSDKJobSearchSpec(), intakemodels.FrameworkAgentSDK)
+	spec.Nodes[0].OnFail = "route(find_jobs)"
+
+	problems := target.CheckSpec(spec, agentSDKJobSearchIntent())
+
+	if len(problems) != 0 {
+		t.Errorf("expected no warning or refusal on the trigger, got %+v", problems)
+	}
+	if err := oneCheckCompiles(target, spec); err != nil {
+		t.Errorf("expected the route on the trigger to compile, got %v", err)
+	}
+}
+
+// T10 (D45): the optional marker is in the binding pattern of the compile targets, of design (W21) and of lint (L0-02),
+// and the two copies of the pattern stay equal.
+func TestBindingPatternsKnowTheOptionalMarker(t *testing.T) {
+	acceptedBindings := []string{"next_post.out.link?", "next_post.out.author.name?"}
+	refusedBindings := []string{"next_post.out?", "next_post.out.?", "next_post.out.link??", "next_post.out.link ?"}
+
+	for _, binding := range acceptedBindings {
+		if !design.BindingPattern.MatchString(binding) {
+			t.Errorf("design.BindingPattern must accept %q", binding)
+		}
+		if !definitions.BindingPattern.MatchString(binding) && !strings.Contains(binding, "author") { // the compile targets take one field
+			t.Errorf("definitions.BindingPattern must accept %q", binding)
+		}
+	}
+	for _, binding := range refusedBindings {
+		if design.BindingPattern.MatchString(binding) {
+			t.Errorf("design.BindingPattern must refuse %q", binding)
+		}
+		if definitions.BindingPattern.MatchString(binding) {
+			t.Errorf("definitions.BindingPattern must refuse %q", binding)
+		}
+	}
+	if lintrules.InputBindingPatternText != design.BindingPattern.String() {
+		t.Errorf("the two copies of the binding pattern differ:\nlint:   %s\ndesign: %s", lintrules.InputBindingPatternText, design.BindingPattern.String())
+	}
+}
+
+// T5, T10: a binding that ends in ? compiles to an optional binding in the node definition of TypeScript and in
+// forge_workflow.json of Python; a binding without it is not optional.
+func TestOptionalBindingReachesTheNodeDefinitions(t *testing.T) {
+	spec := newXPostingCompileSpec()
+	spec.Nodes[1].In = map[string]string{"row": "next_post.out", "link": "next_post.out.link?"} // link is not required by PostRow
+	typeScriptStore := newTypeScriptTargetRecordingStore()
+	pythonStore := newTypeScriptTargetRecordingStore()
+
+	_, typeScriptError := newTypeScriptTargetForTest(t, typeScriptTargetTestTemplates()).Compile(spec, testutil.NewXPostingIntent(), typeScriptStore)
+	_, pythonError := newPythonTargetForTest(t, "python").Compile(spec, testutil.NewXPostingIntent(), pythonStore)
+
+	if typeScriptError != nil || pythonError != nil {
+		t.Fatalf("expected both targets to compile a binding that ends in ?, got %v and %v", typeScriptError, pythonError)
+	}
+	typeScriptDefinition := strings.Join(strings.Fields(typeScriptTargetDefinitionOf(t, typeScriptStore, "draft")), "")
+	pythonWorkflow := strings.Join(strings.Fields(typeScriptTargetReadFile(t, pythonStore, "forge_workflow.json")), "")
+	if !strings.Contains(typeScriptDefinition, `"link":{"node":"next_post","field":"link","optional":true}`) {
+		t.Errorf("expected link to be an optional binding in the TypeScript definition, got %s", typeScriptDefinition)
+	}
+	if strings.Contains(typeScriptDefinition, `"row":{"node":"next_post","optional"`) {
+		t.Errorf("row has no ? and must not be optional, got %s", typeScriptDefinition)
+	}
+	if !strings.Contains(pythonWorkflow, `"link":{"field":"link","node":"next_post","optional":true}`) && !strings.Contains(pythonWorkflow, `"link":{"node":"next_post","field":"link","optional":true}`) {
+		t.Errorf("expected link to be an optional binding in forge_workflow.json, got %s", pythonWorkflow)
+	}
+}
+
+// T10: the shape tests above rely on the design spec check too: a spec whose binding ends in ? passes W21.
+func TestDesignSpecCheckAcceptsAnOptionalBinding(t *testing.T) {
+	spec := newXPostingCompileSpec()
+	spec.Nodes[1].In = map[string]string{"row": "next_post.out", "link": "next_post.out.link?"}
+
+	problems := oneCheckSpecService().CheckSpec(spec)
+
+	for _, problem := range problems {
+		if strings.Contains(problem.Path, ".in") && !problem.Warning {
+			t.Errorf("a binding that ends in ? must pass the spec check, got %+v", problem)
+		}
+	}
+}

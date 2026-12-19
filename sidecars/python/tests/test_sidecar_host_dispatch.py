@@ -46,7 +46,7 @@ def test_host_answers_hello_first_and_refuses_methods_before_it():
 
 # T08 (expectations updated by S31: text.extract needs no SDK, so it is announced and served without one)
 def test_host_without_sdk_announces_no_agent_capabilities():
-    under_test = build_test_host(None, sdk_reason="No module named claude_agent_sdk")
+    under_test = build_test_host(None, sdk_reason="No module named claude_agent_sdk", sdk_code="sdk_not_installed")
 
     async def scenario() -> list[dict]:
         await under_test.host.handle_line(request_line(1, "sidecar.hello", HELLO_PARAMS))
@@ -63,7 +63,7 @@ def test_host_without_sdk_announces_no_agent_capabilities():
     assert frames[0] == {
         "jsonrpc": "2.0",
         "id": 1,
-        "result": {"protocol_version": 1, "language": "python", "sdk_version": "", "capabilities": ["text.extract"]},
+        "result": {"protocol_version": 1, "language": "python", "sdk_version": "", "capabilities": ["text.extract"], "unavailable": {"code": "sdk_not_installed"}},
     }
     assert frames_by_id[2] == {
         "jsonrpc": "2.0",
@@ -76,6 +76,20 @@ def test_host_without_sdk_announces_no_agent_capabilities():
     # The refusals are answered at once, in request order; only text.extract's answer comes from a task.
     assert [frame["id"] for frame in frames if "error" in frame] == [2, 4, 5]
     assert len(frames) == 5
+
+
+# T08b: the hello answer also names the two unavailable codes.
+def test_host_hello_names_the_unavailable_reason():
+    for sdk_code in ("sdk_not_installed", "sdk_incomplete"):
+        under_test = build_test_host(None, sdk_reason="broken", sdk_code=sdk_code)
+
+        async def scenario() -> list[dict]:
+            await under_test.host.handle_line(request_line(1, "sidecar.hello", HELLO_PARAMS))
+            return under_test.writer.frames
+
+        frames = asyncio.run(scenario())
+
+        assert frames[0]["result"]["unavailable"] == {"code": sdk_code}
 
 
 # T09

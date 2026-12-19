@@ -1,0 +1,24 @@
+{
+  "block": "trigger.schedule",
+  "cases": [
+    {
+      "name": "hourly london schedule uses the local date and previous planned time",
+      "settings": {
+        "cron": "0 7 * * *",
+        "tz": "Europe/London"
+      },
+      "inputs": {},
+      "context": {
+        "now": "2026-12-17T07:00:00.000Z",
+        "run_id": "run-20261217T070000-abcdef"
+      },
+      "expect": {
+        "fired_at": "2026-12-17T07:00:00.000Z",
+        "run_id": "run-20261217T070000-abcdef",
+        "run_date": "2026-12-17",
+        "window_start": "2026-12-16T07:00:00.000Z",
+        "window_end": "2026-12-17T07:00:00.000Z"
+      }
+    }
+  ]
+}

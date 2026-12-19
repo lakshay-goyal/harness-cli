@@ -62,7 +62,8 @@ func NewErrDeployedWorkflowImmutable(action string, entryID string, status strin
 }
 
 func (e *ErrDeployedWorkflowImmutable) Error() string {
-	return fmt.Sprintf("%s would change the deployed workflow %s (status %s) in place; use forge update to change it, or forge undeploy first",
+	return fmt.Sprintf("%s would change the deployed workflow %s (status %s) in place, so nothing was changed. "+
+		"A deployed workflow is never changed in place, and changing it is not available from the chat yet",
 		e.Action, e.EntryID, e.Status)
 }
 
@@ -207,17 +208,17 @@ func (e *ErrFrameworkExportNotFound) ErrorCode() string { return "framework_expo
 // so every scheduled run would fail at its first step (review F04).
 type ErrFrameworkExportNotInstalled struct {
 	Framework   string
-	MissingPath string // the missing package folder, relative to the project
+	Reason      string // what is missing, for example "node_modules/… not found" or "pydantic is not installed"
 	InstallStep string // what the user runs, for example "npm install in exports/agent-sdk"
 }
 
 // NewErrFrameworkExportNotInstalled creates an ErrFrameworkExportNotInstalled.
-func NewErrFrameworkExportNotInstalled(framework string, missingPath string, installStep string) error {
-	return &ErrFrameworkExportNotInstalled{Framework: framework, MissingPath: missingPath, InstallStep: installStep}
+func NewErrFrameworkExportNotInstalled(framework string, reason string, installStep string) error {
+	return &ErrFrameworkExportNotInstalled{Framework: framework, Reason: reason, InstallStep: installStep}
 }
 
 func (e *ErrFrameworkExportNotInstalled) Error() string {
-	return fmt.Sprintf("the %s export is not installed (%s not found); run %s, then deploy again", e.Framework, e.MissingPath, e.InstallStep)
+	return fmt.Sprintf("the %s export is not ready to run (%s); run %s, then deploy again", e.Framework, e.Reason, e.InstallStep)
 }
 
 func (e *ErrFrameworkExportNotInstalled) ExitCode() int {
@@ -440,3 +441,21 @@ func deployHashPrefix(hash string) string {
 	}
 	return hash[:deployHashPrefixLength]
 }
+
+// ErrN8nRunsInN8n means an n8n workflow is not deployed to the local scheduler: the user imports workflow.json
+// into n8n and activates it there.
+type ErrN8nRunsInN8n struct {
+	Entry string
+}
+
+// NewErrN8nRunsInN8n creates an ErrN8nRunsInN8n.
+func NewErrN8nRunsInN8n() error {
+	return &ErrN8nRunsInN8n{Entry: "exports/n8n/workflow.json"}
+}
+
+func (e *ErrN8nRunsInN8n) Error() string {
+	return "n8n workflows run inside n8n, not on this computer's scheduler; import " + e.Entry + " into n8n and activate it there"
+}
+
+func (e *ErrN8nRunsInN8n) ExitCode() int     { return sharederrors.ExitCodeInvalidInput }
+func (e *ErrN8nRunsInN8n) ErrorCode() string { return "n8n_runs_in_n8n" }

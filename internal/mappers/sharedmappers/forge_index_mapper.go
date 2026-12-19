@@ -17,7 +17,7 @@ const (
 
 const (
 	// emptyGoalPlaceholder is the goal line when the user gave no goal (D04).
-	emptyGoalPlaceholder = "No goal yet. Write it here, or set it with `forge intake \"<goal>\"`."
+	emptyGoalPlaceholder = "No goal yet. Tell Forge the goal in the chat."
 	// defaultForgeFolderPath is the forge folder when the caller gives a blank one.
 	defaultForgeFolderPath = ".forge"
 	initPointFileName      = "state.json"

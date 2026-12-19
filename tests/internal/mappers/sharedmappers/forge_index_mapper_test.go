@@ -13,7 +13,7 @@ import (
 const goalLineNumber = 6
 
 // emptyGoalPlaceholderLine is the line D04 writes when the goal is empty.
-const emptyGoalPlaceholderLine = "No goal yet. Write it here, or set it with `forge intake \"<goal>\"`."
+const emptyGoalPlaceholderLine = "No goal yet. Tell Forge the goal in the chat."
 
 // expectedInitPointDescription is the description of the one point that init writes.
 const expectedInitPointDescription = "phases and gates of this project."
@@ -108,12 +108,12 @@ func TestToNewForgeIndexFillsTheForgeFolderAndTheInitPoint(t *testing.T) {
 		expectedHeaderLine  string
 		expectedPointedPath string
 	}{
-		{name: "default folder", forgeFolderPath: ".forge", expectedHeaderLine: "never hand-edit `.forge/`.", expectedPointedPath: ".forge/state.json"},
-		{name: "trailing slash", forgeFolderPath: ".forge/", expectedHeaderLine: "never hand-edit `.forge/`.", expectedPointedPath: ".forge/state.json"},
-		{name: "blank", forgeFolderPath: "", expectedHeaderLine: "never hand-edit `.forge/`.", expectedPointedPath: ".forge/state.json"},
-		{name: "only spaces", forgeFolderPath: "   ", expectedHeaderLine: "never hand-edit `.forge/`.", expectedPointedPath: ".forge/state.json"},
-		{name: "the project root itself", forgeFolderPath: ".", expectedHeaderLine: "never hand-edit `./`.", expectedPointedPath: "state.json"},
-		{name: "an absolute path", forgeFolderPath: "/data/other/.forge", expectedHeaderLine: "never hand-edit `/data/other/.forge/`.", expectedPointedPath: "/data/other/.forge/state.json"},
+		{name: "default folder", forgeFolderPath: ".forge", expectedHeaderLine: "Ask for changes in the chat. Edit by hand only `framework` in `.forge/config.json` and your keys in `.env`.", expectedPointedPath: ".forge/state.json"},
+		{name: "trailing slash", forgeFolderPath: ".forge/", expectedHeaderLine: "Ask for changes in the chat. Edit by hand only `framework` in `.forge/config.json` and your keys in `.env`.", expectedPointedPath: ".forge/state.json"},
+		{name: "blank", forgeFolderPath: "", expectedHeaderLine: "Ask for changes in the chat. Edit by hand only `framework` in `.forge/config.json` and your keys in `.env`.", expectedPointedPath: ".forge/state.json"},
+		{name: "only spaces", forgeFolderPath: "   ", expectedHeaderLine: "Ask for changes in the chat. Edit by hand only `framework` in `.forge/config.json` and your keys in `.env`.", expectedPointedPath: ".forge/state.json"},
+		{name: "the project root itself", forgeFolderPath: ".", expectedHeaderLine: "Ask for changes in the chat. Edit by hand only `framework` in `.forge/config.json` and your keys in `.env`.", expectedPointedPath: "state.json"},
+		{name: "an absolute path", forgeFolderPath: "/data/other/.forge", expectedHeaderLine: "Ask for changes in the chat. Edit by hand only `framework` in `.forge/config.json` and your keys in `.env`.", expectedPointedPath: "/data/other/.forge/state.json"},
 	}
 
 	for _, testCase := range testCases {
@@ -165,8 +165,8 @@ func TestToNewForgeIndexDoesNotExpandTokensTypedInTheGoal(t *testing.T) {
 			if lines[0] != "# FORGE.md · "+testCase.projectName {
 				t.Errorf("expected the title to hold the project name literally, got %q", lines[0])
 			}
-			if !strings.Contains(lines[9], "`.forge/`") {
-				t.Errorf("expected the real forge folder in the header line, got %q", lines[9])
+			if !strings.Contains(lines[9], "`.forge/config.json`") || !strings.Contains(lines[9], "`.env`") {
+				t.Errorf("expected the one instruction line in the header, got %q", lines[9])
 			}
 		})
 	}

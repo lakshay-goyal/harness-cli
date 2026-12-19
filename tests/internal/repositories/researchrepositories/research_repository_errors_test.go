@@ -52,7 +52,7 @@ func TestResearchErrorsReportTheirExitAndErrorCodes(t *testing.T) {
 			err:          researcherrors.NewErrResearchArtifactNotFound("research/reference.json"),
 			expectedExit: 3,
 			expectedCode: "research_artifact_not_found",
-			expectedText: `no research/reference.json yet (run "forge research" first)`,
+			expectedText: `no research/reference.json yet; run the research first (run_research)`,
 		},
 		{
 			name:         "saving",

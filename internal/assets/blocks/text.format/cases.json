@@ -1,0 +1,127 @@
+{
+  "block": "text.format",
+  "cases": [
+    {
+      "name": "renders each item between header and footer",
+      "settings": {
+        "item": "- [{title}]({url}) — {score} points",
+        "header": "# Top stories\n\n",
+        "footer": "\n"
+      },
+      "inputs": {
+        "items": [
+          {
+            "title": "First",
+            "url": "https://example.com/1",
+            "score": 10
+          },
+          {
+            "title": "Second",
+            "url": "https://example.com/2",
+            "score": 5
+          }
+        ]
+      },
+      "expect": {
+        "text": "# Top stories\n\n- [First](https://example.com/1) — 10 points\n- [Second](https://example.com/2) — 5 points\n"
+      }
+    },
+    {
+      "name": "a missing field renders as empty text",
+      "settings": {
+        "item": "{title} by {by}."
+      },
+      "inputs": {
+        "items": [
+          {
+            "title": "First"
+          }
+        ]
+      },
+      "expect": {
+        "text": "First by ."
+      }
+    },
+    {
+      "name": "plain items, a custom separator and max_items",
+      "settings": {
+        "item": "#{value}",
+        "separator": ", ",
+        "max_items": 2
+      },
+      "inputs": {
+        "items": [
+          1,
+          2,
+          3
+        ]
+      },
+      "expect": {
+        "text": "#1, #2"
+      }
+    },
+    {
+      "name": "nested fields, lists, booleans and null",
+      "settings": {
+        "item": "{user.name} {tags} {ok} [{none}] {text}"
+      },
+      "inputs": {
+        "items": [
+          {
+            "user": {
+              "name": "ada"
+            },
+            "tags": [
+              "a",
+              "b"
+            ],
+            "ok": true,
+            "none": null,
+            "text": "{title} stays"
+          }
+        ]
+      },
+      "expect": {
+        "text": "ada [\"a\",\"b\"] true [] {title} stays"
+      }
+    },
+    {
+      "name": "an empty list gives only the header and footer",
+      "settings": {
+        "item": "- {title}",
+        "header": "# None today\n",
+        "footer": "(end)"
+      },
+      "inputs": {
+        "items": []
+      },
+      "expect": {
+        "text": "# None today\n(end)"
+      }
+    },
+    {
+      "name": "reads a JSON list text",
+      "settings": {
+        "item": "* {name}"
+      },
+      "inputs": {
+        "items": "[{\"name\":\"a\"},{\"name\":\"b\"}]"
+      },
+      "expect": {
+        "text": "* a\n* b"
+      }
+    },
+    {
+      "name": "refuses input that is not a list",
+      "settings": {
+        "item": "- {title}"
+      },
+      "inputs": {
+        "items": {
+          "title": "one"
+        }
+      },
+      "expect_error": "missing_input"
+    }
+  ]
+}

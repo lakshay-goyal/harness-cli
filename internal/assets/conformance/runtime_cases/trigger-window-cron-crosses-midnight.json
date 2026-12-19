@@ -1,0 +1,41 @@
+{
+  "schema_version": 1,
+  "id": "trigger-window-cron-crosses-midnight",
+  "about": "A cron trigger late in a zone uses its previous planned local fire time and its local date, across midnight UTC.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "cron": "30 23 * * *",
+      "time_zone": "America/Los_Angeles"
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      }
+    ],
+    "edges": []
+  },
+  "runs": [
+    {
+      "name": "late evening local",
+      "run_id": "run-20261129T073000-3fa9c1",
+      "now": "2026-11-29T07:30:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "ran": [
+          "trigger"
+        ],
+        "span_outputs": {
+          "trigger": {
+            "fired_at": "2026-11-29T07:30:00.000Z",
+            "run_id": "run-20261129T073000-3fa9c1",
+            "run_date": "2026-11-28",
+            "window_start": "2026-11-28T07:30:00.000Z",
+            "window_end": "2026-11-29T07:30:00.000Z"
+          }
+        }
+      }
+    }
+  ]
+}

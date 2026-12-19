@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io/fs"
 	"math"
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -56,24 +58,50 @@ func (eventLogReadFailingFileStore) ReadFile(string) ([]byte, error) {
 func newTestEventLogService(fileStore types.FileStore, buildCostRecorder types.BuildCostRecorder, redactor types.EventRedactor) types.EventLogService {
 	eventRepository := sharedrepositories.NewEventRepository(fileStore)
 	sessionRepository := sharedrepositories.NewSessionRepository(fileStore)
-	return shared.NewEventLogService(eventRepository, sessionRepository, buildCostRecorder, redactor, testutil.DiscardLogger(), testutil.FixedClock())
+	return shared.NewEventLogService(eventRepository, sessionRepository, buildCostRecorder, redactor, sharedrepositories.NewEventTextRepository(fileStore), testutil.DiscardLogger(), testutil.FixedClock())
 }
 
-// readEventLogLines returns the stored lines without their newlines (none when the file is missing).
+// readEventLogLines returns every stored event line without its newline, in seq order.
 func readEventLogLines(t *testing.T, fileStore types.FileStore) []string {
 	t.Helper()
-	storedData, err := fileStore.ReadFile(eventLogPath)
-	if errors.Is(err, fs.ErrNotExist) {
-		return []string{}
+	lines := []string{}
+	readOne := func(fileName string) {
+		storedData, err := fileStore.ReadFile(fileName)
+		if errors.Is(err, fs.ErrNotExist) {
+			return
+		}
+		if err != nil {
+			t.Fatalf("could not read %s: %v", fileName, err)
+		}
+		if !strings.HasSuffix(string(storedData), "\n") {
+			t.Fatalf("expected %s to end with a newline, got %q", fileName, storedData)
+		}
+		parts := strings.Split(string(storedData), "\n")
+		lines = append(lines, parts[:len(parts)-1]...)
 	}
+	legacyLines := []string{}
+	storedData, readErr := fileStore.ReadFile(eventLogPath)
+	if readErr == nil {
+		parts := strings.Split(string(storedData), "\n")
+		legacyLines = append(legacyLines, parts[:len(parts)-1]...)
+	}
+	runIDs, err := sharedrepositories.ListRunIDs(fileStore)
 	if err != nil {
-		t.Fatalf("could not read the event log: %v", err)
+		t.Fatalf("could not list runs: %v", err)
 	}
-	if !strings.HasSuffix(string(storedData), "\n") {
-		t.Fatalf("expected the event log to end with a newline, got %q", storedData)
+	for index := len(runIDs) - 1; index >= 0; index-- {
+		readOne("runs/" + runIDs[index] + "/events.jsonl")
 	}
-	lines := strings.Split(string(storedData), "\n")
-	return lines[:len(lines)-1]
+	sort.SliceStable(lines, func(first int, second int) bool {
+		var firstEvent, secondEvent types.Event
+		_ = json.Unmarshal([]byte(lines[first]), &firstEvent)
+		_ = json.Unmarshal([]byte(lines[second]), &secondEvent)
+		if firstEvent.Seq == secondEvent.Seq {
+			return firstEvent.At.Before(secondEvent.At)
+		}
+		return firstEvent.Seq < secondEvent.Seq
+	})
+	return append(legacyLines, lines...)
 }
 
 // decodeEventLine decodes one stored line.
@@ -175,7 +203,7 @@ func costsAreClose(actualCosts []float64, expectedCosts []float64) bool {
 // T01 (R26, Q07, edge case E73): every core error reports its exit code, error code and message; wrapping ones unwrap.
 func TestCoreErrorsReportTheirExitAndErrorCodes(t *testing.T) {
 	diskFullError := errors.New("disk full")
-	corruptLineError := sharederrors.NewErrEventLogCorrupt(4, "line is blank", nil)
+	corruptLineError := sharederrors.NewErrEventLogCorrupt("events.jsonl", 4, "line is blank", nil)
 	testCases := []struct {
 		name              string
 		err               error
@@ -194,13 +222,13 @@ func TestCoreErrorsReportTheirExitAndErrorCodes(t *testing.T) {
 		{name: "invalid event", err: sharederrors.NewErrInvalidEvent("type", `"chat" is not a known event type`),
 			expectedExitCode: 1, expectedErrorCode: "invalid_event", expectedMessage: `invalid event: type "chat" is not a known event type`},
 		{name: "event log corrupt", err: corruptLineError,
-			expectedExitCode: 1, expectedErrorCode: "event_log_corrupt", expectedMessage: "events.jsonl line 4 is corrupt: line is blank"},
-		{name: "event log corrupt keeps its cause", err: sharederrors.NewErrEventLogCorrupt(3, "not valid JSON", diskFullError),
+			expectedExitCode: 1, expectedErrorCode: "event_log_corrupt", expectedMessage: "line 4 of the event log .forge/events.jsonl is corrupt: line is blank; nothing in the chat can repair the event log, but you may move that line out of the file into a note of your own, then ask Forge in the chat to continue"},
+		{name: "event log corrupt keeps its cause", err: sharederrors.NewErrEventLogCorrupt("events.jsonl", 3, "not valid JSON", diskFullError),
 			expectedExitCode: 1, expectedErrorCode: "event_log_corrupt", wrappedCause: diskFullError},
 		{name: "saving event", err: sharederrors.NewErrSavingEvent(diskFullError),
 			expectedExitCode: 1, expectedErrorCode: "event_save_failed", expectedMessage: "could not save the event: disk full", wrappedCause: diskFullError},
 		{name: "loading events", err: sharederrors.NewErrLoadingEvents(corruptLineError),
-			expectedExitCode: 1, expectedErrorCode: "event_load_failed", expectedMessage: "could not load events: events.jsonl line 4 is corrupt: line is blank", wrappedCause: corruptLineError},
+			expectedExitCode: 1, expectedErrorCode: "event_load_failed", expectedMessage: "could not load events: line 4 of the event log .forge/events.jsonl is corrupt: line is blank; nothing in the chat can repair the event log, but you may move that line out of the file into a note of your own, then ask Forge in the chat to continue", wrappedCause: corruptLineError},
 		{name: "session not found", err: sharederrors.NewErrSessionNotFound("sess-1"),
 			expectedExitCode: 3, expectedErrorCode: "session_not_found", expectedMessage: `no session record for "sess-1"`},
 		{name: "saving session", err: sharederrors.NewErrSavingSession("sess-1", diskFullError),
@@ -243,7 +271,7 @@ func TestCoreWrappingErrorsWithoutACauseStillPrintAMessage(t *testing.T) {
 		name string
 		err  error
 	}{
-		{name: "event log corrupt", err: sharederrors.NewErrEventLogCorrupt(2, "line is blank", nil)},
+		{name: "event log corrupt", err: sharederrors.NewErrEventLogCorrupt("events.jsonl", 2, "line is blank", nil)},
 		{name: "saving event", err: sharederrors.NewErrSavingEvent(nil)},
 		{name: "loading events", err: sharederrors.NewErrLoadingEvents(nil)},
 		{name: "saving session", err: sharederrors.NewErrSavingSession("sess-1", nil)},
@@ -324,7 +352,7 @@ func TestEmitStampsTimeVersionAndAppendsOneLine(t *testing.T) {
 	})
 }
 
-// T48 (R15, edge case E37): a schema_version set by the caller is overwritten with 1.
+// T48 (R15, edge case E37): a schema_version set by the caller is overwritten with the current one (2 since feature 012).
 func TestEmitOverwritesACallerSchemaVersion(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
 	service := newTestEventLogService(fileStore, &testutil.RecordingBuildCostRecorder{}, shared.NewPassThroughEventRedactor())
@@ -337,8 +365,8 @@ func TestEmitOverwritesACallerSchemaVersion(t *testing.T) {
 		t.Fatalf("expected no error, got %v", err)
 	}
 	storedLines := readEventLogLines(t, fileStore)
-	if len(storedLines) != 1 || decodeEventLine(t, storedLines[0]).SchemaVersion != 1 {
-		t.Errorf("expected one line with schema_version 1, got %v", storedLines)
+	if len(storedLines) != 1 || decodeEventLine(t, storedLines[0]).SchemaVersion != 2 {
+		t.Errorf("expected one line with schema_version 2, got %v", storedLines)
 	}
 }
 
@@ -553,7 +581,7 @@ func TestRunFinishedSavesTheSessionAndAddsTheCost(t *testing.T) {
 		CreatedAt:           testutil.FixedTime,
 		UpdatedAt:           testutil.FixedTime,
 	}
-	if storedRecord != expectedRecord {
+	if !reflect.DeepEqual(storedRecord, expectedRecord) {
 		t.Errorf("expected record %+v, got %+v", expectedRecord, storedRecord)
 	}
 	if !costsAreClose(recorder.AddedCostsUSD, []float64{0.0315}) {
@@ -939,6 +967,36 @@ func TestListEventsReturnsLoadingErrorForCorruptOrUnreadableLog(t *testing.T) {
 			t.Error("expected the storage error to be kept")
 		}
 	})
+}
+
+// M2: ListEvents of the invocation run folder is strict: a corrupt line is ErrLoadingEvents naming its line.
+func TestListEventsOfInvocationRunFolderRejectsACorruptLineWithItsNumber(t *testing.T) {
+	const invocationRunID = "run-20261128T090000-invoc"
+	fileStore := storage.NewMemoryFileStore()
+	service := shared.NewEventLogService(
+		sharedrepositories.NewEventRepository(fileStore, invocationRunID),
+		sharedrepositories.NewSessionRepository(fileStore),
+		&testutil.RecordingBuildCostRecorder{},
+		shared.NewPassThroughEventRedactor(),
+		sharedrepositories.NewEventTextRepository(fileStore),
+		testutil.DiscardLogger(), testutil.FixedClock(), invocationRunID)
+	if err := service.Emit(types.Event{RunID: "run-child", Type: eventadapters.EventTypeQuestion, Data: json.RawMessage(`{"question_id":"q1","text":"q"}`)}); err != nil {
+		t.Fatalf("Emit: %v", err)
+	}
+	if err := fileStore.AppendFile("runs/"+invocationRunID+"/events.jsonl", []byte("\n")); err != nil {
+		t.Fatalf("AppendFile: %v", err)
+	}
+
+	_, err := service.ListEvents(invocationRunID)
+
+	var loadingError *sharederrors.ErrLoadingEvents
+	if !errors.As(err, &loadingError) {
+		t.Fatalf("expected ErrLoadingEvents, got %v", err)
+	}
+	var corruptError *sharederrors.ErrEventLogCorrupt
+	if !errors.As(err, &corruptError) || corruptError.LineNumber != 2 {
+		t.Fatalf("expected ErrEventLogCorrupt naming line 2, got %v", err)
+	}
 }
 
 // T31 (R25, edge cases E36, E64): FindSession returns the record, or the right error for unsafe, missing, unreadable or corrupt.

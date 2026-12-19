@@ -16,6 +16,7 @@ import (
 	"strings"
 	"testing"
 
+	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/repositories/designrepositories"
 	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/services/design"
@@ -43,11 +44,17 @@ const waveFourCoreScript = `{
         "structured_output": { "prefills": [], "questions": [] },
         "stop_reason": "completed", "num_turns": 1,
         "usage": { "model": "", "input_tokens": 300, "output_tokens": 30, "cache_read_tokens": 0, "cache_write_tokens": 0, "cost_usd": 0.0004 } } },
+    { "profile": "interviewer", "prompt_contains": "Task: list_criteria_quotes.",
+      "result": { "session_id": "sess-intake-quotes", "final_text": "requested quotes",
+        "structured_output": { "quotes": [
+          { "ask": "write a short weather summary every morning", "quote": "Summarise the Berlin weather forecast for me every morning" } ] },
+        "stop_reason": "completed", "num_turns": 1,
+        "usage": { "model": "", "input_tokens": 200, "output_tokens": 25, "cache_read_tokens": 0, "cache_write_tokens": 0, "cost_usd": 0.0003 } } },
     { "profile": "interviewer", "prompt_contains": "Task: draft_criteria.",
       "result": { "session_id": "sess-intake-2", "final_text": "two criteria",
         "structured_output": { "criteria": [
-          { "id": "SC1", "text": "At most 1 weather summary is written per day", "check": "deterministic" },
-          { "id": "SC2", "text": "The summary is written by 07:30 in the owner time zone", "check": "simulated-clock" } ] },
+          { "id": "SC1", "text": "At most 1 weather summary is written per day", "check": "deterministic", "evidence": "every morning" },
+          { "id": "SC2", "text": "The summary is written in the owner time zone", "check": "simulated-clock", "evidence": "every morning" } ] },
         "stop_reason": "completed", "num_turns": 1,
         "usage": { "model": "", "input_tokens": 300, "output_tokens": 60, "cache_read_tokens": 0, "cache_write_tokens": 0, "cost_usd": 0.0005 } } }
   ],
@@ -203,6 +210,11 @@ func TestIntakeWithAnswerFileWritesDraft(t *testing.T) {
 	}
 	if len(intent.SuccessCriteria) != 2 {
 		t.Errorf("expected 2 criteria, got %d", len(intent.SuccessCriteria))
+	}
+	for _, criterion := range intent.SuccessCriteria {
+		if criterion.Origin != intakemodels.CriterionOriginUser || criterion.Evidence == "" {
+			t.Errorf("expected criterion from the quoted user request, got %+v", criterion)
+		}
 	}
 }
 
@@ -434,7 +446,8 @@ func TestCompileWithoutNodeExitsNine(t *testing.T) {
 	}
 }
 
-// S36 T14 (R13): the compiled project runs the simulation harness with real Node.
+// S36 T14 (R13): the compiled project runs the simulation harness with real Node. It has no fixtures, so every run
+// fails, and since feature 012 slice 3 (S06 Part 2) such a simulation says "failed" and exits 4.
 func TestCompiledProjectRunsTheSimulationHarness(t *testing.T) {
 	output, nodeError := exec.CommandContext(t.Context(), "node", "--version").Output()
 	if nodeError != nil || !waveTwoVersionIsAtLeast(string(output), 22, 18) {
@@ -455,13 +468,14 @@ func TestCompiledProjectRunsTheSimulationHarness(t *testing.T) {
 	simulation.Dir = workingDirectory
 	simulation.Env = environment
 	simulationOutput, simulationError := simulation.CombinedOutput()
-	if simulationError != nil {
-		t.Fatalf("simulation failed: %v\n%s", simulationError, simulationOutput)
+	var runsFailedError *exec.ExitError
+	if !errors.As(simulationError, &runsFailedError) || runsFailedError.ExitCode() != 4 {
+		t.Fatalf("expected exit 4, got %v\n%s", simulationError, simulationOutput)
 	}
 
-	completion := regexp.MustCompile(`(?m)^simulation (run-\d{8}T\d{6}-[0-9a-f]{6}) completed: (\d+) fires, \d+ succeeded, \d+ failed, \d+ ledger entries in \.forge/sim/run-`).FindStringSubmatch(string(simulationOutput))
+	completion := regexp.MustCompile(`(?m)^simulation (run-\d{8}T\d{6}-[0-9a-f]{6}) failed: (\d+) fires, \d+ succeeded, \d+ failed, \d+ ledger entries in \.forge/sim/run-`).FindStringSubmatch(string(simulationOutput))
 	if completion == nil {
-		t.Fatalf("no completion line in:\n%s", simulationOutput)
+		t.Fatalf("no result line in:\n%s", simulationOutput)
 	}
 	fires, _ := strconv.Atoi(completion[2])
 	if fires < 1 {
@@ -487,7 +501,7 @@ func TestCompiledProjectRunsTheSimulationHarness(t *testing.T) {
 	if first.Type != "simulation_started" || first.Data["workflow"] != spec.ID || !strings.HasPrefix(version, "spec-") {
 		t.Errorf("unexpected first event: %s", lines[0])
 	}
-	if last.Type != "simulation_finished" || last.Data["status"] != "completed" {
+	if last.Type != "simulation_finished" || last.Data["status"] != "failed" {
 		t.Errorf("unexpected last event: %s", lines[len(lines)-1])
 	}
 	if _, err := os.Stat(filepath.Join(runDirectory, "summary.json")); err != nil {

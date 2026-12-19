@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,29 +11,39 @@ import (
 	"path/filepath"
 	"strings"
 
+	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/apperrors/agenterrors"
+	"harness_cli/internal/apperrors/builderrors"
+	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/apperrors/researcherrors"
 	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/services/build"
 	"harness_cli/internal/services/intake"
+	"harness_cli/internal/services/research"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/services/simulate"
+	"harness_cli/internal/services/verify"
 	"harness_cli/internal/types"
 )
 
 // Tool settings and limits.
 const (
-	defaultDesignVariantCount = 3
-	minDesignVariantCount     = 2
+	defaultDesignVariantCount = 1
+	minDesignVariantCount     = 1
 	maxDesignVariantCount     = 3
+	maxDesignGuidanceLength   = 1000 // runes of run_design guidance
 	defaultSimulationWindow   = "7d"
 	MaxProjectFileBytes       = 64 << 10
 	defaultProjectName        = "workflow"
 	askUserQuestionID         = "agent.ask_user"
-	savedAnswerNotice         = " (the user gave this answer earlier; it is saved in .forge/answers.json, so they were not asked again)"
+	savedAnswerNotice         = " (the user gave this answer earlier; it is saved in .forge/config.json, so they were not asked again)"
 	signIntentQuestionID      = "agent.sign_intent"
 )
 
@@ -58,24 +69,25 @@ const (
 
 // Tool descriptions: what the model reads to pick a tool.
 const (
-	projectStatusDescription     = "Show the project's phases (intake, research, design, build, verify, simulate) with their status (pending, running, passed, blocked, stale), the goal and the cost so far. Says when there is no project yet."
-	startProjectDescription      = "Create the project if there is none, then interview the user about the goal and write .forge/intent.yaml (phase 0, intake). The user answers the interview questions directly; you only pass the goal. Forge first reads .forge/config.json (framework and choices from login, every answer and decision) and then .forge/answers.json, so only questions without a saved answer are asked; the framework picked at login is never asked again. When the user changes a requirement (in an interview answer or in chat) and says the new value, pass it in change_answers: it replaces the saved answer and is not asked again; also pass the goal reworded with the change so goal and answers agree. Use forget_answers only when the user wants to be asked a question again without saying the new value. Slot ids: framework, autonomy, irreversible_actions, accounts, schedule, outputs, inputs, budget, owner_timezone, failure_notify, constraints, canary_runs, plus the recipe's own slots."
+	projectStatusDescription     = "Show the project's phases (intake, research, design, build, verify, simulate) with their status (pending, running, passed, blocked, stale), the goal and the cost so far. Says when there is no project yet. stopped_run is there when Forge stopped the last run of the deployed workflow before it started; tell the user its reason."
+	startProjectDescription      = "Create the project if there is none, then interview the user about the goal and write .forge/intent.yaml (phase 0, intake). The user answers the interview questions directly; you only pass the goal. Forge reads .forge/config.json (framework and choices from login, every answer and decision, with old answers.json still read), so only questions without a saved answer are asked; the framework picked at login is never asked again. The framework is fixed: naming another one in the goal changes nothing, and forgetting or changing the slot framework fails with framework_is_fixed. Only the user can change it, by editing \"framework\" in .forge/config.json. When the user changes a requirement (in an interview answer or in chat) and says the new value, pass it in change_answers: it replaces the saved answer and is not asked again; also pass the goal reworded with the change so goal and answers agree. Use forget_answers only when the user wants to be asked a question again without saying the new value. Slot ids: autonomy, irreversible_actions, accounts, schedule, outputs, inputs, budget, owner_timezone, failure_notify, constraints, canary_runs, plus the recipe's own slots. success_criteria is not a slot: when the only problem left is the success criteria, call start_project again with no change_answers and the intake asks the person. On a signed contract, change_answers or forget_answers reopen it: the signed version is kept in .forge/intent/previous/, the contract is no longer signed, research, design and build become stale and run again, and the contract must be signed again with sign_intent before anything goes on. A deployed workflow's contract cannot be reopened. Without a change a signed contract is left as it is and start_project only reports the status."
 	showIntentDescription        = "Show the intent contract (.forge/intent.yaml): goal, trigger, success criteria, autonomy, data, framework, and whether it is signed."
 	signIntentDescription        = "Ask the user to confirm the intent contract and sign it. Signing completes intake. The user is asked directly."
 	runResearchDescription       = "Run the research phase: research facets (services, APIs, limits, risks), quote checks of every claim, and the gap analysis against a reference workflow. Afterwards call decide_gaps."
 	decideGapsDescription        = "Let the user decide every gap the research found (accept, skip, …). The user is asked directly. Completes research."
-	runDesignDescription         = "Run the design phase: propose design variants, score them and let the user pick one. The pick becomes .forge/spec.yaml."
+	runDesignDescription         = "Run the design phase: propose 1 to 3 design variants (default 1), score them and let the user accept one, change something or show alternatives. The pick becomes .forge/spec.yaml. When a design failed, call it again with guidance that names what to do differently (the failed block or setting and what to use instead); never repeat the same failed call. For a small problem in a saved design later, use repair_spec instead of starting a new design."
 	showSpecDescription          = "Show a summary of the picked workflow spec (.forge/spec.yaml): nodes, connections, trigger and hash."
-	lintSpecDescription          = "Run the L0 lint rules on the spec: secrets, autonomy gate, idempotency, data egress, rate limits, cost budget, DAG shape and traceability. Returns every finding."
+	lintSpecDescription          = "Run the L0 lint rules on the spec: secrets, autonomy gate, idempotency, data egress, rate limits, cost budget, DAG shape and traceability. Returns every finding. When a finding is a small design mistake, fix it with repair_spec, not a new design."
+	repairSpecDescription        = "Suggest a small change to the saved design .forge/spec.yaml: a reason plus step-5 patch operations only. It never edits any other file. Forge applies the patch to a copy, runs all checks including L0-17, shows the difference and asks the person yes or no; without a person it shows the suggestion and saves nothing. Refuses a change of framework, recipient, schedule, approval or spending limit, and refuses while a live deployment uses the design."
 	showDiagramDescription       = "Draw the spec as a Mermaid flowchart and return the Mermaid text."
-	runBuildDescription          = "Run the build phase: write every node and prompt in the framework picked in intake, generate L1 tests and run them. Also writes .env and .env.example with the secrets the workflow needs."
+	runBuildDescription          = "Run the build phase: write every node and prompt in the framework picked in intake, generate L1 tests and run them. Also writes .env and .env.example with the secrets the workflow needs. For python, crewai and langgraph it first asks the user once whether the packages may be installed in the project folder. When export.built_not_run is true, the product was built but never ran and the build phase stays open: say \"built, not run\", never \"done\", tell the user what not_finished says, and do not go on to verify. If the build catches a small design problem, use repair_spec to change the design; do not start a new design."
 	checkSecretsDescription      = "List the secrets (API keys, tokens) the workflow needs, which are still empty, and the .env file to fill. Call before run_verify and run_simulation. If anything is missing, stop and ask the user to fill the file."
 	runVerifyDescription         = "Run the verification ladder L0–L4 on the build and repair failures within the fix-loop budget. Returns the verdict of every layer."
 	runSimulationDescription     = "Simulate the workflow on a virtual clock with fault injection. Every outside send is stubbed, so nothing real is sent. Returns every assertion and the timeline."
 	collectAcceptanceDescription = "Show the user sample outputs of a simulation, let them rate each one and accept or reject. The user is asked directly."
 	renderReportDescription      = "Write the HTML verification report of the latest verify run and return its path and verdict."
 	readProjectFileDescription   = "Read a text file inside the project (for example .forge/spec.yaml, .forge/intent.yaml, a generated node). Find what you need with grep_project or list_project_files first, then read only the lines you need: offset is the first line (counting from 1), limit the number of lines (default 400, at most 2000). A small file comes back whole; a long file, or any read with offset or limit, comes back as a window under a header such as \"lines 120-180 of 950\". Secret files (.env, credentials) are never readable."
-	askUserDescription           = "Ask the user one question and wait for the answer. Use only for decisions no other tool asks. Never ask for a secret. Read .forge/config.json first (and .forge/answers.json) and do not ask what is already answered there. Write the question in short, plain words a non-technical person understands. The answer is saved in .forge/config.json and .forge/answers.json, and the same question is answered from them without asking again; set ask_again only when the user wants to change that answer."
+	askUserDescription           = "Ask the user one question and wait for the answer. Use only for decisions no other tool asks. Never ask for a secret. Read .forge/config.json first and do not ask what is already answered there. Write the question in short, plain words a non-technical person understands, and give 2 to 4 short options (the answers the person most likely means, most likely first, never \"other\"): the person picks one with a key press or types their own answer. Ask one thing per question. The answer is saved in .forge/config.json, and the same question is answered from it without asking again; set ask_again only when the user wants to change that answer."
 )
 
 // Tool argument schemas (JSON Schema).
@@ -83,11 +95,12 @@ const (
 	noArgumentsSchema       = `{"type":"object","properties":{},"additionalProperties":false}`
 	startProjectSchema      = `{"type":"object","properties":{"goal":{"type":"string","description":"the automation the user wants, in their words (at most 500 characters)"},"forget_answers":{"type":"array","items":{"type":"string"},"description":"slot ids whose saved answers the user wants to change, so the interview asks them again; leave empty to reuse every saved answer"},"change_answers":{"type":"array","items":{"type":"object","properties":{"slot":{"type":"string","description":"slot id, for example schedule"},"answer":{"type":"string","description":"the new answer in the user's own words, for example every hour; never a value the user did not say"}},"required":["slot","answer"],"additionalProperties":false},"description":"requirements the user changed, with the new answer; each replaces the saved answer without asking again"}},"required":["goal"],"additionalProperties":false}`
 	runResearchSchema       = `{"type":"object","properties":{"from_scratch":{"type":"boolean","description":"only when the person asked to start research over: forget every finished facet and claim and pay for all research again. Forge asks the person first. Never use it to recover from a failure."}},"additionalProperties":false}`
-	runDesignSchema         = `{"type":"object","properties":{"variants":{"type":"integer","minimum":2,"maximum":3,"description":"how many variants to propose (default 3)"}},"additionalProperties":false}`
+	runDesignSchema         = `{"type":"object","properties":{"variants":{"type":"integer","minimum":1,"maximum":3,"description":"how many variants to propose (default 1)"},"guidance":{"type":"string","maxLength":1000,"description":"optional: what the design must do differently, in plain words, from the person's words or from a failed design (for example: no AI step; build the markdown with text.format; write the file with file.write)"}},"additionalProperties":false}`
 	runSimulationSchema     = `{"type":"object","properties":{"window":{"type":"string","description":"virtual time to simulate, <n>h or <n>d, between 1h and 90d (default 7d)"},"faults":{"type":"boolean","description":"inject faults: timeouts, rate limits, bad data (default true)"}},"additionalProperties":false}`
 	collectAcceptanceSchema = `{"type":"object","properties":{"simulation_run_id":{"type":"string","description":"the run_id from run_simulation; blank takes the latest"}},"additionalProperties":false}`
 	readProjectFileSchema   = `{"type":"object","properties":{"path":{"type":"string","description":"path relative to the project folder"},"offset":{"type":"integer","minimum":1,"description":"first line to read, counting from 1"},"limit":{"type":"integer","minimum":1,"maximum":2000,"description":"number of lines to read; default 400"}},"required":["path"],"additionalProperties":false}`
-	askUserSchema           = `{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"},"description":"choices to offer; leave empty for a free-text answer"},"ask_again":{"type":"boolean","description":"true only when the user wants to change an earlier answer to this same question"}},"required":["question"],"additionalProperties":false}`
+	repairSpecSchema        = `{"type":"object","properties":{"reason":{"type":"string","description":"why the design needs this small change"},"changes":{"type":"array","minItems":1,"items":{"type":"object","properties":{"op":{"enum":["set","remove","add_node","remove_node","add_edge","remove_edge"]},"node":{},"field":{"type":"string"},"value":{},"from":{"type":"string"},"to":{"type":"string"}},"required":["op"],"additionalProperties":false}}},"required":["reason","changes"],"additionalProperties":false}`
+	askUserSchema           = `{"type":"object","properties":{"question":{"type":"string"},"options":{"type":"array","items":{"type":"string"},"description":"2 to 4 likely answers to pick from; the person can still type their own. Leave empty only when no likely answers exist"},"ask_again":{"type":"boolean","description":"true only when the user wants to change an earlier answer to this same question"}},"required":["question"],"additionalProperties":false}`
 )
 
 // secretFileNames are files read_project_file, grep_project and list_project_files never open or show, whatever
@@ -108,6 +121,14 @@ type projectStatusOutput struct {
 	CurrentPhase  sharedmodels.ProjectPhase                              `json:"current_phase,omitempty"`
 	Phases        map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord `json:"phases,omitempty"`
 	BuildCostUSD  float64                                                `json:"build_cost_usd"`
+	// LegacyBuildCostUSD was recorded by an older Forge; UnknownCostTokens have no known price. Neither is in BuildCostUSD.
+	LegacyBuildCostUSD float64 `json:"legacy_build_cost_usd,omitempty"`
+	UnknownCostTokens  int     `json:"unknown_cost_tokens,omitempty"`
+	sharedmodels.CostQuality
+	StoppedRun      *deploymodels.RunIndexEntry `json:"stopped_run,omitempty"`
+	FrameworkLine   string                      `json:"framework_line,omitempty"`   // the signed framework next to the one in config.json
+	FrameworkNotice string                      `json:"framework_notice,omitempty"` // config.json disagrees with the signed framework
+	RunsError       string                      `json:"runs_error,omitempty"`       // why the runs could not be read
 }
 
 // projectStatus reports the phases of the project, or that there is none yet.
@@ -120,7 +141,34 @@ func (toolbox *Toolbox) projectStatus(_ context.Context, _ json.RawMessage, _ ty
 	if err != nil {
 		return nil, err
 	}
-	return projectStatusOutput{ProjectExists: true, Goal: state.Goal, CurrentPhase: state.Phase, Phases: state.Phases, BuildCostUSD: state.BuildCostUSD}, nil
+	// The runs are extra: runs that cannot be read are reported, they never hide the project's status.
+	stoppedRun, runsError := toolbox.lastRunWhenStopped()
+	output := projectStatusOutput{ProjectExists: true, Goal: state.Goal, CurrentPhase: state.Phase, Phases: state.Phases,
+		BuildCostUSD: state.BuildCostUSD, LegacyBuildCostUSD: state.LegacyBuildCostUSD, UnknownCostTokens: state.UnknownCostTokens, CostQuality: state.CostQuality,
+		StoppedRun: stoppedRun}
+	if toolbox.dependencies.FrameworkChangeService != nil {
+		output.FrameworkNotice = toolbox.dependencies.FrameworkChangeService.FrameworkNotice()
+	}
+	if lineSource, hasLine := toolbox.dependencies.FrameworkChangeService.(types.FrameworkStatusLineSource); hasLine {
+		output.FrameworkLine = lineSource.FrameworkStatusLine()
+	}
+	if runsError != nil {
+		toolbox.dependencies.Logger.Warn("the runs could not be read for project_status", "error", runsError)
+		output.RunsError = runsError.Error()
+	}
+	return output, nil
+}
+
+// lastRunWhenStopped returns the newest run of the deployed workflow when Forge stopped it before it started, else nil.
+func (toolbox *Toolbox) lastRunWhenStopped() (*deploymodels.RunIndexEntry, error) {
+	if toolbox.dependencies.RunQueryService == nil {
+		return nil, nil
+	}
+	newestRuns, err := toolbox.dependencies.RunQueryService.ListRuns(1)
+	if err != nil || len(newestRuns) == 0 || newestRuns[0].Status != deploymodels.RunStatusRefused {
+		return nil, err
+	}
+	return &newestRuns[0], nil
 }
 
 // startProjectArguments are the arguments of start_project.
@@ -130,20 +178,91 @@ type startProjectArguments struct {
 	ChangeAnswers []requests.IntakeAnswerChange `json:"change_answers"`
 }
 
-// startProject creates the project when it is missing and runs the intake interview.
+// The texts start_project returns about a signed contract.
+const (
+	signedIntentUnchangedMessage = "The intent contract is signed; nothing to change. To change a requirement, call start_project with change_answers (it reopens the contract, which must then be signed again with sign_intent). Otherwise go on with the next phase the status shows."
+	intentReopenedMessage        = "The signed intent contract was reopened for this change and is no longer signed. Its signed version is kept in .forge/" + intakemodels.PreviousSignedIntentFolder + "/. Research, design and build made from it are stale and run again. Next: show the person the new draft and call sign_intent; nothing after intake runs until it is signed again."
+)
+
+// signedIntentUnchangedOutput is what start_project returns for a signed contract when nothing was asked to change.
+type signedIntentUnchangedOutput struct {
+	Message string `json:"message"`
+	Status  any    `json:"status"`
+}
+
+// intentReopenedOutput is what start_project returns when a change reopened the signed contract.
+type intentReopenedOutput struct {
+	Reopened bool                         `json:"reopened"`
+	Next     string                       `json:"next"`
+	Intent   *intakemodels.IntentContract `json:"intent"`
+}
+
+// startProject creates the project when it is missing and runs the intake interview. A change to a signed contract
+// reopens it (the intake service decides); a signed contract with nothing to change only reports the status.
 func (toolbox *Toolbox) startProject(ctx context.Context, arguments json.RawMessage, prompter types.Prompter) (any, error) {
 	var input startProjectArguments
 	if err := decodeToolArguments("start_project", arguments, &input); err != nil {
 		return nil, err
 	}
-	intakeRequest := requests.IntakeRequest{Goal: input.Goal, ForgetAnswers: input.ForgetAnswers, ChangeAnswers: input.ChangeAnswers}
-	if err := intakeRequest.Validate(); err != nil {
+	// Check the whole request first, so a refused one does not even create the project.
+	intakeRequest, err := intake.PrepareIntakeRequest(toolbox.dependencies.ConfigService, requests.IntakeRequest{
+		Goal: input.Goal, ForgetAnswers: input.ForgetAnswers, ChangeAnswers: input.ChangeAnswers})
+	if err != nil {
 		return nil, err
 	}
 	if err := toolbox.createProjectWhenMissing(ctx, input.Goal); err != nil {
 		return nil, err
 	}
-	return toolbox.dependencies.IntakeService.RunIntake(ctx, intakeRequest, prompter)
+	signedHash := toolbox.signedContentHash()
+	intent, err := toolbox.dependencies.IntakeService.RunIntake(ctx, intakeRequest, prompter)
+	var alreadySignedError *intakeerrors.ErrIntentAlreadySigned
+	if errors.As(err, &alreadySignedError) {
+		return toolbox.signedIntentUnchanged(ctx)
+	}
+	if signedHash == "" {
+		return intent, err
+	}
+	if err != nil {
+		return nil, toolbox.withReopenNotice(signedHash, err)
+	}
+	return intentReopenedOutput{Reopened: true, Next: intentReopenedMessage, Intent: intent}, nil
+}
+
+// signedContentHash returns the content hash of intent.yaml when it carries a signature now, else "". A contract that
+// cannot be read counts as not signed: the intake run that follows reports that failure itself.
+func (toolbox *Toolbox) signedContentHash() string {
+	if toolbox.dependencies.IntentService == nil {
+		return ""
+	}
+	description, err := toolbox.dependencies.IntentService.DescribeIntent()
+	if err != nil || description.Intent == nil || description.Intent.Signature == nil {
+		return ""
+	}
+	return description.ContentHash
+}
+
+// withReopenNotice adds to an intake failure that the signed contract was reopened, when the run reopened it before it
+// failed (a cancelled interview, a failed model call). A refusal leaves the contract signed and is returned unchanged,
+// and an incomplete reopened draft already says it.
+func (toolbox *Toolbox) withReopenNotice(signedHash string, err error) error {
+	var incompleteDraft *intakeerrors.ErrIntakeDraftIncomplete
+	if errors.As(err, &incompleteDraft) && incompleteDraft.SignedCopy != "" {
+		return err
+	}
+	if toolbox.signedContentHash() != "" {
+		return err
+	}
+	signedCopy := ".forge/" + intakemodels.PreviousSignedIntentFolder + "/" + signedHash + ".yaml"
+	return agenterrors.NewErrIntentReopenUnfinished(signedCopy, err)
+}
+
+// signedIntentUnchanged reports that the signed contract stays as it is, with the project's status.
+func (toolbox *Toolbox) signedIntentUnchanged(ctx context.Context) (any, error) {
+	status, err := toolbox.projectStatus(ctx, nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	return signedIntentUnchangedOutput{Message: signedIntentUnchangedMessage, Status: status}, nil
 }
 
 // createProjectWhenMissing runs forge init in the project folder when there is no project yet.
@@ -166,24 +285,94 @@ func (toolbox *Toolbox) showIntent(_ context.Context, _ json.RawMessage, _ types
 	return toolbox.dependencies.IntentService.DescribeIntent()
 }
 
-// signIntent asks the user to confirm the intent, then signs it.
+// signIntent asks the user to confirm the intent, then signs it. A contract that is signed already has nothing to
+// confirm: only a framework changed in config.json is asked about, with the question every stage asks.
 func (toolbox *Toolbox) signIntent(ctx context.Context, _ json.RawMessage, prompter types.Prompter) (any, error) {
-	question := sharedmodels.Question{
-		ID:          signIntentQuestionID,
-		Kind:        sharedmodels.QuestionKindConfirm,
-		Text:        "Sign the intent contract in .forge/intent.yaml and start research?",
-		Why:         "Signing fixes what Forge will build. Everything after this is checked against it.",
-		Default:     sharedmodels.ConfirmAnswerNo,
-		Recommended: sharedmodels.ConfirmAnswerYes,
+	intent, err := toolbox.dependencies.IntentService.GetIntent()
+	if err != nil {
+		return nil, err
 	}
+	isSignedAlready, err := toolbox.isSignedAndUnchanged(intent)
+	if err != nil {
+		return nil, err
+	}
+	signRequest := requests.SignIntentRequest{SignedBy: requests.DefaultSignerName, Prompter: prompter}
+	if isSignedAlready {
+		if err := toolbox.checkFramework(ctx, prompter); err != nil {
+			return nil, err
+		}
+		return toolbox.dependencies.IntakeService.SignIntent(ctx, signRequest)
+	}
+	shownFramework, isFromLogin, err := intake.FrameworkToSign(toolbox.dependencies.FrameworkChangeService, intent)
+	if err != nil {
+		return nil, err
+	}
+	question := signIntentConfirmQuestion(shownFramework, isFromLogin, toolbox.dependencies.PhaseService)
 	answer, err := prompter.Ask(question)
 	if err != nil {
 		return nil, err
 	}
-	if len(answer.Values) == 0 || answer.Values[0] != sharedmodels.ConfirmAnswerYes {
+	if number, isChange := prompterDifficultyChange(prompter, answer); isChange {
+		return toolbox.signIntentWithDifficulty(ctx, signRequest, shownFramework, number)
+	}
+	if !isSignIntentConfirmed(answer) {
 		return "the user did not sign the intent; ask what they want to change", nil
 	}
-	return toolbox.dependencies.IntakeService.SignIntent(ctx, requests.SignIntentRequest{SignedBy: requests.DefaultSignerName})
+	// The yes covers the framework the question named, and only that one (D89, F1).
+	signRequest.ConfirmedFramework = shownFramework
+	return toolbox.dependencies.IntakeService.SignIntent(ctx, signRequest)
+}
+
+// signIntentConfirmQuestion builds the sign confirmation question with the framework and difficulty lines.
+func signIntentConfirmQuestion(shownFramework string, isFromLogin bool, phaseService types.PhaseService) sharedmodels.Question {
+	question := sharedmodels.Question{
+		ID:          signIntentQuestionID,
+		Kind:        sharedmodels.QuestionKindConfirm,
+		Text:        "Sign the intent contract in .forge/intent.yaml and start research?",
+		Why:         shared.FrameworkSignLine(shownFramework, isFromLogin) + ". Signing fixes what Forge will build. Everything after this is checked against it.",
+		Default:     sharedmodels.ConfirmAnswerNo,
+		Recommended: sharedmodels.ConfirmAnswerYes,
+	}
+	if phaseService != nil {
+		if state, stateError := phaseService.CurrentState(); stateError == nil && state != nil && state.Difficulty != nil {
+			question.Why += "\n" + intake.FormatComplexity(state.Difficulty)
+		}
+	}
+	return question
+}
+
+// prompterDifficultyChange returns the "use N" number when a person typed it, never from a scripted prompter.
+func prompterDifficultyChange(prompter types.Prompter, answer sharedmodels.Answer) (int, bool) {
+	if !prompteradapters.AsksPerson(prompter) {
+		return 0, false
+	}
+	return intake.ParseUseDifficulty(answer.Values)
+}
+
+// isSignIntentConfirmed reports whether the answer is exactly yes.
+func isSignIntentConfirmed(answer sharedmodels.Answer) bool {
+	return len(answer.Values) > 0 && answer.Values[0] == sharedmodels.ConfirmAnswerYes
+}
+
+// signIntentWithDifficulty saves the user's new difficulty number, then signs for the framework the question named.
+func (toolbox *Toolbox) signIntentWithDifficulty(ctx context.Context, signRequest requests.SignIntentRequest, shownFramework string, number int) (any, error) {
+	if toolbox.dependencies.PhaseService != nil {
+		if err := intake.SetUserDifficulty(toolbox.dependencies.PhaseService, number); err != nil {
+			return nil, err
+		}
+	}
+	// The yes covers the framework the question named, and only that one (D89, F1).
+	signRequest.ConfirmedFramework = shownFramework
+	return toolbox.dependencies.IntakeService.SignIntent(ctx, signRequest)
+}
+
+// isSignedAndUnchanged reports whether the contract carries a signature that still matches its content.
+func (toolbox *Toolbox) isSignedAndUnchanged(intent *intakemodels.IntentContract) (bool, error) {
+	if intent.Signature == nil {
+		return false, nil
+	}
+	description, err := toolbox.dependencies.IntentService.DescribeIntent()
+	return description.SignatureMatches, err
 }
 
 // runResearchArguments are the arguments of run_research.
@@ -223,13 +412,14 @@ func (toolbox *Toolbox) RunResearch(ctx context.Context, arguments json.RawMessa
 
 	// 3. Mark research as running; wipe the facets only after a "yes". These errors come before any research step,
 	//    so they are returned as they are (spec D10).
-	intent, err := toolbox.startResearch(input.FromScratch)
+	intent, err := toolbox.startResearch(ctx, input.FromScratch, prompter)
 	if err != nil {
 		return nil, err
 	}
 
 	// 4. Run the facets not finished yet (none when all are done, so a retry costs no researcher call).
-	if _, err := toolbox.dependencies.ResearchFacetService.RunFacets(ctx, intent); err != nil {
+	if err := research.RunFocusedOrFacets(shared.WithPrompter(shared.WithPersonRequest(ctx, prompteradapters.AsksPerson(prompter)), prompter),
+		toolbox.dependencies.FocusedResearcherService, toolbox.dependencies.ResearchFacetService, intent); err != nil {
 		return nil, agenterrors.NewErrResearchStepFailed(false, 0, researchStepFacets, RetryFacetsAdvice, err)
 	}
 
@@ -272,9 +462,12 @@ func (toolbox *Toolbox) confirmResearchFromScratch(prompter types.Prompter) (boo
 	return len(answer.Values) > 0 && answer.Values[0] == sharedmodels.ConfirmAnswerYes, nil
 }
 
-// startResearch marks research as running, wipes the facets when the person confirmed starting over, and loads the
-// signed intent the facets research.
-func (toolbox *Toolbox) startResearch(fromScratch bool) (*intakemodels.IntentContract, error) {
+// startResearch makes sure the picked framework has a Python to run on, marks research as running, wipes the facets
+// when the person confirmed starting over, and loads the signed intent the facets research.
+func (toolbox *Toolbox) startResearch(ctx context.Context, fromScratch bool, prompter types.Prompter) (*intakemodels.IntentContract, error) {
+	if err := research.GuardResearchCanStart(ctx, toolbox.dependencies.ProductPythonGuard, toolbox.dependencies.IntentService, prompter); err != nil {
+		return nil, err
+	}
 	if err := toolbox.dependencies.PhaseService.StartPhase(sharedmodels.PhaseResearch); err != nil {
 		return nil, err
 	}
@@ -352,7 +545,8 @@ func (toolbox *Toolbox) decideGaps(_ context.Context, _ json.RawMessage, prompte
 
 // runDesignArguments are the arguments of run_design.
 type runDesignArguments struct {
-	Variants int `json:"variants"`
+	Variants int    `json:"variants"`
+	Guidance string `json:"guidance"`
 }
 
 // runDesign proposes variants and lets the user pick one.
@@ -365,7 +559,99 @@ func (toolbox *Toolbox) runDesign(ctx context.Context, arguments json.RawMessage
 	if variantCount < minDesignVariantCount || variantCount > maxDesignVariantCount {
 		variantCount = defaultDesignVariantCount
 	}
-	return toolbox.dependencies.DesignService.RunDesign(ctx, variantCount, prompter)
+	if len([]rune(input.Guidance)) > maxDesignGuidanceLength {
+		return nil, agenterrors.NewErrInvalidToolArguments("run_design", sharederrors.NewErrInvalidInput("guidance", fmt.Sprintf("must be at most %d characters", maxDesignGuidanceLength)))
+	}
+	return toolbox.dependencies.DesignService.RunDesign(shared.WithDesignGuidance(ctx, input.Guidance), variantCount, prompter)
+}
+
+// repairSpecArguments is the strict decode of repair_spec: reason and changes only, never a path.
+type repairSpecArguments struct {
+	Reason  string          `json:"reason"`
+	Changes json.RawMessage `json:"changes"`
+}
+
+// repairSpec asks the design service to apply a small checked patch after showing the difference and asking yes.
+func (toolbox *Toolbox) repairSpec(ctx context.Context, arguments json.RawMessage, prompter types.Prompter) (any, error) {
+	var input repairSpecArguments
+	decoder := json.NewDecoder(strings.NewReader(string(arguments)))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		return nil, agenterrors.NewErrInvalidToolArguments("repair_spec", err)
+	}
+	if err := requireJSONEOF(decoder); err != nil {
+		return nil, agenterrors.NewErrInvalidToolArguments("repair_spec", err)
+	}
+	if err := validateRepairSpecChanges(input.Changes); err != nil {
+		return nil, agenterrors.NewErrInvalidToolArguments("repair_spec", err)
+	}
+	patchJSON := []byte(`{"changes":` + string(input.Changes) + `}`)
+	if toolbox.dependencies.DesignService == nil {
+		return nil, sharederrors.NewErrInvalidInput("repair_spec", "the design service is not configured")
+	}
+	return toolbox.dependencies.DesignService.RepairSpec(ctx, types.SpecRepairRequest{Reason: input.Reason, PatchJSON: patchJSON}, prompter)
+}
+
+// repairSpecChange is the strict shape of one step-5 patch operation accepted from the model.
+type repairSpecChange struct {
+	Op    string          `json:"op"`
+	Node  json.RawMessage `json:"node"`
+	Field string          `json:"field"`
+	Value json.RawMessage `json:"value"`
+	From  string          `json:"from"`
+	To    string          `json:"to"`
+}
+
+// validateRepairSpecChanges refuses a change with any field besides the six step-5 operations, so no path can pass.
+func validateRepairSpecChanges(raw json.RawMessage) error {
+	if len(raw) == 0 {
+		return errors.New("changes is required")
+	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	var rawChanges []json.RawMessage
+	if err := decoder.Decode(&rawChanges); err != nil {
+		return err
+	}
+	if err := requireJSONEOF(decoder); err != nil {
+		return err
+	}
+	for _, rawChange := range rawChanges {
+		changeDecoder := json.NewDecoder(bytes.NewReader(rawChange))
+		changeDecoder.DisallowUnknownFields()
+		var change repairSpecChange
+		if err := changeDecoder.Decode(&change); err != nil {
+			return err
+		}
+		if err := requireJSONEOF(changeDecoder); err != nil {
+			return err
+		}
+		if !isRepairSpecOperation(change.Op) {
+			return errors.New("op must be set, remove, add_node, remove_node, add_edge or remove_edge")
+		}
+	}
+	return nil
+}
+
+// requireJSONEOF accepts only whitespace after the decoded JSON value.
+func requireJSONEOF(decoder *json.Decoder) error {
+	if _, err := decoder.Token(); err != io.EOF {
+		if err == nil {
+			return errors.New("text after the JSON object")
+		}
+		return err
+	}
+	return nil
+}
+
+// isRepairSpecOperation reports whether op is one of the six step-5 patch operations.
+func isRepairSpecOperation(op string) bool {
+	for _, allowed := range []string{"set", "remove", "add_node", "remove_node", "add_edge", "remove_edge"} {
+		if op == allowed {
+			return true
+		}
+	}
+	return false
 }
 
 // showSpec describes the picked spec.
@@ -387,9 +673,67 @@ func (toolbox *Toolbox) showDiagram(_ context.Context, _ json.RawMessage, _ type
 	return diagram.Source, nil
 }
 
-// runBuild builds the workflow from the picked spec.
-func (toolbox *Toolbox) runBuild(ctx context.Context, _ json.RawMessage, _ types.Prompter) (any, error) {
-	return toolbox.dependencies.BuildService.Build(ctx)
+// runBuild builds the workflow from the picked spec. It first asks, once per project, whether the packages of a Python
+// product may be installed; after a no the product is built but not run.
+func (toolbox *Toolbox) runBuild(ctx context.Context, _ json.RawMessage, prompter types.Prompter) (any, error) {
+	// The build can refuse before it starts when the design has not passed. Check that first, so nobody is asked to
+	// install packages for a build that cannot start.
+	state, err := toolbox.dependencies.PhaseService.CurrentState()
+	if err != nil {
+		return nil, err
+	}
+	if err := shared.GuardPhaseCanStart(state, sharedmodels.PhaseBuild); err != nil {
+		return nil, err
+	}
+	if stopped, output, err := toolbox.confirmHandEditedSpec(ctx, prompter); err != nil || stopped {
+		if err != nil {
+			return nil, err
+		}
+		return output, nil
+	}
+	if err := build.AskBeforeBuild(ctx, toolbox.dependencies.ProductEnvironmentService, toolbox.dependencies.IntentService, prompter); err != nil {
+		return nil, err
+	}
+	if prompter != nil {
+		ctx = shared.WithPrompter(ctx, prompter)
+	}
+	result, err := toolbox.dependencies.BuildService.Build(ctx)
+	var notRunError *builderrors.ErrBuiltNotRun
+	if errors.As(err, &notRunError) {
+		return runBuildOutput{BuildResult: result, NotFinished: notRunError.Error()}, nil
+	}
+	return runBuildOutput{BuildResult: result}, err
+}
+
+// runBuildOutput is what run_build returns: the build, and for a product that never ran what is missing and how the
+// person allows the install.
+type runBuildOutput struct {
+	buildmodels.BuildResult
+	NotFinished string `json:"not_finished,omitempty"`
+}
+
+// confirmHandEditedSpec checks a hand edit of spec.yaml before a stage runs. A person is asked once.
+func (toolbox *Toolbox) confirmHandEditedSpec(ctx context.Context, prompter types.Prompter) (bool, any, error) {
+	if toolbox.dependencies.DesignService == nil {
+		return false, nil, nil
+	}
+	outcome, err := toolbox.dependencies.DesignService.ConfirmHandEditedSpec(ctx, prompter)
+	if err != nil {
+		return true, nil, err
+	}
+	if !outcome.Changed {
+		return false, nil, nil
+	}
+	if outcome.Confirmed {
+		return false, nil, nil
+	}
+	message := "spec.yaml was changed by hand. Here is the difference:\n" + outcome.Diff
+	if outcome.NeedsConfirmation {
+		message += "\nNo person is here to confirm it; the stage stopped. Ask the user to say yes, or use repair_spec in the chat."
+	} else {
+		message += "\nThe user did not accept the hand-edited design; the stage stopped."
+	}
+	return true, message, nil
 }
 
 // checkSecrets writes .env and .env.example when they are missing and lists the empty secrets.
@@ -403,13 +747,35 @@ type runVerifyOutput struct {
 	Blocked any `json:"blocked,omitempty"`
 }
 
-// runVerify runs the ladder and lets the fix loop repair it within its budget.
-func (toolbox *Toolbox) runVerify(ctx context.Context, _ json.RawMessage, _ types.Prompter) (any, error) {
-	report, blockedReport, err := toolbox.dependencies.FixLoopService.VerifyUntilGreen(ctx, requests.VerifyRequest{})
+// runVerify runs the ladder and lets the fix loop repair it within its budget. The chat's prompter lets
+// Forge ask after two failed repairs whether to raise thinking.
+func (toolbox *Toolbox) runVerify(ctx context.Context, _ json.RawMessage, prompter types.Prompter) (any, error) {
+	if stopped, output, err := toolbox.confirmHandEditedSpec(ctx, prompter); err != nil || stopped {
+		if err != nil {
+			return nil, err
+		}
+		return output, nil
+	}
+	if err := toolbox.offerN8nImage(ctx, prompter); err != nil {
+		return nil, err
+	}
+	outcome, err := toolbox.dependencies.FixLoopService.RunFixLoop(ctx, types.FixLoopRequest{
+		Verify: requests.VerifyRequest{}, MaxTries: verify.UseConfiguredFixTries, Prompter: prompter,
+	})
+	report, blockedReport := outcome.Verify.Report, outcome.Blocked
 	if err != nil && blockedReport == nil {
 		return nil, err
 	}
 	return runVerifyOutput{Report: report, Blocked: blockedReport}, nil
+}
+
+// offerN8nImage lets the person download the pinned n8n image before an n8n workflow is verified or simulated, so
+// its checks can run; nothing happens when the service is not wired.
+func (toolbox *Toolbox) offerN8nImage(ctx context.Context, prompter types.Prompter) error {
+	if toolbox.dependencies.N8nImageService == nil {
+		return nil
+	}
+	return toolbox.dependencies.N8nImageService.OfferImageDownload(ctx, prompter)
 }
 
 // runSimulationArguments are the arguments of run_simulation.
@@ -419,14 +785,24 @@ type runSimulationArguments struct {
 }
 
 // runSimulation simulates the workflow on a virtual clock.
-func (toolbox *Toolbox) runSimulation(ctx context.Context, arguments json.RawMessage, _ types.Prompter) (any, error) {
+func (toolbox *Toolbox) runSimulation(ctx context.Context, arguments json.RawMessage, prompter types.Prompter) (any, error) {
+	if stopped, output, err := toolbox.confirmHandEditedSpec(ctx, prompter); err != nil || stopped {
+		if err != nil {
+			return nil, err
+		}
+		return output, nil
+	}
 	var input runSimulationArguments
 	if err := decodeToolArguments("run_simulation", arguments, &input); err != nil {
+		return nil, err
+	}
+	if err := toolbox.offerN8nImage(ctx, prompter); err != nil {
 		return nil, err
 	}
 	request := requests.SimulateRequest{Window: defaultSimulationWindow, Faults: true, Seed: simulate.DefaultSimulationSeed}
 	if strings.TrimSpace(input.Window) != "" {
 		request.Window = strings.TrimSpace(input.Window)
+		request.ExplicitWindow = true
 	}
 	if input.Faults != nil {
 		request.Faults = *input.Faults
@@ -459,9 +835,49 @@ func (toolbox *Toolbox) collectAcceptance(ctx context.Context, arguments json.Ra
 	return toolbox.dependencies.AcceptanceService.CollectAcceptance(ctx, simulationRunID, prompter)
 }
 
-// renderReport writes the HTML report of the latest verify run.
-func (toolbox *Toolbox) renderReport(_ context.Context, _ json.RawMessage, _ types.Prompter) (any, error) {
-	return toolbox.dependencies.ReportRenderService.RenderReportFile(types.ReportRenderOptions{})
+// reportOutput is what render_report returns: where the report is, and whether every stage worked for the signed
+// framework.
+type reportOutput struct {
+	types.RenderedReportFile
+	FrameworkChain    string `json:"framework_chain,omitempty"`
+	IsFrameworkProven bool   `json:"framework_proven"`
+}
+
+// renderReport writes the HTML report of the latest verify run and adds the framework check of every stage. The report
+// is a stage itself: without a passing check at its start nothing is written, and without one at its end it is an error.
+func (toolbox *Toolbox) renderReport(ctx context.Context, _ json.RawMessage, prompter types.Prompter) (any, error) {
+	if stopped, output, err := toolbox.confirmHandEditedSpec(ctx, prompter); err != nil || stopped {
+		if err != nil {
+			return nil, err
+		}
+		return output, nil
+	}
+	changeService := toolbox.dependencies.FrameworkChangeService
+	// 1. Check the framework before anything is written.
+	if err := intake.GuardStage(ctx, changeService, prompter, intake.FrameworkStageReport, intake.FrameworkCheckStart); err != nil {
+		return nil, err
+	}
+	// 2. Write the report.
+	report, err := toolbox.dependencies.ReportRenderService.RenderReportFile(types.ReportRenderOptions{})
+	if err != nil {
+		return nil, err
+	}
+	// 3. Check again, because the product could change while the report was written.
+	if err := intake.GuardStage(ctx, changeService, nil, intake.FrameworkStageReport, intake.FrameworkCheckEnd); err != nil {
+		return nil, err
+	}
+	// 4. Show the checks of every stage next to the report.
+	output := reportOutput{RenderedReportFile: report}
+	chainSource, hasChain := changeService.(intake.FrameworkChainSource)
+	if !hasChain {
+		return output, nil
+	}
+	chain, err := chainSource.FrameworkChain()
+	if err != nil {
+		return nil, err
+	}
+	output.FrameworkChain, output.IsFrameworkProven = chain.Text, chain.IsDone
+	return output, nil
 }
 
 // readProjectFileArguments are the arguments of read_project_file. Offset and limit are optional; 0 means not given.
@@ -472,7 +888,8 @@ type readProjectFileArguments struct {
 }
 
 // ReadProjectFile reads one text file inside the project, never a secret file and never outside the folder. A
-// small file comes back whole; a long one, or a read with offset or limit, comes back as a line window.
+// small file comes back whole; a long one, or a read with offset or limit, comes back as a line window. The .env
+// values in Forge's own files are hidden, because the text goes into the model's prompt.
 func (toolbox *Toolbox) ReadProjectFile(_ context.Context, arguments json.RawMessage, _ types.Prompter) (any, error) {
 	var input readProjectFileArguments
 	if err := decodeToolArguments(readProjectFileToolName, arguments, &input); err != nil {
@@ -490,6 +907,15 @@ func (toolbox *Toolbox) ReadProjectFile(_ context.Context, arguments json.RawMes
 	if err != nil {
 		return nil, err
 	}
+	text, err := readFileOrWindow(input, absolutePath, offset, limit)
+	if err != nil {
+		return nil, err
+	}
+	return toolbox.hideEnvValuesInRecord(absolutePath, text)
+}
+
+// readFileOrWindow reads the whole file when neither offset nor limit was given, else the asked lines.
+func readFileOrWindow(input readProjectFileArguments, absolutePath string, offset int, limit int) (string, error) {
 	if input.Offset == 0 && input.Limit == 0 {
 		return readWholeFileOrFirstLines(input.Path, absolutePath)
 	}
@@ -566,25 +992,14 @@ func (toolbox *Toolbox) askUser(_ context.Context, arguments json.RawMessage, pr
 	return strings.Join(answer.Values, ", "), nil
 }
 
-// findReusableAnswer finds the saved answer to the same question, unless the model asks again on purpose or the
-// saved answer is not one of today's options.
+// findReusableAnswer finds the saved answer to the same question, unless the model asks again on purpose. Every
+// question with options also takes a typed answer, so a saved answer is reused even when it is none of today's
+// options: the person already answered this question.
 func (toolbox *Toolbox) findReusableAnswer(input askUserArguments) (intakemodels.SavedAnswer, bool, error) {
 	if input.AskAgain {
 		return intakemodels.SavedAnswer{}, false, nil
 	}
-	savedAnswer, isSaved, err := toolbox.dependencies.SavedAnswerService.FindAnswerToQuestion(input.Question)
-	if err != nil || !isSaved {
-		return intakemodels.SavedAnswer{}, false, err
-	}
-	if len(input.Options) == 0 {
-		return savedAnswer, true, nil
-	}
-	for _, value := range savedAnswer.Values {
-		if !containsText(input.Options, value) {
-			return intakemodels.SavedAnswer{}, false, nil
-		}
-	}
-	return savedAnswer, true, nil
+	return toolbox.dependencies.SavedAnswerService.FindAnswerToQuestion(input.Question)
 }
 
 // rememberAskUserAnswer saves the answer to .forge/answers.json. An answer to a question that mentions a credential
@@ -616,6 +1031,7 @@ func askUserQuestion(input askUserArguments) sharedmodels.Question {
 		return question
 	}
 	question.Kind = sharedmodels.QuestionKindSingleChoice
+	question.AllowOther = true // the person can always type an answer of their own under the options
 	for _, option := range input.Options {
 		question.Options = append(question.Options, sharedmodels.QuestionOption{Value: option})
 	}

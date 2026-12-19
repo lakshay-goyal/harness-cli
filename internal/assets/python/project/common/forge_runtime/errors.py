@@ -21,6 +21,17 @@ class WorkflowError(ForgeRuntimeError):
         self.node_id = node_id
 
 
+class ZoneError(ForgeRuntimeError):
+    """A time zone name is not usable."""
+
+    code = "invalid_time_zone"
+
+    def __init__(self, time_zone, reason):
+        super().__init__(f'invalid time zone "{time_zone}": {reason}')
+        self.time_zone = time_zone
+        self.reason = reason
+
+
 class FrameworkNotInstalledError(ForgeRuntimeError):
     """The framework this project was exported for (crewai, langgraph) is not installed."""
 
@@ -28,7 +39,7 @@ class FrameworkNotInstalledError(ForgeRuntimeError):
 
     def __init__(self, framework):
         super().__init__(
-            f"this project runs on {framework}, which is not installed; run pip install -r requirements.txt"
+            f"this project runs on {framework}, which is not installed; run .venv/bin/python -m pip install -r requirements.txt"
         )
         self.framework = framework
 

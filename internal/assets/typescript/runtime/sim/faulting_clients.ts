@@ -15,9 +15,11 @@ const llmCallSite: CallSite = { connector: anthropicConnectorName, operation: an
 
 /** Returns the runtime with every object wrapped for faults; the trace file stays the same. */
 export function wrapRuntimeForFaults(runtime: SimulationRuntime, injector: FaultInjector): SimulationRuntime {
+  // The store learns which keys belong to unsafe writes, and the gate reads it when the write is sent.
+  const unsafeWriteKeys = new Set<string>();
   return {
-    effectGate: createFaultingEffectGate(runtime.effectGate, injector),
-    idempotencyStore: createKillAwareIdempotencyStore(runtime.idempotencyStore, injector),
+    effectGate: createFaultingEffectGate(runtime.effectGate, injector, unsafeWriteKeys),
+    idempotencyStore: createKillAwareIdempotencyStore(runtime.idempotencyStore, injector, unsafeWriteKeys),
     connectorClient: createFaultingConnectorClient(runtime.connectorClient, injector),
     llm: createFaultingLlmClient(runtime.llm, injector),
     traceFile: runtime.traceFile,
@@ -53,12 +55,16 @@ export function createFaultingConnectorClient(client: ConnectorClient, injector:
   };
 }
 
-/** Wraps an effect gate: every perform() is the call site of its request; the mode stays the gate's. */
-export function createFaultingEffectGate(gate: EffectGate, injector: FaultInjector): EffectGate {
+/** Wraps an effect gate: every perform() is the call site of its request; the mode stays the gate's. A write whose key
+ * is in unsafeWriteKeys is marked, because a restarted fire refuses to send it again. */
+export function createFaultingEffectGate(gate: EffectGate, injector: FaultInjector, unsafeWriteKeys: Set<string> = new Set()): EffectGate {
   const faultingGate = {
     mode: gate.mode,
     async perform(request: EffectRequest): Promise<EffectResult> {
       const site: CallSite = { connector: request.connector, operation: request.operation };
+      if (unsafeWriteKeys.has(request.idempotency_key)) {
+        site.unsafeWriteKey = request.idempotency_key;
+      }
       injector.beforeCall(site);
       const result = await gate.perform(request);
       injector.afterCall(site);
@@ -69,8 +75,9 @@ export function createFaultingEffectGate(gate: EffectGate, injector: FaultInject
   return faultingGate as unknown as EffectGate;
 }
 
-/** Wraps an idempotency store: begin, commit and performOnce throw SimulatedKillError after a kill; lookup passes through. */
-export function createKillAwareIdempotencyStore(store: IdempotencyStore, injector: FaultInjector): IdempotencyStore {
+/** Wraps an idempotency store: begin, commit and performOnce throw SimulatedKillError after a kill; lookup passes
+ * through. performOnce adds the key of a write with replay "unsafe" to unsafeWriteKeys. */
+export function createKillAwareIdempotencyStore(store: IdempotencyStore, injector: FaultInjector, unsafeWriteKeys: Set<string> = new Set()): IdempotencyStore {
   const killAwareStore = {
     lookup(key: string): IdempotencyLookup {
       return store.lookup(key);
@@ -85,6 +92,9 @@ export function createKillAwareIdempotencyStore(store: IdempotencyStore, injecto
     },
     async performOnce(request: PerformOnceRequest, effect: () => Promise<unknown>): Promise<PerformOnceResult> {
       injector.requireAlive();
+      if (request.replay === "unsafe") {
+        unsafeWriteKeys.add(request.key);
+      }
       return store.performOnce(request, effect);
     },
   };

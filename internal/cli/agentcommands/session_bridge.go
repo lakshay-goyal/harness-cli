@@ -2,9 +2,11 @@ package agentcommands
 
 import (
 	"context"
+	"encoding/json"
 
 	tea "github.com/charmbracelet/bubbletea"
 
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/types"
@@ -58,12 +60,34 @@ func (observer ScreenObserver) ToolFinished(call types.ToolCall, result types.To
 	observer.Sender.send(types.ToolFinishedMessage{Call: call, Result: result})
 }
 
-// forwardEvent turns an event of a phase service's own agent into a progress line on screen.
+// forwardEvent turns an event of a phase service's own agent into a progress line on screen. A notice from Forge
+// itself stays on screen. A Codex call is also counted for /cost, because the agent's own session does not know about it.
 func (observer ScreenObserver) forwardEvent(event types.Event) {
+	observer.Sender.send(types.AgentEventMessage{Event: event})
+	if notice := noticeOfEvent(event); notice != "" {
+		observer.Sender.send(types.NoticeMessage{Text: notice})
+		return
+	}
+	tokens, isCodexCall := codexTokensOf(event)
+	if isCodexCall {
+		observer.Sender.send(types.CodexCallMessage{Tokens: tokens})
+	}
 	line := subEventLine(event)
 	if line != "" {
 		observer.Sender.send(types.SubEventMessage{Line: line})
 	}
+}
+
+// codexTokensOf returns the tokens of a Codex call, and false for every other event.
+func codexTokensOf(event types.Event) (int, bool) {
+	if event.Type != eventadapters.EventTypeModelCall {
+		return 0, false
+	}
+	var modelCall types.ModelCallData
+	if json.Unmarshal(event.Data, &modelCall) != nil || modelCall.Provider != eventadapters.ModelProviderCodex {
+		return 0, false
+	}
+	return modelCall.InputTokens + modelCall.OutputTokens, true
 }
 
 // ScreenPrompter shows the phase services' questions on screen and waits for the answer. One prompter serves
@@ -77,6 +101,9 @@ type ScreenPrompter struct {
 func NewScreenPrompter(ctx context.Context, sender *MessageSender) ScreenPrompter {
 	return ScreenPrompter{Sender: sender, turnEnded: ctx.Done()}
 }
+
+// AsksPerson says that the person at the screen answers.
+func (prompter ScreenPrompter) AsksPerson() bool { return true }
 
 // Ask shows the question and waits for the user's answer or for the turn to end.
 func (prompter ScreenPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {

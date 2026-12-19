@@ -16,6 +16,12 @@ import (
 // SuggestionTooLongReason is shown when Enter would submit a suggestion the box cut off.
 const SuggestionTooLongReason = "The suggestion is longer than the box. Press Tab to see all of it, or type your answer."
 
+// Placeholders of the text box under the choices of a question that also takes a typed answer.
+const (
+	confirmBoxPlaceholder  = "or type use 4"
+	typeYourOwnPlaceholder = "or type your own answer"
+)
+
 // questionPanel is a question a phase service asked, shown in place of the prompt box until the user answers.
 type questionPanel struct {
 	question sharedmodels.Question
@@ -33,6 +39,12 @@ func newQuestionPanel(question sharedmodels.Question, reply chan types.QuestionR
 	panel.FreeText = textinput.New()
 	panel.FreeText.Prompt = GlyphPrompt + " "
 	panel.FreeText.Placeholder = panel.suggestion()
+	if panel.isConfirm() {
+		panel.FreeText.Placeholder = confirmBoxPlaceholder
+	}
+	if panel.allowsTypedOther() {
+		panel.FreeText.Placeholder = typeYourOwnPlaceholder
+	}
 	panel.FreeText.Width = safeWidth(width - 8)
 	panel.FreeText.Focus()
 	panel.cursor = panel.startingCursor()
@@ -84,6 +96,21 @@ func (panel *questionPanel) isFreeText() bool {
 	return len(panel.options) == 0
 }
 
+// isConfirm reports whether the question is a yes/no confirmation that also accepts a typed "use N".
+func (panel *questionPanel) isConfirm() bool {
+	return panel.question.Kind == sharedmodels.QuestionKindConfirm
+}
+
+// allowsTypedOther reports whether the question is a single choice that also accepts a typed answer.
+func (panel *questionPanel) allowsTypedOther() bool {
+	return panel.question.Kind == sharedmodels.QuestionKindSingleChoice && panel.question.AllowOther
+}
+
+// hasBoxUnderChoices reports whether a text box sits under the choices, so the user can pick or type.
+func (panel *questionPanel) hasBoxUnderChoices() bool {
+	return panel.isConfirm() || panel.allowsTypedOther()
+}
+
 // handleKey moves the cursor, ticks a choice or types, and returns the reply once the answer is valid.
 func (panel *questionPanel) handleKey(key tea.KeyMsg) (*types.QuestionReply, tea.Cmd) {
 	if key.String() == "enter" {
@@ -97,8 +124,44 @@ func (panel *questionPanel) handleKey(key tea.KeyMsg) (*types.QuestionReply, tea
 		panel.FreeText, command = panel.FreeText.Update(key)
 		return nil, command
 	}
+	if panel.hasBoxUnderChoices() {
+		return panel.handleChoiceOrTypedKey(key)
+	}
 	panel.moveOrTick(key.String())
 	return nil, nil
+}
+
+// handleChoiceOrTypedKey keeps the choices while letting the user type an answer, such as "use 4" for a confirm
+// question or their own answer for a single choice. While the box is empty the arrows, j/k, tab and (confirm only)
+// 1-9 move the cursor; every other key goes into the box. A typed-answer question takes digits into the box.
+func (panel *questionPanel) handleChoiceOrTypedKey(key tea.KeyMsg) (*types.QuestionReply, tea.Cmd) {
+	keyName := key.String()
+	if strings.TrimSpace(panel.FreeText.Value()) == "" {
+		if panel.isLetterMoveKey(keyName) {
+			panel.moveOrTick(keyName)
+			return nil, nil
+		}
+		switch keyName {
+		case "up", "shift+tab", keyDown, "tab":
+			panel.moveOrTick(keyName)
+			return nil, nil
+		case " ":
+			return nil, nil
+		}
+		if !panel.allowsTypedOther() && len(keyName) == 1 && keyName[0] >= '1' && keyName[0] <= '9' {
+			panel.jumpToNumber(keyName)
+			return nil, nil
+		}
+	}
+	var command tea.Cmd
+	panel.FreeText, command = panel.FreeText.Update(key)
+	return nil, command
+}
+
+// isLetterMoveKey reports whether j or k moves the cursor. In a question that takes a typed answer they type
+// instead, so an answer such as "just me" keeps its first letter.
+func (panel *questionPanel) isLetterMoveKey(keyName string) bool {
+	return (keyName == "j" || keyName == "k") && !panel.allowsTypedOther()
 }
 
 // moveOrTick handles the arrow keys, space and the number keys of a choice question.
@@ -106,7 +169,7 @@ func (panel *questionPanel) moveOrTick(keyName string) {
 	switch keyName {
 	case "up", "k", "shift+tab":
 		panel.cursor = (panel.cursor - 1 + len(panel.options)) % len(panel.options)
-	case "down", "j", "tab":
+	case keyDown, "j", "tab":
 		panel.cursor = (panel.cursor + 1) % len(panel.options)
 	case " ":
 		panel.checked[panel.cursor] = !panel.checked[panel.cursor]
@@ -161,7 +224,7 @@ func (panel *questionPanel) submitTexts(texts []string) *types.QuestionReply {
 			return &types.QuestionReply{Answer: defaultAnswer}
 		}
 	}
-	values, err := prompteradapters.ResolveAnswerTexts(panel.question, texts)
+	values, err := prompteradapters.ResolvePersonAnswerTexts(panel.question, texts)
 	if err != nil {
 		panel.Reason = prompteradapters.InvalidAnswerReason(err)
 		return nil
@@ -172,6 +235,14 @@ func (panel *questionPanel) submitTexts(texts []string) *types.QuestionReply {
 // answerTexts returns what the user chose or typed.
 func (panel *questionPanel) answerTexts() []string {
 	if panel.isFreeText() {
+		return prompteradapters.SplitQuestionText(panel.question, panel.FreeText.Value())
+	}
+	if panel.allowsTypedOther() {
+		if optionValue, isPosition := panel.optionAtTypedNumber(); isPosition {
+			return []string{optionValue}
+		}
+	}
+	if panel.hasBoxUnderChoices() && strings.TrimSpace(panel.FreeText.Value()) != "" {
 		return prompteradapters.SplitQuestionText(panel.question, panel.FreeText.Value())
 	}
 	if panel.question.Kind != sharedmodels.QuestionKindMultiChoice {
@@ -187,6 +258,11 @@ func (panel *questionPanel) answerTexts() []string {
 		texts = append(texts, panel.options[panel.cursor].Value)
 	}
 	return texts
+}
+
+// optionAtTypedNumber returns the option the box names by its position, with the same rule as the terminal.
+func (panel *questionPanel) optionAtTypedNumber() (string, bool) {
+	return prompteradapters.OptionAtTypedPosition(panel.question, panel.FreeText.Value())
 }
 
 // view draws the panel: the question, why it is asked, the choices or the text box, and the keys to use.
@@ -231,6 +307,9 @@ func (panel *questionPanel) choiceLines(styles sessionStyles) []string {
 			lines = append(lines, "     "+styles.dim.Render(option.Description))
 		}
 	}
+	if panel.hasBoxUnderChoices() {
+		lines = append(lines, "", panel.FreeText.View())
+	}
 	return lines
 }
 
@@ -244,6 +323,12 @@ func (panel *questionPanel) KeyHint() string {
 	}
 	if panel.question.Kind == sharedmodels.QuestionKindMultiChoice {
 		return "space to tick · enter to submit · ↑/↓ to move · esc to interrupt"
+	}
+	if panel.isConfirm() {
+		return "enter to select · type use 4 to change · ↑/↓ or 1-9 to move · esc to interrupt"
+	}
+	if panel.allowsTypedOther() {
+		return "enter to select · type a number or your own answer · ↑/↓ to move · esc to interrupt"
 	}
 	return "enter to select · ↑/↓ or 1-9 to move · esc to interrupt"
 }

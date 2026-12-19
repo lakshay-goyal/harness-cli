@@ -19,6 +19,7 @@ import (
 
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/assets"
+	"harness_cli/internal/mappers/sharedmappers"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
@@ -97,6 +98,7 @@ type llmEvalService struct {
 	evalSetGenerator   types.EvalSetGenerator
 	nodeRunner         types.NodeRunner
 	judge              types.JudgeAdapter
+	promptContext      types.JudgePromptContext
 	settings           types.LLMEvalSettings
 	logger             *slog.Logger
 	currentTime        func() time.Time
@@ -106,7 +108,12 @@ type llmEvalService struct {
 func NewLLMEvalService(specService types.SpecService, intentRepository types.IntentRepository,
 	researchRepository types.ResearchRepository, evalRepository types.EvalRepository,
 	evalSetGenerator types.EvalSetGenerator, nodeRunner types.NodeRunner, judge types.JudgeAdapter,
-	settings types.LLMEvalSettings, logger *slog.Logger, currentTime func() time.Time) types.LLMEvalService {
+	settings types.LLMEvalSettings, logger *slog.Logger, currentTime func() time.Time,
+	contexts ...types.JudgePromptContext) types.LLMEvalService {
+	var promptContext types.JudgePromptContext
+	if len(contexts) > 0 {
+		promptContext = contexts[0]
+	}
 	return &llmEvalService{
 		specService:        specService,
 		intentRepository:   intentRepository,
@@ -115,6 +122,7 @@ func NewLLMEvalService(specService types.SpecService, intentRepository types.Int
 		evalSetGenerator:   evalSetGenerator,
 		nodeRunner:         nodeRunner,
 		judge:              judge,
+		promptContext:      promptContext,
 		settings:           settings,
 		logger:             logger,
 		currentTime:        currentTime,
@@ -132,12 +140,14 @@ type llmEvalInputs struct {
 
 // llmEvalRun is what every sample of one evaluation shares, plus the judge totals it collects.
 type llmEvalRun struct {
-	inputs        llmEvalInputs
-	sampleCount   int
-	criteria      []verifymodels.EvalCriterion
-	rubricText    string
-	judgeCostUSD  float64
-	judgeFellBack bool
+	inputs                 llmEvalInputs
+	sampleCount            int
+	criteria               []verifymodels.EvalCriterion
+	rubricText             string
+	judgeCostUSD           float64
+	judgeUnknownCostTokens int
+	judgeCostQuality       sharedmodels.CostQuality
+	judgeFellBack          bool
 }
 
 // llmEvalEarlyStop is a result decided before any sample ran: a status and the failure that explains it.
@@ -148,17 +158,16 @@ type llmEvalEarlyStop struct {
 
 // EvaluateNode runs every case of the node's eval set k times, scores the samples and saves results.json.
 func (service *llmEvalService) EvaluateNode(ctx context.Context, nodeID string, k int) (verifymodels.NodeResult, error) {
-	// 1. Check the node id and k before anything is read.
-	if err := guardEvalRequest(nodeID, k); err != nil {
-		return verifymodels.NodeResult{}, err
-	}
-	// 2. Load the spec, the node, the intent and the claims about the node, and decide how many samples each
-	//    case gets: k, else the node's verify.k, else the default.
-	run, err := service.newLLMEvalRun(nodeID, k)
+	// 1. Check the node id and k, then load the inputs and decide how many samples each case gets.
+	run, err := service.prepareLLMEvalRun(nodeID, k)
 	if err != nil {
 		return verifymodels.NodeResult{}, err
 	}
 	inputs := run.inputs
+	// 2b. n8n runs in its own engine and has no node eval mode: the check is not run, never a fake node pass.
+	if earlyStop := n8nNodeEvalEarlyStop(inputs); earlyStop != nil {
+		return service.finishWithoutSamples(run, *earlyStop)
+	}
 	// 3. Use the saved eval set, or generate one. A generation that cannot run, and an eval set without cases,
 	//    are reported as a saved result, not returned.
 	evalSet, earlyStop, err := service.findEvalSetOrEarlyStop(ctx, inputs)
@@ -169,20 +178,21 @@ func (service *llmEvalService) EvaluateNode(ctx context.Context, nodeID string, 
 		return service.finishWithoutSamples(run, *earlyStop)
 	}
 	// 6. Read the rubric; a node rubric file that does not exist leaves the node unknown.
-	rubricText, rubricFound, err := service.loadRubricText(inputs.node)
+	rubricText, earlyStop, err := service.rubricOrEarlyStop(inputs.node)
 	if err != nil {
 		return verifymodels.NodeResult{}, err
 	}
-	if !rubricFound {
-		return service.finishWithoutSamples(run, newEarlyStop(sharedmodels.CheckStatusUnknown, evalAssertionRubric, "rubric file "+inputs.node.Verify.Rubric+" does not exist"))
+	if earlyStop != nil {
+		return service.finishWithoutSamples(run, *earlyStop)
 	}
 	run.rubricText = rubricText
 	// 7. Check that node can run at all; without it every sample would be an infrastructure failure.
-	if _, err := service.nodeRunner.CheckVersion(ctx); err != nil {
-		if ctx.Err() != nil {
-			return verifymodels.NodeResult{}, verifyerrors.NewErrEvalCancelled(nodeID, ctx.Err())
-		}
-		return service.finishWithoutSamples(run, newEarlyStop(sharedmodels.CheckStatusErrorInfra, evalAssertionNodeUnavailable, "node cannot run: "+err.Error()))
+	earlyStop, err = service.checkNodeRunnable(ctx, nodeID)
+	if err != nil {
+		return verifymodels.NodeResult{}, err
+	}
+	if earlyStop != nil {
+		return service.finishWithoutSamples(run, *earlyStop)
 	}
 	// 8. Run every case k times: deterministic checks first, then the judge.
 	caseResults, err := service.runEveryCase(ctx, run, evalSet)
@@ -191,6 +201,47 @@ func (service *llmEvalService) EvaluateNode(ctx context.Context, nodeID string, 
 	}
 	// 9. Compute the metrics, check the thresholds and save results.json.
 	return service.finishWithSamples(run, caseResults)
+}
+
+// checkNodeRunnable checks that the node binary can run, returning a cancelled error or an early stop.
+func (service *llmEvalService) checkNodeRunnable(ctx context.Context, nodeID string) (*llmEvalEarlyStop, error) {
+	if _, err := service.nodeRunner.CheckVersion(ctx); err != nil {
+		if ctx.Err() != nil {
+			return nil, verifyerrors.NewErrEvalCancelled(nodeID, ctx.Err())
+		}
+		stop := newEarlyStop(sharedmodels.CheckStatusErrorInfra, evalAssertionNodeUnavailable, "node cannot run: "+err.Error())
+		return &stop, nil
+	}
+	return nil, nil
+}
+
+// prepareLLMEvalRun checks the node id and k, then loads the eval inputs.
+func (service *llmEvalService) prepareLLMEvalRun(nodeID string, k int) (*llmEvalRun, error) {
+	if err := guardEvalRequest(nodeID, k); err != nil {
+		return nil, err
+	}
+	return service.newLLMEvalRun(nodeID, k)
+}
+
+// n8nNodeEvalEarlyStop reports that n8n products have no node eval mode.
+func n8nNodeEvalEarlyStop(inputs llmEvalInputs) *llmEvalEarlyStop {
+	product, err := shared.ProductProgramFor(inputs.intent.Target)
+	if err != nil || product.Runtime != shared.RuntimeN8n {
+		return nil
+	}
+	stop := newEarlyStop(sharedmodels.CheckStatusUnknown, evalAssertionNodeUnavailable,
+		"n8n products run in n8n, not with node; the LLM node eval is not checked here (use the n8n proof/test copy)")
+	return &stop
+}
+
+// rubricOrEarlyStop loads the node rubric or returns the early stop for a missing rubric file.
+func (service *llmEvalService) rubricOrEarlyStop(node designmodels.SpecNode) (string, *llmEvalEarlyStop, error) {
+	rubricText, found, err := service.loadRubricText(node)
+	if err != nil || found {
+		return rubricText, nil, err
+	}
+	stop := newEarlyStop(sharedmodels.CheckStatusUnknown, evalAssertionRubric, "rubric file "+node.Verify.Rubric+" does not exist")
+	return "", &stop, nil
 }
 
 // guardEvalRequest checks the node id and k before anything is read.
@@ -570,9 +621,21 @@ func (service *llmEvalService) evalEnvironment() []string {
 // It returns the output line, or the last infrastructure reason when every attempt failed.
 func (service *llmEvalService) runNodeWithRetry(ctx context.Context, run *llmEvalRun, evalCase verifymodels.EvalCase, absoluteCasePath string) (evalNodeOutputLine, string, error) {
 	nodeID := run.inputs.node.ID
+	program, err := shared.ProductProgramFor(run.inputs.intent.Target)
+	if err != nil {
+		return evalNodeOutputLine{}, "", err
+	}
+	if program.Runtime == shared.RuntimeN8n {
+		return evalNodeOutputLine{}, "n8n products are not run with node", nil
+	}
+	if program.Status == shared.TestStatusConverted {
+		// Until slices 19 to 22 finish these frameworks, verify tests today's TypeScript product.
+		program, _ = shared.ProductProgramFor(nil)
+	}
 	request := types.NodeRunRequest{
-		Directory:   service.settings.ProjectDirectory,
-		Arguments:   []string{evalMainScript, evalNodeFlag, nodeID, evalCaseFlag, absoluteCasePath},
+		Directory:   program.DirectoryIn(service.settings.ProjectDirectory),
+		Arguments:   program.EvalNodeArguments(nodeID, absoluteCasePath),
+		Program:     service.productExecutable(ctx, program),
 		Environment: service.evalEnvironment(),
 		Timeout:     service.sampleTimeout(),
 	}
@@ -589,6 +652,23 @@ func (service *llmEvalService) runNodeWithRetry(ctx context.Context, run *llmEva
 		infraReason = problem
 	}
 	return evalNodeOutputLine{}, infraReason, nil
+}
+
+// productExecutable returns the python program for a python-family product, or "" for node.
+func (service *llmEvalService) productExecutable(ctx context.Context, program shared.ProductProgram) string {
+	if program.Runtime != shared.RuntimePython {
+		return ""
+	}
+	if service.settings.PythonProgram != "" {
+		return service.settings.PythonProgram
+	}
+	if service.settings.ProductEnvironmentChecker != nil {
+		environment, err := service.settings.ProductEnvironmentChecker.CheckProductEnvironment(ctx, types.ProductEnvironmentRequest{Framework: program.Framework})
+		if err == nil && environment.Status == types.ProductEnvironmentReady && environment.PythonPath != "" {
+			return environment.PythonPath
+		}
+	}
+	return program.EnvironmentProgramIn(service.settings.ProjectDirectory)
 }
 
 // sampleTimeout is the settings' sample timeout, or DefaultSampleTimeout when it is not set.
@@ -671,7 +751,11 @@ func (service *llmEvalService) judgeSample(ctx context.Context, run *llmEvalRun,
 		sample.InfraReason = "could not encode the judge materials: " + err.Error()
 		return sample, nil //nolint:nilerr // an encoding failure is recorded on the sample as an infra reason
 	}
-	request := types.JudgeRequest{RubricText: run.rubricText, MaterialsJSON: materialsJSON, OutputSchemaJSON: json.RawMessage(assets.EvalVerdictSchemaJSON)}
+	request := types.JudgeRequest{RubricText: run.rubricText, MaterialsJSON: materialsJSON, OutputSchemaJSON: json.RawMessage(assets.EvalVerdictSchemaJSON),
+		Role: types.ModelRoleLLMEval}
+	request.TaskCard, request.ThinkingLevel = shared.JudgeCallPrompt(service.promptContext, shared.ThinkingTaskReviewDesign,
+		"review_design: score one llm eval sample against the rubric", "Score output of node "+nodeID+".",
+		"changing the rubric, the request or the output", "an output the rubric cannot judge", "JSON with the eval verdict")
 	infraReason := ""
 	for attempt := 1; attempt <= MaxInfraAttempts; attempt++ {
 		request.RunID = evalJudgeRunID(nodeID, evalCase.ID, sample.Index, attempt)
@@ -684,6 +768,8 @@ func (service *llmEvalService) judgeSample(ctx context.Context, run *llmEvalRun,
 			continue
 		}
 		run.judgeCostUSD += judgeResult.Usage.CostUSD
+		run.judgeUnknownCostTokens += shared.UnknownCostTokensOf(judgeResult.Usage)
+		run.judgeCostQuality = shared.MergeCostQuality(run.judgeCostQuality, shared.CostQualityOf(judgeResult.Usage))
 		run.judgeFellBack = run.judgeFellBack || judgeResult.FellBack
 		verdicts, problem := checkJudgeVerdict(judgeResult.VerdictJSON, run.criteria)
 		if problem == "" {
@@ -903,9 +989,17 @@ func buildEvalMetrics(run *llmEvalRun, rates map[string]llmEvalRate, caseResults
 	metrics[evalMetricCases] = strconv.Itoa(visibleCases)
 	metrics[evalMetricSamples] = strconv.Itoa(visibleSamples)
 	metrics[evalMetricInfraSamples] = strconv.Itoa(infraSamples)
-	metrics[evalMetricJudgeCostUSD] = strconv.FormatFloat(run.judgeCostUSD, 'f', 2, 64)
+	metrics[evalMetricJudgeCostUSD] = judgeCostMetric(run.judgeCostUSD, run.judgeUnknownCostTokens, run.judgeCostQuality)
 	metrics[evalMetricJudgeFellBack] = strconv.FormatBool(run.judgeFellBack)
 	return metrics
+}
+
+// judgeCostMetric is the judge's known cost, "0.19", followed by the tokens without a known price when there are any.
+// An estimate says so: "0.19 (estimate)".
+func judgeCostMetric(knownCostUSD float64, unknownCostTokens int, quality sharedmodels.CostQuality) string {
+	costText := sharedmappers.CostText(sharedmappers.CostParts{KnownUSD: knownCostUSD, UnknownTokens: unknownCostTokens,
+		HasUnknown: quality.HasUnknownCost, IsEstimate: quality.CostIsEstimate})
+	return strings.TrimPrefix(costText, "$")
 }
 
 // countInfraSamples counts the error_infra samples of a case.

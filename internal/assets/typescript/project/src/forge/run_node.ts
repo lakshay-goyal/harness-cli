@@ -12,9 +12,13 @@ import { appendJsonLine, canonicalJson, isJsonObject, readJsonLines, runtimeSche
 import type { LlmRequest } from "../runtime/llm_client.ts";
 import { seedFromText, withRetry } from "../runtime/retry.ts";
 import type { RetryPolicy } from "../runtime/retry.ts";
+import { buildTriggerOutput } from "../runtime/trigger_window.ts";
 import { schemas } from "../schemas.ts";
+import { buildAskedPayload, requireApprovalCovers, requireApprovedInputs } from "./approval_payload.ts";
 import { callMapped } from "./connector_errors.ts";
-import type { InputBinding, KeyPart, NodeContext, NodeDefinition } from "./node_context.ts";
+import { routeTargetOf } from "./failure_route.ts";
+import { readBinding } from "./input_bindings.ts";
+import type { KeyPart, NodeContext, NodeDefinition } from "./node_context.ts";
 import { WorkflowError } from "./workflow_errors.ts";
 
 // NodeBody is the code the LLM writes into body.ts (agent, transform, check and branch nodes).
@@ -32,37 +36,9 @@ const modelTierPrefix = "tier:";
 // maxMapItems is the most items a map node passes on (v1 passes the whole list, no per-item fan-out).
 const maxMapItems = 1000;
 
-// routePrefix and routeSuffix wrap the node a failed check routes to: route(<id>).
-const routePrefix = "route(";
-const routeSuffix = ")";
-
 // retryPolicyFor returns the node's retry policy with its seed: seedFromText(seedBase + ":" + node id).
 export function retryPolicyFor(definition: NodeDefinition, seedBase: string): RetryPolicy {
   return { ...definition.retry, seed: seedFromText(`${seedBase}:${definition.id}`) };
-}
-
-// resolveInputs reads every input of a node from the outputs of earlier nodes (missing_input when one is absent).
-export function resolveInputs(definition: NodeDefinition, outputs: Map<string, unknown>): Record<string, unknown> {
-  const inputs: Record<string, unknown> = {};
-  for (const [inputName, binding] of Object.entries(definition.inputs)) {
-    inputs[inputName] = readBinding(definition.id, binding, outputs);
-  }
-  return inputs;
-}
-
-// readBinding returns an earlier node's output, or one field of it.
-function readBinding(nodeId: string, binding: InputBinding, outputs: Map<string, unknown>): unknown {
-  if (!outputs.has(binding.node)) {
-    throw new WorkflowError("missing_input", nodeId, `node ${nodeId} needs the output of ${binding.node}, which has none`);
-  }
-  const output = outputs.get(binding.node);
-  if (binding.field === undefined) {
-    return output;
-  }
-  if (!isJsonObject(output) || !(binding.field in output)) {
-    throw new WorkflowError("missing_input", nodeId, `node ${nodeId} needs field ${binding.field} of ${binding.node}, which has none`);
-  }
-  return output[binding.field];
 }
 
 // idempotencyKeyFor returns the bare lowercase hex SHA-256 of the canonical JSON list of the key part values.
@@ -79,6 +55,9 @@ function keyPartValue(nodeId: string, part: KeyPart, context: NodeContext): unkn
   if ("run_id" in part) {
     return context.runId;
   }
+  if ("literal" in part) {
+    return part.literal;
+  }
   return readBinding(nodeId, part, context.outputs);
 }
 
@@ -91,7 +70,9 @@ export async function callConnector(definition: NodeDefinition, context: NodeCon
 }
 
 // performWrite sends one write at most once and returns the connector's (or the simulation's) result (R28).
-export async function performWrite(definition: NodeDefinition, context: NodeContext, payload: unknown): Promise<unknown> {
+// A write behind a human step is sent only with the approved values.
+export async function performWrite(definition: NodeDefinition, context: NodeContext, payload: Record<string, unknown>): Promise<unknown> {
+  requireApprovedInputs(definition, context, payload);
   const key = idempotencyKeyFor(definition, context);
   const connector = requireConnector(definition);
   const request = { run_id: context.runId, node_id: definition.id, key, replay: definition.replay };
@@ -131,9 +112,11 @@ export async function runActionNode(definition: NodeDefinition, context: NodeCon
   return callConnector(definition, context, inputs);
 }
 
-// runTriggerNode records when the run fired.
+// runTriggerNode gives the time the run fired, its id, its local date and its time window. A resumed run keeps the
+// time it first fired.
 export async function runTriggerNode(definition: NodeDefinition, context: NodeContext, inputs: Record<string, unknown>): Promise<unknown> {
-  return { fired_at: context.clock.now().toISOString() };
+  const { trigger, firedAt } = context.surroundings;
+  return buildTriggerOutput({ trigger: trigger ?? {}, firedAt: firedAt ?? context.clock.now(), runId: context.runId, stateDirectory: context.stateDirectory });
 }
 
 // runLlmNode reads prompts/<id>.md, builds the prompt with body.ts and asks the model, retrying with the node's policy.
@@ -172,7 +155,7 @@ export async function runCheckNode(definition: NodeDefinition, context: NodeCont
   if (!isCheckResult(result)) {
     throw new WorkflowError("bad_check_result", definition.id, `check ${definition.id} must return { passed: boolean, failures: string[] }`);
   }
-  if (!result.passed && checkRouteTarget(definition) === undefined) {
+  if (!result.passed && routeTargetOf(definition) === undefined) {
     throw new WorkflowError("check_failed", definition.id, `check ${definition.id} failed: ${result.failures.join("; ")}`);
   }
   return result;
@@ -184,15 +167,6 @@ function isCheckResult(value: unknown): value is { passed: boolean; failures: st
     return false;
   }
   return value.failures.every((failure) => typeof failure === "string");
-}
-
-// checkRouteTarget returns <id> of on_fail "route(<id>)", or undefined for blank and stop.
-export function checkRouteTarget(definition: NodeDefinition): string | undefined {
-  const onFail = definition.on_fail ?? "";
-  if (!onFail.startsWith(routePrefix) || !onFail.endsWith(routeSuffix)) {
-    return undefined;
-  }
-  return onFail.slice(routePrefix.length, onFail.length - routeSuffix.length);
 }
 
 // runBranchNode runs the branch body, which must return { take: string[] }; run_workflow.ts checks the names.
@@ -222,33 +196,46 @@ export async function runWaitNode(definition: NodeDefinition, context: NodeConte
 }
 
 // runHumanNode lets the node go on only after a person approved it: in a simulation through decideApproval,
-// otherwise through the approvals file (a first visit asks, and the run waits).
+// otherwise through the approvals file (a first visit asks, and the run waits). An approval counts only for what
+// the person saw.
 export async function runHumanNode(definition: NodeDefinition, context: NodeContext, inputs: Record<string, unknown>): Promise<unknown> {
-  const summary = `approve what node ${definition.id} passes on`;
+  // 1. Work out what the person is asked to approve.
+  const asked = buildAskedPayload(definition, inputs, context);
+  const summary = definition.human?.message !== undefined && definition.human.message.trim() !== ""
+    ? definition.human.message
+    : approvalSummaryOf(definition, asked.notKnownYet);
   if (context.decideApproval !== undefined) {
-    const decision = await context.decideApproval({ nodeId: definition.id, summary });
-    return approvedInputsOrThrow(definition, decision, inputs);
+    requireApproved(definition, await context.decideApproval({ nodeId: definition.id, summary }));
+    return inputs;
   }
+  // 2. Ask once, and wait while there is no answer.
   const now = (): Date => context.clock.now();
   const path = approvalFilePath(context.stateDirectory, context.runId);
   const entry = checkApproval(path, definition.id, now);
   if (entry === undefined) {
     const human = definition.human ?? { channel: "", timeout_ms: 0 };
-    requestApproval(path, { run_id: context.runId, node_id: definition.id, channel: human.channel, summary, payload: inputs, timeoutMilliseconds: human.timeout_ms }, now);
+    requestApproval(path, { run_id: context.runId, node_id: definition.id, channel: human.channel, summary, ...asked, timeoutMilliseconds: human.timeout_ms }, now);
+  }
+  if (entry === undefined || entry.status === "pending") {
     throw new WorkflowError("awaiting_approval", definition.id, `node ${definition.id} is waiting for approval`);
   }
-  if (entry.status === "pending") {
-    throw new WorkflowError("awaiting_approval", definition.id, `node ${definition.id} is waiting for approval`);
-  }
-  return approvedInputsOrThrow(definition, entry.status, inputs);
+  // 3. Go on only with a yes to exactly this payload.
+  requireApproved(definition, entry.status);
+  requireApprovalCovers(definition, entry, asked, context);
+  return inputs;
 }
 
-// approvedInputsOrThrow returns the inputs when the decision is approved, else throws approval_rejected.
-function approvedInputsOrThrow(definition: NodeDefinition, decision: string, inputs: Record<string, unknown>): Record<string, unknown> {
-  if (decision === "approved") {
-    return inputs;
+// approvalSummaryOf is the sentence a person reads, with the inputs that are not known yet.
+function approvalSummaryOf(definition: NodeDefinition, notKnownYet: string[]): string {
+  const summary = `approve what node ${definition.id} passes on`;
+  return notKnownYet.length === 0 ? summary : `${summary}; not known yet: ${notKnownYet.join(", ")}`;
+}
+
+// requireApproved throws approval_rejected unless the decision is approved.
+function requireApproved(definition: NodeDefinition, decision: string): void {
+  if (decision !== "approved") {
+    throw new WorkflowError("approval_rejected", definition.id, `node ${definition.id} was not approved (${decision})`);
   }
-  throw new WorkflowError("approval_rejected", definition.id, `node ${definition.id} was not approved (${decision})`);
 }
 
 // runStoreNode remembers a key in <state>/store/<id>.jsonl and says whether it was seen before.

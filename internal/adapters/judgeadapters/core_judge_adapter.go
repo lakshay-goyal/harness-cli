@@ -2,11 +2,15 @@ package judgeadapters
 
 import (
 	"context"
+	"strings"
 
 	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/adapters/openrouteradapters"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -17,14 +21,17 @@ const coreJudgeSystemPrompt = "You are Forge's judge. You have no tools and no h
 type coreJudgeAdapter struct {
 	core         types.CoreAdapter
 	judgeProfile sharedmodels.AgentProfile
+	sink         types.EventSink
 }
 
-// NewCoreJudgeAdapter returns a judge that asks the agent core in a fresh context with no tools.
-func NewCoreJudgeAdapter(core types.CoreAdapter, judgeProfile sharedmodels.AgentProfile) types.JudgeAdapter {
-	return &coreJudgeAdapter{core: core, judgeProfile: judgeProfile}
+// NewCoreJudgeAdapter returns a judge that asks the agent core in a fresh context with no tools. The events of its
+// runs go to sink, so the log has them and the cost of the judge is counted.
+func NewCoreJudgeAdapter(core types.CoreAdapter, judgeProfile sharedmodels.AgentProfile, sink types.EventSink) types.JudgeAdapter {
+	return &coreJudgeAdapter{core: core, judgeProfile: judgeProfile, sink: sink}
 }
 
-// Judge asks the core for one verdict.
+// Judge asks the core for one verdict. A refused off level comes back as ErrThinkingLevelRefused for the service
+// wrapper that retries and saves the fallback.
 func (adapter *coreJudgeAdapter) Judge(ctx context.Context, request types.JudgeRequest) (types.JudgeResult, error) {
 	// 1. Check the request before anything is created.
 	if err := guardJudgeRequest(request); err != nil {
@@ -42,13 +49,17 @@ func (adapter *coreJudgeAdapter) Judge(ctx context.Context, request types.JudgeR
 	}
 	defer removeJudgeFolder(folder)
 
-	// 3. Run the core once, with no tools and no resumed session.
-	runResult, err := adapter.core.Run(ctx, adapter.buildRunRequest(request, prompt, folder), discardEventSink{})
+	// 3. Run the core once at the request's level, with no tools and no resumed session.
+	runResult, err := adapter.core.Run(ctx, adapter.buildRunRequest(request, prompt, folder), shared.WrapSinkForAssistantText(ctx, adapter.sink))
 	if err != nil {
-		return types.JudgeResult{}, err
+		return types.JudgeResult{}, judgeRunError(request, err)
 	}
 
-	// 4. Accept only a completed run that holds a JSON object.
+	// 4. An empty answer cut by the output limit is a thinking error, not a format error.
+	if isEmptyAnswerCutByOutputLimit(runResult) {
+		return types.JudgeResult{}, sharederrors.NewErrThoughtTooLong(request.Role)
+	}
+	// 5. Accept only a completed run that holds a JSON object.
 	if err := guardCoreVerdict(runResult); err != nil {
 		return types.JudgeResult{}, err
 	}
@@ -59,26 +70,45 @@ func (adapter *coreJudgeAdapter) Judge(ctx context.Context, request types.JudgeR
 	}, nil
 }
 
+// judgeRunError maps a refused thinking-off run to the error the service wrapper retries and saves a fallback for.
+func judgeRunError(request types.JudgeRequest, err error) error {
+	if request.ThinkingLevel == "off" && openrouteradapters.IsThinkingLevelRefusal(err) {
+		return verifyerrors.NewErrThinkingLevelRefused(coreJudgeName, err)
+	}
+	return err
+}
+
+// isEmptyAnswerCutByOutputLimit reports whether the run stopped at the output limit with no answer text.
+func isEmptyAnswerCutByOutputLimit(runResult types.AgentRunResult) bool {
+	return runResult.StopReason == coreadapters.StopReasonLength && len(runResult.StructuredOutputJSON) == 0 && strings.TrimSpace(runResult.FinalText) == ""
+}
+
 // buildRunRequest builds the core run request of spec section 4.4.
 func (adapter *coreJudgeAdapter) buildRunRequest(request types.JudgeRequest, prompt string, folder string) types.AgentRunRequest {
 	model := request.Model
 	if model == "" {
 		model = adapter.judgeProfile.Model
 	}
-	return types.AgentRunRequest{
-		RunID:            request.RunID,
-		ProfileName:      adapter.judgeProfile.Name,
-		SystemPrompt:     coreJudgeSystemPrompt,
-		Prompt:           prompt,
-		Model:            model,
-		AllowedTools:     []string{},
-		WriteAllowlist:   []string{},
-		MaxTurns:         adapter.judgeProfile.MaxTurns,
-		TokenBudget:      adapter.judgeProfile.TokenBudget,
-		OutputSchemaJSON: request.OutputSchemaJSON,
-		ResumeSessionID:  "",
-		WorkingDirectory: folder,
+	runRequest := types.AgentRunRequest{
+		RunID:              request.RunID,
+		EventRunID:         request.EventRunID,
+		ProfileName:        adapter.judgeProfile.Name,
+		SystemPrompt:       coreJudgeSystemPrompt,
+		Prompt:             prompt,
+		Model:              model,
+		AllowedTools:       []string{},
+		WriteAllowlist:     []string{},
+		TokenBudget:        adapter.judgeProfile.TokenBudget,
+		OutputSchemaJSON:   request.OutputSchemaJSON,
+		ResumeSessionID:    "",
+		WorkingDirectory:   folder,
+		ThinkingLevel:      request.ThinkingLevel,
+		ThinkingTokenLimit: request.ThinkingTokenLimit,
 	}
+	shared.ApplyTaskPolicy(&runRequest, shared.TaskPolicyOptions{
+		Task: shared.TaskReviewerFactCheck, Role: sharedmodels.ProfileJudge, Profile: adapter.judgeProfile,
+	})
+	return runRequest
 }
 
 // guardCoreVerdict checks that the run completed and gave one JSON object.
@@ -89,13 +119,5 @@ func guardCoreVerdict(runResult types.AgentRunResult) error {
 	if !eventadapters.IsJSONObject(runResult.StructuredOutputJSON) {
 		return verifyerrors.NewErrJudgeVerdictInvalid(coreJudgeName, "the run gave no structured output that is a JSON object")
 	}
-	return nil
-}
-
-// discardEventSink drops every event: JudgeAdapter.Judge has no sink, so the usage travels in JudgeResult.
-type discardEventSink struct{}
-
-// Emit drops the event.
-func (sink discardEventSink) Emit(event types.Event) error {
 	return nil
 }

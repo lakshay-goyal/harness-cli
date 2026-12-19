@@ -200,7 +200,7 @@ func NewTestTraceabilityMatrix() *designmodels.TraceabilityMatrix {
 				Status: sharedmodels.CheckStatusPass,
 			},
 			{
-				ID:     "SC2",
+				ID:     secondCriterionID,
 				Text:   "no post is published twice",
 				Covers: []designmodels.CoverRef{{Kind: designmodels.CoverKindNode, ID: fixturePublishNodeID, Status: sharedmodels.CheckStatusPass}},
 				Status: sharedmodels.CheckStatusUnknown,

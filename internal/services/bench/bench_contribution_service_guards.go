@@ -96,7 +96,7 @@ func firstBrokenTaskRule(task *benchmodels.BenchTask) string {
 	if !benchRunnerTaskIDPattern.MatchString(task.ID) {
 		return fmt.Sprintf(contributionReasonBadTaskID, task.ID)
 	}
-	if task.SchemaVersion != benchmodels.CurrentBenchTaskSchemaVersion {
+	if task.SchemaVersion != benchmodels.LegacyBenchTaskSchemaVersion {
 		return fmt.Sprintf(contributionReasonSchemaVersion, task.SchemaVersion)
 	}
 	if strings.TrimSpace(task.Request) == "" {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
@@ -112,6 +113,20 @@ func waveEightAppendCoreEntries(t *testing.T, workingDirectory string, entries .
 	})
 }
 
+// waveEightPrependCoreEntries puts entries at the start of the script's "core" list, so they win over catch-all entries.
+func waveEightPrependCoreEntries(t *testing.T, workingDirectory string, entries ...map[string]any) {
+	t.Helper()
+
+	waveEightEditScript(t, workingDirectory, func(script map[string]any) {
+		coreEntries, _ := script["core"].([]any)
+		prepended := []any{}
+		for _, entry := range entries {
+			prepended = append(prepended, entry)
+		}
+		script["core"] = append(prepended, coreEntries...)
+	})
+}
+
 // waveEightPrependJudgeEntry puts an entry at the start of the script's "judge" list, so it wins over catch-all entries.
 func waveEightPrependJudgeEntry(t *testing.T, workingDirectory string, entry map[string]any) {
 	t.Helper()
@@ -128,8 +143,12 @@ func waveEightBuilderEntry(nodeID string, kind string, bodyTS string, sessionID 
 	if kind == "llm" {
 		promptText = "Write one post of at most 280 characters in the brand voice.\n" // llm nodes need a prompt
 	}
-	entry := waveFiveCoreEntry("builder", fmt.Sprintf("Write the body of workflow node %q (kind %s).", nodeID, kind),
-		"body written", sessionID, map[string]any{"node_id": nodeID, "body_ts": bodyTS, "prompt_md": promptText, "notes": "e2e fixture"})
+	entry := waveFiveCoreEntry("builder", fmt.Sprintf("TASK: small_function: write one function with a sample input and output for node %s", nodeID),
+		"body written", sessionID, map[string]any{"node_id": nodeID, "body_ts": bodyTS, "prompt_md": promptText, "notes": "e2e fixture",
+			"plan": map[string]any{
+				"plan":      []any{map[string]any{"step": "implement", "serves": []string{"R1", "R2", "R3"}, "because": "writes the one function"}},
+				"conflicts": []any{}, "missing": []any{},
+			}})
 	entry["max_uses"] = maxUses
 	return entry
 }
@@ -226,14 +245,15 @@ func waveEightFileHash(t *testing.T, path string) string {
 	return fmt.Sprintf("%x", sha256.Sum256(content))
 }
 
-// S63 T33 (R01, R33, R35; spec T08): a deployed project goes through update, check and abort on the real binary.
-func TestUpdateFlowOnRealBinary(t *testing.T) {
-	workingDirectory := t.TempDir()
+// waveEightDeployedProjectWithProposal deploys an accepted project, marks it live and scripts the architect and the
+// builder of one `forge update`. It returns the environment of the project.
+func waveEightDeployedProjectWithProposal(t *testing.T, workingDirectory string) []string {
+	t.Helper()
+
 	environment := append(waveSevenAcceptedProject(t, workingDirectory), "FORGE_DEPLOYER=fake")
 	waveEightScriptUnchangedRecheck(t, workingDirectory)
 	waveFiveRunExpecting(t, workingDirectory, environment, 0, "deploy")
 	waveEightMarkDeploymentLive(t, workingDirectory)
-	originalSpecHash := waveEightFileHash(t, filepath.Join(workingDirectory, ".forge", "spec.yaml"))
 	newSpec := waveSixBuildableSpec(t)
 	for nodeIndex := range newSpec.Nodes {
 		if newSpec.Nodes[nodeIndex].ID == "draft" {
@@ -246,6 +266,14 @@ func TestUpdateFlowOnRealBinary(t *testing.T) {
 		entries = append(entries, waveEightBuilderEntry(node.id, node.kind, node.bodyTS, "sess-update-"+node.id, 0))
 	}
 	waveEightAppendCoreEntries(t, workingDirectory, entries...)
+	return environment
+}
+
+// S63 T33 (R01, R33, R35; spec T08): a deployed project goes through update, check and abort on the real binary.
+func TestUpdateFlowOnRealBinary(t *testing.T) {
+	workingDirectory := t.TempDir()
+	environment := waveEightDeployedProjectWithProposal(t, workingDirectory)
+	originalSpecHash := waveEightFileHash(t, filepath.Join(workingDirectory, ".forge", "spec.yaml"))
 
 	standardOutput, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "update", "also post to LinkedIn")
 
@@ -354,7 +382,7 @@ func waveEightSeedClaimPage(t *testing.T, workingDirectory string, pageText stri
 // waveEightResearcherEntry is the scripted researcher answer for one claim of facet platform that cites the seeded page.
 func waveEightResearcherEntry(claimText string, quote string) map[string]any {
 	answer := map[string]any{"facet": "platform", "claims": []any{map[string]any{
-		"claim": claimText, "level": "must", "applies_to": []string{"publish"},
+		"fact": claimText, "meaning": "Use this rule in the workflow", "level": "must", "applies_to": []string{"publish"},
 		"sources": []any{map[string]any{"url": waveEightQuoteURL, "quote": quote,
 			"published": time.Now().UTC().Format("2006-01"), "primary": true}},
 	}}}
@@ -380,7 +408,7 @@ func TestClaimsRecheckConfirmsAStaleClaimWithScriptedCore(t *testing.T) {
 	}
 	waveEightSeedClaimPage(t, workingDirectory, "Rate limits. "+waveEightOldQuote+". Other text.")
 	script := map[string]any{"schema_version": 1,
-		"core":  []any{waveEightResearcherEntry(claims[0].Claim, waveEightOldQuote)},
+		"core":  []any{waveEightResearcherEntry(claims[0].Fact, waveEightOldQuote)},
 		"judge": []any{waveEightQuoteJudgeEntry()}}
 	encoded, err := json.Marshal(script)
 	if err != nil {
@@ -396,9 +424,20 @@ func TestClaimsRecheckConfirmsAStaleClaimWithScriptedCore(t *testing.T) {
 	if !strings.Contains(strings.Join(strings.Fields(standardOutput), " "), "C7 confirmed") {
 		t.Errorf("expected 'C7  confirmed' in:\n%s", standardOutput)
 	}
-	storedClaims, err := researchrepositories.NewResearchRepository(forgeFileStore).FindClaims()
-	if err != nil || len(storedClaims) != 1 {
-		t.Fatalf("could not read the claims back: %v (%d claims)", err, len(storedClaims))
+	claimsText := readForgeFile(t, workingDirectory, "research/claims.jsonl")
+	var storedClaims []researchmodels.Claim
+	for _, line := range strings.Split(strings.TrimSpace(string(claimsText)), "\n") {
+		if strings.TrimSpace(line) == "" {
+			continue
+		}
+		var claim researchmodels.Claim
+		if err := json.Unmarshal([]byte(line), &claim); err != nil {
+			t.Fatalf("could not read the saved claim: %v\n%s", err, line)
+		}
+		storedClaims = append(storedClaims, claim)
+	}
+	if len(storedClaims) != 1 {
+		t.Fatalf("could not read the claims back: %d claims", len(storedClaims))
 	}
 	if storedClaims[0].Stale || storedClaims[0].CheckedAt == nil {
 		t.Errorf("expected C7 not stale and checked, got %+v", storedClaims[0])
@@ -524,15 +563,15 @@ func TestBenchRunWithFakeForgeBinaryWritesRunFolder(t *testing.T) {
 	if status := waveEightReadRunStatus(t, runDirectory); status != "completed" {
 		t.Errorf("expected run status completed, got %q", status)
 	}
-	savedLines := waveSixReadLines(t, filepath.Join(runDirectory, "job-search-agent", "stdout.jsonl"))
+	savedLines := waveSixReadLines(t, filepath.Join(runDirectory, "job-search-agent--crewai", "stdout.jsonl"))
 	if len(savedLines) != 2 {
 		t.Errorf("expected two saved stdout lines, got %v", savedLines)
 	}
-	savedErrors, err := os.ReadFile(filepath.Join(runDirectory, "job-search-agent", "stderr.log"))
+	savedErrors, err := os.ReadFile(filepath.Join(runDirectory, "job-search-agent--crewai", "stderr.log"))
 	if err != nil {
 		t.Fatalf("could not read stderr.log: %v", err)
 	}
-	expectedSuffix := filepath.Join("runs", filepath.Base(runDirectory), "job-search-agent", "workspace", ".forge")
+	expectedSuffix := filepath.Join("runs", filepath.Base(runDirectory), "job-search-agent--crewai", "workspace", ".forge")
 	if !strings.Contains(string(savedErrors), "FORGE_DIR=") || !strings.Contains(string(savedErrors), expectedSuffix) {
 		t.Errorf("expected the child's FORGE_DIR to end with %s, got:\n%s", expectedSuffix, savedErrors)
 	}
@@ -559,7 +598,7 @@ func TestBenchRunWithDependencyFailureExitsNine(t *testing.T) {
 	}
 }
 
-// S59 T23 (R14; spec T15): a task folder with schema_version 2 stops forge bench run and the error names the file.
+// S59 T23 (R14; spec T15): a task folder whose version 2 task misses required v2 fields stops forge bench run and the error names the file.
 func TestBenchRunRefusesABrokenTaskFolder(t *testing.T) {
 	workingDirectory := t.TempDir()
 	tasksDirectory := filepath.Join(workingDirectory, "my-tasks")
@@ -662,7 +701,7 @@ func waveEightScriptUnchangedRecheck(t *testing.T, workingDirectory string) {
 
 	waveEightSeedClaimPage(t, workingDirectory, "Rate limits. "+waveEightOldQuote+". Other text.")
 	waveEightAppendCoreEntries(t, workingDirectory,
-		waveEightResearcherEntry(testutil.NewXPostingClaims()[0].Claim, waveEightOldQuote))
+		waveEightResearcherEntry(testutil.NewXPostingClaims()[0].Fact, waveEightOldQuote))
 	waveEightPrependJudgeEntry(t, workingDirectory, waveEightQuoteJudgeEntry())
 }
 

@@ -48,6 +48,11 @@ func (service *forgeIndexingPhaseService) StartPhase(phase sharedmodels.ProjectP
 	return service.inner.StartPhase(phase)
 }
 
+// ContinuePhase goes straight to the inner service.
+func (service *forgeIndexingPhaseService) ContinuePhase(phase sharedmodels.ProjectPhase) error {
+	return service.inner.ContinuePhase(phase)
+}
+
 // RecordGate goes straight to the inner service.
 func (service *forgeIndexingPhaseService) RecordGate(gate sharedmodels.GateRecord) error {
 	return service.inner.RecordGate(gate)
@@ -58,9 +63,44 @@ func (service *forgeIndexingPhaseService) BlockPhase(phase sharedmodels.ProjectP
 	return service.inner.BlockPhase(phase, reason)
 }
 
+// CancelPhase goes straight to the inner service.
+func (service *forgeIndexingPhaseService) CancelPhase(phase sharedmodels.ProjectPhase, reason string) error {
+	return service.inner.CancelPhase(phase, reason)
+}
+
+// SetDifficulty goes straight to the inner service.
+func (service *forgeIndexingPhaseService) SetDifficulty(score sharedmodels.ComplexityScore) error {
+	return service.inner.SetDifficulty(score)
+}
+
+// SetUserDifficulty goes straight to the inner service.
+func (service *forgeIndexingPhaseService) SetUserDifficulty(number int) (sharedmodels.ComplexityScore, error) {
+	return service.inner.SetUserDifficulty(number)
+}
+
+// SetThinkingFallback goes straight to the inner service.
+func (service *forgeIndexingPhaseService) SetThinkingFallback(model string, level string) error {
+	return service.inner.SetThinkingFallback(model, level)
+}
+
+// RecordThinkingFallback goes straight to the inner service.
+func (service *forgeIndexingPhaseService) RecordThinkingFallback(model string, level string) (bool, error) {
+	return service.inner.RecordThinkingFallback(model, level)
+}
+
 // AddBuildCost goes straight to the inner service.
-func (service *forgeIndexingPhaseService) AddBuildCost(costUSD float64) error {
-	return service.inner.AddBuildCost(costUSD)
+func (service *forgeIndexingPhaseService) AddBuildCost(costUSD float64, isEstimate bool) error {
+	return service.inner.AddBuildCost(costUSD, isEstimate)
+}
+
+// AddUnknownCostTokens goes straight to the inner service.
+func (service *forgeIndexingPhaseService) AddUnknownCostTokens(tokens int) error {
+	return service.inner.AddUnknownCostTokens(tokens)
+}
+
+// AddCodexUsage goes straight to the inner service.
+func (service *forgeIndexingPhaseService) AddCodexUsage(tokens int) error {
+	return service.inner.AddCodexUsage(tokens)
 }
 
 // AppendAudit goes straight to the inner service.

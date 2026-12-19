@@ -1,0 +1,159 @@
+{
+  "block": "list.new_only",
+  "cases": [
+    {
+      "name": "keeps only unseen items",
+      "settings": {
+        "key": "link"
+      },
+      "inputs": {
+        "items": [
+          {
+            "title": "Seen",
+            "link": "https://example.com/Seen"
+          },
+          {
+            "title": "New",
+            "link": "https://example.com/New"
+          }
+        ]
+      },
+      "context": {
+        "seen": [
+          "https://example.com/Seen"
+        ]
+      },
+      "expect": {
+        "items": [
+          {
+            "title": "New",
+            "link": "https://example.com/New"
+          }
+        ],
+        "seen_keys": [
+          "https://example.com/New"
+        ]
+      }
+    },
+    {
+      "name": "empty list",
+      "settings": {
+        "key": "link"
+      },
+      "inputs": {
+        "items": []
+      },
+      "expect": {
+        "items": [],
+        "seen_keys": []
+      }
+    },
+    {
+      "name": "marks items seen only after a successful send",
+      "steps": [
+        {
+          "settings": {
+            "key": "link"
+          },
+          "inputs": {
+            "items": [
+              {
+                "title": "A",
+                "link": "https://example.com/A"
+              }
+            ]
+          },
+          "expect": {
+            "items": [
+              {
+                "title": "A",
+                "link": "https://example.com/A"
+              }
+            ],
+            "seen_keys": [
+              "https://example.com/A"
+            ]
+          }
+        },
+        {
+          "block": "email.send",
+          "settings": {
+            "to": "news@example.com",
+            "subject": "News",
+            "body": "Body"
+          },
+          "inputs": {},
+          "context": {
+            "connector": {
+              "error": "smtp down"
+            }
+          },
+          "expect_error": "send_failed"
+        },
+        {
+          "settings": {
+            "key": "link"
+          },
+          "inputs": {
+            "items": [
+              {
+                "title": "A",
+                "link": "https://example.com/A"
+              }
+            ]
+          },
+          "expect": {
+            "items": [
+              {
+                "title": "A",
+                "link": "https://example.com/A"
+              }
+            ],
+            "seen_keys": [
+              "https://example.com/A"
+            ]
+          }
+        },
+        {
+          "block": "email.send",
+          "settings": {
+            "to": "news@example.com",
+            "subject": "News",
+            "body": "Body"
+          },
+          "inputs": {},
+          "context": {
+            "connector": {
+              "result": {
+                "message_id": "m-1"
+              }
+            }
+          },
+          "expect": {
+            "sent": true,
+            "to": "news@example.com",
+            "subject": "News",
+            "message_id": "m-1"
+          }
+        },
+        {
+          "settings": {
+            "key": "link"
+          },
+          "inputs": {
+            "items": [
+              {
+                "title": "A",
+                "link": "https://example.com/A"
+              }
+            ]
+          },
+          "expect": {
+            "items": [],
+            "seen_keys": []
+          }
+        }
+      ]
+    }
+  ]
+}
