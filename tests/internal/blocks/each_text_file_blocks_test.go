@@ -3,6 +3,7 @@ package blocks_test
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -492,8 +493,11 @@ func TestN8nCompileEnforcesTheReadEachLimitThroughTheHelperNode(t *testing.T) {
 		t.Fatal(compileErr)
 	}
 	workflow := readN8nWorkflow(t, store, n8n.N8nWorkflowPath)
-	if targets := mainTargets(workflow, "top_ids"); len(targets) != 1 || targets[0] != "stories list items" {
-		t.Errorf("top_ids must feed the helper node, got %v", targets)
+	if targets := mainTargets(workflow, "top_ids"); len(targets) != 1 || targets[0] != "top_ids result" {
+		t.Errorf("top_ids must feed its result node, got %v", targets)
+	}
+	if targets := mainTargets(workflow, "top_ids result"); len(targets) != 1 || targets[0] != "stories list items" {
+		t.Errorf("the top_ids result node must feed the helper node, got %v", targets)
 	}
 	if targets := mainTargets(workflow, "stories list items"); len(targets) != 1 || targets[0] != "stories" {
 		t.Errorf("the helper node must feed stories, got %v", targets)
@@ -610,5 +614,106 @@ func TestN8nCodeCustomNodeRunsTheSourceInsideTheForgeWrapper(t *testing.T) {
 	}
 	if !strings.Contains(node.Notes, "context is empty") {
 		t.Errorf("notes = %q, want the empty-context note", node.Notes)
+	}
+}
+
+// weatherSpec is the forge-demo shape: http.read gives a JSON object, code.custom picks fields, text.format writes
+// one line, file.write saves it; a failed read routes to a log step.
+func weatherSpec() *designmodels.WorkflowSpec {
+	return &designmodels.WorkflowSpec{
+		Version: 1, ID: "weather", Intent: ".forge/intent.yaml",
+		Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerSchedule, Cron: "0 8 * * *", Timezone: "UTC"},
+		Nodes: []designmodels.SpecNode{
+			{ID: "start", Kind: designmodels.NodeKindTrigger, Block: "trigger.schedule", Settings: map[string]any{"cron": "0 8 * * *", "tz": "UTC"}},
+			{ID: "fetch", Kind: designmodels.NodeKindAction, Block: "http.read", Effects: designmodels.NodeEffectRead, OnFail: "route(log_failure)",
+				Settings: map[string]any{"url": "https://api.open-meteo.com/v1/forecast?latitude=51.5&longitude=-0.12&daily=temperature_2m_max"}},
+			{ID: "log_failure", Kind: designmodels.NodeKindAction, Block: "log.write", Effects: designmodels.NodeEffectWrite,
+				Settings: map[string]any{"message": "the weather read failed"}},
+			{ID: "extract", Kind: designmodels.NodeKindTransform, Block: "code.custom", Effects: designmodels.NodeEffectNone,
+				Settings: map[string]any{"language": "javascript", "source": "const data = JSON.parse(input.body);\nreturn { items: [{ high: data.daily.temperature_2m_max[0] }] };"}},
+			{ID: "report", Kind: designmodels.NodeKindTransform, Block: "text.format", Effects: designmodels.NodeEffectNone,
+				In: map[string]string{"items": "extract.out.items"}, Settings: map[string]any{"item": "- High: {high}"}},
+			{ID: "save", Kind: designmodels.NodeKindAction, Block: "file.write", Effects: designmodels.NodeEffectWrite,
+				In: map[string]string{"text": "report.out.text"}, Settings: map[string]any{"path": "/data/weather.md"}},
+		},
+		Edges: [][2]string{{"start", "fetch"}, {"fetch", "extract"}, {"fetch", "log_failure"}, {"extract", "report"}, {"report", "save"}},
+	}
+}
+
+// forge-demo: n8n's HTTP Request node spreads a JSON object over the item (and splits a JSON list into items), so
+// code reading input.body failed with "undefined is not valid JSON". http.read now asks n8n for the full text
+// response, and a result node after it gives {status, body, headers} like every other runtime.
+func TestN8nHTTPReadGivesStatusBodyAndHeadersThroughItsResultNode(t *testing.T) {
+	target, err := n8n.NewTarget(assets.N8nNodeTypesJSON, blockTestHashSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := storage.NewMemoryFileStore()
+
+	_, compileErr := target.Compile(weatherSpec(), intentForFramework("n8n"), store)
+
+	if compileErr != nil {
+		t.Fatal(compileErr)
+	}
+	workflow := readN8nWorkflow(t, store, n8n.N8nWorkflowPath)
+	var fetch, result buildmodels.N8nNode
+	for _, node := range workflow.Nodes {
+		switch node.Name {
+		case "fetch":
+			fetch = node
+		case "fetch" + blocks.N8nHTTPReadResultNameSuffix:
+			result = node
+		}
+	}
+	options, _ := fetch.Parameters["options"].(map[string]any)
+	response, _ := options["response"].(map[string]any)
+	inner, _ := response["response"].(map[string]any)
+	fullResponse, _ := inner["fullResponse"].(bool)
+	if fetch.Type != "n8n-nodes-base.httpRequest" || !fullResponse || inner["responseFormat"] != "text" {
+		t.Errorf("fetch must be an HTTP Request asking for the full text response, got %s %+v", fetch.Type, options)
+	}
+	code, _ := result.Parameters["jsCode"].(string)
+	for _, want := range []string{"status: response.statusCode", "body", "headers: response.headers"} {
+		if !strings.Contains(code, want) {
+			t.Errorf("result node code misses %q:\n%s", want, code)
+		}
+	}
+	if targets := mainTargets(workflow, "fetch result"); !slices.Contains(targets, "extract") {
+		t.Errorf("the result node must feed extract, got %v", targets)
+	}
+	if targets := mainTargets(workflow, "fetch"); slices.Contains(targets, "extract") {
+		t.Errorf("fetch must reach extract only through its result node, got %v", targets)
+	}
+}
+
+// The result node takes over only the normal output: a failed read still leaves the HTTP Request node by its error
+// output to the on_fail route, and the mock pins n8n's raw response on the HTTP node and Forge's shape after it.
+func TestN8nHTTPReadKeepsItsFailureRouteAndPinsBothShapes(t *testing.T) {
+	target, err := n8n.NewTarget(assets.N8nNodeTypesJSON, blockTestHashSpec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := storage.NewMemoryFileStore()
+
+	_, compileErr := target.Compile(weatherSpec(), intentForFramework("n8n"), store)
+
+	if compileErr != nil {
+		t.Fatal(compileErr)
+	}
+	workflow := readN8nWorkflow(t, store, n8n.N8nWorkflowPath)
+	outputs := workflow.Connections["fetch"][buildmodels.N8nConnectionMain]
+	if len(outputs) != 2 || len(outputs[0]) != 1 || outputs[0][0].Node != "fetch result" {
+		t.Fatalf("fetch outputs = %+v, want the result node first and the failure route second", outputs)
+	}
+	if len(outputs[1]) != 1 || outputs[1][0].Node != "log_failure" {
+		t.Errorf("the failure route must stay on fetch, got %+v", outputs[1])
+	}
+	mock := readN8nWorkflow(t, store, n8n.N8nMockWorkflowPath)
+	raw, forge := mock.PinData["fetch"], mock.PinData["fetch result"]
+	if len(raw) != 1 || raw[0].JSON["statusCode"] == nil || raw[0].JSON["data"] == nil {
+		t.Errorf("fetch pin = %+v, want n8n's full response shape", raw)
+	}
+	if len(forge) != 1 || forge[0].JSON["status"] == nil || forge[0].JSON["body"] == nil {
+		t.Errorf("fetch result pin = %+v, want Forge's {status, body, headers}", forge)
 	}
 }

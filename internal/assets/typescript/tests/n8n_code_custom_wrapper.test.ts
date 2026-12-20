@@ -6,13 +6,16 @@ import { join } from "node:path";
 // The wrapper Forge puts around a code.custom source in an n8n Code node (internal/assets/blocks/code.custom/n8n_wrapper.js).
 const wrapper = readFileSync(join(import.meta.dirname, "..", "..", "blocks", "code.custom", "n8n_wrapper.js"), "utf8");
 const marker = "/*__FORGE_SOURCE__*/";
-const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
 
 // runWrapped runs a source the way n8n runs a Code node: an async function body with $input in scope.
+// n8n's Code node also has its old items variable (the incoming {json} wrappers) in the context around the code,
+// and runs the code inside its own async function, as modelled here.
 async function runWrapped(source: string, incoming: object[]): Promise<unknown> {
   const code = wrapper.replace(marker, () => source);
   const $input = { all: () => incoming.map((json) => ({ json })), first: () => ({ json: incoming[0] }) };
-  return new AsyncFunction("$input", code)($input);
+  const n8nItems = incoming.map((json) => ({ json }));
+  const sandbox = new Function("$input", "items", "return (async () => {\n" + code + "\n})();");
+  return sandbox($input, n8nItems);
 }
 
 const httpBody = [{ status: 200, body: "[11,22,33,44,55,66]" }];
@@ -64,4 +67,12 @@ test("a source declaring its own input, a promise, null and a plain value all gi
 
     assert.deepEqual(items, want, source);
   }
+});
+
+test("items is the list of incoming fields, not n8n's own {json} wrappers", async () => {
+  const source = "return { first: items[0].body, count: items.length };";
+
+  const result = await runWrapped(source, [{ status: 200, body: "{}" }]);
+
+  assert.deepEqual(result, [{ json: { first: "{}", count: 1 } }]);
 });

@@ -29,11 +29,14 @@ type BlockStep struct {
 }
 
 // N8nNodeOutput is one n8n node a writer maps, with its optional chat-model sub-node, its optional helper node that
-// runs just before it (Before feeds Main; every input of the step goes to Before) and its report entry.
+// runs just before it (Before feeds Main; every input of the step goes to Before), its optional helper node that runs
+// just after it (Main's normal output feeds After, and After feeds the next steps; Main keeps its failure route) and
+// its report entry.
 type N8nNodeOutput struct {
 	Main   buildmodels.N8nNode
 	Model  *buildmodels.N8nNode
 	Before *buildmodels.N8nNode
+	After  *buildmodels.N8nNode
 	Report buildmodels.N8nNodeReport
 }
 

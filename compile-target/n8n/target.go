@@ -58,6 +58,7 @@ const (
 	n8nPositionStepY    = 300
 	n8nModelNodeOffsetY = 150
 	n8nBeforeNodeOffset = 150
+	n8nSampleStatusCode = 200
 )
 
 // Notes the report gives for the trigger, the time zone, verification and secrets.
@@ -82,6 +83,7 @@ type n8nMappedNode struct {
 	mainNode   buildmodels.N8nNode
 	modelNode  *buildmodels.N8nNode
 	beforeNode *buildmodels.N8nNode
+	afterNode  *buildmodels.N8nNode
 	report     buildmodels.N8nNodeReport
 }
 
@@ -356,6 +358,10 @@ func (target *n8nTarget) mapN8nBlockNode(spec *designmodels.WorkflowSpec, node d
 		before := *produced.Before
 		mapped.beforeNode = &before
 	}
+	if produced.After != nil {
+		after := *produced.After
+		mapped.afterNode = &after
+	}
 	return mapped, nil
 }
 
@@ -454,6 +460,7 @@ func (target *n8nTarget) assembleWorkflow(spec *designmodels.WorkflowSpec, inten
 	nodes := placeN8nNodes(mappedNodes, positions)
 	connections := buildN8nConnections(spec, triggerName, rootNames)
 	routeN8nInputsThroughBeforeNodes(connections, mappedNodes)
+	routeN8nOutputsThroughAfterNodes(connections, mappedNodes)
 	for _, mapped := range mappedNodes {
 		if mapped.modelNode == nil {
 			continue
@@ -484,6 +491,11 @@ func placeN8nNodes(mappedNodes []n8nMappedNode, positions map[string][2]int) []b
 			nodes = append(nodes, beforeNode)
 		}
 		nodes = append(nodes, mainNode)
+		if mapped.afterNode != nil {
+			afterNode := *mapped.afterNode
+			afterNode.Position = [2]int{mainNode.Position[0] + n8nBeforeNodeOffset, mainNode.Position[1] - n8nBeforeNodeOffset}
+			nodes = append(nodes, afterNode)
+		}
 		if mapped.modelNode != nil {
 			modelNode := *mapped.modelNode
 			modelNode.Position = [2]int{mainNode.Position[0], mainNode.Position[1] + n8nModelNodeOffsetY}
@@ -504,6 +516,28 @@ func routeN8nInputsThroughBeforeNodes(connections map[string]buildmodels.N8nNode
 			retargetN8nMainOutputs(nodeConnections[buildmodels.N8nConnectionMain], mapped.mainNode.Name, mapped.beforeNode.Name)
 		}
 		addN8nMainConnection(connections, mapped.beforeNode.Name, mapped.mainNode.Name, 0)
+	}
+}
+
+// routeN8nOutputsThroughAfterNodes moves the normal output (index 0) of a main node to its helper node after it and
+// connects the main node to that helper. The main node keeps its other outputs, such as the failure route.
+func routeN8nOutputsThroughAfterNodes(connections map[string]buildmodels.N8nNodeConnections, mappedNodes []n8nMappedNode) {
+	for _, mapped := range mappedNodes {
+		if mapped.afterNode == nil {
+			continue
+		}
+		mainConnections := connections[mapped.mainNode.Name]
+		if mainConnections == nil {
+			mainConnections = buildmodels.N8nNodeConnections{}
+			connections[mapped.mainNode.Name] = mainConnections
+		}
+		outputs := mainConnections[buildmodels.N8nConnectionMain]
+		if len(outputs) == 0 {
+			outputs = [][]buildmodels.N8nConnection{{}}
+		}
+		connections[mapped.afterNode.Name] = buildmodels.N8nNodeConnections{buildmodels.N8nConnectionMain: {outputs[0]}}
+		outputs[0] = []buildmodels.N8nConnection{{Node: mapped.afterNode.Name, Type: buildmodels.N8nConnectionMain, Index: 0}}
+		mainConnections[buildmodels.N8nConnectionMain] = outputs
 	}
 }
 
@@ -781,8 +815,34 @@ func addN8nPinData(workflow buildmodels.N8nWorkflow, spec *designmodels.Workflow
 		specNode := findN8nSpecNode(spec, mapped.report.NodeID)
 		sample := sampleFromSchema(spec.Schemas, specNode.Out.Schema)
 		mockWorkflow.PinData[mapped.mainNode.Name] = []buildmodels.N8nItem{{JSON: sample}}
+		if mapped.afterNode != nil {
+			forgeSample := n8nHTTPReadSample(sample)
+			mockWorkflow.PinData[mapped.mainNode.Name] = []buildmodels.N8nItem{{JSON: n8nFullTextResponseSample(forgeSample)}}
+			mockWorkflow.PinData[mapped.afterNode.Name] = []buildmodels.N8nItem{{JSON: forgeSample}}
+		}
 	}
 	return mockWorkflow
+}
+
+// n8nHTTPReadSample is the schema sample with http.read's own fields filled when the schema leaves them out:
+// status 200, an empty body and no headers.
+func n8nHTTPReadSample(sample map[string]any) map[string]any {
+	filled := map[string]any{"status": n8nSampleStatusCode, "body": "", "headers": map[string]any{}}
+	for key, value := range sample {
+		filled[key] = value
+	}
+	return filled
+}
+
+// n8nFullTextResponseSample is the pinned item of an HTTP Request node whose helper node after it reads n8n's full
+// text response: the sample's body as data, status 200 and its headers.
+func n8nFullTextResponseSample(sample map[string]any) map[string]any {
+	body, _ := sample["body"].(string)
+	headers, isObject := sample["headers"].(map[string]any)
+	if !isObject {
+		headers = map[string]any{}
+	}
+	return map[string]any{"data": body, "statusCode": n8nSampleStatusCode, "statusMessage": "OK", "headers": headers}
 }
 
 // findN8nSpecNode returns the spec node with that id.

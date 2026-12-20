@@ -165,3 +165,4 @@ Live spend running total: see the last line that says `live spend`.
 - 2026-12-19 · coordinator · done · D162–D167: new blocks (file.write, http.read_each, text.format), design self-repair, agent decides small things and retries transient failures, and an end-to-end n8n trial (HN top 5 → /data/report.md, no AI) driven through forge -p reached a passed verify, a 7/7 simulation proof, acceptance and the HTML report after fixing the walls listed in D167; make verify: see next line
 - 2026-12-19 · trial 3 (fresh n8n project) reached the report: fixes D168, test timeout D169 · make verify: see next line
 - 2026-12-19 · review fixes D170 · make verify exit 0 (e2e 649 s, TS runtime 1107 pass, coverage 91.2%, lint 0 issues; python suites NOT RUN: pytest missing)
+- 2026-12-20 · n8n http.read/text.format/code.custom fixes D171 · make verify exit 0 (e2e 649 s, TS runtime 1108 pass, lint 0 issues; python suites NOT RUN: pytest missing)
