@@ -21,6 +21,8 @@ const (
 	n8nDefaultTimeoutMillis = 10000
 	n8nFileBinaryField      = "data"
 	n8nParamOptions         = "options"
+	// n8nOptionResponse is the HTTP Request node's response option; n8n nests it twice ({response: {response: …}}).
+	n8nOptionResponse = "response"
 	// n8nText is the word "text": the default text field, the text response format and the text email type.
 	n8nText                      = "text"
 	n8nTextToFileNameSuffix      = " text to file"
@@ -41,7 +43,9 @@ const N8nFileWriteMockNote = n8nNoteFileWriteMock
 // n8nURLPlaceholderPattern splits a url template into the text before, the {field} and the text after it.
 var n8nURLPlaceholderPattern = regexp.MustCompile(`^([^{}]*)\{([A-Za-z_][A-Za-z0-9_.]*)\}([^{}]*)$`)
 
-// n8nTextFormatCode renders the items exactly like the Node and Python runtimes (blocks.ts runTextFormat).
+// n8nTextFormatCode renders the items exactly like the Node and Python runtimes (blocks.ts runTextFormat): an incoming
+// item that holds an items or list field (a list, or a text holding a JSON list) gives one line per entry; any
+// other incoming item is one line.
 const n8nTextFormatCode = n8nNoteTextFormatCodeComment + `const settings = ` + n8nSettingsMarker + `;
 const fieldPattern = /\{([A-Za-z_][A-Za-z0-9_.]*)\}/g;
 function canonical(value) {
@@ -67,7 +71,24 @@ function plainText(value) {
   if (typeof value === "number" || typeof value === "boolean") return String(value);
   return canonical(value);
 }
-const items = $input.all().map((entry) => entry.json);
+function listOf(value) {
+  if (Array.isArray(value)) return value;
+  if (typeof value !== "string") return undefined;
+  try {
+    const parsed = JSON.parse(value);
+    return Array.isArray(parsed) ? parsed : undefined;
+  } catch (error) {
+    return undefined;
+  }
+}
+const items = [];
+for (const entry of $input.all()) {
+  const json = entry.json;
+  const isObject = json !== null && typeof json === "object" && !Array.isArray(json);
+  const list = isObject ? (listOf(json.items) ?? listOf(json.list)) : undefined;
+  if (list !== undefined) items.push(...list);
+  else items.push(json);
+}
 const kept = items.slice(0, settings.max_items ?? items.length);
 const lines = kept.map((item) => settings.item.replace(fieldPattern, (_match, field) => plainText(fieldOf(item, field))));
 const separator = typeof settings.separator === "string" ? settings.separator : "\n";
@@ -144,7 +165,7 @@ func buildN8nHTTPReadEachNode(step BlockStep, definition definitions.BlockDefini
 		return N8nNodeOutput{}, err
 	}
 	responseFormat := "json"
-	if response, _ := step.Node.Settings["response"].(string); response == n8nText {
+	if response, _ := step.Node.Settings[n8nOptionResponse].(string); response == n8nText {
 		responseFormat = n8nText
 	}
 	timeoutMilliseconds := n8nDefaultTimeoutMillis
@@ -152,8 +173,8 @@ func buildN8nHTTPReadEachNode(step BlockStep, definition definitions.BlockDefini
 		timeoutMilliseconds = int(timeoutSeconds * 1000)
 	}
 	options := map[string]any{
-		"timeout":  timeoutMilliseconds,
-		"response": map[string]any{"response": map[string]any{"responseFormat": responseFormat}},
+		"timeout":         timeoutMilliseconds,
+		n8nOptionResponse: map[string]any{n8nOptionResponse: map[string]any{"responseFormat": responseFormat}},
 	}
 	params := map[string]any{"method": "GET", "url": urlExpression, n8nParamOptions: options}
 	notes := []string{n8nNoteSafeReadingPrefix, n8nNoteReadEachItems}
@@ -182,7 +203,7 @@ func n8nReadEachItemsNode(step BlockStep) (buildmodels.N8nNode, error) {
 		return buildmodels.N8nNode{}, builderrors.NewErrBlockSettingsInvalid("http.read_each", "max_items", "settings cannot be encoded: "+err.Error())
 	}
 	code := strings.Replace(n8nReadEachItemsCode, n8nReadEachSettingsMarker, string(settingsJSON), 1)
-	params := map[string]any{"mode": "runOnceForAllItems", "jsCode": code}
+	params := n8nAllItemsCodeParameters(code)
 	return newBlockN8nNode(step.Spec.ID, step.Node.ID+n8nReadEachItemsNameSuffix, n8nTypeCode, n8nCodeVersion, params), nil
 }
 
@@ -213,7 +234,7 @@ func buildN8nTextFormatNode(step BlockStep, definition definitions.BlockDefiniti
 		return N8nNodeOutput{}, builderrors.NewErrBlockSettingsInvalid("text.format", "", "settings cannot be encoded: "+err.Error())
 	}
 	code := strings.Replace(n8nTextFormatCode, n8nSettingsMarker, string(settingsJSON), 1)
-	params := map[string]any{"mode": "runOnceForAllItems", "jsCode": code}
+	params := n8nAllItemsCodeParameters(code)
 	return blockN8nNode(step, definition, n8nTypeCode, n8nCodeVersion, params, nil, nil), nil
 }
 
@@ -263,4 +284,9 @@ func n8nFileName(settings map[string]any) string {
 		return "forge-file.txt"
 	}
 	return name
+}
+
+// n8nAllItemsCodeParameters are the parameters of a Code node that runs its code once for all incoming items.
+func n8nAllItemsCodeParameters(code string) map[string]any {
+	return map[string]any{"mode": "runOnceForAllItems", "jsCode": code}
 }

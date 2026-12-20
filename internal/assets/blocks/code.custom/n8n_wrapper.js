@@ -1,8 +1,10 @@
 // Forge code.custom: input and inputs hold the first incoming item's fields, plus items (every incoming item) when
-// the item has no items field of its own. context is empty in n8n. The result becomes n8n items.
+// the item has no items field of its own; items is the list of incoming fields, not n8n's {json} wrappers (use
+// $input for those). context is empty in n8n. The result becomes n8n items.
 const forgeIncoming = $input.all().map((item) => item.json);
 const input = Object.assign({ items: forgeIncoming }, forgeIncoming[0] || {});
 const inputs = input;
+const items = forgeIncoming;
 const forgeResult = await (async () => {
 /*__FORGE_SOURCE__*/
 if (typeof body === "function") { return await body(inputs, {}); }

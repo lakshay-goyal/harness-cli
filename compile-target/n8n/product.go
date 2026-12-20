@@ -472,7 +472,7 @@ func n8nFeedTestCode(options N8nTestCopyOptions) string {
 // n8nHTTPTestCode returns the Code node body that stands in for httpRequest in an offline shared-case test copy
 // so the --network none container never attempts a real network read.
 func n8nHTTPTestCode() string {
-	return `return [{json: {status: 200, headers: {"content-type": "text/plain"}, body: "offline http stand-in", forge_offline_http: true}}];`
+	return `return [{json: {statusCode: 200, statusMessage: "OK", headers: {"content-type": "text/plain"}, data: "offline http stand-in", forge_offline_http: true}}];`
 }
 
 // replaceHTTPTestCopyNode replaces an httpRequest with the shared-case stand-in, the product sample stand-in, or
@@ -494,8 +494,9 @@ func isPerItemHTTPRequest(node buildmodels.N8nNode) bool {
 }
 
 // n8nSampleHTTPTestCode returns the Code node body of the product sample stand-in. A source failure throws, an
-// empty input returns no ids; otherwise a plain read returns a JSON list of five ids and a per-item read returns
-// each item with a sample title, link and score.
+// empty input returns no ids; otherwise a plain read returns a JSON list of five ids in n8n's full text response
+// shape (the http.read result node turns it into {status, body, headers}) and a per-item read returns each item
+// with a sample title, link and score.
 func n8nSampleHTTPTestCode(perItem bool, options N8nTestCopyOptions) string {
 	if options.SourceFails {
 		return `throw new Error("forge_source_failed: the web source failed");`
@@ -508,7 +509,7 @@ func n8nSampleHTTPTestCode(perItem bool, options N8nTestCopyOptions) string {
 	if options.FeedEmpty {
 		body = "[]"
 	}
-	return `return [{json: {status: 200, headers: {"content-type": "application/json"}, body: ` + jsonStringLiteral(body) + `}}];`
+	return `return [{json: {statusCode: 200, statusMessage: "OK", headers: {"content-type": "application/json"}, data: ` + jsonStringLiteral(body) + `}}];`
 }
 
 // n8nFileWriteTestCode returns the Code node body that stands in for file.write: it says the file was sandboxed and

@@ -128,10 +128,37 @@ func buildN8nSourceBlockNode(step BlockStep, definition definitions.BlockDefinit
 		if timeoutSeconds, ok := n8nNumberSetting(step.Node.Settings, "timeout_seconds"); ok {
 			timeoutMilliseconds = int(timeoutSeconds * 1000)
 		}
-		params := map[string]any{"method": method, "url": n8nSettingText(settings, "url"), n8nParamOptions: map[string]any{"timeout": timeoutMilliseconds}}
-		return blockN8nNode(step, definition, n8nTypeHTTPRequest, 4.2, params, nil, []string{n8nNoteSafeReadingPrefix}), nil
+		options := map[string]any{"timeout": timeoutMilliseconds, n8nOptionResponse: n8nFullTextResponse()}
+		params := map[string]any{"method": method, "url": n8nSettingText(settings, "url"), n8nParamOptions: options}
+		result := blockN8nNode(step, definition, n8nTypeHTTPRequest, 4.2, params, nil, []string{n8nNoteSafeReadingPrefix, n8nNoteHTTPReadResult})
+		resultNode := newBlockN8nNode(step.Spec.ID, step.Node.ID+N8nHTTPReadResultNameSuffix, n8nTypeCode, n8nCodeVersion,
+			n8nAllItemsCodeParameters(n8nHTTPReadResultCode))
+		result.After = &resultNode
+		return result, nil
 	}
 	return N8nNodeOutput{}, builderrors.NewErrBlockNotForFramework(step.Node.Block, step.Framework, nil)
+}
+
+// N8nHTTPReadResultNameSuffix names the helper node after an http.read HTTP Request node ("fetch result").
+const N8nHTTPReadResultNameSuffix = " result"
+
+// n8nNoteHTTPReadResult says why an http.read step is two n8n nodes.
+const n8nNoteHTTPReadResult = "n8n returns the full response as text, and the result node after it turns that into Forge's {status, body, headers}, as on every other target"
+
+// n8nHTTPReadResultCode turns n8n's full text response ({data, statusCode, headers}) into the http.read output
+// every runtime gives: status, body as text, headers.
+const n8nHTTPReadResultCode = "// Forge http.read: the full response as {status, body, headers}, like the Node and Python runtimes.\n" +
+	"return $input.all().map((item) => {\n" +
+	"  const response = item.json || {};\n" +
+	"  const data = response.data;\n" +
+	"  const body = typeof data === \"string\" ? data : (data === undefined || data === null ? \"\" : JSON.stringify(data));\n" +
+	"  return { json: { status: response.statusCode, body, headers: response.headers || {} } };\n" +
+	"});\n"
+
+// n8nFullTextResponse asks the n8n HTTP Request node for the full response with the body as text, so a JSON list is
+// not split into many items and an object's fields are not spread over the item.
+func n8nFullTextResponse() map[string]any {
+	return map[string]any{n8nOptionResponse: map[string]any{"fullResponse": true, "responseFormat": n8nText}}
 }
 
 // buildN8nConditionBlockNode maps filter and condition blocks to their native n8n nodes.
