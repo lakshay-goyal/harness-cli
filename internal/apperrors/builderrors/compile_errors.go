@@ -80,6 +80,8 @@ var suggestedFixedValues = map[string]string{
 	"tz":              "an IANA time zone such as Europe/London",
 	"tools":           "Edit, Glob, Grep, NotebookEdit, Read, WebFetch, WebSearch, Write or mcp:<connector>/<operation>",
 	"effects":         "write or external_write",
+	"model":           "a short model name Forge knows, or a model id",
+	"settings.model":  "a short model name Forge knows, or a model id",
 }
 
 // suggestedValueFor gives the value a person can copy or ask Forge to apply for a refused field.

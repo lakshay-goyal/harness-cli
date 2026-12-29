@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from "node:fs";
 
 import { HostHarness } from "./fakes/host_harness.ts";
 import { fakeSdkFromCore } from "./fakes/fake_core_sdk.ts";
+import { skipWithoutPackage } from "./fakes/npm_packages.ts";
 import type { AgentSdkLoad } from "../src/sdk_loader.ts";
 
 // conformanceFolder is found from this file, never from the working directory (edge case EC67).
@@ -72,6 +73,22 @@ function conformanceMatchPlaceholder(actual: unknown, placeholder: string, path:
   assert.ok(check(actual), `${path}: ${JSON.stringify(actual)} is not ${placeholder}`);
 }
 
+// conformanceSkipWithoutZod is the reason to skip a transcript with custom tools, or false: the host describes a custom
+// tool with the zod package, which `make setup` installs.
+const conformanceSkipWithoutZod = skipWithoutPackage("zod");
+
+// conformanceSkipReason says why a transcript cannot run here, or returns "" when it can.
+function conformanceSkipReason(transcript: ConformanceTranscript, announced: string[]): string {
+  const missing = transcript.requires_capabilities.filter((capability) => !announced.includes(capability));
+  if (missing.length > 0) {
+    return `skipped: ${transcript.name} requires ${missing.join(", ")}, which this host does not announce`;
+  }
+  if (transcript.fake_core.custom_tool_calls !== undefined && conformanceSkipWithoutZod !== false) {
+    return `skipped: ${transcript.name}: ${conformanceSkipWithoutZod}`;
+  }
+  return "";
+}
+
 // conformanceAnnouncedCapabilities asks a fresh host for its hello capabilities.
 async function conformanceAnnouncedCapabilities(sdkLoad: AgentSdkLoad): Promise<string[]> {
   const probe = new HostHarness({ sdkLoad });
@@ -99,17 +116,17 @@ async function conformanceReplay(transcript: ConformanceTranscript, sdkLoad: Age
   assert.equal(harness.frames().length, harness.readCursor, `no frames beyond the transcript; extra: ${JSON.stringify(harness.frames().slice(harness.readCursor))}`);
 }
 
-// conformanceReplayAll registers one subtest per transcript, skipping (by name) those whose capabilities are missing.
+// conformanceReplayAll registers one subtest per transcript, skipping (by name) those that cannot run here.
 async function conformanceReplayAll(t: { test: (name: string, body: (subtest: { skip: (message: string) => void }) => Promise<void>) => Promise<void> }, sdkLoadFor: (transcript: ConformanceTranscript) => AgentSdkLoad, announced: string[]): Promise<string[]> {
   const skipped: string[] = [];
   for (const entry of conformanceTranscripts()) {
-    const missing = entry.transcript.requires_capabilities.filter((capability) => !announced.includes(capability));
-    if (missing.length > 0) {
+    const skipReason = conformanceSkipReason(entry.transcript, announced);
+    if (skipReason !== "") {
       skipped.push(entry.transcript.name);
     }
     await t.test(`${entry.fileName} (${entry.transcript.name})`, async (subtest) => {
-      if (missing.length > 0) {
-        subtest.skip(`skipped: ${entry.transcript.name} requires ${missing.join(", ")}, which this host does not announce`);
+      if (skipReason !== "") {
+        subtest.skip(skipReason);
         return;
       }
       await conformanceReplay(entry.transcript, sdkLoadFor(entry.transcript));
@@ -134,7 +151,8 @@ test("every S09 transcript the host supports replays exactly", { timeout: 20000 
 
     const skipped = await conformanceReplayAll(withSdk as never, sdkLoadFor, announced);
 
-    assert.deepEqual(skipped, [], "with the SDK every transcript must run");
+    const expectedSkipped = conformanceSkipWithoutZod === false ? [] : ["tool_call"];
+    assert.deepEqual(skipped, expectedSkipped, "with the SDK and the npm packages every transcript must run");
   });
 
   await t.test("without an SDK, agent transcripts are skipped by name", async (withoutSdk) => {

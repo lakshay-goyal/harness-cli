@@ -9,6 +9,7 @@ import (
 	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/assets"
+	"harness_cli/internal/models/designmodels"
 )
 
 var newsBlocks = []string{
@@ -91,6 +92,30 @@ func TestBlockSettingsValidationRefusesBadShapesAndInjections(t *testing.T) {
 	missing := map[string]any{"to": "news@example.com"}
 	if problems := catalogue.ValidateSettings("email.send", missing); len(problems) == 0 {
 		t.Error("expected missing settings to be refused")
+	}
+}
+
+// SA-1: a read needs no approval, so no block with effects read may let a design pick a method that sends data.
+func TestReadBlocksListNoOtherMethodThanGet(t *testing.T) {
+	catalogue, err := definitions.DefaultBlockCatalogue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocksWithMethod := 0
+	for _, blockName := range catalogue.Names() {
+		definition, _ := catalogue.Definition(blockName)
+		properties, _ := definition.Settings["properties"].(map[string]any)
+		method, hasMethod := properties["method"].(map[string]any)
+		if definition.Effects != designmodels.NodeEffectRead || !hasMethod {
+			continue
+		}
+		blocksWithMethod++
+		if allowed, _ := method["enum"].([]any); len(allowed) != 1 || allowed[0] != "GET" {
+			t.Errorf("block %s has effects read but allows the methods %v", blockName, method["enum"])
+		}
+	}
+	if blocksWithMethod == 0 {
+		t.Error("expected at least http.read to have a method setting")
 	}
 }
 

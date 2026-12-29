@@ -237,6 +237,31 @@ func TestSummarizeSpecFindsEveryNodeThatLeavesTheMachineWithTheRightCategory(t *
 	}
 }
 
+// CF-2: a block step sends its data to the model of its settings, so the summary names that one.
+func TestSummarizeSpecNamesTheModelInTheSettingsOfABlockStep(t *testing.T) {
+	node := designmodels.SpecNode{ID: "n", Kind: designmodels.NodeKindLLM, Block: "text.write", Model: "claude-haiku-5-5",
+		Settings: map[string]any{"prompt": "Write one line.", "model": "qwen/qwen4-35b-a3b"}}
+
+	flow, found := dataHandlingFindFlow(dataHandlingSummarize(dataHandlingTestSpec(node)), "n")
+
+	if !found || flow.Model != "qwen/qwen4-35b-a3b" {
+		t.Errorf("expected the model of the settings, got %+v", flow)
+	}
+}
+
+// CF-1: the summary tells the owner which model gets the data, so it names the real model and not the short name.
+func TestSummarizeSpecNamesTheRealModelOfAShortName(t *testing.T) {
+	for modelInSpec, expectedModel := range map[string]string{"tier:fast": "claude-haiku-5-5", "tier:smart": "tier:smart"} {
+		node := designmodels.SpecNode{ID: "n", Kind: designmodels.NodeKindLLM, Model: modelInSpec}
+
+		flow, found := dataHandlingFindFlow(dataHandlingSummarize(dataHandlingTestSpec(node)), "n")
+
+		if !found || flow.Model != expectedModel {
+			t.Errorf("%s: expected the model %s, got %+v", modelInSpec, expectedModel, flow)
+		}
+	}
+}
+
 // T41 (E05): an llm node that also writes externally is a model_provider, with the llm reason first.
 func TestSummarizeSpecGivesAnLlmNodeWithAnExternalWriteTheModelProviderCategory(t *testing.T) {
 	node := designmodels.SpecNode{ID: "n", Kind: designmodels.NodeKindLLM, Uses: "x-api", Effects: designmodels.NodeEffectExternalWrite, Model: "m"}

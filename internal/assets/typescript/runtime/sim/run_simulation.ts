@@ -643,20 +643,23 @@ async function runFireAttempt(run: SimulationRun, fireAttempt: FireAttempt): Pro
   }
   // 4. A killed attempt is restarted, whatever runOnce returned or threw.
   const fault = faultBehindFailure(notes, thrown) ?? killBehindFailure(fireAttempt.killedWrite, notes, thrown);
-  return { killError: killErrorOf(injector, thrown), killedWrite: notes.killedWrite, failure: addAttemptNotes(failure, notes, fault) };
+  return { killError: killErrorOf(injector, thrown), killedWrite: notes.killedWrite, failure: addAttemptNotes(run.options.workflow, failure, notes, fault) };
 }
 
 // addAttemptNotes adds the failed step, the fault behind the failure and the unanswered approval. A workflow_failed
-// outcome only repeats the step and its code, so it takes the step's own message.
-function addAttemptNotes(failure: FailureDetails | undefined, notes: AttemptNotes, fault: FailureFault | undefined): FailureDetails | undefined {
+// outcome only repeats the step and its code, so it takes the step's own message. Every text it returns is safe to write:
+// the secret values are hidden, in the fault too, so Forge still finds the fault's text in the message.
+function addAttemptNotes(workflow: SimulationWorkflow, failure: FailureDetails | undefined, notes: AttemptNotes, fault: FailureFault | undefined): FailureDetails | undefined {
   if (failure === undefined) {
     return undefined;
   }
-  const details: FailureDetails = { ...failure, waitedForApproval: notes.approvalTimedOut, fault };
-  if (fault !== undefined && failure.reason !== "unresolved" && !failure.message.includes(fault.message)) {
+  const message = safeMessageOf(workflow, failure.message);
+  const safeFault = fault === undefined ? undefined : hideSecretsInFault(workflow, fault);
+  const details: FailureDetails = { ...failure, message, waitedForApproval: notes.approvalTimedOut, fault: safeFault };
+  if (safeFault !== undefined && failure.reason !== "unresolved" && !message.includes(safeFault.message)) {
     // A step that wrapped the injected error (cause) hides its text; Forge checks that text, so it is added in front.
     // The step's own cut message stays last, so the end of a cut text is still the end of the message.
-    details.message = `${fault.message}; wrapped by: ${failure.message}`;
+    details.message = `${safeFault.message}; wrapped by: ${message}`;
   }
   if (notes.nodeFailure === undefined) {
     return details;
@@ -664,9 +667,29 @@ function addAttemptNotes(failure: FailureDetails | undefined, notes: AttemptNote
   details.nodeId = notes.nodeFailure.nodeId;
   details.errorCode = notes.nodeFailure.errorCode;
   if (failure.reason === "workflow_failed") {
-    details.message = cutMessage(notes.nodeFailure.message);
+    details.message = safeMessageOf(workflow, notes.nodeFailure.message);
   }
   return details;
+}
+
+// safeMessageOf hides the secret values in a failure message, then cuts it. A cut secret would no longer be found, so
+// hiding comes first.
+function safeMessageOf(workflow: SimulationWorkflow, message: string): string {
+  return cutMessage(hideSecretsIn(workflow, message));
+}
+
+// hideSecretsInFault hides the secret values in the texts of a fault that Forge looks for in the failure message.
+function hideSecretsInFault(workflow: SimulationWorkflow, fault: FailureFault): FailureFault {
+  const safeFault: FailureFault = { ...fault, message: hideSecretsIn(workflow, fault.message) };
+  if (fault.idempotency_key !== undefined) {
+    safeFault.idempotency_key = hideSecretsIn(workflow, fault.idempotency_key);
+  }
+  return safeFault;
+}
+
+// hideSecretsIn lets the workflow hide its secret values in a text. A project from before hideSecrets has nothing to ask.
+function hideSecretsIn(workflow: SimulationWorkflow, text: string): string {
+  return workflow.hideSecrets === undefined ? text : workflow.hideSecrets(text);
 }
 
 // faultBehindFailure returns the injected fault that caused the failure: the attempt threw the injected error itself (or
@@ -838,7 +861,8 @@ async function decideApproval(run: SimulationRun, fireAttempt: FireAttempt, inje
   return decision;
 }
 
-// classifyResult reads what runOnce returned; anything but succeeded or failed is an uncaught_error.
+// classifyResult reads what runOnce returned; anything but succeeded or failed is an uncaught_error. Its message is the
+// raw text, as in classifyFailure: addAttemptNotes makes it safe to write.
 function classifyResult(outcome: unknown): FailureDetails | undefined {
   const status = typeof outcome === "object" && outcome !== null ? (outcome as { status?: unknown }).status : undefined;
   if (status === "succeeded") {
@@ -846,17 +870,17 @@ function classifyResult(outcome: unknown): FailureDetails | undefined {
   }
   if (status === "failed") {
     const message = (outcome as { message?: unknown }).message;
-    return { reason: "workflow_failed", message: cutMessage(typeof message === "string" ? message : "") };
+    return { reason: "workflow_failed", message: typeof message === "string" ? message : "" };
   }
   return { reason: "uncaught_error", message: 'runOnce returned neither {status: "succeeded"} nor {status: "failed"}' };
 }
 
-// classifyFailure reads what runOnce threw, by the error's name (D15), keeping "<name>: <message>" cut to 300 characters.
+// classifyFailure reads what runOnce threw, by the error's name (D15), keeping "<name>: <message>".
 function classifyFailure(thrown: unknown): FailureDetails {
   if (!(thrown instanceof Error)) {
-    return { reason: "uncaught_error", message: cutMessage(`a value that is not an Error was thrown: ${describeThrownValue(thrown)}`) };
+    return { reason: "uncaught_error", message: `a value that is not an Error was thrown: ${describeThrownValue(thrown)}` };
   }
-  const message = cutMessage(`${thrown.name}: ${thrown.message}`);
+  const message = `${thrown.name}: ${thrown.message}`;
   if (thrown.name === "RetryExhaustedError") {
     return { reason: "retry_exhausted", message };
   }

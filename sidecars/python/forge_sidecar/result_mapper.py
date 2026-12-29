@@ -13,6 +13,10 @@ STOP_REASON_ABORTED = "aborted"
 STOP_REASON_ERROR = "error"
 STOP_REASON_LENGTH = "length"
 
+# The model used up the SDK's tries for an answer in the asked JSON form; the provider itself works.
+SUBTYPE_ANSWER_FORMAT_FAILED = "error_max_structured_output_retries"
+ERROR_REASON_ANSWER_FORMAT = "answer_format"
+
 # SDK result subtypes with their own stop reason; every other subtype is an error (D09).
 STOP_REASON_BY_SUBTYPE = {
     "success": STOP_REASON_COMPLETED,
@@ -61,6 +65,8 @@ def to_agent_run_result(result_message: dict | None, run_state: RunState) -> dic
     }
     if result_message is not None:
         result["num_turns"] = count_or(message.get("num_turns"), 0)
+    if result["stop_reason"] == STOP_REASON_ERROR and message.get("subtype") == SUBTYPE_ANSWER_FORMAT_FAILED:
+        result["error_reason"] = ERROR_REASON_ANSWER_FORMAT
     if message.get("structured_output") is not None:
         result["structured_output_json"] = message["structured_output"]
     return result

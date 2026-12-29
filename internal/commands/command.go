@@ -36,6 +36,8 @@ const (
 	ActionReflection
 	// ActionCompaction runs the compaction in Compaction.
 	ActionCompaction
+	// ActionResume shows the saved chats to pick from.
+	ActionResume
 )
 
 // Result is what a command asks the screen to do after it has printed its answer.
@@ -65,9 +67,11 @@ func All() []Command {
 		newDifficultyCommand(),
 		newToolsCommand(),
 		newCostCommand(),
+		newLogsCommand(),
 		newMemoryCommand(),
 		newCompactCommand(),
 		newClearCommand(),
+		newResumeCommand(),
 		newExitCommand(),
 	}
 }

@@ -96,7 +96,7 @@ type AgentRunResult struct {
 	NumTurns int `json:"num_turns,omitempty"`
 	// AnswerParts holds a too-long plain-text answer split at line or word boundaries (never structured JSON).
 	// Contract: FinalText keeps the whole answer; callers that consume plain text must use AnswerParts when it is
-	// non-empty. Structured answers never set AnswerParts and are retried once rather than cut.
+	// non-empty. A structured answer never sets AnswerParts and stays whole, however long it is.
 	AnswerParts []string `json:"-"`
 }
 

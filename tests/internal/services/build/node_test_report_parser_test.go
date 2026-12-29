@@ -2,6 +2,8 @@ package build_test
 
 import (
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -165,5 +167,34 @@ func TestClassifyNodeTestCaseMapsEachOutcome(t *testing.T) {
 				t.Errorf("status = %q, want %q", got, testRow.want)
 			}
 		})
+	}
+}
+
+// recordedNodeText reads one recorded output of a real node run (testdata/node_reports; node v26.8.1).
+func recordedNodeText(t *testing.T, name string) string {
+	t.Helper()
+
+	content, err := os.ReadFile(filepath.Join("testdata", "node_reports", name))
+	if err != nil {
+		t.Fatalf("could not read the recorded node output: %v", err)
+	}
+	return string(content)
+}
+
+// PQ-1: node writes a quote as &quot; and then escapes the & again, so the parsed texts must turn it back.
+func TestParseNodeTestReportDecodesTheQuotesOfARecordedReport(t *testing.T) {
+	report, err := build.ParseNodeTestReport([]byte(recordedNodeText(t, "wrong_value.xml")))
+
+	if err != nil {
+		t.Fatalf("expected the recorded report to parse, got %v", err)
+	}
+	message := report.Cases[0].FailureMessage
+	if !strings.Contains(message, `must equal its "expected"`) || strings.Contains(message, "&quot;") {
+		t.Errorf("expected plain quotes in the message, got %q", message)
+	}
+	quotedName := `<testsuites><testcase name="case: &amp;quot;new&amp;quot;"/></testsuites>`
+	report, err = build.ParseNodeTestReport([]byte(quotedName))
+	if err != nil || report.Cases[0].Name != `case: "new"` {
+		t.Errorf("expected plain quotes in the name, got %+v %v", report.Cases, err)
 	}
 }

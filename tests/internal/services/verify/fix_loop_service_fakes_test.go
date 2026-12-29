@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"harness_cli/internal/services/build"
 	verify "harness_cli/internal/services/verify"
 	"harness_cli/internal/types"
 
@@ -89,6 +90,18 @@ func fixLoopSpecNode(t *testing.T, spec *designmodels.WorkflowSpec, nodeID strin
 	}
 	t.Fatalf("no node %s in the spec", nodeID)
 	return designmodels.SpecNode{}
+}
+
+// fixLoopMark is the first line a real build writes in the body of one step.
+func fixLoopMark(t *testing.T, spec *designmodels.WorkflowSpec, nodeID string) string {
+	t.Helper()
+	return build.BuilderMarkerLine(nodeID, build.NodeSpecHash(spec, fixLoopSpecNode(t, spec, nodeID)))
+}
+
+// fixLoopDraftMark is the mark of the draft step of the x-posting spec.
+func fixLoopDraftMark(t *testing.T) string {
+	t.Helper()
+	return fixLoopMark(t, fixLoopXPostingSpec(), "draft")
 }
 
 // fixLoopReport is a saved-looking verify report with the given verdict and layers.

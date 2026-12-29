@@ -111,7 +111,7 @@ func renderReasonLine(reason string) string {
 func sanitizeTerminalText(text string) string {
 	cleaned := []rune{}
 	for _, character := range text {
-		if unicode.IsControl(character) || isBidirectionalControl(character) {
+		if unicode.IsControl(character) || IsBidirectionalControl(character) {
 			character = ' '
 		}
 		cleaned = append(cleaned, character)
@@ -119,8 +119,8 @@ func sanitizeTerminalText(text string) string {
 	return string(cleaned)
 }
 
-// isBidirectionalControl says whether the rune is U+202A to U+202E or U+2066 to U+2069.
-func isBidirectionalControl(character rune) bool {
+// IsBidirectionalControl says whether the rune is U+202A to U+202E or U+2066 to U+2069.
+func IsBidirectionalControl(character rune) bool {
 	return (character >= 0x202A && character <= 0x202E) || (character >= 0x2066 && character <= 0x2069)
 }
 

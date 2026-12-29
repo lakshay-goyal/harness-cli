@@ -5,11 +5,13 @@ import (
 	"strings"
 	"testing"
 
+	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
 	shared "harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
+	"harness_cli/internal/testutil"
 )
 
 // T4 (S08-036, S08-074, S08-086): keep the last 10 runs with full logs, remove only older work/, keep summaries,
@@ -86,5 +88,85 @@ func TestCleanupKeepsLastTenRunsAndNeverDeletesDeployedRun(t *testing.T) {
 	}
 	if exists, _ := store.FileExists("runs/run-03/summary.json"); !exists {
 		t.Error("clearing cache must not touch runs")
+	}
+}
+
+// saveCleanupRuns saves a summary for each run, oldest first.
+func saveCleanupRuns(t *testing.T, store *storage.MemoryFileStore, runIDs []string) {
+	t.Helper()
+	summaryRepository := sharedrepositories.NewRunSummaryRepository(store)
+	for _, runID := range runIDs {
+		if err := summaryRepository.SaveRunSummary(&sharedmodels.RunSummary{SchemaVersion: 1, RunID: runID, Target: "typescript", Result: sharedmodels.RunResultReady}); err != nil {
+			t.Fatalf("summary %s: %v", runID, err)
+		}
+	}
+}
+
+// cleanupRunIDs returns run-01 up to the number.
+func cleanupRunIDs(count int) []string {
+	runIDs := []string{}
+	for number := 1; number <= count; number++ {
+		runIDs = append(runIDs, fmt.Sprintf("run-%02d", number))
+	}
+	return runIDs
+}
+
+// SE-1 (feature 013): eleven later chats write no research, so the claims of run 1 are the only copy and must stay.
+func TestCleanupKeepsTheNewestCopyOfEveryWorkFile(t *testing.T) {
+	store := storage.NewMemoryFileStore()
+	saveCleanupRuns(t, store, cleanupRunIDs(12))
+	claim := testutil.NewTestClaim("C01", researchmodels.ResearchFacetNames()[0], "must")
+	if err := researchrepositories.NewResearchRepository(store, "run-01").AppendClaims([]researchmodels.Claim{claim}); err != nil {
+		t.Fatal(err)
+	}
+	if err := store.WriteFile("runs/run-01/outputs/step.json", []byte("{}")); err != nil {
+		t.Fatal(err)
+	}
+
+	result, err := shared.NewRunCleanupService(store).Clean()
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims, err := researchrepositories.NewResearchRepository(store, "run-13").FindClaims()
+	if err != nil || len(claims) != 1 {
+		t.Errorf("a new run must still find the claim, got %d (%v)", len(claims), err)
+	}
+	if len(result.RemovedWork) != 1 || result.RemovedWork[0] != "runs/run-01/outputs/step.json" {
+		t.Errorf("only the old outputs may go, got %v", result.RemovedWork)
+	}
+}
+
+// SE-1 (feature 013): of two old copies of one file only the older one goes, in the order the readers use, which is
+// not the order of the names.
+func TestCleanupDeletesAnOldWorkFileOnlyWhenANewerRunHasIt(t *testing.T) {
+	store := storage.NewMemoryFileStore()
+	runIDs := cleanupRunIDs(15)
+	runIDs[0], runIDs[4] = runIDs[4], runIDs[0] // the first recorded run is run-05, the fifth is run-01
+	saveCleanupRuns(t, store, runIDs)
+	files := map[string]string{
+		"runs/run-05/work/research/claims.jsonl": "older claims",
+		"runs/run-05/work/traceability.json":     "only copy",
+		"runs/run-01/work/research/claims.jsonl": "newer claims",
+	}
+	for filePath, content := range files {
+		if err := store.WriteFile(filePath, []byte(content)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	result, err := shared.NewRunCleanupService(store).Clean()
+
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.RemovedWork) != 1 || result.RemovedWork[0] != "runs/run-05/work/research/claims.jsonl" {
+		t.Errorf("only the older claims may go, got %v", result.RemovedWork)
+	}
+	for relativePath, want := range map[string]string{"research/claims.jsonl": "newer claims", "traceability.json": "only copy"} {
+		content, _, err := sharedrepositories.ReadRunWorkFile(store, "run-16", relativePath, "")
+		if err != nil || string(content) != want {
+			t.Errorf("%s = %q (%v), want %q", relativePath, content, err, want)
+		}
 	}
 }

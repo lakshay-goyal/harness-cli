@@ -7,6 +7,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -15,13 +16,15 @@ import (
 
 // Address and limits of the price list.
 const (
-	// modelListPath answers with every model and its prices. It is public: no key is needed or sent.
+	// modelListPath answers with every model, its prices and its abilities. It is public: no key is needed or sent.
 	modelListPath         = "/v1/models"
 	modelListTimeout      = 15 * time.Second
 	modelListMaxBodyBytes = 32 << 20
 	tokensPerPricedUnit   = 1000000.0 // a list price is for one million tokens
 	modelListStatusPrefix = "OpenRouter answered the price list request with HTTP "
 	priceTextBits         = 64
+	// toolsParameterName is in supported_parameters of a model that can call tools.
+	toolsParameterName = "tools"
 )
 
 // errNoUsableModelPrices is returned when the answer holds no model with a usable price.
@@ -65,9 +68,14 @@ type modelListEntry struct {
 		InputCacheWrite string `json:"input_cache_write"`
 		WebSearch       string `json:"web_search"` // US dollars per search
 	} `json:"pricing"`
+	ContextLength int `json:"context_length"`
+	TopProvider   struct {
+		ContextLength int `json:"context_length"` // the window of the provider that answers most calls
+	} `json:"top_provider"`
+	SupportedParameters []string `json:"supported_parameters"`
 }
 
-// FetchModelPrices sends GET /v1/models without a key and returns the models that have a usable price.
+// FetchModelPrices sends GET /v1/models without a key and returns every model. A list without one usable price is an error.
 func (fetcher *modelPriceFetcher) FetchModelPrices(ctx context.Context) ([]types.ModelListPrice, error) {
 	// 1. Ask for the list. Nothing about the user or the project goes out.
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, fetcher.apiBaseURL+modelListPath, http.NoBody)
@@ -89,27 +97,63 @@ func (fetcher *modelPriceFetcher) FetchModelPrices(ctx context.Context) ([]types
 		return nil, err
 	}
 
-	// 3. Keep the models with a usable price.
+	// 3. Keep every model with an id, and count the ones with a usable price.
 	prices := []types.ModelListPrice{}
+	pricedModelCount := 0
 	for _, entry := range answer.Data {
-		price, usable := listPriceOf(entry)
-		if usable {
-			prices = append(prices, price)
+		if entry.ID == "" {
+			continue
 		}
+		price := listedModelOf(entry)
+		if !price.HasNoPrice {
+			pricedModelCount++
+		}
+		prices = append(prices, price)
 	}
-	if len(prices) == 0 {
+	if pricedModelCount == 0 {
 		return nil, errNoUsableModelPrices
 	}
 	return prices, nil
 }
 
-// listPriceOf turns one entry into a price per million tokens. It reports false when the id, the input price or the
-// output price is missing or unusable (openrouter/auto sends -1). A missing cache price is the input price, so
+// listedModelOf turns one entry into a model with its price, its window and its tool support. A model without a usable
+// price is marked, because Forge still wants to know that it exists.
+func listedModelOf(entry modelListEntry) types.ModelListPrice {
+	listedModel, hasPrice := listPriceOf(entry)
+	if !hasPrice {
+		listedModel = types.ModelListPrice{Model: entry.ID, HasNoPrice: true}
+	}
+	listedModel.ContextWindowTokens = contextWindowOf(entry)
+	listedModel.ToolSupport = toolSupportOf(entry)
+	return listedModel
+}
+
+// contextWindowOf returns how many tokens fit in one call: the main provider's window, else the model's own, else 0.
+func contextWindowOf(entry modelListEntry) int {
+	if entry.TopProvider.ContextLength > 0 {
+		return entry.TopProvider.ContextLength
+	}
+	return max(entry.ContextLength, 0)
+}
+
+// toolSupportOf says whether the model can call tools. A list that names no parameters at all says nothing about it.
+func toolSupportOf(entry modelListEntry) string {
+	if entry.SupportedParameters == nil {
+		return ""
+	}
+	if slices.Contains(entry.SupportedParameters, toolsParameterName) {
+		return types.ToolSupportYes
+	}
+	return types.ToolSupportNo
+}
+
+// listPriceOf turns one entry into a price per million tokens. It reports false when the input price or the output
+// price is missing or unusable (openrouter/auto sends -1). A missing cache price is the input price, so
 // cached tokens are never counted as free.
 func listPriceOf(entry modelListEntry) (types.ModelListPrice, bool) {
 	inputPrice, hasInputPrice := pricePerMillion(entry.Pricing.Prompt)
 	outputPrice, hasOutputPrice := pricePerMillion(entry.Pricing.Completion)
-	if entry.ID == "" || !hasInputPrice || !hasOutputPrice {
+	if !hasInputPrice || !hasOutputPrice {
 		return types.ModelListPrice{}, false
 	}
 	cacheReadPrice, hasCacheReadPrice := pricePerMillion(entry.Pricing.InputCacheRead)

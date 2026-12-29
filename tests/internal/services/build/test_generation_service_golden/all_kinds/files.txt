@@ -11,6 +11,7 @@ tests/nodes/remember.test.ts
 tests/nodes/review.test.ts
 tests/nodes/shape.test.ts
 tests/nodes/start.test.ts
+tests/nodes/support/action_block_tests.ts
 tests/nodes/support/action_tests.ts
 tests/nodes/support/check_tests.ts
 tests/nodes/support/control_tests.ts

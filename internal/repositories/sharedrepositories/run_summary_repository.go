@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"path"
+	"strings"
 
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/types"
@@ -75,9 +76,29 @@ func RunProofPath(runID string) string {
 	return RunFilePath(runID, RunProofFileName)
 }
 
-// DeleteRunWork removes runs/<run-id>/work completely. A missing folder is not an error.
-func DeleteRunWork(fileStore types.FileStore, runID string) error {
-	return deleteRunFolder(fileStore, runID, RunWorkDirectory(runID))
+// NewestRunByWorkFile returns, for every work file of every run, the id of the newest run that has it. The key is the
+// path inside work/. The runs are in the order of ListRunIDs, the order in which the readers look for an older copy.
+func NewestRunByWorkFile(fileStore types.FileStore) (map[string]string, error) {
+	runIDs, err := ListRunIDs(fileStore)
+	if err != nil {
+		return nil, err
+	}
+	newestRuns := map[string]string{}
+	for _, runID := range runIDs { // oldest first, so a newer run replaces an older one
+		workFiles, err := ListRunWorkFiles(fileStore, runID)
+		if err != nil {
+			return nil, err
+		}
+		for _, workFile := range workFiles {
+			newestRuns[PathInsideRunWork(runID, workFile)] = runID
+		}
+	}
+	return newestRuns, nil
+}
+
+// PathInsideRunWork turns runs/<run-id>/work/<relativePath> into <relativePath>.
+func PathInsideRunWork(runID string, workFile string) string {
+	return strings.TrimPrefix(workFile, RunWorkDirectory(runID)+"/")
 }
 
 // ListRunWorkFiles returns every file under runs/<run-id>/work, for reporting what was removed.

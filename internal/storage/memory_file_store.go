@@ -18,11 +18,13 @@ type MemoryFileStore struct {
 	// changeMutex is the lock of WithLock. It is another one, because the action reads and writes files itself.
 	changeMutex sync.Mutex
 	files       map[string][]byte
+	// heldLocks are the names that TryLockFile gave to someone who did not release them yet.
+	heldLocks map[string]bool
 }
 
 // NewMemoryFileStore creates an empty in-memory FileStore.
 func NewMemoryFileStore() *MemoryFileStore {
-	return &MemoryFileStore{files: map[string][]byte{}}
+	return &MemoryFileStore{files: map[string][]byte{}, heldLocks: map[string]bool{}}
 }
 
 // RootDirectory returns a fake folder name so error messages still read well.
@@ -89,6 +91,26 @@ func (store *MemoryFileStore) WithLock(action func() error) error {
 	store.changeMutex.Lock()
 	defer store.changeMutex.Unlock()
 	return action()
+}
+
+// TryLockFile takes the lock with this name. Two services on one memory store are two processes for it. No file is
+// created.
+func (store *MemoryFileStore) TryLockFile(relativePath string) (func() error, error) {
+	store.mutex.Lock()
+	defer store.mutex.Unlock()
+
+	key := cleanPath(relativePath)
+	if store.heldLocks[key] {
+		return nil, ErrLockHeld
+	}
+	store.heldLocks[key] = true
+	release := func() error {
+		store.mutex.Lock()
+		defer store.mutex.Unlock()
+		delete(store.heldLocks, key)
+		return nil
+	}
+	return release, nil
 }
 
 // AppendFile adds a copy of data to the end of the file, creating the file when missing.

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	lintrules "harness_cli/internal/services/lintrules"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 
 	"harness_cli/internal/models/designmodels"
@@ -267,4 +268,145 @@ func TestPolicyRulesHandleLongAndUnicodeText(t *testing.T) {
 	policyAssertFindings(t, []designmodels.LintFinding{
 		policyFinding(lintrules.ExternalWriteRuleID, designmodels.LintSeverityError, "nœud", "nodes[0].replay", `external write "nœud" does not declare replay (safe or unsafe)`),
 	}, writeFindings)
+}
+
+// secretsSettingsFinding is the expected L0-05 error for a secret that the real scanner finds in node "read".
+func secretsSettingsFinding(path string, scannerRule string) designmodels.LintFinding {
+	message := path + " holds a literal secret (rule " + scannerRule + "); replace it with a secret reference such as $NAME"
+	return policyFinding(lintrules.LiteralSecretsRuleID, designmodels.LintSeverityError, "read", path, message)
+}
+
+// secretsSettingsSpec returns a spec whose second node "read" has the settings.
+func secretsSettingsSpec(settings map[string]any) *designmodels.WorkflowSpec {
+	return policyInlineSpec([]designmodels.SpecNode{
+		{ID: "start", Kind: designmodels.NodeKindTrigger},
+		{ID: "read", Kind: designmodels.NodeKindAction, Block: "http.read", Settings: settings},
+	}, nil)
+}
+
+// SI-4 (feature 013): a key in a header setting and a Slack webhook address are one finding each, in name order, and
+// no message holds the value.
+func TestLiteralSecretsRuleScansSettings(t *testing.T) {
+	apiKey := strings.Repeat("0123456789abcdef", 2)
+	webhookPath := "T01234567/B01234567/" + strings.Repeat("aB3d", 6)
+	spec := secretsSettingsSpec(map[string]any{
+		"url":     "https://hooks.slack.com/services/" + webhookPath,
+		"method":  "POST",
+		"headers": map[string]any{"X-Api-Key": apiKey, "Accept": "application/json"},
+		"steps":   []any{"clean", map[string]any{"password": "hunter2" + "hunter2"}},
+	})
+
+	findings := policyCheckWithoutPanic(t, lintrules.NewLiteralSecretsRule(shared.NewSecretScanner()), types.LintInput{Spec: spec})
+
+	policyAssertFindings(t, []designmodels.LintFinding{
+		secretsSettingsFinding("nodes[1].settings.headers.X-Api-Key", sharedmodels.SecretRuleCredentialAssignment),
+		secretsSettingsFinding("nodes[1].settings.steps[1].password", sharedmodels.SecretRuleCredentialAssignment),
+		secretsSettingsFinding("nodes[1].settings.url", sharedmodels.SecretRuleSlackWebhook),
+	}, findings)
+	for _, value := range []string{apiKey, webhookPath, "hunter2"} {
+		secretsAssertNoMessageHolds(t, findings, value)
+	}
+}
+
+// SI-4 (feature 013): secret references, bindings, code, a sheet link and plain settings are no literal secrets.
+func TestLiteralSecretsRuleAllowsReferencesInSettings(t *testing.T) {
+	spec := secretsSettingsSpec(map[string]any{
+		"url":       "https://docs.google.com/spreadsheets/d/1aB3dE6gH" + "9jK2mN5pQ8sT1vW4yZ7bC0dFhJ4kL8nPq2Z/export",
+		"max_bytes": 500000,
+		"headers":   map[string]any{"X-Api-Key": "$WEATHER_API_KEY", "Authorization": "Bearer $WEATHER_API_TOKEN"},
+		"fields":    map[string]any{"token": "{{read.out.next_token}}"},
+		"source":    "const token = readToken(inputs);\nconst apiKey = settings[name];\n",
+	})
+
+	findings := policyCheckWithoutPanic(t, lintrules.NewLiteralSecretsRule(shared.NewSecretScanner()), types.LintInput{Spec: spec})
+
+	policyAssertFindings(t, nil, findings)
+}
+
+// SI-4 (feature 013): a value with a bracket is seen as code or a binding, but a known key inside it is still found.
+func TestLiteralSecretsRuleFindsAKeyInsideCodeOrABinding(t *testing.T) {
+	anthropicKey := "sk-" + "ant-" + strings.Repeat("aB3dE", 6)
+	spec := secretsSettingsSpec(map[string]any{
+		"headers": map[string]any{"X-Api-Key": "(" + anthropicKey},
+		"source":  "const token = `${prefix}" + anthropicKey + "`;\n",
+	})
+
+	findings := policyCheckWithoutPanic(t, lintrules.NewLiteralSecretsRule(shared.NewSecretScanner()), types.LintInput{Spec: spec})
+
+	policyAssertFindings(t, []designmodels.LintFinding{
+		secretsSettingsFinding("nodes[1].settings.headers.X-Api-Key", sharedmodels.SecretRuleAnthropicAPIKey),
+		secretsSettingsFinding("nodes[1].settings.source", sharedmodels.SecretRuleAnthropicAPIKey),
+	}, findings)
+	secretsAssertNoMessageHolds(t, findings, anthropicKey)
+}
+
+// SI-4 (feature 013): code.custom may read a credential by a dotted name. The same text in quotes, a known key format
+// and a dotted value outside of code are still literal secrets.
+func TestLiteralSecretsRuleAllowsDottedNamesOnlyInCode(t *testing.T) {
+	dottedKey := "SG" + ".hunter2hunter2.hunter2hunter2"
+	webToken := "eyJ" + "hbGciOiJIUzI1" + ".eyJ" + "zdWIiOiIxMjM0" + ".c2lnbmF0dXJl"
+	for name, example := range map[string]struct {
+		block        string
+		source       string
+		expectedRule string
+	}{
+		"input":                {"code.custom", "const token = inputs.fetch.token;", ""},
+		"environment":          {"code.custom", "const apiKey = process.env.NEWS_API_KEY!;", ""},
+		"python":               {"code.custom", "page_token = response.next_page_token\n", ""},
+		"object field":         {"code.custom", "return {token: inputs?.fetch.token};", ""},
+		"quoted dotted key":    {"code.custom", `const apiKey = "` + dottedKey + `";`, sharedmodels.SecretRuleCredentialAssignment},
+		"quoted bracket":       {"code.custom", `const password = "Kx9(mQ2` + `-vT7w";`, sharedmodels.SecretRuleCredentialAssignment},
+		"backtick bracket":     {"code.custom", "const password = `Kx9[mQ2" + "_vT7w`;", sharedmodels.SecretRuleCredentialAssignment},
+		"quoted plus sign":     {"code.custom", `const password = "+Kx9(mQ2` + `-vT7w";`, sharedmodels.SecretRuleCredentialAssignment},
+		"quoted binding":       {"code.custom", `const token = "{{read.out.next_token}}";`, ""},
+		"template text":        {"code.custom", "const token = `${prefix}${inputs.next_token}`;", ""},
+		"call":                 {"code.custom", "const token = readToken(inputs);", ""},
+		"after a closed text":  {"code.custom", `return url+"?token="+encodeURIComponent(inputs.token);`, ""},
+		"split at a text":      {"code.custom", `return url.split("token=")[1].split("&")[0];`, ""},
+		"known key format":     {"code.custom", "token = " + webToken, sharedmodels.SecretRuleJSONWebToken},
+		"not a dotted name":    {"code.custom", "password = hunter2hunter2", sharedmodels.SecretRuleCredentialAssignment},
+		"setting of any block": {"http.read", "password = " + dottedKey, sharedmodels.SecretRuleCredentialAssignment},
+	} {
+		t.Run(name, func(t *testing.T) {
+			spec := secretsSettingsSpec(map[string]any{"source": example.source})
+			spec.Nodes[1].Block = example.block
+			var expected []designmodels.LintFinding
+			if example.expectedRule != "" {
+				expected = []designmodels.LintFinding{secretsSettingsFinding("nodes[1].settings.source", example.expectedRule)}
+			}
+
+			findings := policyCheckWithoutPanic(t, lintrules.NewLiteralSecretsRule(shared.NewSecretScanner()), types.LintInput{Spec: spec})
+
+			policyAssertFindings(t, expected, findings)
+		})
+	}
+}
+
+// SI-4 (feature 013): a secret that is itself a setting name is reported without its text in the path or the message.
+func TestLiteralSecretsRuleHidesASecretSettingName(t *testing.T) {
+	secretName := "xo" + "xb-1234567890-abcdef"
+	spec := secretsSettingsSpec(map[string]any{"headers": map[string]any{secretName: "on"}})
+
+	findings := policyCheckWithoutPanic(t, lintrules.NewLiteralSecretsRule(shared.NewSecretScanner()), types.LintInput{Spec: spec})
+
+	if len(findings) != 1 {
+		t.Fatalf("expected one finding, got %+v", findings)
+	}
+	if strings.Contains(findings[0].Path, secretName) || strings.Contains(findings[0].Message, secretName) {
+		t.Errorf("the finding holds the secret: %+v", findings[0])
+	}
+}
+
+// SI-4 (feature 013): the CrewAI texts of a node are scanned like its prompt.
+func TestLiteralSecretsRuleScansRoleGoalAndBackstory(t *testing.T) {
+	node := designmodels.SpecNode{ID: "work", Kind: designmodels.NodeKindAgent, Role: secretsMarked("role"), Goal: secretsMarked("goal"), Backstory: secretsMarked("backstory")}
+	spec := policyInlineSpec([]designmodels.SpecNode{node}, nil)
+
+	findings := policyCheckWithoutPanic(t, lintrules.NewLiteralSecretsRule(substringSecretFinder{marker: secretsMarker}), types.LintInput{Spec: spec})
+
+	policyAssertFindings(t, []designmodels.LintFinding{
+		secretsFound("work", "nodes[0].role"),
+		secretsFound("work", "nodes[0].goal"),
+		secretsFound("work", "nodes[0].backstory"),
+	}, findings)
 }

@@ -138,7 +138,13 @@ func DecodeSourcedAnswer(raw json.RawMessage, catalog AnswerSourceCatalog) (Sour
 	return answer, problems
 }
 
-// ClosedValuesPromptLine lists closed values in a prompt and allows the legal unknown escape.
+// ClosedNamesPromptLine lists closed values in a prompt whose answer schema has no "unknown" field.
+func ClosedNamesPromptLine(kind string, values []string) string {
+	return "Use only these " + kind + " names: " + strings.Join(values, ", ") + ". Never invent another one."
+}
+
+// ClosedValuesPromptLine lists closed values in a prompt and allows the legal unknown escape. The answer schema of
+// that prompt must have the "unknown" field.
 func ClosedValuesPromptLine(kind string, values []string) string {
 	return "Use only these " + kind + " names: " + strings.Join(values, ", ") + ". If a value cannot be known, return \"unknown\": \"reason\" instead of inventing one."
 }

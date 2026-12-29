@@ -80,8 +80,10 @@ export interface NodeContext {
   // secrets names environment variables whose values are hidden in failure and agent records.
   readonly secrets?: string[];
   // fetchText and resolveHost are the network seam used by proof runs and by tests.
-  readonly fetchText?: (url: string, options: { timeoutSeconds: number; maxBytes: number; method?: string; headers?: Record<string, string>; body?: string }) => Promise<any>;
+  readonly fetchText?: (url: string, options: { timeoutSeconds: number; maxBytes: number; method?: string; headers?: Record<string, string> }) => Promise<any>;
   readonly resolveHost?: (hostname: string) => Promise<string[]> | string[];
+  // Set only in a simulation: reads of the same address happen once for all virtual runs.
+  readonly readOnce?: <T>(key: string, read: () => Promise<T>) => Promise<T>;
 }
 
 // StepSurroundings is what a step needs to know about its run and about the steps around it.
@@ -121,8 +123,10 @@ export interface NodeContextOptions {
   reportNodeFailure?: (failure: NodeFailure) => void;
   // secrets names the workflow's environment variables whose values are hidden in records.
   secrets?: string[];
-  fetchText?: (url: string, options: { timeoutSeconds: number; maxBytes: number; method?: string; headers?: Record<string, string>; body?: string }) => Promise<any>;
+  fetchText?: (url: string, options: { timeoutSeconds: number; maxBytes: number; method?: string; headers?: Record<string, string> }) => Promise<any>;
   resolveHost?: (hostname: string) => Promise<string[]> | string[];
+  // Set only by simulation_adapter.ts: reads of the same address happen once for all virtual runs.
+  readOnce?: <T>(key: string, read: () => Promise<T>) => Promise<T>;
 }
 
 // createNodeContext builds the context of one node from the run's options.
@@ -148,5 +152,6 @@ export function createNodeContext(options: NodeContextOptions, nodeId: string, o
     secrets: options.secrets ?? [],
     fetchText: options.fetchText,
     resolveHost: options.resolveHost,
+    readOnce: options.readOnce,
   };
 }

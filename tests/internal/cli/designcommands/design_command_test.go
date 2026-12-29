@@ -222,6 +222,18 @@ func TestDesignCommandShowsTheFailureCountWhenLintFailed(t *testing.T) {
 	}
 }
 
+// PQ-4: every warning of the outcome is a line of its own above the variant table.
+func TestDesignCommandPrintsEachWarningAsANote(t *testing.T) {
+	outcome := designCommandTestOutcome()
+	outcome.Warnings = []string{"Step \"draft\" needs test cases.", "Step \"check\" needs test cases."}
+
+	result := clitest.RunCommand(t, designcommands.NewDesignCommand(&designCommandFakeService{outcome: outcome}), "", "--no-pick")
+
+	if !strings.Contains(result.Stdout, "\nNote: Step \"draft\" needs test cases.\nNote: Step \"check\" needs test cases.\n  a ") {
+		t.Errorf("expected one note line for each warning above the table, got:\n%s", result.Stdout)
+	}
+}
+
 // 012 slice 8 review F07 (D64): the schema rename line stays in the pick question. The table prints it, on its own line
 // under the variant, only when no question was asked, so a design with a pick never shows it twice.
 func TestDesignCommandPrintsTheSchemaRenameLineOnlyWhenNoQuestionWasAsked(t *testing.T) {

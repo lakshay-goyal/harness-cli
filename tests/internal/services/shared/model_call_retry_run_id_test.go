@@ -138,26 +138,6 @@ func TestRunModelCallOffRefusalAndTimeLimitRetriesUseDistinctRunIDs(t *testing.T
 	requireDistinctValidRunIDs(t, coreRunIDsOf(core.requests))
 }
 
-// The answer-size retry of a too-long structured answer is a new run with its own run id.
-func TestRunModelCallAnswerSizeRetryRunsUnderItsOwnRunID(t *testing.T) {
-	long := `{"text":"` + strings.Repeat("x", 7000) + `"}`
-	core := newRetryRunIDHostCore(
-		types.AgentRunResult{StructuredOutputJSON: []byte(long), StopReason: coreadapters.StopReasonCompleted},
-		types.AgentRunResult{StructuredOutputJSON: []byte(`{"text":"short"}`), StopReason: coreadapters.StopReasonCompleted},
-	)
-
-	_, err := shared.RunModelCall(context.Background(), core, types.AgentRunRequest{RunID: "run-json", Model: "m", Prompt: "write JSON"},
-		"build", "", &testutil.RecordingEventSink{}, testutil.FixedClock(), nil, testutil.DiscardLogger())
-
-	if err != nil {
-		t.Fatalf("RunModelCall: %v", err)
-	}
-	if len(core.requests) != 2 {
-		t.Fatalf("expected one answer-size retry, got %d calls", len(core.requests))
-	}
-	requireDistinctValidRunIDs(t, coreRunIDsOf(core.requests))
-}
-
 // Judge retries (smaller task after a time limit, and off->low) also run under run ids of their own.
 func TestThinkingFallbackJudgeRetriesUseDistinctRunIDs(t *testing.T) {
 	phaseService, _ := newSharedTestPhaseService(t)

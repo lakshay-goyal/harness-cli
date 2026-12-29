@@ -148,6 +148,138 @@
       },
       "inputs": {},
       "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses POST before any fetch",
+      "settings": {
+        "url": "https://example.com/a",
+        "method": "POST"
+      },
+      "inputs": {},
+      "context": {
+        "fetch": {
+          "error": "the block must refuse before any fetch"
+        }
+      },
+      "expect_error": "invalid_settings"
+    },
+    {
+      "name": "refuses DELETE before any fetch",
+      "settings": {
+        "url": "https://example.com/a",
+        "method": "DELETE"
+      },
+      "inputs": {},
+      "context": {
+        "fetch": {
+          "error": "the block must refuse before any fetch"
+        }
+      },
+      "expect_error": "invalid_settings"
+    },
+    {
+      "name": "reads the public site fda.gov, whose name starts like a private IPv6 address",
+      "settings": {
+        "url": "https://fda.gov/news"
+      },
+      "inputs": {},
+      "context": {
+        "resolve": [
+          "93.184.216.34"
+        ],
+        "fetch": {
+          "status": 200,
+          "headers": {},
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "headers": {},
+        "body": "Hello"
+      }
+    },
+    {
+      "name": "reads the public site fcbarcelona.com, whose name starts like a private IPv6 address",
+      "settings": {
+        "url": "https://fcbarcelona.com/news"
+      },
+      "inputs": {},
+      "context": {
+        "resolve": [
+          "93.184.216.34"
+        ],
+        "fetch": {
+          "status": 200,
+          "headers": {},
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "status": 200,
+        "headers": {},
+        "body": "Hello"
+      }
+    },
+    {
+      "name": "refuses the private IPv6 address fd00::1",
+      "settings": {
+        "url": "http://[fd00::1]/a"
+      },
+      "inputs": {},
+      "context": {
+        "fetch": {
+          "status": 200,
+          "headers": {},
+          "body": "Hello"
+        }
+      },
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses the private IPv6 address fc00::1",
+      "settings": {
+        "url": "http://[fc00::1]/a"
+      },
+      "inputs": {},
+      "context": {
+        "fetch": {
+          "status": 200,
+          "headers": {},
+          "body": "Hello"
+        }
+      },
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses the private IPv6 address fe80::1",
+      "settings": {
+        "url": "http://[fe80::1]/a"
+      },
+      "inputs": {},
+      "context": {
+        "fetch": {
+          "status": 200,
+          "headers": {},
+          "body": "Hello"
+        }
+      },
+      "expect_error": "unsafe_url"
+    },
+    {
+      "name": "refuses the private IPv6 address febf::1",
+      "settings": {
+        "url": "http://[febf::1]/a"
+      },
+      "inputs": {},
+      "context": {
+        "fetch": {
+          "status": 200,
+          "headers": {},
+          "body": "Hello"
+        }
+      },
+      "expect_error": "unsafe_url"
     }
   ]
 }

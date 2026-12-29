@@ -92,36 +92,41 @@ func (target *typeScriptCompileTarget) Compile(spec *designmodels.WorkflowSpec, 
 	if err != nil {
 		return buildmodels.CompileResult{}, err
 	}
-	// 3. Put the nodes in run order (Kahn's method over the edges, ties by spec order).
+	// 3. From here on the product is written from a copy of the spec whose model names are real model ids.
+	spec, err = definitions.SpecForProduct(spec, target.Name())
+	if err != nil {
+		return buildmodels.CompileResult{}, err
+	}
+	// 4. Put the nodes in run order (Kahn's method over the edges, ties by spec order).
 	orderedNodes, err := definitions.OrderNodes(spec)
 	if err != nil {
 		return buildmodels.CompileResult{}, err
 	}
-	// 4. Turn the spec into template data.
+	// 5. Turn the spec into template data.
 	projectData, nodeDataByID, err := definitions.BuildProjectTemplateData(spec, intent, specHash, orderedNodes)
 	if err != nil {
 		return buildmodels.CompileResult{}, err
 	}
 	projectData.TargetJSON = shared.JSONText(target.Name())
-	// 5. Render every output in memory: project templates, each node's templates (spec order), the runtime.
+	// 6. Render every output in memory: project templates, each node's templates (spec order), the runtime.
 	renderedFiles, err := target.renderEveryFile(spec, intent, projectData, nodeDataByID)
 	if err != nil {
 		return buildmodels.CompileResult{}, err
 	}
-	// 6. Two sources for one output path is an error.
+	// 7. Two sources for one output path is an error.
 	if err := compiletarget.GuardOneSourcePerOutputPath(renderedFiles); err != nil {
 		return buildmodels.CompileResult{}, err
 	}
-	// 7. LLM-owned files that already exist are kept, so a recompile never erases what forge build wrote.
+	// 8. LLM-owned files that already exist are kept, so a recompile never erases what forge build wrote.
 	keptPaths, err := compiletarget.FindKeptFiles(renderedFiles, out)
 	if err != nil {
 		return buildmodels.CompileResult{}, err
 	}
-	// 8. Write every other file, in byte order of path.
+	// 9. Write every other file, in byte order of path.
 	if err := compiletarget.WriteRenderedFiles(renderedFiles, keptPaths, out); err != nil {
 		return buildmodels.CompileResult{}, err
 	}
-	// 9. Say what was written.
+	// 10. Say what was written.
 	return compiletarget.BuildCompileResult(target.Name(), spec, specHash, renderedFiles, keptPaths, out.RootDirectory()), nil
 }
 

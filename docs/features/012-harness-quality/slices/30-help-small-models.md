@@ -58,7 +58,9 @@ Slice 12 format values (done), slices 16/17/19-22 engines, slice 24 intake, slic
   shows `Reviews: Codex` when codex is installed.
 - Prompt rules: task first and last on every task-card prompt; stable text before changing data; builder/intake/design/
   research prompts fit 6000/4000/15000/15000 token limits; `FitPromptToLimit`/`DropNamedPromptBlocks` drop least
-  important whole blocks, log the drop and never cut JSON; answers over ~1500 tokens flagged for split; wrong-shape
+  important whole blocks, log the drop and never cut JSON. The design variant prompt first drops its lint rules and then
+  leaves out research claims one by one (rejected first, then info, could, should, must) and logs how many, so the claims
+  block is no longer dropped whole (feature 013, PQ-3); answers over ~1500 tokens flagged for split; wrong-shape
   feedback carries field+reason only.
 - Tool gate step 2: the Agent SDK has no proven hook to strip denied search results, so wide searches above
   `.forge/judge/**` stay denied and the denial text now suggests `src/`, `prompts/`, `tests/`; judge stays hidden.
@@ -77,11 +79,12 @@ Slice 12 format values (done), slices 16/17/19-22 engines, slice 24 intake, slic
 - Prompt limits at every site: intake, builder, design, research, Python builder and verify fix loop pass real named drop
   orders and their logger; `DropNamedPromptBlocks` removes whole `<data>`, `<forge-data>`, `<forge_data>`, `<intent_data>`
   and task-card requirement blocks, never cuts JSON in the middle, and logs an explicit `nothing left to drop` error with
-  `OverLimit` when the fixed text itself is too long. Size tests cover intake (4000), builder (6000), design (15000) and
+  `OverLimit` when the fixed text itself is too long. Feature 013 (PQ-3) changed one site: the design variant prompt
+  leaves out single claims, the least important first, instead of the whole `claims` block. Size tests cover intake (4000), builder (6000), design (15000) and
   research (15000), plus over-limit drop+log tests.
 - Answer handling: `RunModelCall` applies the answer limit: a long plain-text answer is split by `shared.SplitAnswer`
-  at line/word boundaries into `AnswerParts`, while structured JSON is never cut; over-limit structured answers get one
-  smaller retry with `AnswerLimitPromptLine`, and a still-too-large one is kept whole with a warning. Wrong-shape retries
+  at line/word boundaries into `AnswerParts`, while structured JSON is never cut. Slice 30 also asked once more for a
+  shorter structured answer; feature 013 (PQ-3) removed that retry, so a long one is kept whole and logged. Wrong-shape retries
   use `shared.WrongShapeProblem` (wrong field + reason only) in the node body and Python body parsers.
 - Repairs: every repair cause that acts (test/example, spec, code, transient environment retry) goes through the hard caps
   (2 per step, 6 per build), increments the counters and emits one repair event with the repair's known cost; a spec
@@ -156,7 +159,7 @@ Slice 12 format values (done), slices 16/17/19-22 engines, slice 24 intake, slic
 - Agent SDK fix loop uses the prefixed `exports/agent-sdk` node-body writer, so it reads/writes the export-scoped
   bodies and prompts and never root `src/nodes/...`; prefixed-path test covers request allowlists and writes.
 - Structured-answer retry in `RunModelCall` sums both paying calls' tokens/cost into the result and its one `model_call`
-  event and propagates retry errors (cancellation and thought-too-long); `AnswerParts` has a documented plain-text
+  event and propagates retry errors (cancellation and thought-too-long) — removed by feature 013 (PQ-3); `AnswerParts` has a documented plain-text
   caller contract (`FinalText` keeps the whole answer; use `AnswerParts` when non-empty).
 - Missing fixture text (`fixture ... is missing` / not valid JSON) is a test cause and named missing fixture paths are
   kept; `missing_input` field parsing preserves camelCase and matches schema/bindings case-insensitively with precompiled

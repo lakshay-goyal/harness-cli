@@ -32,23 +32,22 @@ import (
 
 // Interview limits (PRD §8 phase 0, spec S29 D04, S03).
 const (
-	maxInterviewRounds         = 3
-	maxIntakeQuestions         = 5
-	maxAnswerAttempts          = 3
-	maxCriterionRewriteRounds  = 3
-	maxSuccessCriteria         = 8
-	maxIntakeModelTextLength   = 300 // runes, for question text, prefill value and criterion text
-	defaultIntakeCallTimeout   = 120 * time.Second
-	defaultIntakeFailureNotify = "forge status"
-	defaultIntakeFailureEvent  = "run_failed"
-	defaultIntakeCanaryRuns    = "3"
-	minAnswerChoices           = 2   // fewer usable choices leave a question free text
-	maxAnswerChoices           = 4   // the most choices one question lists
-	maxAnswerChoiceLength      = 120 // runes in one choice
-	maxAssumptionChoices       = 6   // the most "change <name>" choices the assumption screen lists
-	maxForgeCriterionChoices   = 4   // the most "keep only check N" choices
-	assumptionsLookRight       = "looks right"
-	forgeCriteriaDrop          = "drop" // the answer that drops every check Forge suggested
+	maxInterviewRounds        = 3
+	maxIntakeQuestions        = 5
+	maxAnswerAttempts         = 3
+	maxCriterionRewriteRounds = 3
+	maxSuccessCriteria        = 8
+	maxIntakeModelTextLength  = 300 // runes, for question text, prefill value and criterion text
+	defaultIntakeCallTimeout  = 120 * time.Second
+	defaultIntakeFailureEvent = "run_failed"
+	defaultIntakeCanaryRuns   = "3"
+	minAnswerChoices          = 2   // fewer usable choices leave a question free text
+	maxAnswerChoices          = 4   // the most choices one question lists
+	maxAnswerChoiceLength     = 120 // runes in one choice
+	maxAssumptionChoices      = 6   // the most "change <name>" choices the assumption screen lists
+	maxForgeCriterionChoices  = 4   // the most "keep only check N" choices
+	assumptionsLookRight      = "looks right"
+	forgeCriteriaDrop         = "drop" // the answer that drops every check Forge suggested
 )
 
 // The checks a person can pick for "How will you know it worked?", built from their outputs answer.
@@ -241,7 +240,7 @@ func (service *intakeService) completeDraftForGoal(start intakeRunStart) *intake
 	return draft
 }
 
-// startIntakeRun prepares the request, checks the use policy and matches and pins the recipe.
+// startIntakeRun prepares the request, checks the use policy, matches and pins the recipe and reopens a signed contract.
 func (service *intakeService) startIntakeRun(ctx context.Context, request requests.IntakeRequest) (intakeRunStart, error) {
 	// The framework fixed at login cannot be changed here.
 	request, err := PrepareIntakeRequest(service.dependencies.Config, request)
@@ -260,15 +259,15 @@ func (service *intakeService) startIntakeRun(ctx context.Context, request reques
 	if err != nil {
 		return intakeRunStart{}, err
 	}
-	recipe, err := service.matchAndPinRecipe(ctx, goal)
+	recipe, err := service.matchRecipe(ctx, goal)
 	if err != nil {
 		return intakeRunStart{}, err
 	}
 	start := intakeRunStart{request: request, goal: goal, recipe: recipe, verdict: verdict}
 	if signedIntent == nil {
-		return start, nil
+		return start, service.pinRecipe(recipe)
 	}
-	// Every check before the interview passed: reopen the signed contract and start the intake phase.
+	// A signed contract: start the intake phase now, pin the recipe and reopen the contract.
 	start.signedCopy, err = service.reopenSignedIntent(signedIntent, start)
 	return start, err
 }
@@ -297,33 +296,43 @@ func (service *intakeService) prepareIntakePhase(request requests.IntakeRequest)
 	return signedIntent, nil
 }
 
-// reopenSignedIntent checks the changes are valid and change something, keeps a copy of the signed contract, saves it
-// without its signature, records the reopening in the audit log and starts the intake phase. Starting it marks every
-// later phase that ran stale, so research, design and build run again after signing. It returns where the copy is.
+// reopenSignedIntent checks the changes are valid and change something, starts the intake phase, pins the recipe, keeps
+// a copy of the signed contract, saves it without its signature and records the reopening in the audit log. Starting the
+// phase marks every later phase that ran stale, so research, design and build run again after signing. It returns where
+// the copy is.
 func (service *intakeService) reopenSignedIntent(signedIntent *intakemodels.IntentContract, start intakeRunStart) (string, error) {
 	// 1. The changes must be valid and differ from what was signed; nothing is written before this.
 	if err := service.guardSignedIntentChangesSomething(signedIntent, start.goal, start.recipe, start.request); err != nil {
 		return "", err
 	}
-	// 2. Keep the signed contract byte for byte.
+	if err := service.guardRecipeCanBePinned(start.recipe); err != nil {
+		return "", err
+	}
 	contentHash, err := service.dependencies.IntentService.IntentHash(signedIntent)
 	if err != nil {
 		return "", err
 	}
+	// 2. Open the intake phase again before the first write: while another Forge window works, this is refused and the
+	//    contract stays signed. After a crash in one of the next steps intake is still open, so no later phase can start
+	//    before the contract is signed.
+	if err := service.startIntakePhase(); err != nil {
+		return "", err
+	}
+	if err := service.pinRecipe(start.recipe); err != nil {
+		return "", err
+	}
+	// 3. Keep the signed contract byte for byte.
 	signedCopy, err := service.dependencies.IntentRepository.KeepPreviousIntent(contentHash)
 	if err != nil {
 		service.logger.Error("keeping a copy of the signed intent contract failed", "error", err)
 		return "", intakeerrors.NewErrSavingIntent(err)
 	}
-	// 3. Remove the signature, then record what happened and open the intake phase again.
+	// 4. Remove the signature, then record what happened.
 	signedIntent.Signature = nil
 	if err := service.saveIntent(signedIntent); err != nil {
 		return "", err
 	}
 	if err := service.dependencies.PhaseService.AppendAudit(intentReopenedAuditEntry(contentHash, start.request)); err != nil {
-		return "", err
-	}
-	if err := service.startIntakePhase(); err != nil {
 		return "", err
 	}
 	service.logger.Info("signed intent contract reopened", "content_hash", contentHash, "signed_copy", signedCopy)
@@ -983,20 +992,37 @@ func (service *intakeService) rememberSlotAnswer(intent *intakemodels.IntentCont
 	return service.dependencies.SavedAnswers.RememberAnswer(savedAnswer)
 }
 
-// askOnce records the question, asks it and records the answer. Errors from the prompter and the
-// event sink are returned unchanged (the closed-input error names --answers <file>, S36 Q03).
+// askOnce asks one question and returns an answer that is safe to save. An answer that holds a password or key is
+// not kept anywhere: the question comes back with the reason, at most maxAnswerAttempts times.
 func (service *intakeService) askOnce(question sharedmodels.Question, prompter types.Prompter, progress *intakeProgress) (sharedmodels.Answer, error) {
+	askedQuestion := question
+	for attempt := 1; attempt <= maxAnswerAttempts; attempt++ {
+		answer, holdsKey, err := service.askAndRecord(askedQuestion, prompter, progress)
+		if err != nil || !holdsKey {
+			return answer, err
+		}
+		askedQuestion.Text = "That answer " + intakeAnswerHoldsKeyReason + " " + question.Text
+	}
+	return sharedmodels.Answer{}, intakeerrors.NewErrIntakeAnswerRejected(question.ID, maxAnswerAttempts, "it "+intakeAnswerHoldsKeyReason)
+}
+
+// askAndRecord records the question, asks it and records the answer, unless the answer holds a key. Errors from the
+// prompter and the event sink are returned unchanged (the closed-input error names --answers <file>, S36 Q03).
+func (service *intakeService) askAndRecord(question sharedmodels.Question, prompter types.Prompter, progress *intakeProgress) (sharedmodels.Answer, bool, error) {
 	if err := service.emitQuestionEvent(question, progress); err != nil {
-		return sharedmodels.Answer{}, err
+		return sharedmodels.Answer{}, false, err
 	}
 	answer, err := prompter.Ask(question)
 	if err != nil {
-		return sharedmodels.Answer{}, err
+		return sharedmodels.Answer{}, false, err
+	}
+	if shared.HoldsCredential("", answer.Values) {
+		return sharedmodels.Answer{}, true, nil
 	}
 	if err := service.emitAnswerEvent(question, answer, progress); err != nil {
-		return sharedmodels.Answer{}, err
+		return sharedmodels.Answer{}, false, err
 	}
-	return answer, nil
+	return answer, false, nil
 }
 
 // acceptAnswer checks the value and writes it into the intent. It returns "" when accepted, else the reason.
@@ -1106,7 +1132,7 @@ func (service *intakeService) requestQuestionProposal(ctx context.Context, inten
 	slotNames := intakeSlotNames(states)
 	taskRules := intakeRulesProposeQuestions
 	if len(slotNames) > 0 {
-		taskRules += " " + shared.ClosedValuesPromptLine("slot", slotNames)
+		taskRules += " " + shared.ClosedNamesPromptLine("slot", slotNames)
 	}
 	prompt, err := buildIntakePrompt(intakeTaskProposeQuestions, buildIntakeProposalData(intent, states), taskRules, card, service.logger)
 	if err != nil {
@@ -1569,7 +1595,7 @@ func fillIrreversibleActionsField(intent *intakemodels.IntentContract) {
 func fillFailureNotifyField(intent *intakemodels.IntentContract) {
 	notify, found := FindAssumption(intent, "failure_notify")
 	if !found || IsBlank(notify.Value) || notify.Unresolved {
-		notify = intakemodels.Assumption{Slot: "failure_notify", Value: defaultIntakeFailureNotify, Assumed: true}
+		notify = intakemodels.Assumption{Slot: "failure_notify", Value: shared.DefaultFailureNotify, Assumed: true}
 		upsertAssumption(intent, notify.Slot, notify.Value, notify.Assumed)
 	}
 	intent.FailurePolicy = intakemodels.FailurePolicy{Notify: notify.Value, On: []string{defaultIntakeFailureEvent}}
@@ -1586,8 +1612,12 @@ func intakeInputsFromValue(value string) []intakemodels.NamedSource {
 // intakeFinancialWords mark an irreversible action as financial; more words only block L3 more often (fail closed).
 var intakeFinancialWords = []string{"pay", "purchase", "buy", "charge", "refund", "transfer", "invoice"}
 
-// intakeIrreversibleActionsFromValue splits the answer on "," and ";" into one action each.
+// intakeIrreversibleActionsFromValue splits the answer on "," and ";" into one action each. "none" (any case) is no
+// action, not an action with the name "none".
 func intakeIrreversibleActionsFromValue(value string) []intakemodels.IrreversibleAction {
+	if strings.EqualFold(strings.TrimSpace(value), "none") {
+		return nil
+	}
 	actions := []intakemodels.IrreversibleAction{}
 	for _, part := range strings.FieldsFunc(value, isIntakeActionSeparator) {
 		actionText := strings.TrimSpace(part)
@@ -2276,7 +2306,8 @@ func (service *intakeService) SignIntent(ctx context.Context, request requests.S
 	if intent.Signature != nil && intent.Signature.ContentHash == contentHash {
 		return service.repairIntentSignedGate(intent, contentHash)
 	}
-	// 5. Copy the login framework into the target: this is what the user signs. The target is part of the hash.
+	// 5. Copy the chosen framework into the target: this is what the user signs. The target is part of the hash, and
+	//    nothing is written yet.
 	contentHash, err = service.writeTargetAndHash(ctx, intent, request)
 	if err != nil {
 		return nil, err
@@ -2286,7 +2317,12 @@ func (service *intakeService) SignIntent(ctx context.Context, request requests.S
 	if err := service.guardDraftCanBeSigned(ctx, intent); err != nil {
 		return nil, err
 	}
-	// 7. Sign and save the intent first, so a crash after this point is repaired by the next sign; then record the
+	// 7. Make sure intake runs before the first write: while another Forge window works, this is refused and nothing
+	//    is signed.
+	if err := service.startSigning(intent); err != nil {
+		return nil, err
+	}
+	// 8. Sign and save the intent first, so a crash after this point is repaired by the next sign; then record the
 	//    approved gate and pass the intake phase.
 	if err := service.signSaveAndPassGate(intent, request.SignedBy, contentHash); err != nil {
 		return nil, err
@@ -2295,8 +2331,16 @@ func (service *intakeService) SignIntent(ctx context.Context, request requests.S
 	return intent, nil
 }
 
-// signSaveAndPassGate signs the contract, saves it, records the approved gate and passes the intake phase. The one
-// place that does these three steps, for a first signing and for a signing again.
+// startSigning makes sure the intake phase runs, then does the first write of a signing: the framework in config.json.
+func (service *intakeService) startSigning(intent *intakemodels.IntentContract) error {
+	if err := service.makeSureIntakeIsRunning(); err != nil {
+		return err
+	}
+	return service.saveFrameworkWhenMissing(intent)
+}
+
+// signSaveAndPassGate signs the contract, saves it, records the approved gate and passes the intake phase, which must be
+// running. The one place that does these three steps, for a first signing and for a signing again.
 func (service *intakeService) signSaveAndPassGate(intent *intakemodels.IntentContract, signedBy string, contentHash string) error {
 	intent.Signature = &intakemodels.IntentSignature{SignedBy: signedBy, SignedAt: service.currentTime().UTC(), ContentHash: contentHash}
 	if err := service.ensureCriterionRubrics(intent); err != nil {
@@ -2317,8 +2361,8 @@ func (service *intakeService) writeTargetAndHash(ctx context.Context, intent *in
 }
 
 // writeTargetFromLogin copies the framework saved at login into the contract's target. In a project with no saved
-// framework the contract's own answer is the first choice, and it is saved, so it is fixed from then on (one of the
-// three places that write the framework). When the contract names another framework, a person is asked once.
+// framework the contract's own answer is the first choice; saveFrameworkWhenMissing saves it later. When the contract
+// names another framework, a person is asked once.
 func (service *intakeService) writeTargetFromLogin(ctx context.Context, intent *intakemodels.IntentContract, request requests.SignIntentRequest) error {
 	if service.dependencies.Config == nil {
 		return nil
@@ -2332,10 +2376,20 @@ func (service *intakeService) writeTargetFromLogin(ctx context.Context, intent *
 	}
 	SetFramework(intent, framework)
 	applyHostingFromAssumption(intent, framework)
-	if isSaved {
+	return nil
+}
+
+// saveFrameworkWhenMissing saves the framework of the contract in config.json when none is saved there, so it is fixed
+// from then on (one of the three places that write the framework).
+func (service *intakeService) saveFrameworkWhenMissing(intent *intakemodels.IntentContract) error {
+	if service.dependencies.Config == nil {
 		return nil
 	}
-	return service.dependencies.Config.SetPreferences(map[string]string{intakemodels.FrameworkSlot: framework})
+	config, err := service.dependencies.Config.LoadConfig()
+	if err != nil || !IsBlank(config.Framework) {
+		return err
+	}
+	return service.dependencies.Config.SetPreferences(map[string]string{intakemodels.FrameworkSlot: intent.Target.Framework})
 }
 
 // confirmFrameworkAtSigning handles a contract that names another framework than the one chosen (D89): a yes the
@@ -2448,6 +2502,9 @@ func (service *intakeService) repairIntentSignedGate(intent *intakemodels.Intent
 	if state.Phases[sharedmodels.PhaseIntake].Status == sharedmodels.PhaseStatusPassed {
 		return intent, nil
 	}
+	if err := service.makeSureIntakeIsRunning(); err != nil {
+		return nil, err
+	}
 	if err := service.passIntentSignedGate(contentHash); err != nil {
 		return nil, err
 	}
@@ -2474,11 +2531,8 @@ func (service *intakeService) makeSureIntakeIsRunning() error {
 	return service.dependencies.PhaseService.StartPhase(sharedmodels.PhaseIntake)
 }
 
-// passIntentSignedGate makes sure intake runs, records the approved gate and completes the phase.
+// passIntentSignedGate records the approved gate and completes the running intake phase.
 func (service *intakeService) passIntentSignedGate(contentHash string) error {
-	if err := service.makeSureIntakeIsRunning(); err != nil {
-		return err
-	}
 	gate := sharedmodels.GateRecord{
 		Gate:      sharedmodels.GateIntentSigned,
 		Decision:  sharedmodels.GateDecisionApproved,
@@ -2517,8 +2571,7 @@ func (service *intakeService) applyAnswersFileValues(intent *intakemodels.Intent
 			break
 		}
 	}
-	applyNothingNewFileAnswer(intent, peeker)
-	return nil
+	return service.applyNothingNewFileAnswer(intent, peeker)
 }
 
 // validateAnswersFileFramework checks the framework value in the answers file even when config.json already
@@ -2575,15 +2628,21 @@ func (service *intakeService) applyAnswersFileSlotAnswer(intent *intakemodels.In
 	return false, nil
 }
 
-// applyNothingNewFileAnswer saves a nothing_new answer from the answers file when none is recorded.
-func applyNothingNewFileAnswer(intent *intakemodels.IntentContract, peeker slotAnswerPeeker) {
+// applyNothingNewFileAnswer saves a nothing_new answer from the answers file when none is recorded. An answer that holds
+// a key is refused, like the answer of every other slot.
+func (service *intakeService) applyNothingNewFileAnswer(intent *intakemodels.IntentContract, peeker slotAnswerPeeker) error {
 	if _, found := FindAssumption(intent, "nothing_new"); found {
-		return
+		return nil
 	}
 	values, hasAnswer := peeker.AnswerForSlot("nothing_new")
-	if hasAnswer && len(values) > 0 && !IsBlank(values[0]) {
-		upsertAssumption(intent, "nothing_new", strings.TrimSpace(values[0]), false)
+	if !hasAnswer || len(values) == 0 || IsBlank(values[0]) {
+		return nil
 	}
+	if reason := service.checkSlotValue("nothing_new", values); reason != "" {
+		return intakeerrors.NewErrIntakeAnswerRejected("nothing_new", maxAnswerAttempts, reason)
+	}
+	upsertAssumption(intent, "nothing_new", strings.TrimSpace(values[0]), false)
+	return nil
 }
 
 // answersFileValuesForSlot trims an --answers value, checks a framework name and matches slot options ignoring case.
@@ -2637,9 +2696,9 @@ func (service *intakeService) applyDerivedAssumptions(intent *intakemodels.Inten
 	service.fillFrameworkAssumption(intent, statesByID, request, prompter)
 	framework := service.intakeFramework(intent)
 	service.fillOpenDerivedSlot(intent, statesByID, "owner_timezone", personTimezone(intent))
-	service.fillOpenDerivedSlot(intent, statesByID, "irreversible_actions", "treat every send, payment and deletion as undoable only by a person")
+	service.fillOpenDerivedSlot(intent, statesByID, "irreversible_actions", derivedSlotDefault(statesByID, "irreversible_actions", ""))
 	service.fillOpenDerivedSlot(intent, statesByID, "budget", derivedSlotDefault(statesByID, "budget", "5"))
-	service.fillOpenDerivedSlot(intent, statesByID, "failure_notify", derivedSlotDefault(statesByID, "failure_notify", "forge status"))
+	service.fillOpenDerivedSlot(intent, statesByID, "failure_notify", derivedSlotDefault(statesByID, "failure_notify", shared.DefaultFailureNotify))
 	if framework != intakemodels.FrameworkN8n {
 		service.fillOpenDerivedSlot(intent, statesByID, "hosting", sharedmodels.HostingThisComputer)
 	}
@@ -2763,9 +2822,10 @@ func processKindFromGoal(goal string) string {
 	return "list"
 }
 
-// accountFromGoal assumes Gmail when the goal gives only a Gmail address or asks for email to the user.
+// accountFromGoal assumes Gmail when the goal gives only a Gmail address or asks for email to the user. "No Gmail" and
+// "don't email me" ask for neither.
 func accountFromGoal(goal string) string {
-	lower := strings.ToLower(goal)
+	lower := strings.ToLower(WithoutRefusedThings(goal))
 	if strings.Contains(lower, "@gmail.com") || strings.Contains(lower, "gmail") || strings.Contains(lower, "email me") {
 		return "Gmail"
 	}

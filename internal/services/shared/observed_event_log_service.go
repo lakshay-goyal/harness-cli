@@ -3,6 +3,7 @@ package shared
 import (
 	"sync"
 
+	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/types"
 )
 
@@ -64,11 +65,23 @@ func (service *observedEventLogService) Emit(event types.Event) error {
 	service.listenerMutex.Lock()
 	listeners := append([]eventListener{}, service.listeners...)
 	service.listenerMutex.Unlock()
-	redacted := service.redactedForListener(event)
+	if len(listeners) == 0 {
+		return err
+	}
+	redacted := service.redactedForListener(service.withPhaseOfFinishedRun(event))
 	for _, listener := range listeners {
 		listener.fn(redacted)
 	}
 	return err
+}
+
+// withPhaseOfFinishedRun adds the open phase to a run_finished event, so the screen can show the cost of each phase. The
+// saved events are asked, because a phase that goes on in a later turn or Forge process has no second phase_started.
+func (service *observedEventLogService) withPhaseOfFinishedRun(event types.Event) types.Event {
+	if event.Type == eventadapters.EventTypeRunFinished {
+		event.Phase = lastOpenPhase(service.FindOpenPhases())
+	}
+	return event
 }
 
 // redactedForListener returns a copy of the event whose data has been through the redactor. Data that is no

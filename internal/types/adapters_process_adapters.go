@@ -20,7 +20,7 @@ type NodeRunRequest struct {
 	Program     string        // the program to start instead of the runner's own; "" = the runner's own
 	Directory   string        // the folder node runs in
 	Arguments   []string      // arguments after the node program, for example ["src/main.ts", "--check"]
-	Environment []string      // nil = Forge's environment
+	Environment []string      // nil = the runner's own: a few harmless variables for a check runner, else Forge's whole environment
 	Timeout     time.Duration // 0 = only the context limits it
 }
 

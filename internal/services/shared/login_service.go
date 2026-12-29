@@ -161,6 +161,14 @@ func (service *loginService) SavedAgentModel() string {
 	return modelOrDefault(credentials.Model)
 }
 
+// ModelNotice returns what OpenRouter's model list says about a model that may not work, or "" when there is nothing to say.
+func (service *loginService) ModelNotice(model string) string {
+	if service.modelPrices == nil {
+		return ""
+	}
+	return service.modelPrices.ModelNotice(model)
+}
+
 // SavedFramework returns the fixed framework, or typescript when the project has none yet. A hand-edited unknown
 // name comes back as it is: the stages refuse it, they never build something else in its place.
 func (service *loginService) SavedFramework() string {

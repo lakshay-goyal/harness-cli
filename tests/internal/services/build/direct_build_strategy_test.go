@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/sharederrors"
@@ -36,7 +37,8 @@ type directBuildFakePythonRunner struct {
 	stderr           string
 	err              error
 	failSubcommand   string
-	failTestNodeOnce map[string]int // remaining failures of each node's --test-node run
+	failTestNodeOnce map[string]int   // remaining failures of each node's --test-node run
+	testNodeErrors   map[string]error // the error of a node's --test-node run, such as its time limit
 }
 
 func (runner *directBuildFakePythonRunner) Run(ctx context.Context, request types.NodeRunRequest) (types.NodeRunResult, error) {
@@ -44,6 +46,9 @@ func (runner *directBuildFakePythonRunner) Run(ctx context.Context, request type
 	exitCode := runner.exitCode
 	if runner.failSubcommand != "" && !containsArgument(request.Arguments, runner.failSubcommand) {
 		exitCode = 0
+	}
+	if err := runner.testNodeErrors[testNodeIDOfArguments(request.Arguments)]; err != nil {
+		return types.NodeRunResult{}, err
 	}
 	if nodeID := testNodeIDOfArguments(request.Arguments); nodeID != "" && runner.failTestNodeOnce[nodeID] > 0 {
 		runner.failTestNodeOnce[nodeID]--
@@ -888,5 +893,42 @@ func TestPythonStrategyRefusesANarrowedAllowlistBeforeSpending(t *testing.T) {
 	if fixture.compileService.calls != 0 || len(fixture.coreAdapter.requests) != 0 || len(pythonRunner.requests) != 0 || len(fixture.recordingStore.writtenPaths) != 0 {
 		t.Errorf("expected no compile, builder, product run or write, got %v, %d requests, %d writes",
 			fixture.callLog.calls, len(fixture.coreAdapter.requests), len(fixture.recordingStore.writtenPaths))
+	}
+}
+
+// directBuildSilentCore never answers: it only waits until its context ends, as a model that went silent does.
+type directBuildSilentCore struct {
+	types.CoreAdapter
+	runs int
+}
+
+// Run waits for the end of the context. The long wait keeps a broken limit from hanging the test suite.
+func (core *directBuildSilentCore) Run(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
+	core.runs++
+	select {
+	case <-ctx.Done():
+		return types.AgentRunResult{}, ctx.Err()
+	case <-time.After(5 * time.Second):
+		return types.AgentRunResult{}, errors.New("the call was never stopped")
+	}
+}
+
+// PR-4: a Python builder call that stays silent ends with the time-limit error, as in the TypeScript build.
+func TestPythonBuilderStopsASilentCall(t *testing.T) {
+	fixture := newBuildServiceFixture(t, buildServiceXPostingSpec())
+	fixture.intentService.intent.Target = &sharedmodels.ProductTarget{Framework: "python", Hosting: sharedmodels.HostingThisComputer}
+	fixture.ctx = shared.WithThinkingTimeLimitOverride(fixture.ctx, 20*time.Millisecond)
+	silentCore := &directBuildSilentCore{}
+	dependencies := directBuildDependencies(fixture, nil, &directBuildFakePythonRunner{})
+	dependencies.CoreAdapter = silentCore
+
+	_, err := directBuildRun(fixture, dependencies)
+
+	var limitReached *sharederrors.ErrThinkingLimitReached
+	if !errors.As(err, &limitReached) {
+		t.Fatalf("expected the time-limit error, got %v", err)
+	}
+	if silentCore.runs != 2 {
+		t.Errorf("expected the call and its one smaller retry, got %d calls", silentCore.runs)
 	}
 }

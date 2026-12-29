@@ -35,7 +35,7 @@
       {
         "id": "under_test",
         "kind": "llm",
-        "model": "tier:fast",
+        "model": "claude-haiku-5-5",
         "output_schema": "Title",
         "inputs": {
           "word": {

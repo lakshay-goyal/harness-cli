@@ -38,6 +38,20 @@ func (service *forgeIndexingPhaseService) CompletePhase(phase sharedmodels.Proje
 	return nil
 }
 
+// releasePhaseLock goes straight to the inner service, which holds the lock.
+func (service *forgeIndexingPhaseService) releasePhaseLock() {
+	if holder, holdsLock := service.inner.(phaseLockHolder); holdsLock {
+		holder.releasePhaseLock()
+	}
+}
+
+// workAsCandidate goes straight to the inner service, which holds the lock.
+func (service *forgeIndexingPhaseService) workAsCandidate() {
+	if holder, holdsLock := service.inner.(phaseLockHolder); holdsLock {
+		holder.workAsCandidate()
+	}
+}
+
 // CurrentState goes straight to the inner service.
 func (service *forgeIndexingPhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
 	return service.inner.CurrentState()

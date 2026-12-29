@@ -10,6 +10,7 @@ import (
 	"time"
 
 	intake "harness_cli/internal/services/intake"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/intakeerrors"
@@ -460,7 +461,7 @@ func TestAssumptionScreenShowsOneQuestionAndChangesNamedAssumption(t *testing.T)
 	dto := intakemappers.ToIntakeResultDTO(saved)
 	foundAssumption := false
 	for _, item := range dto.Assumptions {
-		if item.Slot == "failure_notify" && item.Value == "forge status" && item.Assumed {
+		if item.Slot == "failure_notify" && item.Value == shared.DefaultFailureNotify && item.Assumed {
 			foundAssumption = true
 		}
 	}
@@ -852,7 +853,7 @@ func TestCriterionEvidenceIgnoresForgeAssumedDefaults(t *testing.T) {
 	harness.core.script(intakeTestTaskDraft, intakeReply(intakeCriteriaJSON(
 		intakeTestCriterion{ID: "SC1", Text: "At most 5 actions happen", Check: "deterministic", Evidence: "5"},
 		intakeTestCriterion{ID: "SC2", Text: "The digest is empty", Check: "deterministic", Evidence: "send nothing"},
-		intakeTestCriterion{ID: "SC3", Text: "Failures are quiet", Check: "deterministic", Evidence: "forge status"},
+		intakeTestCriterion{ID: "SC3", Text: "Failures are quiet", Check: "deterministic", Evidence: "the failure log"},
 	)))
 	_, err := harness.runIntake(requests.IntakeRequest{Goal: "Post my report to X daily at 09:00"})
 	if err != nil && !errors.As(err, new(*intakeerrors.ErrIntakeDraftIncomplete)) {

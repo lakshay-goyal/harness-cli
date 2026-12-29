@@ -11,6 +11,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	sharedcommands "harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/types"
@@ -726,5 +727,31 @@ func TestTerminalPrompterReadsATypedNumberAsTheValueWhenATypedAnswerIsAllowed(t 
 				t.Fatalf("answer = %+v, err = %v; want %q", answer, err, testCase.want)
 			}
 		})
+	}
+}
+
+// 013 HE-3: a question that waits for an answer ends soon after Ctrl-C or SIGTERM, although the input stays open.
+func TestTerminalPrompterStopsWaitingWhenTheContextEnds(t *testing.T) {
+	silentInput, inputWriter := io.Pipe()
+	defer inputWriter.Close()
+	ctx, cancel := context.WithCancel(context.Background())
+	prompter := sharedcommands.NewTerminalPrompter(ctx, silentInput, io.Discard)
+	askError := make(chan error, 1)
+	go func() {
+		_, err := prompter.Ask(prompterTestSimpleQuestion(sharedmodels.QuestionKindSingleChoice))
+		askError <- err
+	}()
+	time.Sleep(20 * time.Millisecond) // let the question reach its blocking read
+
+	cancel()
+
+	select {
+	case err := <-askError:
+		var cancelled *sharederrors.ErrPromptCancelled
+		if !errors.As(err, &cancelled) || sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled {
+			t.Fatalf("expected ErrPromptCancelled with exit 10, got %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the question still waits 2 seconds after the cancel")
 	}
 }

@@ -44,7 +44,7 @@ type EventRepository interface {
 	// out. A reader that proves something uses ListEvents, because the missing line could change the proof.
 	ListReadableEvents() (events []Event, skippedLines int, err error)
 	// FindLastSequence returns the highest seq of the log, or 0 when no event has one. It reads only the last line,
-	// unless that line has no seq (an older Forge wrote it) or is only half there.
+	// unless that line has no seq (an older Forge wrote it) or is only half there. Then it reads that one log whole.
 	FindLastSequence() (int64, error)
 	// ListEventLogs reads every log as strictly as ListEvents, one entry per file in the order ListEvents reads them,
 	// and reports a log whose last line is an append that never finished instead of hiding it. A reader that proves

@@ -66,11 +66,11 @@ func (calls *pendingCalls) add(method string) (int64, chan callAnswer, error) {
 	calls.mutex.Lock()
 	defer calls.mutex.Unlock()
 
+	if calls.failure != nil { // checked first: a crash stays the reason after Close
+		return 0, nil, calls.failure.errorForCall(method)
+	}
 	if calls.closing {
 		return 0, nil, sharederrors.NewErrSidecarClosed(calls.language)
-	}
-	if calls.failure != nil {
-		return 0, nil, calls.failure.errorForCall(method)
 	}
 	id, answerChannel := calls.register(method)
 	return id, answerChannel, nil
@@ -116,11 +116,15 @@ func (calls *pendingCalls) deliver(id int64, response wireMessage) bool {
 	return true
 }
 
-// failAll ends every waiting call and every later call with the failure. The first failure wins.
+// failAll ends every waiting call and every later call with the failure. The first failure wins. A process that ends
+// because of Close is no failure: Close already ended every waiting call, and later calls get ErrSidecarClosed.
 func (calls *pendingCalls) failAll(failure clientFailure) {
 	calls.mutex.Lock()
 	defer calls.mutex.Unlock()
 
+	if calls.failure == nil && calls.closing {
+		return
+	}
 	if calls.failure == nil {
 		calls.failure = &failure
 	}
@@ -128,6 +132,14 @@ func (calls *pendingCalls) failAll(failure clientFailure) {
 		call.answerChannel <- callAnswer{err: calls.failure.errorForCall(call.method)}
 		delete(calls.waiting, id)
 	}
+}
+
+// hasFailed reports whether the sidecar is gone or broken, so that every later call fails.
+func (calls *pendingCalls) hasFailed() bool {
+	calls.mutex.Lock()
+	defer calls.mutex.Unlock()
+
+	return calls.failure != nil
 }
 
 // beginClosing marks the client as closing and ends every waiting call with ErrSidecarClosed.

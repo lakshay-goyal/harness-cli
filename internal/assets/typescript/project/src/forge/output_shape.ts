@@ -12,18 +12,37 @@ type JsonSchema = Record<string, unknown>;
 // maxReportedProblems keeps the error message short.
 const maxReportedProblems = 5;
 
-// requireOutputShape throws bad_output_shape when a step's output does not match its schema. Fields the schema does
-// not name are allowed unless the schema sets additionalProperties false. Pattern and date/date-time formats count.
+// writtenKinds are the kinds of a step without a block whose fields the design decides: a model or a written body
+// gives them. A trigger, a service or the runtime gives the fields of the other kinds, and the runtime itself asks for
+// the fields of a check and a branch.
+const writtenKinds = ["llm", "agent", "transform"];
+
+// modelBlocks are the blocks whose output a model writes.
+const modelBlocks = ["text.write", "agent.task"];
+
+// requireOutputShape throws bad_output_shape when a step's output does not match its schema. A field the schema does
+// not name is refused only when the schema sets additionalProperties false and the design decides the fields of the
+// step (see givesItsOwnFields). Pattern and date/date-time formats count.
 export function requireOutputShape(definition: NodeDefinition, context: NodeContext, output: unknown): void {
   const schema = definition.output_schema === undefined ? undefined : schemas[definition.output_schema];
   if (!isJsonObject(schema) || isSimulatedWrite(definition, context)) {
     return;
   }
-  const problems = findShapeProblems("out", output, schema);
+  const problems = findShapeProblems("out", output, schema, givesItsOwnFields(definition));
   if (problems.length > 0) {
     const problemText = problems.slice(0, maxReportedProblems).join("; ");
     throw new WorkflowError("bad_output_shape", definition.id, `node ${definition.id} gave an output that is not ${definition.output_schema}: ${problemText}`);
   }
+}
+
+// givesItsOwnFields reports whether a step may give fields the design did not name, such as a trigger, a service
+// behind an action, or a block. A later step cannot bind to such a field by name, but it gets it inside a list item or
+// an object that it binds to as a whole.
+export function givesItsOwnFields(definition: Pick<NodeDefinition, "kind" | "block">): boolean {
+  if (definition.block) {
+    return !modelBlocks.includes(definition.block);
+  }
+  return !writtenKinds.includes(definition.kind);
 }
 
 // isSimulatedWrite reports whether the output is a made-up answer: a simulation never calls the connector of a write.
@@ -31,8 +50,9 @@ function isSimulatedWrite(definition: NodeDefinition, context: NodeContext): boo
   return context.mode === "simulate" && (definition.effects === "write" || definition.effects === "external_write");
 }
 
-// findShapeProblems lists what is wrong with one value; path names the field, such as out.items[2].title.
-export function findShapeProblems(path: string, value: unknown, schema: JsonSchema): string[] {
+// findShapeProblems lists what is wrong with one value; path names the field, such as out.items[2].title. With
+// allowsMoreFields a field the schema does not name is never a problem.
+export function findShapeProblems(path: string, value: unknown, schema: JsonSchema, allowsMoreFields = false): string[] {
   const typeName = schema.type;
   if (typeof typeName === "string" && !matchesType(value, typeName)) {
     return [`${path} must be ${typeName}`];
@@ -44,10 +64,10 @@ export function findShapeProblems(path: string, value: unknown, schema: JsonSche
     return findStringProblems(path, value, schema);
   }
   if (Array.isArray(value)) {
-    return findItemProblems(path, value, schema);
+    return findItemProblems(path, value, schema, allowsMoreFields);
   }
   if (isJsonObject(value)) {
-    return findFieldProblems(path, value, schema);
+    return findFieldProblems(path, value, schema, allowsMoreFields);
   }
   return [];
 }
@@ -115,19 +135,19 @@ function isDateTimeText(text: string): boolean {
 }
 
 // findItemProblems checks every item of a list.
-function findItemProblems(path: string, list: unknown[], schema: JsonSchema): string[] {
+function findItemProblems(path: string, list: unknown[], schema: JsonSchema, allowsMoreFields: boolean): string[] {
   if (!isJsonObject(schema.items)) {
     return [];
   }
   const problems: string[] = [];
   for (const [index, item] of list.entries()) {
-    problems.push(...findShapeProblems(`${path}[${index}]`, item, schema.items));
+    problems.push(...findShapeProblems(`${path}[${index}]`, item, schema.items, allowsMoreFields));
   }
   return problems;
 }
 
 // findFieldProblems checks that every required field is there and that every known field has the right shape.
-function findFieldProblems(path: string, value: Record<string, unknown>, schema: JsonSchema): string[] {
+function findFieldProblems(path: string, value: Record<string, unknown>, schema: JsonSchema, allowsMoreFields: boolean): string[] {
   const problems: string[] = [];
   const required = Array.isArray(schema.required) ? schema.required : [];
   for (const name of required) {
@@ -138,10 +158,10 @@ function findFieldProblems(path: string, value: Record<string, unknown>, schema:
   const properties = isJsonObject(schema.properties) ? schema.properties : {};
   for (const [name, fieldSchema] of Object.entries(properties)) {
     if (Object.hasOwn(value, name) && isJsonObject(fieldSchema)) {
-      problems.push(...findShapeProblems(`${path}.${name}`, value[name], fieldSchema));
+      problems.push(...findShapeProblems(`${path}.${name}`, value[name], fieldSchema, allowsMoreFields));
     }
   }
-  if (schema.additionalProperties === false) {
+  if (schema.additionalProperties === false && !allowsMoreFields) {
     for (const name of Object.keys(value)) {
       if (!Object.hasOwn(properties, name)) {
         problems.push(`${path}.${name} is not allowed`);

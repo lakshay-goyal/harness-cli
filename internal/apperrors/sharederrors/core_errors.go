@@ -63,11 +63,18 @@ func (e *ErrScriptedCallUnmatched) ErrorCode() string { return "scripted_call_un
 // ErrCoreUpstream means the agent core (or judge) reported a failure of its own.
 type ErrCoreUpstream struct {
 	Message string
+	// AnswerFormatFailed is true when the provider works, but the model never gave its answer in the asked JSON form.
+	AnswerFormatFailed bool
 }
 
 // NewErrCoreUpstream creates an ErrCoreUpstream.
 func NewErrCoreUpstream(message string) error {
 	return &ErrCoreUpstream{Message: message}
+}
+
+// NewErrCoreAnswerFormat creates an ErrCoreUpstream for a model that never gave its answer in the asked JSON form.
+func NewErrCoreAnswerFormat(message string) error {
+	return &ErrCoreUpstream{Message: message, AnswerFormatFailed: true}
 }
 
 func (e *ErrCoreUpstream) Error() string {

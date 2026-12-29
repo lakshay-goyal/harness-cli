@@ -107,18 +107,17 @@ func newApplicationFor(appConfig types.Config, arguments []string) (*app.App, er
 	return app.NewAppWithLogWriter(appConfig, openSessionLogFile())
 }
 
-// openSessionLogFile opens the session log in the user's cache folder. When it cannot be opened, logs are dropped:
+// openSessionLogFile opens the session log that /logs names. When it cannot be opened, logs are dropped:
 // stderr would corrupt the screen.
 func openSessionLogFile() io.Writer {
-	cacheFolder, err := os.UserCacheDir()
+	logFilePath, err := config.SessionLogFilePath()
 	if err != nil {
 		return io.Discard
 	}
-	logFolder := filepath.Join(cacheFolder, "forge", "logs")
-	if err := os.MkdirAll(logFolder, 0o700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(logFilePath), 0o700); err != nil {
 		return io.Discard
 	}
-	logFile, err := os.OpenFile(filepath.Join(logFolder, "session.log"), os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	logFile, err := os.OpenFile(logFilePath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
 		return io.Discard
 	}

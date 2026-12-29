@@ -32,5 +32,5 @@ Version: 1 · Checked: 2026-12-18
 from forge_runtime.blocks import run_block
 
 def body(inputs, context):
-    return run_block("text.write", {"prompt": "Summarise the news items.", "model": "tier:fast"}, inputs, context)
+    return run_block("text.write", {"prompt": "Summarise the news items.", "model": "claude-haiku-5-5"}, inputs, context)
 ```

@@ -266,7 +266,7 @@ func (check *planCoverageCheck) findMissingRequirements(originalSteps []designmo
 		if hasStepFor(originalSteps, requirement.ID) {
 			problem = requirement.ID + ": " + firstProblemFor(requirement.ID, check.result.FailedPoints)
 		} else {
-			check.result.FailedPoints = append(check.result.FailedPoints, problem)
+			check.result.FailedPoints = append(check.result.FailedPoints, fmt.Sprintf("%s: %q", problem, requirement.Text))
 		}
 		if check.missingProblem == "" {
 			check.missingProblem, check.missingID, check.missingText = problem, requirement.ID, requirement.Text

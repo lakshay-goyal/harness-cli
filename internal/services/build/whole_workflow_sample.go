@@ -3,10 +3,12 @@ package build
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/apperrors/builderrors"
@@ -14,6 +16,12 @@ import (
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
+)
+
+// The stages of a whole-workflow sample run: before the builder writes a body, and after each finished step.
+const (
+	preflightStage       = "preflight"
+	afterStepStagePrefix = "after-"
 )
 
 // proofSampleNewsTitle is the sample headline the whole-workflow sample data gives every feed.
@@ -46,7 +54,7 @@ func (service *buildService) runWholeWorkflowSample(ctx context.Context, run *bu
 		request.Program = run.productPythonProgram
 		request.Environment = service.pythonBuildEnvironment(productFramework)
 	}
-	return sampleRunResult(ctx, runner, request, stage)
+	return sampleRunResult(ctx, runner, request, run.spec, stage)
 }
 
 // writeBuildSampleCase writes the whole-workflow sample case of one stage to a fresh temp folder. The returned
@@ -71,55 +79,127 @@ func writeBuildSampleCase(spec *designmodels.WorkflowSpec, stage string, stubNod
 	return casePath, caseDirectory, nil
 }
 
-// sampleRunResult turns a failed whole-workflow sample run into the stage-named preflight error.
-func sampleRunResult(ctx context.Context, runner types.NodeRunner, request types.NodeRunRequest, stage string) error {
+// sampleRunResult turns a failed whole-workflow sample run into the stage-named preflight error, which names the
+// step the run stopped at.
+func sampleRunResult(ctx context.Context, runner types.NodeRunner, request types.NodeRunRequest, spec *designmodels.WorkflowSpec, stage string) error {
 	result, runError := runner.Run(ctx, request)
 	if runError != nil {
 		if ctx.Err() != nil {
 			return builderrors.NewErrBuildCancelled(ctx.Err())
 		}
-		return builderrors.NewErrBuildPreflightFailed(stage, "the product did not start: "+runError.Error())
+		if errors.Is(runError, context.DeadlineExceeded) {
+			return workflowTimedOut(stage, request.Timeout)
+		}
+		return builderrors.NewErrBuildPreflightFailed(stage, "the product did not start: "+runError.Error(), builderrors.FailedWorkflowStep{})
 	}
 	if result.ExitCode == 0 {
 		return nil
 	}
-	step, code := failedProofStep(string(result.Stdout))
+	report := readProofReport(string(result.Stdout))
+	return builderrors.NewErrBuildPreflightFailed(stage, sampleFailureDetail(report, result), failedWorkflowStep(spec, report, string(result.Stderr)))
+}
+
+// workflowTimedOut is the error of a sample run that never ended. The same run passed before the last finished step was
+// added, so that step is the one that hangs.
+func workflowTimedOut(stage string, timeout time.Duration) error {
+	detail := fmt.Sprintf("the workflow did not finish within %.0f minutes", timeout.Minutes())
+	newStepID, isAfterStep := strings.CutPrefix(stage, afterStepStagePrefix)
+	if !isAfterStep {
+		return builderrors.NewErrBuildPreflightFailed(stage, detail, builderrors.FailedWorkflowStep{})
+	}
+	detail += " after step " + newStepID + " was added"
+	return builderrors.NewErrBuildPreflightFailed(stage, detail, builderrors.FailedWorkflowStep{NodeID: newStepID, TimedOut: true})
+}
+
+// sampleFailureDetail is the text of a failed sample run: the program's error text, with the step it stopped at.
+func sampleFailureDetail(report proofReport, result types.NodeRunResult) string {
 	detail := strings.TrimSpace(string(result.Stderr))
 	if detail == "" {
 		detail = strings.TrimSpace(string(result.Stdout))
 	}
-	if step != "" {
-		prefix := "step " + step + ": "
-		if code != "" {
-			prefix = "step " + step + " (" + code + "): "
+	if report.FailedNode != "" && !strings.Contains(detail, report.FailedNode) {
+		prefix := "step " + report.FailedNode + ": "
+		if report.ErrorCode != "" {
+			prefix = "step " + report.FailedNode + " (" + report.ErrorCode + "): "
 		}
-		if !strings.Contains(detail, step) {
-			detail = prefix + detail
-		}
+		detail = prefix + detail
 	}
 	if detail == "" {
-		detail = "the workflow sample run failed"
+		return "the workflow sample run failed"
 	}
-	return builderrors.NewErrBuildPreflightFailed(stage, detail)
+	return detail
 }
 
-// failedProofStep reads failed_node and error_code from the last JSON line the proof driver printed.
-func failedProofStep(stdout string) (string, string) {
+// failedWorkflowStep finds the step a sample run stopped at: the one the proof report names, else the one whose body
+// stopped the program before the workflow started.
+func failedWorkflowStep(spec *designmodels.WorkflowSpec, report proofReport, stderr string) builderrors.FailedWorkflowStep {
+	step := builderrors.FailedWorkflowStep{NodeID: report.FailedNode, ErrorCode: report.ErrorCode, NeedsInstall: isMissingInstallText(stderr)}
+	if step.NodeID == "" {
+		step.NodeID = nodeOfBrokenBody(spec, stderr)
+		step.DoesNotLoad = step.NodeID != ""
+		return step
+	}
+	step.InputJSON = sampleInputOfStep(spec, step.NodeID, report.Outputs)
+	return step
+}
+
+// nodeOfBrokenBody returns the step whose body the error text names, or "".
+func nodeOfBrokenBody(spec *designmodels.WorkflowSpec, stderr string) string {
+	for _, node := range spec.Nodes {
+		if namesNodeBody(stderr, node.ID) {
+			return node.ID
+		}
+	}
+	return ""
+}
+
+// sampleInputOfStep is the JSON input one step got in the sample run: the outputs the run printed, and the sample
+// output for every step that printed none. It is "" when the input cannot be worked out.
+func sampleInputOfStep(spec *designmodels.WorkflowSpec, nodeID string, printedOutputs map[string]any) string {
+	node, found := findSpecNode(spec, nodeID)
+	if !found {
+		return ""
+	}
+	outputs := map[string]any{}
+	catalogue, catalogueErr := definitions.DefaultBlockCatalogue()
+	for _, earlierNode := range spec.Nodes {
+		outputs[earlierNode.ID] = sampleOutputForNode(spec, earlierNode, catalogue, catalogueErr)
+	}
+	for printedID, printedOutput := range printedOutputs {
+		outputs[printedID] = printedOutput
+	}
+	inputs, resolved := resolveExampleInputs(node, outputs)
+	if !resolved {
+		return ""
+	}
+	encoded, err := json.Marshal(inputs)
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
+}
+
+// proofReport is what the build reads from the JSON line the proof driver prints.
+type proofReport struct {
+	FailedNode string         `json:"failed_node"`
+	ErrorCode  string         `json:"error_code"`
+	Outputs    map[string]any `json:"outputs"`
+}
+
+// readProofReport reads the last JSON line the proof driver printed, or an empty report.
+func readProofReport(stdout string) proofReport {
 	lines := strings.Split(strings.TrimSpace(stdout), "\n")
 	for index := len(lines) - 1; index >= 0; index-- {
 		line := strings.TrimSpace(lines[index])
 		if !strings.HasPrefix(line, "{") {
 			continue
 		}
-		var parsed struct {
-			FailedNode string `json:"failed_node"`
-			ErrorCode  string `json:"error_code"`
-		}
-		if json.Unmarshal([]byte(line), &parsed) == nil {
-			return parsed.FailedNode, parsed.ErrorCode
+		var report proofReport
+		if json.Unmarshal([]byte(line), &report) == nil {
+			return report
 		}
 	}
-	return "", ""
+	return proofReport{}
 }
 
 // runnerForProgram picks the program runner for the product's runtime family.
@@ -145,11 +225,11 @@ func buildSampleCase(spec *designmodels.WorkflowSpec, stage string, stubNodes []
 		stubOutputs[node.ID] = sample
 		addConnectorSampleAnswer(connectors, node, sample)
 		if nodeUsesModelAnswer(node) {
-			text, err := json.Marshal(sample)
+			text, err := sampleModelText(node, sample)
 			if err != nil {
 				return nil, err
 			}
-			modelAnswers = append(modelAnswers, map[string]any{"returns": map[string]any{"text": string(text), "json": sample}})
+			modelAnswers = append(modelAnswers, map[string]any{"returns": map[string]any{"text": text, "json": sample}})
 		}
 	}
 	stubList := []string{}
@@ -187,6 +267,18 @@ func nodeUsesModelAnswer(node designmodels.SpecNode) bool {
 	return node.Block == "text.write" || node.Block == "agent.task"
 }
 
+// sampleModelText is the text of a sample model answer: a model block takes it as its own text field, and an llm step
+// without a block reads it as JSON.
+func sampleModelText(node designmodels.SpecNode, sample any) (string, error) {
+	if output, isObject := sample.(map[string]any); isObject && node.Block != "" {
+		if text, isText := output["text"].(string); isText {
+			return text, nil
+		}
+	}
+	encoded, err := json.Marshal(sample)
+	return string(encoded), err
+}
+
 // addConnectorSampleAnswer records the sample return value for an action node's connector call.
 func addConnectorSampleAnswer(connectors map[string]any, node designmodels.SpecNode, sample any) {
 	if node.Kind != designmodels.NodeKindAction || node.Uses == "" {
@@ -208,7 +300,7 @@ func sampleFeedAnswers(spec *designmodels.WorkflowSpec) (map[string]any, error) 
 	}
 	feeds["*"] = map[string]any{
 		"status": 200, "headers": map[string]any{"content-type": "application/rss+xml"},
-		"body": proofSampleFeedXML(),
+		webBodyField: proofSampleFeedXML(),
 	}
 	return feeds, nil
 }
@@ -219,10 +311,10 @@ func proofSampleFeedXML() string {
 		`</title><link>https://example.com/news/1</link><pubDate>Mon, 04 Jan 2027 09:00:00 GMT</pubDate></item></channel></rss>`
 }
 
-// sampleOutputForNode builds a schema-shaped sample output for one spec node, using a block's example output
-// when the step is a known block.
+// sampleOutputForNode builds a schema-shaped sample output for one spec node, from a block's example output when the
+// step is a known block.
 func sampleOutputForNode(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, catalogue definitions.BlockCatalogue, catalogueErr error) any {
-	if example, ok := blockExampleOutput(node, catalogue, catalogueErr); ok {
+	if example, ok := blockExampleOutput(spec, node, catalogue, catalogueErr); ok {
 		if node.Kind == designmodels.NodeKindBranch {
 			return branchExampleForNode(spec, node, example)
 		}
@@ -242,11 +334,11 @@ func sampleOutputForNode(spec *designmodels.WorkflowSpec, node designmodels.Spec
 	if node.Out.Schema == "" || !found {
 		return map[string]any{"simulated": true}
 	}
-	return sampleValueOfSchema(schema, node.ID)
+	return definitions.SampleOfSchema(schema, node.ID)
 }
 
-// blockExampleOutput returns a known block's cloned example output when the catalogue has one.
-func blockExampleOutput(node designmodels.SpecNode, catalogue definitions.BlockCatalogue, catalogueErr error) (any, bool) {
+// blockExampleOutput returns a copy of a known block's example output, fitted to the schema the step names.
+func blockExampleOutput(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, catalogue definitions.BlockCatalogue, catalogueErr error) (any, bool) {
 	if node.Block == "" || catalogueErr != nil {
 		return nil, false
 	}
@@ -254,7 +346,11 @@ func blockExampleOutput(node designmodels.SpecNode, catalogue definitions.BlockC
 	if !found || len(definition.ExampleOut) == 0 {
 		return nil, false
 	}
-	return cloneJSONValue(definition.ExampleOut), true
+	schema, isNamed := spec.Schemas[node.Out.Schema]
+	if !isNamed {
+		return cloneJSONValue(definition.ExampleOut), true
+	}
+	return cloneJSONValue(definitions.SampleBlockOutput(definition, schema, node.ID)), true
 }
 
 // branchExampleForNode keeps a block's branch example when it names real successors, else takes every successor.
@@ -300,48 +396,6 @@ func directSuccessorsOf(spec *designmodels.WorkflowSpec, nodeID string) []string
 		}
 	}
 	return successors
-}
-
-// sampleValueOfSchema fills one value from a JSON Schema subset.
-func sampleValueOfSchema(schema designmodels.JSONSchemaSubset, key string) any {
-	if len(schema.Enum) > 0 {
-		return schema.Enum[0]
-	}
-	switch schema.Type {
-	case jsonTypeObject:
-		object := map[string]any{}
-		for name, property := range schema.Properties {
-			object[name] = sampleValueOfSchema(property, key)
-		}
-		return object
-	case schemaTypeArray:
-		if schema.Items == nil {
-			return []any{}
-		}
-		return []any{sampleValueOfSchema(*schema.Items, key)}
-	case schemaTypeString:
-		return sampleStringOfSchema(schema, key)
-	case schemaTypeInteger, schemaTypeNumber:
-		return 0
-	case schemaTypeBoolean:
-		return false
-	}
-	return nil
-}
-
-// sampleStringOfSchema returns the sample text of one string schema, by its format.
-func sampleStringOfSchema(schema designmodels.JSONSchemaSubset, key string) string {
-	switch schema.Format {
-	case formatDateTime:
-		return "2027-01-04T09:00:00.000Z"
-	case formatDate:
-		return "2027-01-04"
-	case formatURI:
-		return "https://example.com"
-	case formatEmail:
-		return "person@example.com"
-	}
-	return "sample-" + key
 }
 
 // allNodeIDs returns every step id in spec order.

@@ -181,9 +181,14 @@ func TestDesignMapperWritesFlowStoryFrameworkNoteAndChecksLine(t *testing.T) {
 		Picked:       "b",
 		Framework:    "typescript",
 		ApprovalRule: "approve every email",
+		Warnings:     []string{"the agent step needs test cases"},
 	}
 
 	dto := designmappers.ToDesignResultDTO(outcome)
+
+	if len(dto.Warnings) != 1 || dto.Warnings[0] != "the agent step needs test cases" {
+		t.Errorf("expected the design's warnings in the result, got %q", dto.Warnings)
+	}
 
 	if dto.FlowStory != "Every hour → read news → write email → you approve → send" {
 		t.Errorf("unexpected flow story %q", dto.FlowStory)

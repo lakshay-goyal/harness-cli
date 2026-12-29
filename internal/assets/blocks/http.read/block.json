@@ -18,15 +18,11 @@
       "method": {
         "type": "string",
         "enum": [
-          "GET",
-          "POST"
+          "GET"
         ]
       },
       "headers": {
         "type": "object"
-      },
-      "body": {
-        "type": "string"
       },
       "timeout_seconds": {
         "type": "number",

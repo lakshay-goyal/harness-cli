@@ -37,8 +37,9 @@ func FindUnsupportedParts(spec *designmodels.WorkflowSpec, intent *intakemodels.
 		parts = AppendRefusal(parts, unsupportedSchemasName+"."+schemaName, checkSchemaNameShape(schemaName))
 		parts = AppendNewRefusal(parts, spec, unsupportedSchemasName+"."+schemaName, checkSchemaNameNotReserved(schemaName))
 	}
-	// 4. Every node must map to a node definition.
+	// 4. Every node must name a model Forge knows and map to a node definition.
 	for nodeIndex, node := range spec.Nodes {
+		parts = append(parts, UnknownModelNameParts(node, NodePath(nodeIndex))...)
 		if node.Block != "" {
 			continue
 		}

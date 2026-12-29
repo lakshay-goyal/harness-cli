@@ -47,6 +47,10 @@ number, and leaves the field out when the run ended without an SDK result. Forge
 number. An event in `agent.event` has `schema_version` 2. The host does not send `seq`, `phase` or `elapsed_ms`: Forge's
 event log adds them. A thinking block gives no event.
 
+`AgentRunResult` also has an optional `error_reason`. Its one value `answer_format` comes with `stop_reason` `error` and
+means that the provider works, but the model used up the SDK's tries for an answer in the asked JSON form. Forge then sets
+`AnswerFormatFailed` on `ErrCoreUpstream`. Any other failure has no `error_reason`.
+
 Forge's own research tools `read_page` and `search_web` are offered as in-process SDK MCP tools when the pinned SDK exposes
 custom tools (`tool` + `createSdkMcpServer`; both pinned TypeScript 0.3.332 and Python 0.2.189 do). Calls reach Forge as
 `tool.call`, still pass the gate and tool budget, and the SDK's `mcp__forge__read_page` name is normalized to `read_page`.
@@ -81,5 +85,29 @@ normative owner. A host that differs from a transcript is wrong.
 3. Implement it in one or both hosts.
 4. Add the Go caller through `internal/sidecar` and an adapter in `internal/adapters`.
 5. Add tests: transcripts, host suites (`make test-sidecars`) and a service test with the scripted adapter.
+
+## 11. When a sidecar dies
+One process serves a whole `forge` session, so a dead one is replaced:
+
+- Every run that uses the process when it ends gets `ErrSidecarCrashed` (or `ErrSidecarProtocolViolation` when it wrote a
+  line over the limit). Forge does not repeat such a run, so nothing is done or paid twice.
+- The next `Run`, `Fork` or custom-tools question starts a new process. The core adapter checks this in one place,
+  `ensureClient`, by asking the client `Broken()`. The core judge uses the same adapter.
+- The process stays after an error answer, a used-up budget, a time limit, a cancelled run or one badly shaped result:
+  other runs may still use it. Nothing starts after `Close` or for a cancelled caller, also when the caller was cancelled
+  while it waited for the start of another run. A start that is already going on is not cut short by a cancel, because its
+  process serves the other runs too; the handshake limit (30 s) bounds it.
+- A process that dies at every start gives one start and one error for each call.
+- A process that closes its stdout but does not exit is killed after the shutdown grace (2 s), so no call waits forever.
+  The programs a dead sidecar had started are killed with its process group.
+- The crash error, and the error of a start that ended before `sidecar.hello`, hold the last 20 lines of stderr: control
+  characters are removed, long lines cut, and the values of `KEY` and `TOKEN` settings Forge passed are hidden. When Node
+  ends itself (`FATAL ERROR: … out of memory`) that line comes first and its native stack trace is left out.
+
+A session id of the dead process goes to the new one unchanged. When the SDK still finds the session, the run or fork
+works; otherwise the host answers with its ordinary error.
+
+Not covered: a program started by the sidecar that inherits its stdout and outlives it keeps the pipe open, so Forge does
+not see the crash until that program ends or the run is stopped. The agent SDKs give their programs pipes of their own.
 
 See also the [architecture overview](overview.md).

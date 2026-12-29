@@ -10,8 +10,11 @@ import (
 )
 
 // View draws the live area under the scrollback: what is streaming now, the spinner, and the prompt box (or the
-// open question, or the login box) with the footer.
+// open question, or the login box) with the footer. A question that is too high for the terminal gets the whole screen.
 func (model *SessionModel) View() string {
+	if model.Question != nil && model.Question.isPrintedAbove {
+		return "\n" + model.inputView()
+	}
 	sections := []string{}
 	live := model.liveView()
 	if live != "" {
@@ -26,14 +29,14 @@ func (model *SessionModel) View() string {
 	return "\n" + strings.Join(sections, "\n\n")
 }
 
-// liveView draws the reasoning and text streaming now, and the running tool with its last progress lines.
+// liveView draws the reasoning and the unfinished text streaming now, and the running tool with its last progress lines.
 func (model *SessionModel) liveView() string {
 	parts := []string{}
 	if model.reasoning.Len() > 0 {
 		parts = append(parts, model.liveReasoning())
 	}
 	if model.streamedText.Len() > 0 {
-		parts = append(parts, renderAssistantText(model.styles, model.streamedText.String(), model.width))
+		parts = append(parts, renderAnswerPiece(model.styles, model.streamedText.String(), model.width, !model.answerHasBullet))
 	}
 	if model.runningTool != nil {
 		parts = append(parts, model.liveTool())
@@ -76,7 +79,7 @@ func (model *SessionModel) liveTool() string {
 // inputView draws the open question, the login box, or the prompt box between two rules, then the footer.
 func (model *SessionModel) inputView() string {
 	if model.Question != nil {
-		return model.Question.view(model.styles, model.width)
+		return model.Question.view(model.styles, model.width, model.height-1)
 	}
 	rule := model.styles.rule.Render(strings.Repeat("─", safeWidth(model.width)))
 	box := model.Input.View()

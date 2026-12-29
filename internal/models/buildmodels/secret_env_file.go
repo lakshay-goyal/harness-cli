@@ -26,8 +26,9 @@ type SecretEnvFiles struct {
 	OpenRouterKey string            `json:"openrouter_key,omitempty"`
 }
 
-// SecretEnvironment is the environment a run gets: Forge's own plus the filled .env values. SecretValues are the
-// .env values it added, so the caller can hide them in any output the run prints.
+// SecretEnvironment is the environment a run gets: Forge's own plus the filled .env values. SecretValues are
+// the values the names listed in .env have in that run, from the file or from the shell, so the caller can hide them in
+// any output the run prints.
 type SecretEnvironment struct {
 	Variables    []string
 	SecretValues []string

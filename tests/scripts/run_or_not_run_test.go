@@ -71,6 +71,21 @@ func newSuiteDirectory(t *testing.T, folderName string) string {
 	return suiteDirectory
 }
 
+// findScriptFile returns the absolute path of a script file. It reads the file, so that Go's test cache knows the test
+// depends on it: Go does not see which files a started program reads.
+func findScriptFile(t *testing.T, relativePath string) string {
+	t.Helper()
+
+	if _, err := os.ReadFile(relativePath); err != nil {
+		t.Fatalf("could not read the script: %v", err)
+	}
+	absolutePath, err := filepath.Abs(relativePath)
+	if err != nil {
+		t.Fatalf("could not find the script: %v", err)
+	}
+	return absolutePath
+}
+
 // runScript runs run_or_not_run.sh with only the fake tools and the system folders on PATH.
 func runScript(t *testing.T, binDirectory string, arguments ...string) scriptResult {
 	t.Helper()
@@ -78,10 +93,7 @@ func runScript(t *testing.T, binDirectory string, arguments ...string) scriptRes
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash is not installed, so the script cannot run here")
 	}
-	scriptPath, err := filepath.Abs(scriptRelativePath)
-	if err != nil {
-		t.Fatalf("could not find the script: %v", err)
-	}
+	scriptPath := findScriptFile(t, scriptRelativePath)
 	command := exec.CommandContext(t.Context(), scriptPath, arguments...)
 	command.Env = []string{"PATH=" + binDirectory + ":/usr/bin:/bin", "HOME=" + t.TempDir()}
 	var output bytes.Buffer

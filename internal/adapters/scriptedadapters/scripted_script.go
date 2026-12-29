@@ -204,6 +204,7 @@ var forgeWrittenEventTypes = []string{
 	eventadapters.EventTypeWaitingForUser,
 	eventadapters.EventTypeFrameworkCheck,
 	eventadapters.EventTypeToolLimit,
+	eventadapters.EventTypeChatTool,
 }
 
 // checkScriptEvents checks each scripted event has an allowed type and object data.

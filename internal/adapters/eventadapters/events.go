@@ -38,6 +38,9 @@ const (
 	EventTypeFrameworkCheck  = "framework_check"
 	// EventTypeToolLimit marks a tool call or round refused by Forge's tool budget.
 	EventTypeToolLimit = "tool_limit"
+	// EventTypeChatTool is one tool call of the chat agent. It is not a tool_call, because the screen draws those as the
+	// progress of a phase's own agent.
+	EventTypeChatTool = "chat_tool"
 )
 
 // The results of a phase_finished event.
@@ -93,6 +96,7 @@ var EventTypes = []string{
 	EventTypeWaitingForUser,
 	EventTypeFrameworkCheck,
 	EventTypeToolLimit,
+	EventTypeChatTool,
 }
 
 // IsKnownEventSchemaVersion reports whether Forge can read an event of this version.

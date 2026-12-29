@@ -351,6 +351,7 @@ func (service *verifyService) runNodeLayer(ctx context.Context, run *verifyRun) 
 		}
 		layer.Nodes = append(layer.Nodes, nodeResult)
 	}
+	layer.Notes = append(layer.Notes, skippedTestNotes(layer.Nodes)...)
 	if verifyHasBranchNode(chosenNodes) {
 		layer.Notes = append(layer.Notes, verifyBranchProvisionalNote)
 	}
@@ -358,6 +359,17 @@ func (service *verifyService) runNodeLayer(ctx context.Context, run *verifyRun) 
 	layer.Status = verifyNodeLayerStatus(runnerStatus, layer.Nodes)
 	service.finishVerifyLayer(run, verifymodels.LayerL1, layer)
 	return nil
+}
+
+// skippedTestNotes says for each step why one of its tests skipped itself.
+func skippedTestNotes(nodes []verifymodels.NodeResult) []string {
+	notes := []string{}
+	for _, node := range nodes {
+		if node.SkipReason != "" {
+			notes = append(notes, "step "+node.ID+": "+node.SkipReason)
+		}
+	}
+	return notes
 }
 
 // finishN8nNodeLayer records L1 for an n8n product: Node test files do not exist for it, so no runner or eval is

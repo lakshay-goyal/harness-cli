@@ -67,11 +67,15 @@ func NewAnswerFilePrompter(path string) (*AnswerFilePrompter, error) {
 	return &AnswerFilePrompter{path: path, answers: answers, usedKeys: map[string]bool{}}, nil
 }
 
-// AnswerForSlot returns the file's answer for a slot without asking or using the key, so a never-asked slot
-// such as framework can still use the value the file supplied.
+// AnswerFilePath returns the path of the file.
+func (prompter *AnswerFilePrompter) AnswerFilePath() string { return prompter.path }
+
+// AnswerForSlot returns the file's answer for a slot without a question, so a never-asked slot such as budget can
+// still use the value the file supplied. The key counts as used.
 func (prompter *AnswerFilePrompter) AnswerForSlot(slotID string) ([]string, bool) {
 	for key, texts := range prompter.answers {
 		if key == slotID && !isOneBlankText(texts) {
+			prompter.usedKeys[key] = true
 			return append([]string{}, texts...), true
 		}
 	}
@@ -98,7 +102,7 @@ func (prompter *AnswerFilePrompter) Ask(question sharedmodels.Question) (sharedm
 	return sharedmodels.Answer{QuestionID: question.ID, Values: values, UsedDefault: false}, nil
 }
 
-// UnusedAnswerKeys lists, sorted, the answer keys no question has used yet (callers may warn about typos).
+// UnusedAnswerKeys lists, sorted, the answer keys nothing has read yet (callers may warn about typos).
 func (prompter *AnswerFilePrompter) UnusedAnswerKeys() []string {
 	unusedKeys := []string{}
 	for key := range prompter.answers {

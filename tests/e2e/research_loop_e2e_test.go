@@ -123,8 +123,9 @@ func TestAgentDoesNotLoopResearchWhenTheJudgeFails(t *testing.T) {
 
 	standardOutput, errorOutput, exitCode := runForgeWithEnvironment(t, workingDirectory, environment, "-p", "research my workflow")
 
-	if exitCode != 0 {
-		t.Fatalf("expected exit 0, got %d\nstdout: %s\nstderr: %s", exitCode, standardOutput, errorOutput)
+	// 013 HE-2: research did not finish, so the run fails although the agent wrote a last answer.
+	if exitCode == 0 || !strings.Contains(errorOutput, "the research stage did not finish: run_research") {
+		t.Fatalf("expected the exit code of the failed research, got %d\nstdout: %s\nstderr: %s", exitCode, standardOutput, errorOutput)
 	}
 	if len(fakeServer.requestBodies) != 4 {
 		t.Fatalf("expected 4 model calls, got %d\nstdout: %s\nstderr: %s", len(fakeServer.requestBodies), standardOutput, errorOutput)

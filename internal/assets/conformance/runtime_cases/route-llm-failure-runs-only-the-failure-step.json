@@ -16,7 +16,7 @@
       {
         "id": "under_test",
         "kind": "llm",
-        "model": "tier:fast",
+        "model": "claude-haiku-5-5",
         "on_fail": "route(log_failure)"
       },
       {

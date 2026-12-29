@@ -302,7 +302,8 @@ func decodeFacetClaimsOutput(structuredOutput []byte) (facetClaimsOutput, string
 	return output, ""
 }
 
-// checkFacetClaimsOutput returns the first broken §4.5 rule as "<path>: <problem>", or "" when every rule holds.
+// checkFacetClaimsOutput returns the first broken §4.5 rule about the answer as a whole as "<path>: <problem>", or ""
+// when every rule holds. splitFacetClaims checks the claims one by one.
 func checkFacetClaimsOutput(output facetClaimsOutput, askedFacet string) string {
 	if output.Unknown != nil {
 		if strings.TrimSpace(*output.Unknown) == "" {
@@ -322,12 +323,22 @@ func checkFacetClaimsOutput(output facetClaimsOutput, askedFacet string) string 
 	if len(output.Claims) > maxClaimsPerFacet {
 		return fmt.Sprintf("claims: at most %d claims, got %d", maxClaimsPerFacet, len(output.Claims))
 	}
-	for claimIndex, claim := range output.Claims {
-		if problem := CheckFacetClaim(claim, fmt.Sprintf("claims[%d]", claimIndex)); problem != "" {
-			return problem
-		}
-	}
 	return ""
+}
+
+// splitFacetClaims returns the claims that pass every rule, and what is wrong with each of the others.
+func splitFacetClaims(claims []types.FacetClaimOutput) ([]types.FacetClaimOutput, []string) {
+	goodClaims := []types.FacetClaimOutput{}
+	badClaims := []string{}
+	for claimIndex, claim := range claims {
+		problem := CheckFacetClaim(claim, fmt.Sprintf("claims[%d]", claimIndex))
+		if problem != "" {
+			badClaims = append(badClaims, problem)
+			continue
+		}
+		goodClaims = append(goodClaims, claim)
+	}
+	return goodClaims, badClaims
 }
 
 // CheckFacetClaim checks one claim: fact, meaning, level, sources, then applies_to.

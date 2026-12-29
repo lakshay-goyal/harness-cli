@@ -8,6 +8,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -42,28 +43,31 @@ func (rule costBudgetRule) ID() string { return CostBudgetRuleID }
 // Title returns "projected-cost-within-budget".
 func (rule costBudgetRule) Title() string { return costBudgetRuleTitle }
 
-// Check compares the projected monthly cost with the budget. Anything unknown is an error (fail closed), except
-// a trigger that has no schedule: a run-on-demand workflow cannot be projected, so it gets a warning instead.
+// Check compares the projected monthly cost with the budget. Anything unknown is an error (fail closed), with two
+// exceptions that get a warning instead: a trigger that has no schedule, because a run-on-demand workflow cannot be
+// projected, and a step whose model has no price, because such a model can still exist and work.
 func (rule costBudgetRule) Check(input types.LintInput) []designmodels.LintFinding {
 	// 1. There must be an intent with a usable budget.
 	if finding, found := checkCostBudgetIntent(input.Intent); found {
 		return []designmodels.LintFinding{finding}
 	}
-	// 2. A manual or webhook trigger without a known cost cannot be projected: warn and stop.
+	// 2. Name every step whose model has no price: the projection leaves these steps out.
+	findings := rule.checkModelsHaveAPrice(input)
+	// 3. A manual or webhook trigger without a known cost cannot be projected: warn and stop.
 	if finding, found := checkTriggerHasNoSchedule(input); found {
-		return []designmodels.LintFinding{finding}
+		return append([]designmodels.LintFinding{finding}, findings...)
 	}
-	// 3. Get the projection: the known cost, or ask the projector once.
+	// 4. Get the projection: the known cost, or ask the projector once for the steps that have a price.
 	projection, finding, found := rule.findProjection(input)
 	if found {
-		return []designmodels.LintFinding{finding}
+		return append(findings, finding)
 	}
-	// 4. The projected cost must be a real amount.
+	// 5. The projected cost must be a real amount.
 	if finding, found := checkProjectedCostIsValid(projection); found {
-		return []designmodels.LintFinding{finding}
+		return append(findings, finding)
 	}
-	// 5. Compare in whole cents: error over budget, warning near it, then the stale-price warning.
-	findings := compareCostWithBudget(input, projection, !input.CostKnown)
+	// 6. Compare in whole cents: error over budget, warning near it, then the stale-price warning.
+	findings = append(findings, compareCostWithBudget(input, projection, !input.CostKnown)...)
 	if projection.PricesStale {
 		findings = append(findings, stalePriceWarning(projection))
 	}
@@ -112,6 +116,46 @@ func checkTriggerHasNoSchedule(input types.LintInput) (designmodels.LintFinding,
 	return newLintFinding(CostBudgetRuleID, designmodels.LintSeverityWarning, "", "trigger", message), true
 }
 
+// checkModelsHaveAPrice returns a finding for every AI step whose model has no price, because its cost is not part of the
+// projection. A known cost needs no prices.
+func (rule costBudgetRule) checkModelsHaveAPrice(input types.LintInput) []designmodels.LintFinding {
+	findings := []designmodels.LintFinding{}
+	if input.CostKnown || input.Spec == nil || rule.projector == nil {
+		return findings
+	}
+	for index, node := range input.Spec.Nodes {
+		if !rule.hasModelWithoutAPrice(node) {
+			continue
+		}
+		findings = append(findings, modelWithoutAPriceFinding(node, nodePath(index)))
+	}
+	return findings
+}
+
+// hasModelWithoutAPrice reports whether a step calls a model that no price list has a price for. A step that names no
+// model runs the default model, which always has a price.
+func (rule costBudgetRule) hasModelWithoutAPrice(node designmodels.SpecNode) bool {
+	model := shared.ModelOfStep(node)
+	isAIStep := node.Kind == designmodels.NodeKindLLM || node.Kind == designmodels.NodeKindAgent
+	if !isAIStep || isBlank(model) {
+		return false
+	}
+	_, hasPrice := rule.projector.FindModelPrice(model)
+	return !hasPrice
+}
+
+// modelWithoutAPriceFinding is an error for an unknown short name, because no model has it, and else a warning: a model
+// that exists can have no price, such as openrouter/auto.
+func modelWithoutAPriceFinding(node designmodels.SpecNode, path string) designmodels.LintFinding {
+	model := shared.ModelOfStep(node)
+	if _, err := shared.ModelIDOf(model); err != nil {
+		return costBudgetError(node.ID, path, fmt.Sprintf("step %s: %s", DisplayName(node.ID), err.Error()))
+	}
+	message := fmt.Sprintf("Forge has no price for the model %q of step %s, so its cost is not checked; if the name is wrong, the step fails in its first run",
+		model, DisplayName(node.ID))
+	return newLintFinding(CostBudgetRuleID, designmodels.LintSeverityWarning, node.ID, path, message)
+}
+
 // findProjection returns the projection to judge. When it cannot, it returns an error finding and true.
 func (rule costBudgetRule) findProjection(input types.LintInput) (sharedmodels.CostProjection, designmodels.LintFinding, bool) {
 	if input.CostKnown {
@@ -121,11 +165,31 @@ func (rule costBudgetRule) findProjection(input types.LintInput) (sharedmodels.C
 		finding := costBudgetError("", "spec", "cannot check the cost: no cost projector is configured")
 		return sharedmodels.CostProjection{}, finding, true
 	}
-	projection, err := rule.projector.ProjectMonthlyCost(input.Spec, input.Intent)
+	projection, err := rule.projector.ProjectMonthlyCost(rule.specWithPricedSteps(input.Spec), input.Intent)
 	if err != nil {
 		return sharedmodels.CostProjection{}, costBudgetError("", "spec", "cannot check the cost: "+err.Error()), true
 	}
 	return projection, designmodels.LintFinding{}, false
+}
+
+// specWithPricedSteps returns the spec without the steps whose model has no price, so the budget check still covers the
+// other steps. A spec without such a step comes back unchanged.
+func (rule costBudgetRule) specWithPricedSteps(spec *designmodels.WorkflowSpec) *designmodels.WorkflowSpec {
+	if spec == nil {
+		return nil
+	}
+	pricedNodes := make([]designmodels.SpecNode, 0, len(spec.Nodes))
+	for _, node := range spec.Nodes {
+		if !rule.hasModelWithoutAPrice(node) {
+			pricedNodes = append(pricedNodes, node)
+		}
+	}
+	if len(pricedNodes) == len(spec.Nodes) {
+		return spec
+	}
+	pricedSpec := *spec
+	pricedSpec.Nodes = pricedNodes
+	return &pricedSpec
 }
 
 // compareCostWithBudget returns the over-budget error or the near-budget warning, or nothing.

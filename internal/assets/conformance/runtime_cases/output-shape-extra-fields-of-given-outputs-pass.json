@@ -1,0 +1,185 @@
+{
+  "schema_version": 1,
+  "id": "output-shape-extra-fields-of-given-outputs-pass",
+  "about": "A trigger, a connector and a block decide themselves which fields they give, so a field the design did not name passes, also inside a list and with a closed schema.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "notify_target": "chat:#ops",
+    "schemas": {
+      "Start": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "fired_at",
+          "run_id",
+          "run_date"
+        ],
+        "properties": {
+          "fired_at": {
+            "type": "string"
+          },
+          "run_id": {
+            "type": "string"
+          },
+          "run_date": {
+            "type": "string"
+          }
+        }
+      },
+      "Stories": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "title"
+              ],
+              "properties": {
+                "title": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger",
+        "output_schema": "Start"
+      },
+      {
+        "id": "fetch",
+        "kind": "action",
+        "effects": "read",
+        "connector": "src",
+        "operation": "get",
+        "output_schema": "Stories",
+        "inputs": {}
+      },
+      {
+        "id": "top",
+        "kind": "transform",
+        "effects": "none",
+        "block": "list.limit",
+        "settings": {
+          "max": 1
+        },
+        "output_schema": "Stories",
+        "inputs": {
+          "items": {
+            "node": "fetch",
+            "field": "items"
+          }
+        }
+      },
+      {
+        "id": "after",
+        "kind": "transform"
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "fetch"
+      ],
+      [
+        "fetch",
+        "top"
+      ],
+      [
+        "top",
+        "after"
+      ]
+    ]
+  },
+  "answers": {
+    "steps": {
+      "after": [
+        {
+          "returns": {
+            "ok": true
+          }
+        }
+      ]
+    },
+    "connectors": {
+      "chat.notify": [
+        {
+          "returns": {
+            "ok": true
+          }
+        }
+      ],
+      "src.get": [
+        {
+          "returns": {
+            "items": [
+              {
+                "title": "One",
+                "score": 5
+              },
+              {
+                "title": "Two",
+                "score": 3
+              }
+            ],
+            "next_page": 2
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "runs",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "succeeded",
+        "ran": [
+          "trigger",
+          "fetch",
+          "top",
+          "after"
+        ],
+        "outputs": {
+          "fetch": {
+            "items": [
+              {
+                "title": "One",
+                "score": 5
+              },
+              {
+                "title": "Two",
+                "score": 3
+              }
+            ],
+            "next_page": 2
+          },
+          "top": {
+            "items": [
+              {
+                "title": "One",
+                "score": 5
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

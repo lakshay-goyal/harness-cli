@@ -48,10 +48,11 @@ func (e *ErrSidecarProtocolMismatch) ExitCode() int     { return ExitCodeDepende
 func (e *ErrSidecarProtocolMismatch) ErrorCode() string { return "sidecar_protocol_mismatch" }
 
 // ErrSidecarCrashed means the sidecar process stopped while the client was open.
-// ExitStatus is -1 when a signal killed the process.
+// ExitStatus is -1 when a signal killed the process. LastOutput holds the last lines of its stderr, or "".
 type ErrSidecarCrashed struct {
 	Language   string
 	ExitStatus int
+	LastOutput string
 	Cause      error
 }
 
@@ -60,11 +61,25 @@ func NewErrSidecarCrashed(language string, exitStatus int, cause error) error {
 	return &ErrSidecarCrashed{Language: language, ExitStatus: exitStatus, Cause: cause}
 }
 
+// NewErrSidecarCrashedWithOutput creates an ErrSidecarCrashed that also names the last lines the process wrote.
+func NewErrSidecarCrashedWithOutput(language string, exitStatus int, lastOutput string, cause error) error {
+	return &ErrSidecarCrashed{Language: language, ExitStatus: exitStatus, LastOutput: lastOutput, Cause: cause}
+}
+
 func (e *ErrSidecarCrashed) Error() string {
-	if e.ExitStatus < 0 {
-		return fmt.Sprintf("the %s sidecar stopped unexpectedly (killed by a signal)", e.Language)
+	return fmt.Sprintf("the %s sidecar stopped unexpectedly (%s)", e.Language, e.HowItEnded())
+}
+
+// HowItEnded says how the process ended and, when it wrote something, what it wrote last.
+func (e *ErrSidecarCrashed) HowItEnded() string {
+	ending := "killed by a signal"
+	if e.ExitStatus >= 0 {
+		ending = fmt.Sprintf("exit status %d", e.ExitStatus)
 	}
-	return fmt.Sprintf("the %s sidecar stopped unexpectedly (exit status %d)", e.Language, e.ExitStatus)
+	if e.LastOutput == "" {
+		return ending
+	}
+	return ending + ", last output: " + e.LastOutput
 }
 
 func (e *ErrSidecarCrashed) Unwrap() error     { return e.Cause }

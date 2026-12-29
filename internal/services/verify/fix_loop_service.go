@@ -108,7 +108,7 @@ type fixLoopRun struct {
 	triedBodyHashes map[string][]string // per node: the starting body and every body tried (R14)
 	answerProblem   string              // the last invalid answer's problem, "" after a valid answer
 	spec            *designmodels.WorkflowSpec
-	specHash        string
+	specHash        string // the hash of the whole design, for the blocked report only
 	intent          *intakemodels.IntentContract
 	profile         *sharedmodels.AgentProfile
 	systemPrompt    string
@@ -434,11 +434,12 @@ func fixLoopWriterFor(projectFileStore types.FileStore, writeAllowlist []string,
 func (service *fixLoopService) fixRunTry(ctx context.Context, loop *fixLoopRun, target types.FixTarget) (string, error) {
 	// 1. Read the node's current body and prompt. They count as tried, so an echo of them is a repeated fix (R14).
 	node, _ := fixFindSpecNode(loop.spec, target.NodeID)
-	currentBody, currentPrompt, err := service.fixReadCurrentFiles(loop, node)
+	nodeHash := build.NodeSpecHash(loop.spec, node) // the mark of a build, so the next build reuses the repaired body
+	currentBody, currentPrompt, err := service.fixReadCurrentFiles(loop, node, nodeHash)
 	if err != nil {
 		return "", err
 	}
-	hashBefore := FixBodyHash(fixBodyWithoutMarker(currentBody, node.ID, loop.specHash), currentPrompt)
+	hashBefore := FixBodyHash(fixBodyWithoutMarker(currentBody, node.ID, nodeHash), currentPrompt)
 	loop.rememberTriedBody(node.ID, hashBefore)
 
 	// 2. Ask the builder. A run that could not happen is sent again without using a try (R13).
@@ -456,7 +457,7 @@ func (service *fixLoopService) fixRunTry(ctx context.Context, loop *fixLoopRun, 
 	}
 
 	// 4. Read the answer. Its problem goes to the next try's prompt, and a good answer clears the old one (R11).
-	output, answerProblem := fixReadBuilderAnswer(runResult, node, loop.specHash, loop.intent)
+	output, answerProblem := fixReadBuilderAnswer(runResult, node, nodeHash, loop.intent)
 	loop.answerProblem = answerProblem
 	if answerProblem != "" {
 		attempt.Problem = answerProblem
@@ -469,13 +470,13 @@ func (service *fixLoopService) fixRunTry(ctx context.Context, loop *fixLoopRun, 
 	}
 
 	// 6. Write the new body and verify again (R15, R16).
-	attempt.Diff = fixDiffSummary(fixBodyWithoutMarker(currentBody, node.ID, loop.specHash), currentPrompt, output)
-	return service.fixWriteAndReverify(ctx, loop, target, node, output, attempt)
+	attempt.Diff = fixDiffSummary(fixBodyWithoutMarker(currentBody, node.ID, nodeHash), currentPrompt, output)
+	return service.fixWriteAndReverify(ctx, loop, target, node, nodeHash, output, attempt)
 }
 
 // fixReadCurrentFiles reads the node's current body and, for llm nodes, its prompt.
-func (service *fixLoopService) fixReadCurrentFiles(loop *fixLoopRun, node designmodels.SpecNode) (string, string, error) {
-	currentBody, _, err := loop.writer.CurrentBody(node.ID, loop.specHash)
+func (service *fixLoopService) fixReadCurrentFiles(loop *fixLoopRun, node designmodels.SpecNode, nodeHash string) (string, string, error) {
+	currentBody, _, err := loop.writer.CurrentBody(node.ID, nodeHash)
 	if err != nil {
 		service.logger.Error("reading the node's current body failed", "node_id", node.ID, "error", err)
 		return "", "", err
@@ -619,7 +620,7 @@ func (service *fixLoopService) fixRecordUnwrittenTry(loop *fixLoopRun, attempt v
 // fixReadBuilderAnswer parses the builder's answer with S46's rules (R11) and drops any marker lines the builder
 // copied from the body it was shown, so the answer is compared and written without them (R14). It returns the
 // answer, or the problem text when the answer breaks a rule.
-func fixReadBuilderAnswer(runResult types.AgentRunResult, node designmodels.SpecNode, specHash string, intent *intakemodels.IntentContract) (buildmodels.NodeBodyOutput, string) {
+func fixReadBuilderAnswer(runResult types.AgentRunResult, node designmodels.SpecNode, nodeHash string, intent *intakemodels.IntentContract) (buildmodels.NodeBodyOutput, string) {
 	output, problem := build.ParseNodeBodyOutputWithIntent(runResult.StructuredOutputJSON, node, intent)
 	if problem != nil {
 		return buildmodels.NodeBodyOutput{}, problem.Error()
@@ -627,7 +628,7 @@ func fixReadBuilderAnswer(runResult types.AgentRunResult, node designmodels.Spec
 	if strings.TrimSpace(output.Unknown) != "" {
 		return buildmodels.NodeBodyOutput{}, "unknown: " + output.Unknown
 	}
-	output.BodyTS = fixBodyWithoutMarker(output.BodyTS, node.ID, specHash)
+	output.BodyTS = fixBodyWithoutMarker(output.BodyTS, node.ID, nodeHash)
 	if strings.TrimSpace(output.BodyTS) == "" {
 		return buildmodels.NodeBodyOutput{}, fixProblemOnlyMarker
 	}
@@ -636,8 +637,8 @@ func fixReadBuilderAnswer(runResult types.AgentRunResult, node designmodels.Spec
 
 // fixWriteAndReverify writes the new body, verifies the failed layer and then the original request (R15), and
 // records the try as passed, still_failing or moved_on (R16). A re-run error other than a fail comes back unchanged.
-func (service *fixLoopService) fixWriteAndReverify(ctx context.Context, loop *fixLoopRun, target types.FixTarget, node designmodels.SpecNode, output buildmodels.NodeBodyOutput, attempt verifymodels.FixAttempt) (string, error) {
-	writtenPaths, err := loop.writer.WriteNodeBody(node, output, loop.specHash)
+func (service *fixLoopService) fixWriteAndReverify(ctx context.Context, loop *fixLoopRun, target types.FixTarget, node designmodels.SpecNode, nodeHash string, output buildmodels.NodeBodyOutput, attempt verifymodels.FixAttempt) (string, error) {
+	writtenPaths, err := loop.writer.WriteNodeBody(node, output, nodeHash)
 	if err != nil {
 		service.logger.Error("writing a fixed node body failed", "node_id", node.ID, "error", err)
 		return "", err

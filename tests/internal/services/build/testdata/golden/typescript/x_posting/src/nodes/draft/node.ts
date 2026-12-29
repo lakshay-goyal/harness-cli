@@ -3,7 +3,7 @@ import type { NodeContext, NodeDefinition } from "../../forge/node_context.ts";
 import { runLlmNode } from "../../forge/run_node.ts";
 import { buildPrompt } from "./body.ts";
 
-export const definition: NodeDefinition = {"id":"draft","kind":"llm","effects":"none","inputs":{"row":{"node":"next_post"}},"replay":"unsafe","retry":{"retryOn":["429","5xx","timeout"],"maxRetries":0,"backoff":"exponential","respectRetryAfter":false,"baseDelayMilliseconds":1000,"maxDelayMilliseconds":60000,"maxRetryAfterSeconds":300,"seed":0},"model":"tier:fast","prompt_file":"prompts/draft.md","output_schema":"DraftPost","covers":["SC3"]};
+export const definition: NodeDefinition = {"id":"draft","kind":"llm","effects":"none","inputs":{"row":{"node":"next_post"}},"replay":"unsafe","retry":{"retryOn":["429","5xx","timeout"],"maxRetries":0,"backoff":"exponential","respectRetryAfter":false,"baseDelayMilliseconds":1000,"maxDelayMilliseconds":60000,"maxRetryAfterSeconds":300,"seed":0},"model":"claude-haiku-5-5","prompt_file":"prompts/draft.md","output_schema":"DraftPost","covers":["SC3"]};
 
 export async function run(context: NodeContext, inputs: Record<string, unknown>): Promise<unknown> {
   return runLlmNode(definition, context, inputs, buildPrompt);

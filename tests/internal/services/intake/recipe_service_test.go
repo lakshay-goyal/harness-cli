@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -427,6 +428,110 @@ func TestMatchRecipeFindsTheRecipeForEachWorkedExample(t *testing.T) {
 	}
 }
 
+// Feature 013 (live run): a thing the person refuses is no wish for it. "No email" once started the email recipe, which
+// asked how the leads agreed to be contacted.
+func TestMatchRecipeIgnoresWhatThePersonDoesNotWant(t *testing.T) {
+	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	testCases := map[string]string{
+		"save the top 5 Hacker News stories to out/report.md. No email, no accounts": "",
+		"save the top 5 stories to a file, do not send any emails":                   "",
+		"save the top 5 stories to a file without an email":                          "",
+		"send follow-up emails to leads with no answer after 3 days":                 "email/lead-follow-up",
+		"save the top 5 stories to a file, no emails or tweets":                      "",
+		// A refusal under a condition is a wish for the thing.
+		"Answer new customer questions. Never send an email without my approval":               "email/lead-follow-up",
+		"Every Friday make the numbers for my team. Don't send the report without my approval": "reporting/weekly-report",
+		"Every day find new openings for me but do not apply without my yes":                   "jobs/job-search",
+	}
+	for goal, expectedID := range testCases {
+		matched, err := recipeService.MatchRecipe(goal)
+
+		matchedID := ""
+		if matched != nil {
+			matchedID = matched.ID
+		}
+		if err != nil || matchedID != expectedID {
+			t.Errorf("goal %q: expected recipe %q, got %q and %v", goal, expectedID, matchedID, err)
+		}
+	}
+}
+
+// Feature 013: an email the person wants under a condition or within a limit still chooses the email recipe.
+func TestMatchRecipeKeepsAThingThatIsOnlyLimited(t *testing.T) {
+	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	limits := []string{
+		"Never send an email I have not approved",
+		"Never send an email that I haven't approved",
+		"Never send an email, unless I approve it",
+		"Do not send an email, not even a short one, without my approval",
+		"Never send an email to a customer of example.com without my approval",
+		"Don't send any email till I say yes",
+		"Don't send emails automatically, show me a draft first",
+		"Never send an email on its own, I approve each one",
+		"No emails longer than 100 words",
+		"Do not send emails on weekends",
+		"Don't send emails to people who already replied",
+	}
+	for _, limit := range limits {
+		requireMatchedRecipe(t, recipeService, "Answer new customer questions. "+limit, "email/lead-follow-up")
+	}
+	// Work the person no longer wants to do by hand is the work they want automated.
+	requireMatchedRecipe(t, recipeService, "I don't want to send follow-up emails to my leads by hand any more", "email/lead-follow-up")
+	requireMatchedRecipe(t, recipeService, "I don't want to email customers manually any more, do it for me", "email/lead-follow-up")
+	requireMatchedRecipe(t, recipeService, "I don't want to tweet by hand every day", "social/x-posting")
+	requireMatchedRecipe(t, recipeService, "I don't want to send the report myself every Friday", "reporting/weekly-report")
+}
+
+// Feature 013: the usual ways to refuse an email, a tweet or Gmail choose no recipe for them.
+func TestMatchRecipeDropsAThingThatIsRefused(t *testing.T) {
+	recipeService := recipeServiceOnEmbedded(storage.NewMemoryFileStore(), testutil.DiscardLogger())
+	refusals := []string{
+		"I don't want an email", "I do not want any emails", "I don't need emails", "Do not send me an email",
+		"Don't send me emails", "No need to email me", "Send it as a file, not by email", "Don't e-mail me",
+		"Save it without email and without Slack", "No email and without any account",
+		"Don't email me when it is done", "No email when it is done", "No email if possible",
+		"No email, Slack or Twitter", "Don't use email, Slack or Twitter", "No emails and tweets", "No email or a tweet",
+		"Don't use my Gmail", "Don't send it to my Gmail",
+		"No email, and never change the file without my approval",
+		"No email\nAsk me before you change the file",
+		"No email, just a draft in a file", "Don't email me, just save a draft",
+		"Save it as a file, not an email", "No more emails", "I don't want emails any more",
+		"No emails and tweets. Ask me before you change the file",
+	}
+	for _, refusal := range refusals {
+		requireMatchedRecipe(t, recipeService, "Every day save the top 5 stories to a file. "+refusal, "")
+	}
+}
+
+// Feature 013: a refusal ends at its line, and what follows an "and" can be a wish.
+func TestWithoutRefusedThingsKeepsTheWishesAroundARefusal(t *testing.T) {
+	testCases := map[string]string{
+		"Login: no\nEmail: yes":                "email",
+		"No email and tweet the top story":     "tweet",
+		"No email, save the top story as text": "save",
+		"Don't forget to email me":             "email",
+	}
+	for text, wantedWord := range testCases {
+		words := intake.SplitIntoWords(intake.WithoutRefusedThings(text))
+		if !slices.Contains(words, wantedWord) {
+			t.Errorf("text %q: words = %v, want %q kept", text, words, wantedWord)
+		}
+	}
+}
+
+// requireMatchedRecipe checks which recipe a goal chooses; "" means none.
+func requireMatchedRecipe(t *testing.T, recipeService types.RecipeService, goal string, expectedID string) {
+	t.Helper()
+	matched, err := recipeService.MatchRecipe(goal)
+	matchedID := ""
+	if matched != nil {
+		matchedID = matched.ID
+	}
+	if err != nil || matchedID != expectedID {
+		t.Errorf("goal %q: expected recipe %q, got %q and %v", goal, expectedID, matchedID, err)
+	}
+}
+
 // T11 (R10, E26, E27, E28): words are runs of letters and digits, lowercase; keywords match only as contiguous runs.
 func TestSplitIntoWordsAndContainsWordRun(t *testing.T) {
 	wordTests := map[string][]string{
@@ -604,7 +709,23 @@ func TestPinRecipeAtOtherPinnedVersionReturnsLockConflict(t *testing.T) {
 			if recipeServiceReadLock(t, fileStore) != lockText {
 				t.Errorf("the lock must stay unchanged")
 			}
+			guardError := recipeServiceOnEmbedded(fileStore, testutil.DiscardLogger()).GuardRecipeCanBePinned("social/x-posting", "v1.0.0")
+			if !errors.As(guardError, &conflictError) || guardError.Error() != err.Error() {
+				t.Errorf("the check before a pin gave %v, want the same conflict", guardError)
+			}
 		})
+	}
+}
+
+// SE-3 (feature 013): the check before a pin accepts a recipe that is not pinned yet and writes no forge.lock.
+func TestGuardRecipeCanBePinnedWritesNothing(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+
+	err := recipeServiceOnEmbedded(fileStore, testutil.DiscardLogger()).GuardRecipeCanBePinned("social/x-posting", "v1.0.0")
+
+	files, listError := fileStore.ListFiles(".")
+	if err != nil || listError != nil || len(files) != 0 {
+		t.Errorf("err = %v, files = %v (%v), want no error and no file", err, files, listError)
 	}
 }
 

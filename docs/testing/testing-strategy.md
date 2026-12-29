@@ -47,6 +47,13 @@ Go tests never need Node, Python, codex or the network. The sidecar and runtime 
 - Python: Python ≥ 3.11, run with `pytest`.
 - `make test-sidecars` and `make test-runtime` run these suites. When the tool is missing they print
   `NOT RUN (<reason>)` and exit 0. That line is reported as not run, never as passed.
+- `make test`, `make test-e2e`, `make test-race` and `make cover` run `go test` through `scripts/run_go_tests.sh`, because
+  `go test` alone prints `ok` for a package whose tests were skipped. The script prints
+  `<label>: NOT RUN <package> <test> (<reason>)` for every skipped test and ends with the same kind of line as below.
+  The exit code, the flags and Go's test cache stay as they are. A cached result repeats the old skips: after you
+  install a missing tool, run once with `-count=1`.
+- A TypeScript sidecar test that needs an npm package skips with `run make setup` in its reason when
+  `sidecars/typescript/node_modules` is missing.
 - When a suite passes but skipped some tests (for example the TypeScript conformance transcripts that
   need the agent SDK), the line reads `<label>: passed (<N> skipped: NOT RUN)`. Report those N tests as
   not run.

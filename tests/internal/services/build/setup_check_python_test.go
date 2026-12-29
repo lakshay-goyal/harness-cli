@@ -53,6 +53,9 @@ func (service *setupCheckTestLoginService) FixedFramework() (string, bool) {
 
 func (service *setupCheckTestLoginService) FrameworkSettledAtSigning() bool { return false }
 
+// ModelNotice is blank: this fake knows no model list.
+func (service *setupCheckTestLoginService) ModelNotice(string) string { return "" }
+
 type setupCheckTestNodeChecker struct {
 	version string
 	err     error

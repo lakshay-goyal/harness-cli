@@ -1,6 +1,22 @@
 package sharederrors
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
+
+// Codes of the errors that say nobody can answer a question in this run. The agent reads them too.
+const (
+	ErrorCodePromptInputClosed = "prompt_input_closed"
+	ErrorCodeAnswerMissing     = "answer_missing"
+)
+
+// IsMissingAnswer reports whether the error, or an error inside it, says that nobody can answer a question in this run.
+func IsMissingAnswer(err error) bool {
+	var inputClosed *ErrPromptInputClosed
+	var answerMissing *ErrAnswerMissing
+	return errors.As(err, &inputClosed) || errors.As(err, &answerMissing)
+}
 
 // ErrInvalidQuestion means a service built a question that breaks a rule (a caller bug).
 type ErrInvalidQuestion struct {
@@ -68,11 +84,23 @@ func NewErrPromptInputClosed(questionID string) error {
 }
 
 func (e *ErrPromptInputClosed) Error() string {
-	return fmt.Sprintf("input ended before question %q was answered; answer it in a terminal or pass an answer file with --answers <file>", e.QuestionID)
+	return fmt.Sprintf("input ended before question %q was answered; answer it in the forge chat, or run forge -p with --answers <file>", e.QuestionID)
 }
 
 func (e *ErrPromptInputClosed) ExitCode() int     { return ExitCodeCancelled }
-func (e *ErrPromptInputClosed) ErrorCode() string { return "prompt_input_closed" }
+func (e *ErrPromptInputClosed) ErrorCode() string { return ErrorCodePromptInputClosed }
+
+// ErrPromptCancelled means Ctrl-C, SIGTERM or a cancelled command ended the wait for the user's input.
+type ErrPromptCancelled struct{}
+
+// NewErrPromptCancelled creates an ErrPromptCancelled.
+func NewErrPromptCancelled() error {
+	return &ErrPromptCancelled{}
+}
+
+func (e *ErrPromptCancelled) Error() string     { return "cancelled while waiting for input" }
+func (e *ErrPromptCancelled) ExitCode() int     { return ExitCodeCancelled }
+func (e *ErrPromptCancelled) ErrorCode() string { return "prompt_cancelled" }
 
 // ErrReadingPromptInput wraps a failure while reading the user's answer.
 type ErrReadingPromptInput struct {
@@ -183,4 +211,4 @@ func (e *ErrAnswerMissing) Error() string {
 }
 
 func (e *ErrAnswerMissing) ExitCode() int     { return ExitCodeInvalidInput }
-func (e *ErrAnswerMissing) ErrorCode() string { return "answer_missing" }
+func (e *ErrAnswerMissing) ErrorCode() string { return ErrorCodeAnswerMissing }

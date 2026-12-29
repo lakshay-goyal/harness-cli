@@ -122,8 +122,9 @@ Use the `new-service` skill. It creates these files, in this order:
 Forge writes to two places. `FORGE_DIR` (default `.forge`) is Forge's own state folder, reached through
 `FileStore`. `FORGE_PROJECT_DIR` (default `.`) is the folder of the generated workflow project, reached
 through `ProjectFileStore`. Logs and events are added with `AppendFile`, one JSON object per line (JSONL),
-so a crash never rewrites old lines. Events live in `runs/<run-id>/events.jsonl`; the last ten runs keep their
-`work/` folder, and `cache/` can be deleted at any time (feature 012, slice 31).
+so a crash never rewrites old lines. Events live in `runs/<run-id>/events.jsonl`. The last ten runs keep all their
+`work/` files. Of an older run cleanup deletes a work file only when a newer run has the same file, because a later run
+still reads the newest copy (feature 013, SE-1). `cache/` can be deleted at any time (feature 012, slice 31).
 FORGE.md (through `ForgeIndexRepository`) and the git repository also live in `FORGE_PROJECT_DIR`, and `git init` runs in its absolute path.
 
 ## Safety rules
@@ -137,6 +138,22 @@ Every spec inherits these five rules (`05-architecture.md` section 8).
 4. No live `external_write` before deploy. In simulate, the effect gate writes to the ledger.
 5. Judges never see builder sessions, and builders never see judge prompts or held-out cases.
 
+### What keeps step code in check
+
+A model writes the code of a step, and Forge runs it on this computer. Three things keep mistakes in that code harmless.
+**They stop mistakes, not an attacker.** Code that wants to can get around them. There is no sandbox of the operating
+system yet.
+
+| what | where | when |
+|---|---|---|
+| The offline guard refuses a connection that the step opens itself. The error says to use `context.connectors` for reading and a connector step, which goes through `performWrite`, for sending | `src/forge/offline_guard.ts` and `forge_runtime/offline_guard.py` in the product | step tests, edge tests and simulations of the TypeScript, Agent SDK and Python products. Not in proof runs, model evals and live runs |
+| Step code does not see the variables of the user's shell, only `PATH`, `HOME`, `LANG`, `TMPDIR`, the Windows folders and, except in the compile check, step tests and sample runs of Python, `FORGE_DIR` | `CheckEnvironment` in `internal/config/node_config.go` and `python_config.go` | step tests, sample runs, check examples, the compile check and proof runs. Edge tests, model evals, simulations and live runs keep Forge's whole environment |
+| Every value a run gets for a name in `.env` is removed from shown text, and from the failure messages a simulation saves (not from the ledger, the trace and saved step outputs) | `internal/services/build/secret_env_file_service.go` | simulations and live runs |
+
+The guard lets the calls of Forge's own runtime through: the reading blocks, and the model call of an edge test. In a
+simulation the reading blocks ask each address once. All virtual runs share that answer, also when the read failed. The
+guard does not cover files, other programs, or datagrams in TypeScript.
+
 ## Environment variables
 
 Each is loaded by the owning spec's `internal/config/<domain>_config.go`.
@@ -148,8 +165,8 @@ Each is loaded by the owning spec's `internal/config/<domain>_config.go`.
 | `FORGE_LOG_LEVEL` | `warn` | exists |
 | `FORGE_CORE` | `sidecar-ts` (`sidecar-py`, `scripted`) | S07 |
 | `FORGE_CORE_SCRIPT` | — (required when `scripted`) | S07 |
-| `FORGE_BUILDER_MODEL` | `claude-opus-5-5` | S07 |
-| `FORGE_HELPER_MODEL` | `claude-haiku-5-5` | S07 |
+| `FORGE_BUILDER_MODEL` | the login model, then `claude-opus-5-5`; sets only the model of the golden cases in the evals of LLM nodes. The builder's own model comes from `/models build` | S07 |
+| `FORGE_HELPER_MODEL` | the login model, then `claude-haiku-5-5`; read at each helper call | S07 |
 | `FORGE_SIDECAR_HOME` | `<dir of forge binary>/../sidecars`, else `./sidecars` | S09 |
 | `FORGE_SIDECAR_TIMEOUT` | `30s` handshake, per-call from request | S09 |
 | `FORGE_JUDGE` | `codex` (`core`, `scripted`) | S18 |
@@ -212,9 +229,10 @@ work goes on. An older top-level `.forge/events.jsonl` is still read and merged 
 |---|---|---|
 | `phase_started`, `phase_finished` | `NewEventEmittingPhaseService`, around the phase service | the phase; at the end also the time and `passed`, `failed` or `cancelled` |
 | `progress` | research after each topic; build after each node; verify after each layer; simulation before and after its harness | how many parts are done |
-| `model_call` | `NewEventEmittingJudgeAdapter`, around every judge; `RunHelperModel`, for every helper call of the core; `callHelperModel`, for the chat's own helper calls | role, provider, model, tokens, time, result and cost; `cost_usd` is null when nobody knows the cost |
+| `model_call` | `NewEventEmittingJudgeAdapter`, around every judge; `RunHelperModel`, for every helper call of the core; `streamChatWithEvent`, for the chat's main calls and its own helper calls | role, provider, model, tokens, time, result and cost; `cost_usd` is null when nobody knows the cost; optional `error` (secrets removed, at most 500 characters), `finish_reason` and `generation_id` |
+| `chat_tool` | the agent service, after every tool call of the chat, refused ones too | the tool, its arguments and a failure's text, both without secrets; of a good result only its length |
 | `repair` | the fix loop, design, update and adopt | what is wrong, at most 200 characters, and which repair this is |
-| `waiting_for_user` | `NewWaitingEventPrompter`, around the agent session's prompter | the question, when the wait starts and when it ends |
+| `waiting_for_user` | `NewWaitingEventPrompter`, around the agent session's prompter; the agent service, for the time between two prompts (id `agent.prompt`) | the question, when the wait starts and when it ends |
 | `framework_check` | `GuardFrameworkMatches`, at the start and the end of every stage | `stage`, `moment` (`start` or `end`), `expected`, `found`, `source` (the files that were compared) and `result`: `ok`, `warning`, `mismatch` or `not_proven` |
 | `tool_limit` | tool budget of every agent role (S10) | role, tool, count, reason |
 
@@ -241,6 +259,8 @@ work goes on. An older top-level `.forge/events.jsonl` is still read and merged 
   phase for both; `state.json` stays right.
 - **A helper call is counted once.** A helper call of the core has a `run_finished` and a `model_call` event. Only
   `run_finished` adds to the cost.
+- **A chat call has only its `model_call`** (provider `openrouter`), so that event adds its cost to the project, or its
+  tokens when the cost is unknown. The footer and `/cost` hold the cost of the phases as well.
 - **Codex has no price.** The event log counts the calls and tokens of Codex in `state.json`. `forge status` and `/cost`
   show them on their own line, and the phase lines of `forge new` next to the dollars, never as "$0.00". A scripted judge
   is free, so it adds nothing. A Codex call counts also when its event could not be written. Every change of `state.json`
@@ -255,8 +275,20 @@ work goes on. An older top-level `.forge/events.jsonl` is still read and merged 
   so an update that fails or is aborted still shows what it cost. During an update, about 3 seconds have nothing
   deployed; after a kill in that window, `forge update --abort` restores the old version. Gates and phases changed by
   another process during an update are lost (only costs and calls are preserved).
-- **The lock is Unix-only.** `state.json` uses an OS `flock` on `.forge`; on Windows there is **no lock** for
-  `state.json`. A process refused with exit 5 may leave its phase open in the log until a later process continues or
+- **One Forge window works at a time.** Starting or continuing a phase also takes a second lock, on `.forge/phase.lock`,
+  and `EndRun` gives it back when the command or the tool call ends. A second window that starts a phase meanwhile gets
+  `ErrProjectInUse` (exit code 4) at once and changes nothing; reading and chatting go on. The system frees the lock of a
+  killed process. Phase deploy never needs this lock. `forge update` undeploys the live workflow and deploys again, also
+  when it goes back to the old version, and a refusal in between would leave nothing deployed. The phase order still
+  refuses a deploy while an earlier phase runs. The lock also does not cover the other steps of `forge update` (it builds
+  in a candidate folder, and its install replaces the live files also while another window works) and steps that only
+  record a decision or an end without starting or continuing a phase (feature 013, SE-3).
+- **One Forge window has a chat open at a time.** The agent service saves the chat after each step through `ChatService`
+  (`.forge/chats/<session id>.json`), which holds a lock on `<session id>.lock` until the chat is closed. A second window that
+  goes on with the same chat gets `ErrChatInUse` (exit code 4). A failed save is logged once and never stops a turn
+  (ADR 0009, amendment 2026-12-23).
+- **The locks are Unix-only.** `state.json` uses an OS `flock` on `.forge`; on Windows there is **no lock** for
+  `state.json`, for a phase or for a chat. A process refused with exit 5 may leave its phase open in the log until a later process continues or
   ends it. A person's own `uv`/`pip` configuration stays in force (D115); when packages land elsewhere, readiness says
   "not run" and names what is missing. `echo yes | forge -p` counts as a person (D114).
 - **A `seq` can repeat** when two Forge processes write at the same moment. No reader sorts or filters by it.
@@ -329,12 +361,14 @@ sidecar usage (session_models = totals of the whole session, per model; reported
 - **An early end keeps its cost.** A run stopped by its budget, a time-out or an abort sends the tokens and the cost
   counted so far. It is an estimate, because a call that was still running is missing.
 - **Unknown is not free.** Without a price, without any token, or when the saved record of a resumed session is missing,
-  `cost_source` is `unknown` and the cost is 0 in sums. The tokens are kept apart (`unknown_cost_tokens`) and shown as
+  `cost_source` is `unknown` and the cost is 0 in sums. `unknown_cost_tokens_known` marks a counted number, so a 0 then
+  means that no token lacks a price; an older record without it counts all its tokens. The tokens are kept apart (`unknown_cost_tokens`) and shown as
   "unknown (N tokens)", or "unknown" when none were counted. The ship rule refuses a candidate whose cost is not known
   when the baseline's is.
 - **The price list** is OpenRouter's public `GET /api/v1/models`: no key and no project data are sent. It is saved in
   `<FORGE_HOME or ~/.forge>/cache/model_prices.json`, downloaded at `forge login`, and again on the first turn of a
-  session when it is older than 7 days. A failed download is a warning and the old list stays.
+  session when it is older than 7 days. It also holds the context window and tool support of each model, and models without
+  a price. A failed download is a warning and the old list stays.
 - **Old costs** (`legacy_sdk`) stay in their own field and on their own line.
 - **Generated workflows** have no price list: a span of a node that called a model has `cost_source: "unknown"`, `tokens`
   and `model_calls` (the tokens per model). Forge prices them when `forge monitor` and `forge logs` read the span, and

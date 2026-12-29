@@ -117,7 +117,7 @@ func (service *trajectoryEvalService) EvaluateAgentNode(ctx context.Context, nod
 		return service.resultForSourceError(ctx, node, err)
 	}
 	if len(trajectories) == 0 {
-		return trajectoryNodeResult(node, sharedmodels.CheckStatusUnknown, nil, "no trajectories were recorded for this node", trajectoryAssertionTrajectories), nil
+		return trajectoryNodeResult(node, sharedmodels.CheckStatusUnknown, nil, noAgentTestRunsText(node), trajectoryAssertionTrajectories), nil
 	}
 	// 5. Check every run: cheap checks first, then the judge for runs that passed them.
 	subgoals := SubgoalsFor(node, spec, intent)
@@ -135,6 +135,14 @@ func (service *trajectoryEvalService) EvaluateAgentNode(ctx context.Context, nod
 	}
 	// 6. Turn the counts into rates, check the thresholds and set the status.
 	return service.buildNodeResult(node, evaluations), nil
+}
+
+// noAgentTestRunsText says in plain words which file holds the step's test cases and what to add to it.
+func noAgentTestRunsText(node designmodels.SpecNode) string {
+	return fmt.Sprintf("the agent step %q has no recorded test run, because it has no test cases or they could not run. "+
+		"Add one line per test case to %s in the project folder, for example "+
+		`{"id":"golden-01","input":{"<input name>":"<example value>"},"expectation":"what a good answer does"}`+", then verify again",
+		node.ID, EvalSetPath(node))
 }
 
 // resultForSourceError returns a cancel error, or an error_infra result when the source failed for another reason (R04).

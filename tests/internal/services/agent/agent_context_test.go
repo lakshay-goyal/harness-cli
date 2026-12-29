@@ -3,6 +3,7 @@ package agent_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -14,6 +15,7 @@ import (
 	"harness_cli/internal/models/agentmodels"
 	"harness_cli/internal/repositories/agentrepositories"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
 
@@ -254,4 +256,72 @@ func TestMemoryToolsReportWhatChangedAndFailWithoutMemory(t *testing.T) {
 // rememberRequest is a shorter way to write a remember request in tests.
 func rememberRequest(scope string, kind string, name string, description string) requests.RememberMemoryRequest {
 	return requests.RememberMemoryRequest{Scope: scope, Kind: kind, Name: name, Description: description}
+}
+
+func TestManageContextLeavesHistoryAloneWhenLittleCanBeFreed(t *testing.T) {
+	oneOldResult := []string{bigResult("one")}
+	fiveOldResults := []string{bigResult("one") + bigResult("1"), bigResult("two") + bigResult("2"), bigResult("three") + bigResult("3"),
+		bigResult("four") + bigResult("4"), bigResult("five") + bigResult("5")}
+	testCases := []struct {
+		name         string
+		promptTokens int // of a window of 8000
+		oldResults   []string
+		wantMoved    bool
+	}{
+		{name: "60% full and one old result", promptTokens: 4800, oldResults: oneOldResult, wantMoved: false},
+		{name: "60% full and many old results", promptTokens: 4800, oldResults: fiveOldResults, wantMoved: true},
+		{name: "75% full and one old result", promptTokens: 6000, oldResults: oneOldResult, wantMoved: true},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			service := newCompactionAgent(t, &testutil.FakeChatClient{}, storage.NewMemoryFileStore())
+			session := sessionWithToolResults(testCase.oldResults...)
+			session.LastPromptTokens = testCase.promptTokens
+			before := append([]types.ChatMessage{}, session.Messages...)
+
+			service.ManageContext(context.Background(), session, &types.TurnRecord{})
+
+			moved := strings.HasPrefix(session.Messages[3].Content, agent.OffloadedToolResultStart)
+			unchanged := reflect.DeepEqual(session.Messages, before)
+			if moved != testCase.wantMoved || unchanged == testCase.wantMoved {
+				t.Fatalf("old result moved = %v, messages unchanged = %v; want moved = %v", moved, unchanged, testCase.wantMoved)
+			}
+		})
+	}
+}
+
+func TestAutomaticSummaryAlsoListsTheSavedToolResults(t *testing.T) {
+	contextStore := storage.NewMemoryFileStore()
+	service := newCompactionAgent(t, summaryScript(), contextStore)
+	session := sessionToCompact(readToolCalls("one", "two", "three")...)
+	session.Messages = append(session.Messages, types.ChatMessage{Role: openrouteradapters.ChatRoleAssistant, Content: strings.Repeat("answer ", 2500)})
+
+	service.ManageContext(context.Background(), session, &types.TurnRecord{})
+
+	savedFiles, _ := contextStore.ListFiles("context")
+	if session.CompactionCount != 1 || len(savedFiles) != 3 || strings.Count(session.Messages[1].Content, "- read_project_file: .forge/context/") != 3 {
+		t.Fatalf("compactions = %d, files = %v, summary = %q; want three saved and listed results", session.CompactionCount, savedFiles, session.Messages[1].Content)
+	}
+}
+
+func TestAMemoryChangeNoteReachesTheNextModelCallOnceAndKeepsTheSystemPrompt(t *testing.T) {
+	chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{{Response: testutil.AssistantText("done")}}}
+	service := newMemoryAgent(t, chatClient, newMemoryFixture(), 0)
+	session := service.NewSession("model")
+	systemPrompt := session.Messages[0].Content
+	note := `the person deleted the global fact "tone"`
+
+	agent.AddMemoryChangeNote(session, note)
+	err := service.RunTurn(context.Background(), session, "go on", &testutil.FakeQuestionPrompter{}, &recordingObserver{})
+
+	if err != nil || len(chatClient.Requests) != 1 {
+		t.Fatalf("RunTurn() error = %v, calls = %d", err, len(chatClient.Requests))
+	}
+	messages := chatClient.Requests[0].Messages
+	if messages[0].Content != systemPrompt || len(messages) != 3 {
+		t.Fatalf("messages = %d; want the unchanged system prompt, the note and the prompt", len(messages))
+	}
+	if messages[1].Role != openrouteradapters.ChatRoleUser || !strings.Contains(messages[1].Content, note) || strings.Contains(messages[2].Content, note) {
+		t.Fatalf("note message = %+v, prompt = %q; want the note once, before the prompt", messages[1], messages[2].Content)
+	}
 }

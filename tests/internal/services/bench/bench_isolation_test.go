@@ -54,6 +54,9 @@ func TestPlanBenchWorkspacePutsPersonaOutsideTheWorkspace(t *testing.T) {
 	if workspace.TemporaryFolder != filepath.Join(expectedTaskFolder, "tmp") {
 		t.Errorf("unexpected temporary folder %q", workspace.TemporaryFolder)
 	}
+	if workspace.ForgeHomeFolder != filepath.Join(expectedTaskFolder, "forge-home") {
+		t.Errorf("unexpected Forge home folder %q", workspace.ForgeHomeFolder)
+	}
 	if workspace.PersonaPath != filepath.Join(expectedTaskFolder, "persona.yaml") {
 		t.Errorf("unexpected persona path %q", workspace.PersonaPath)
 	}
@@ -63,12 +66,13 @@ func TestPlanBenchWorkspacePutsPersonaOutsideTheWorkspace(t *testing.T) {
 }
 
 // T02 (R15; E18, E19, E20, finder E49, E50, E51): the child's environment holds only allowlisted parent variables,
-// relative path variables are made absolute, the five set variables win, and the list is sorted and never nil.
+// relative path variables are made absolute, the six set variables win, and the list is sorted and never nil.
 func TestBuildBenchEnvironmentKeepsOnlyAllowlistedVariables(t *testing.T) {
 	workspace := benchIsolationWorkspace()
 	setVariables := []string{
 		"FORGE_DEPLOYER=fake",
 		"FORGE_DIR=" + workspace.ForgeFolder,
+		"FORGE_HOME=" + workspace.ForgeHomeFolder,
 		"FORGE_INTERNAL_COMMANDS=1",
 		"FORGE_PROJECT_DIR=" + workspace.WorkspaceFolder,
 		"TMPDIR=" + workspace.TemporaryFolder,
@@ -83,41 +87,41 @@ func TestBuildBenchEnvironmentKeepsOnlyAllowlistedVariables(t *testing.T) {
 			baseEnvironment: []string{
 				"PATH=/usr/bin", "HOME=/home/sam", "ANTHROPIC_API_KEY=" + benchIsolationFakeAnthropicKey,
 				"GITHUB_TOKEN=fake-github-token", "SLACK_TOKEN=fake-slack-token", "FORGE_DIR=/real/.forge",
-				"FORGE_PROJECT_DIR=/real", "FORGE_DEPLOYER=live", "TMPDIR=/var/tmp", "FORGE_CORE_SCRIPT=fixtures/core.jsonl",
+				"FORGE_PROJECT_DIR=/real", "FORGE_HOME=/home/sam/.forge", "FORGE_DEPLOYER=live", "TMPDIR=/var/tmp", "FORGE_CORE_SCRIPT=fixtures/core.jsonl",
 			},
 			expectedEnvironment: []string{
 				"ANTHROPIC_API_KEY=" + benchIsolationFakeAnthropicKey,
 				"FORGE_CORE_SCRIPT=" + filepath.Join(benchIsolationProjectDirectory, "fixtures", "core.jsonl"),
-				setVariables[0], setVariables[1], setVariables[2], setVariables[3],
+				setVariables[0], setVariables[1], setVariables[2], setVariables[3], setVariables[4],
 				"HOME=/home/sam",
 				"PATH=/usr/bin",
-				setVariables[4],
+				setVariables[5],
 			},
 		},
 		{
 			name:                "an absolute path variable is kept as is",
 			baseEnvironment:     []string{"CODEX_HOME=/home/sam/.codex"},
-			expectedEnvironment: []string{"CODEX_HOME=/home/sam/.codex", setVariables[0], setVariables[1], setVariables[2], setVariables[3], setVariables[4]},
+			expectedEnvironment: []string{"CODEX_HOME=/home/sam/.codex", setVariables[0], setVariables[1], setVariables[2], setVariables[3], setVariables[4], setVariables[5]},
 		},
 		{
-			name:                "an empty base environment gives exactly the five set variables",
+			name:                "an empty base environment gives exactly the six set variables",
 			baseEnvironment:     []string{},
 			expectedEnvironment: setVariables,
 		},
 		{
-			name:                "a nil base environment gives exactly the five set variables",
+			name:                "a nil base environment gives exactly the six set variables",
 			baseEnvironment:     nil,
 			expectedEnvironment: setVariables,
 		},
 		{
 			name:                "a set but empty path variable is passed as is and never becomes the project folder",
 			baseEnvironment:     []string{"FORGE_CORE_SCRIPT="},
-			expectedEnvironment: []string{"FORGE_CORE_SCRIPT=", setVariables[0], setVariables[1], setVariables[2], setVariables[3], setVariables[4]},
+			expectedEnvironment: []string{"FORGE_CORE_SCRIPT=", setVariables[0], setVariables[1], setVariables[2], setVariables[3], setVariables[4], setVariables[5]},
 		},
 		{
 			name:                "a malformed entry is dropped and the last duplicate wins",
 			baseEnvironment:     []string{"NOEQUALSSIGN", "PATH=/first/bin", "PATH=/last/bin", "=nameless"},
-			expectedEnvironment: []string{setVariables[0], setVariables[1], setVariables[2], setVariables[3], "PATH=/last/bin", setVariables[4]},
+			expectedEnvironment: []string{setVariables[0], setVariables[1], setVariables[2], setVariables[3], setVariables[4], "PATH=/last/bin", setVariables[5]},
 		},
 	}
 
@@ -133,6 +137,39 @@ func TestBuildBenchEnvironmentKeepsOnlyAllowlistedVariables(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TE-3: two tasks never share a Forge home, so a research answer one task saved cannot help the next one.
+func TestBuildBenchEnvironmentGivesEveryTaskItsOwnForgeHome(t *testing.T) {
+	baseEnvironment := []string{"HOME=/home/sam", "FORGE_HOME=/home/sam/.forge"}
+	firstWorkspace := bench.PlanBenchWorkspace(benchIsolationProjectDirectory, ".forge-bench", benchIsolationRunID, "job-search-agent")
+	secondWorkspace := bench.PlanBenchWorkspace(benchIsolationProjectDirectory, ".forge-bench", benchIsolationRunID, "social-weekly-post")
+
+	firstHome := benchIsolationForgeHome(t, bench.BuildBenchEnvironment(baseEnvironment, benchIsolationProjectDirectory, firstWorkspace))
+	secondHome := benchIsolationForgeHome(t, bench.BuildBenchEnvironment(baseEnvironment, benchIsolationProjectDirectory, secondWorkspace))
+
+	if firstHome == secondHome {
+		t.Errorf("both tasks use the Forge home %q", firstHome)
+	}
+	if !strings.HasPrefix(firstHome, firstWorkspace.TaskFolder+string(filepath.Separator)) {
+		t.Errorf("the Forge home %q is outside the task folder %q", firstHome, firstWorkspace.TaskFolder)
+	}
+	if !strings.HasPrefix(secondHome, secondWorkspace.TaskFolder+string(filepath.Separator)) {
+		t.Errorf("the Forge home %q is outside the task folder %q", secondHome, secondWorkspace.TaskFolder)
+	}
+}
+
+// benchIsolationForgeHome returns the FORGE_HOME value of a child environment.
+func benchIsolationForgeHome(t *testing.T, environment []string) string {
+	t.Helper()
+
+	for _, entry := range environment {
+		if forgeHome, found := strings.CutPrefix(entry, "FORGE_HOME="); found {
+			return forgeHome
+		}
+	}
+	t.Fatalf("no FORGE_HOME in %q", environment)
+	return ""
 }
 
 // T03 (R14; E16, E17): the argv runs forge exec with the persona, stops after simulate, and passes the goal after

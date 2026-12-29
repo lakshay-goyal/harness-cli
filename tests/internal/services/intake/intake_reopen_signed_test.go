@@ -245,8 +245,19 @@ func TestRunIntakeKeepsTheContractSignedWhenItsCopyCannotBeSaved(t *testing.T) {
 	if !bytes.Equal(harness.fileBytes(t, intakeTestIntentFileName), signedBytes) {
 		t.Error("intent.yaml changed, want the signed contract kept when its copy failed")
 	}
-	if status := loadStoredState(t, harness.memoryStore).Phases[sharedmodels.PhaseResearch].Status; status != sharedmodels.PhaseStatusPassed {
-		t.Errorf("research is %q, want passed (nothing changed)", status)
+	// The intake phase opens before the first write, because only that takes the project lock (SE-3). So intake is open
+	// and research is stale now, and signing the unchanged contract closes intake again.
+	state := loadStoredState(t, harness.memoryStore)
+	if intakeStatus, researchStatus := state.Phases[sharedmodels.PhaseIntake].Status, state.Phases[sharedmodels.PhaseResearch].Status; intakeStatus != sharedmodels.PhaseStatusRunning || researchStatus != sharedmodels.PhaseStatusStale {
+		t.Errorf("intake is %q and research is %q, want running and stale", intakeStatus, researchStatus)
+	}
+	_, signError := harness.signIntent()
+	requireNoError(t, signError, "signing the unchanged contract")
+	if status := harness.intakeStatus(t); status != sharedmodels.PhaseStatusPassed {
+		t.Errorf("intake is %q after signing, want passed", status)
+	}
+	if !bytes.Equal(harness.fileBytes(t, intakeTestIntentFileName), signedBytes) {
+		t.Error("signing the unchanged contract rewrote intent.yaml")
 	}
 }
 
@@ -296,8 +307,15 @@ func TestRunIntakeLeavesTheSignedContractUntouchedWhenTheChangeIsRefused(t *test
 		name              string
 		request           requests.IntakeRequest
 		refusedByPolicy   bool
+		pinConflict       bool
 		expectedErrorCode string
 	}{
+		{
+			name:              "forge.lock pins another version of the recipe",
+			request:           requests.IntakeRequest{Goal: intakeTestGoal, ChangeAnswers: []requests.IntakeAnswerChange{{Slot: "inputs", Answer: reopenTestNewInput}}},
+			pinConflict:       true,
+			expectedErrorCode: "recipe_lock_conflict",
+		},
 		{
 			name:              "unreadable schedule",
 			request:           requests.IntakeRequest{Goal: intakeTestGoal, ChangeAnswers: []requests.IntakeAnswerChange{{Slot: "schedule", Answer: "whenever it feels right"}}},
@@ -330,6 +348,10 @@ func TestRunIntakeLeavesTheSignedContractUntouchedWhenTheChangeIsRefused(t *test
 			harness, signedHash, signedBytes := signedProjectWithLaterPhases(t, intakeTestOptions{}, map[string][]string{})
 			if testCase.refusedByPolicy {
 				harness.policy.verdict, harness.policy.classifyError = intakeSpamRefusal()
+			}
+			if testCase.pinConflict {
+				harness.recipes.recipe = intakeTestRecipe()
+				harness.recipes.pinError = intakeerrors.NewErrRecipeLockConflict(intakeTestRecipeID, "v1.0.0", strings.Repeat("a", 64), intakeTestRecipeVersion)
 			}
 
 			_, err := harness.runIntake(testCase.request)

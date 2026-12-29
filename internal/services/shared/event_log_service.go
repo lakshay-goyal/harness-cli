@@ -86,7 +86,8 @@ func NewEventLogService(
 }
 
 // Emit stores one event in events.jsonl. For a run_finished event it also saves the session
-// record and adds the run's new cost to the build cost, in that order. Many goroutines may call it at once.
+// record and adds the run's new cost to the build cost, in that order. A model call of the chat or of Codex has no
+// run_finished event, so its model_call event is counted. Many goroutines may call it at once.
 func (service *eventLogService) Emit(event types.Event) error {
 	// 1. Check the event, and the run_finished payload, before anything is written.
 	if err := service.guardEventIsValid(event); err != nil {
@@ -104,10 +105,10 @@ func (service *eventLogService) Emit(event types.Event) error {
 	// 3. Store it as one line. The log is the record of what happened, so it is written first.
 	saveError := service.storeEvent(event)
 
-	// 4. A Codex call has no cost, so its calls and tokens are counted, also when the line could not be written: the
-	//    call did happen, and no caller sends the event again.
+	// 4. A call of the chat or of Codex is counted, also when the line could not be written: the call did happen, and no
+	//    caller sends the event again.
 	if event.Type == eventadapters.EventTypeModelCall {
-		return firstError(saveError, service.recordCodexUsage(event))
+		return firstError(saveError, service.recordModelCall(event))
 	}
 	if saveError != nil || event.Type != eventadapters.EventTypeRunFinished {
 		return saveError
@@ -242,18 +243,60 @@ func (service *eventLogService) elapsedSinceRunStart(event types.Event) int64 {
 	return max(0, event.At.Sub(startedAt).Milliseconds())
 }
 
-// recordCodexUsage adds a Codex call to the project. Any other model call was already counted by its run_finished event.
-func (service *eventLogService) recordCodexUsage(event types.Event) error {
+// recordModelCall counts a model call that has no run_finished event: the chat's own calls and the calls of Codex. A call
+// of the agent core has both events, and its run_finished event adds the cost, so here it adds nothing.
+func (service *eventLogService) recordModelCall(event types.Event) error {
 	var modelCall types.ModelCallData
-	if err := json.Unmarshal(event.Data, &modelCall); err != nil || modelCall.Provider != eventadapters.ModelProviderCodex {
+	if err := json.Unmarshal(event.Data, &modelCall); err != nil {
 		return nil //nolint:nilerr // data the redactor replaced by a marker names no provider, so there is nothing to count
 	}
+	switch modelCall.Provider {
+	case eventadapters.ModelProviderCodex:
+		return service.recordCodexUsage(modelCall)
+	case eventadapters.ModelProviderOpenRouter:
+		return service.recordChatCall(modelCall)
+	default:
+		return nil
+	}
+}
+
+// recordCodexUsage adds a Codex call and its tokens to the project. Codex has no price.
+func (service *eventLogService) recordCodexUsage(modelCall types.ModelCallData) error {
 	tokens := modelCall.InputTokens + modelCall.OutputTokens
 	if err := service.buildCostRecorder.AddCodexUsage(tokens); err != nil {
 		service.logger.Error("counting a Codex call failed", "tokens", tokens, "error", err)
 		return sharederrors.NewErrRecordingBuildCost(err)
 	}
 	return nil
+}
+
+// recordChatCall adds the cost of a chat call to the project, or its tokens when nobody knows the cost.
+func (service *eventLogService) recordChatCall(modelCall types.ModelCallData) error {
+	if chatCallWasRefused(modelCall) {
+		return nil
+	}
+	var err error
+	if modelCall.CostUSD == nil {
+		err = service.buildCostRecorder.AddUnknownCostTokens(modelCall.InputTokens + modelCall.OutputTokens)
+	} else if *modelCall.CostUSD > 0 {
+		quality := CostQualityOf(types.Usage{CostSource: modelCall.CostSource})
+		err = service.buildCostRecorder.AddBuildCost(*modelCall.CostUSD, quality.CostIsEstimate)
+	}
+	// A person can chat before the folder holds a project. Then there is no total to add to.
+	var projectNotFound *sharederrors.ErrProjectNotFound
+	if err == nil || errors.As(err, &projectNotFound) {
+		return nil
+	}
+	service.logger.Error("adding the cost of a chat call failed", "error", err)
+	return sharederrors.NewErrRecordingBuildCost(err)
+}
+
+// chatCallWasRefused reports whether a chat call failed without one counted token, such as a busy provider or no network.
+// It cost nothing, so it must not make the cost of the whole project unknown. A call that broke off before the provider
+// named its tokens looks the same here; when its cost is unknown, only the chat itself can say so.
+func chatCallWasRefused(modelCall types.ModelCallData) bool {
+	hasTokens := modelCall.InputTokens+modelCall.OutputTokens > 0
+	return modelCall.Result == eventadapters.ModelCallResultError && modelCall.CostUSD == nil && !hasTokens
 }
 
 // recordFinishedRun saves the session record of a finished run and adds the run's new cost to the build cost.
@@ -390,10 +433,14 @@ func redactedEventData(redactor types.EventRedactor, event types.Event) json.Raw
 	if !eventadapters.IsJSONObject(redactedData) {
 		return json.RawMessage(redactionFailedEventData)
 	}
-	if event.Type == eventadapters.EventTypeRepair {
+	switch event.Type {
+	case eventadapters.EventTypeRepair:
 		return eventadapters.ShortenRepairCause(redactedData)
+	case eventadapters.EventTypeModelCall:
+		return eventadapters.ShortenModelCallError(redactedData)
+	default:
+		return redactedData
 	}
-	return redactedData
 }
 
 // findFinishedRunRecords loads the record of the run's own session and of the session it resumed.

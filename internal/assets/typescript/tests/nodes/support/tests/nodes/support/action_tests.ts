@@ -16,6 +16,9 @@ import { readLedger, simulationLedgerPath } from "../../../src/runtime/ledger.ts
 import type { LedgerEntry } from "../../../src/runtime/ledger.ts";
 import { isRetryableError } from "../../../src/runtime/retry.ts";
 import type { NodeDefinition } from "../../../src/forge/node_context.ts";
+import { WorkflowError } from "../../../src/forge/workflow_errors.ts";
+import { resolveSettings } from "../../../src/runtime/blocks.ts";
+import { describeActionBlockNode } from "./action_block_tests.ts";
 import {
   createTemporaryStateDirectory,
   createTestContext,
@@ -29,7 +32,7 @@ import {
   unsupportedAssertMessages,
   validateAgainstSchema,
 } from "./node_test_kit.ts";
-import type { NodeModule, NodeTestPlan, PlanFixture } from "./node_test_kit.ts";
+import type { NodeModule, NodeTestPlan, PlanFixture, TestContext } from "./node_test_kit.ts";
 
 // FailureName is one failure an error-path test injects before a success.
 export type FailureName = "401" | "403" | "404" | "429" | "503" | "timeout" | "malformed";
@@ -146,19 +149,63 @@ interface RunOutcome {
   error: unknown;
 }
 
+// engineErrorOf is the error of the runtime itself: a block step wraps it in a WorkflowError and keeps it as the cause.
+function engineErrorOf(error: unknown): unknown {
+  return error instanceof WorkflowError && error.cause instanceof Error ? error.cause : error;
+}
+
 // runAndCapture awaits a run and records whether it resolved or threw.
 async function runAndCapture(run: () => Promise<unknown>): Promise<RunOutcome> {
   try {
     return { resolved: true, value: await run(), error: undefined };
   } catch (error) {
-    return { resolved: false, value: undefined, error };
+    return { resolved: false, value: undefined, error: engineErrorOf(error) };
   }
+}
+
+// ExpectedCall is what one good call of a node's connector looks like.
+interface ExpectedCall {
+  answer: unknown; // what the connector answers
+  payloadOf(testContext: TestContext): unknown; // what a write sends
+  outputOf(testContext: TestContext): unknown; // what the node gives
+}
+
+// connectorCall is the call of a node that uses a connector itself: it sends its inputs and gives the answer on.
+function connectorCall(outputSchema: Record<string, unknown> | undefined): ExpectedCall {
+  const answer = sampleFromSchema(outputSchema);
+  return { answer, payloadOf: (testContext) => testContext.inputs, outputOf: () => answer };
+}
+
+// emailCall is the call of an email.send block: it sends its settings and says what it sent.
+function emailCall(definition: NodeDefinition): ExpectedCall {
+  const settingsOf = (testContext: TestContext): Record<string, unknown> => resolveSettings(definition.settings ?? {}, testContext.context) as Record<string, unknown>;
+  return {
+    answer: { message_id: "sample-message" },
+    payloadOf: settingsOf,
+    outputOf: (testContext) => {
+      const { to, subject } = settingsOf(testContext);
+      return { sent: true, to, subject, message_id: "sample-message" };
+    },
+  };
+}
+
+// connectorDefinitionOf names the connector an email.send block sends with; any other definition names its own.
+function connectorDefinitionOf(definition: NodeDefinition): NodeDefinition {
+  if (definition.block !== "email.send") {
+    return definition;
+  }
+  return { ...definition, connector: definition.connector ?? "gmail", operation: definition.operation ?? "send", effects: "external_write" };
 }
 
 // describeActionNode registers every test of one action node.
 export function describeActionNode(plan: NodeTestPlan, nodeModule: NodeModule, schemas: Record<string, Record<string, unknown>>): void {
-  const definition = nodeModule.definition;
+  const definition = connectorDefinitionOf(nodeModule.definition);
+  const outputSchema = definition.output_schema === undefined ? undefined : schemas[definition.output_schema];
   describeUnsupportedActionAsserts(plan);
+  if (definition.block !== undefined && definition.block !== "email.send") {
+    describeActionBlockNode(plan, nodeModule, outputSchema);
+    return;
+  }
   // S34 always compiles uses into connector and operation, so a definition without them is broken: fail closed.
   if (definition.connector === undefined || definition.operation === undefined) {
     const message = `action node ${definition.id} has no connector or operation`;
@@ -167,14 +214,14 @@ export function describeActionNode(plan: NodeTestPlan, nodeModule: NodeModule, s
     });
     return;
   }
-  const outputSchema = definition.output_schema === undefined ? undefined : schemas[definition.output_schema];
-  describeContract(definition, nodeModule, outputSchema);
+  const expectedCall = definition.block === "email.send" ? emailCall(definition) : connectorCall(outputSchema);
+  describeContract(plan, definition, nodeModule, outputSchema, expectedCall);
   for (const failure of failureNames) {
     test(`error path: ${failure}`, async () => {
-      await checkErrorPath(definition, nodeModule, outputSchema, failure);
+      await checkErrorPath(definition, nodeModule, expectedCall, failure);
     });
   }
-  describeRecordings(plan, nodeModule);
+  describeRecordings(plan, definition, nodeModule);
   if (isWrite(definition)) {
     describeIdempotency(definition, nodeModule);
   }
@@ -199,48 +246,49 @@ function callsOf(client: FixtureConnectorClient, definition: NodeDefinition): nu
   return client.calls.filter((call) => call.operation === definition.operation).length;
 }
 
-// describeContract checks the request and response of one call answered with a sample of the output schema (R10).
-function describeContract(definition: NodeDefinition, nodeModule: NodeModule, outputSchema: Record<string, unknown> | undefined): void {
+// describeContract checks the request and response of one good call (R10).
+function describeContract(plan: NodeTestPlan, definition: NodeDefinition, nodeModule: NodeModule, outputSchema: Record<string, unknown> | undefined, expectedCall: ExpectedCall): void {
   test(`contract: ${definition.operation} request and response`, async () => {
-    const sample = sampleFromSchema(outputSchema);
-    const client = newFixtureClient(definition, [{ operation: definition.operation ?? "", result: sample, repeat: true }]);
+    const client = newFixtureClient(definition, [{ operation: definition.operation ?? "", result: expectedCall.answer, repeat: true }]);
     const testContext = createTestContext(definition, { mode: "live", connector: client });
 
     const output = await nodeModule.run(testContext.context, testContext.inputs);
 
     assert.equal(client.calls.length, 1, `expected one call, got ${client.calls.length}`);
     assert.equal(client.calls[0].operation, definition.operation);
-    assert.deepEqual(output, sample, "the node output must be the connector's answer");
+    assert.deepEqual(output, expectedCall.outputOf(testContext), "the node output must come from the connector's answer");
     if (outputSchema !== undefined) {
-      assert.deepEqual(validateAgainstSchema(output, outputSchema), [], `the output must match ${definition.output_schema}`);
+      assert.deepEqual(validateAgainstSchema(output, outputSchema, definition.block !== undefined), [], `the output must match ${definition.output_schema}`);
     }
     if (isWrite(definition)) {
-      assert.deepEqual(client.calls[0].input, testContext.inputs, "a write sends its resolved inputs as the payload");
+      assert.deepEqual(client.calls[0].input, expectedCall.payloadOf(testContext), "a write sends its resolved values as the payload");
       assert.match(client.calls[0].idempotencyKey ?? "", hexKeyPattern, "a write sends a 64-character lowercase hex idempotency key");
+    }
+    if (definition.block !== undefined) {
+      expectAssertsHold(supportedAsserts(plan), output, "the step's test run");
     }
   });
 }
 
 // checkErrorPath injects one failure before a success and compares the run with the §4.7 table (R11).
-async function checkErrorPath(definition: NodeDefinition, nodeModule: NodeModule, outputSchema: Record<string, unknown> | undefined, failure: FailureName): Promise<void> {
+async function checkErrorPath(definition: NodeDefinition, nodeModule: NodeModule, expectedCall: ExpectedCall, failure: FailureName): Promise<void> {
   const expected = expectedErrorPathOutcome(definition, failure);
-  const sample = sampleFromSchema(outputSchema);
-  const client = newFixtureClient(definition, [failureFixture(definition.operation ?? "", failure), { operation: definition.operation ?? "", result: sample }]);
+  const client = newFixtureClient(definition, [failureFixture(definition.operation ?? "", failure), { operation: definition.operation ?? "", result: expectedCall.answer }]);
   const testContext = createTestContext(definition, { mode: "live", connector: client });
 
   const outcome = await runAndCapture(() => nodeModule.run(testContext.context, testContext.inputs));
 
-  expectOutcome(expected, outcome, failure, sample);
+  expectOutcome(expected, outcome, failure, expectedCall.outputOf(testContext));
   assert.equal(callsOf(client, definition), expected.calls, `error path ${failure}: expected ${expected.calls} connector call(s), got ${callsOf(client, definition)}`);
   const advance = testContext.clock.now().getTime() - new Date(testStartInstant).getTime();
   assert.ok(advance >= expected.minimumAdvanceMilliseconds, `error path ${failure}: expected the clock to wait at least ${expected.minimumAdvanceMilliseconds} ms (Retry-After), it waited ${advance} ms`);
 }
 
 // expectOutcome fails when the run resolved but had to reject (a silent skip), or rejected with the wrong error.
-function expectOutcome(expected: ExpectedOutcome, outcome: RunOutcome, failure: FailureName, sample: unknown): void {
+function expectOutcome(expected: ExpectedOutcome, outcome: RunOutcome, failure: FailureName, expectedOutput: unknown): void {
   if (expected.resolves) {
     assert.ok(outcome.resolved, `error path ${failure}: expected the retry to succeed, got ${describeError(outcome.error)}`);
-    assert.deepEqual(outcome.value, sample, `error path ${failure}: expected the success fixture's answer`);
+    assert.deepEqual(outcome.value, expectedOutput, `error path ${failure}: expected the success fixture's answer`);
     return;
   }
   if (outcome.resolved) {
@@ -268,11 +316,17 @@ function expectLastError(expected: ExpectedOutcome, error: unknown, failure: Fai
   }
 }
 
+// supportedAsserts are the asserts a test can check.
+function supportedAsserts(plan: NodeTestPlan): NodeTestPlan["asserts"] {
+  return plan.asserts.filter((planAssert) => planAssert.problem === "");
+}
+
 // describeRecordings runs the node once per recorded fixture and checks the asserts on the output (R08).
-// Asserts without any recording fail: there is no output to check them on (E27).
-function describeRecordings(plan: NodeTestPlan, nodeModule: NodeModule): void {
-  const checkedAsserts = plan.asserts.filter((planAssert) => planAssert.problem === "");
-  if (checkedAsserts.length > 0 && plan.fixtures.length === 0) {
+// Asserts without any recording fail: there is no output to check them on (E27). The output of a block does not come
+// from the connector, so its contract test checks the asserts.
+function describeRecordings(plan: NodeTestPlan, definition: NodeDefinition, nodeModule: NodeModule): void {
+  const checkedAsserts = supportedAsserts(plan);
+  if (checkedAsserts.length > 0 && plan.fixtures.length === 0 && definition.block === undefined) {
     test("asserts: need a recorded fixture", () => {
       assert.fail(checkedAsserts.map((planAssert) => `assert needs a recorded fixture: ${planAssert.text}`).join("; "));
     });
@@ -280,7 +334,7 @@ function describeRecordings(plan: NodeTestPlan, nodeModule: NodeModule): void {
   for (const fixture of plan.fixtures) {
     test(`recording: ${fixture.name}`, async () => {
       const client = loadRecording(fixture);
-      const testContext = createTestContext(nodeModule.definition, { mode: "live", connector: client });
+      const testContext = createTestContext(definition, { mode: "live", connector: client });
 
       const output = await nodeModule.run(testContext.context, testContext.inputs);
 

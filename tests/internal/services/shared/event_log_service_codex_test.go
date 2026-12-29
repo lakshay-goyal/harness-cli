@@ -2,12 +2,14 @@ package shared_test
 
 import (
 	"encoding/json"
+	"errors"
 	"slices"
 	"testing"
 
 	shared "harness_cli/internal/services/shared"
 
 	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -65,6 +67,72 @@ func TestEmitCountsAHelperCallOfTheCoreOnce(t *testing.T) {
 				t.Errorf("a core call is no Codex call, got %v", recorder.CodexTokens)
 			}
 		})
+	}
+}
+
+// CB-1 (feature 013): a chat call has no run_finished event, so its own model_call event adds its cost to the project once.
+func TestEmitAddsTheCostOfAChatCallToTheProject(t *testing.T) {
+	testCases := []struct {
+		name              string
+		modelCall         string
+		wantCosts         []float64
+		wantEstimates     []bool
+		wantUnknownTokens []int
+	}{
+		{"known cost", `{"role":"chat_agent","provider":"openrouter","input_tokens":10,"output_tokens":5,"result":"ok","cost_usd":0.02,"cost_source":"openrouter_cost"}`,
+			[]float64{0.02}, []bool{false}, nil},
+		{"estimated cost of a summary", `{"role":"chat_summary","provider":"openrouter","input_tokens":10,"output_tokens":5,"result":"ok","cost_usd":0.03,"cost_source":"openrouter_list_price"}`,
+			[]float64{0.03}, []bool{true}, nil},
+		{"unknown cost", `{"role":"chat_agent","provider":"openrouter","input_tokens":10,"output_tokens":5,"result":"ok","cost_usd":null,"cost_source":"unknown"}`,
+			nil, nil, []int{15}},
+		{"free model", `{"role":"chat_agent","provider":"openrouter","input_tokens":10,"output_tokens":5,"result":"ok","cost_usd":0,"cost_source":"openrouter_cost"}`,
+			nil, nil, nil},
+		{"refused call without any usage", `{"role":"chat_agent","provider":"openrouter","input_tokens":0,"output_tokens":0,"result":"error","cost_usd":null,"cost_source":"unknown"}`,
+			nil, nil, nil},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			recorder := &testutil.RecordingBuildCostRecorder{}
+			service := newEventLogServiceWithRecorder(storage.NewMemoryFileStore(), recorder)
+
+			emitOfType(t, service, testRunID, eventadapters.EventTypeModelCall, testCase.modelCall)
+
+			if !slices.Equal(recorder.AddedCostsUSD, testCase.wantCosts) || !slices.Equal(recorder.EstimateFlags, testCase.wantEstimates) ||
+				!slices.Equal(recorder.UnknownCostTokens, testCase.wantUnknownTokens) {
+				t.Errorf("expected costs %v, estimates %v and unknown tokens %v, got %v, %v and %v", testCase.wantCosts, testCase.wantEstimates,
+					testCase.wantUnknownTokens, recorder.AddedCostsUSD, recorder.EstimateFlags, recorder.UnknownCostTokens)
+			}
+			if len(recorder.CodexTokens) != 0 {
+				t.Errorf("a chat call is no Codex call, got %v", recorder.CodexTokens)
+			}
+		})
+	}
+}
+
+// CB-1: a person can chat before the folder holds a project. There is no total to add to, and that is no error.
+func TestEmitOfAChatCallWithoutAProjectIsNoError(t *testing.T) {
+	recorder := &testutil.RecordingBuildCostRecorder{Err: sharederrors.NewErrProjectNotFound("/work/.forge")}
+	service := newEventLogServiceWithRecorder(storage.NewMemoryFileStore(), recorder)
+	chatCall := types.Event{RunID: testRunID, Type: eventadapters.EventTypeModelCall,
+		Data: json.RawMessage(`{"role":"chat_agent","provider":"openrouter","result":"ok","cost_usd":0.02,"cost_source":"openrouter_cost"}`)}
+
+	if err := service.Emit(chatCall); err != nil {
+		t.Errorf("expected no error without a project, got %v", err)
+	}
+}
+
+// CB-1: any other failure to add the cost of a chat call is reported.
+func TestEmitReportsAChatCostThatCannotBeRecorded(t *testing.T) {
+	recorder := &testutil.RecordingBuildCostRecorder{Err: testutil.ErrDiskFull}
+	service := newEventLogServiceWithRecorder(storage.NewMemoryFileStore(), recorder)
+	chatCall := types.Event{RunID: testRunID, Type: eventadapters.EventTypeModelCall,
+		Data: json.RawMessage(`{"role":"chat_agent","provider":"openrouter","result":"ok","cost_usd":0.02,"cost_source":"openrouter_cost"}`)}
+
+	err := service.Emit(chatCall)
+
+	var recordingError *sharederrors.ErrRecordingBuildCost
+	if !errors.As(err, &recordingError) {
+		t.Errorf("expected ErrRecordingBuildCost, got %v", err)
 	}
 }
 

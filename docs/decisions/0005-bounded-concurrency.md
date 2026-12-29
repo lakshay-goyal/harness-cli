@@ -61,8 +61,9 @@ The lock works inside one process. Two Forge processes that write in the same pr
 still give two events the same `seq`.
 
 One done-signal channel is allowed as well: `SessionModel.turnEnded` in `internal/cli/agentcommands` (ADR 0009 allows
-channels there). It is closed exactly once, when the goroutine of a turn ended. `forge` waits for it at most five seconds
-when the user quits during a turn, so that a cancelled phase still gets its `phase_finished` event.
+channels there). It is closed exactly once, when the goroutine of a turn or of the helper install ended; each of them makes
+its own channel. `forge` waits for it at most five seconds when the user quits during either one, so that a cancelled phase
+still gets its `phase_finished` event and a stopped install has the time to end.
 
 ## Amendment 2026-12-17 (lock between processes)
 Parallel Forge processes in one project lost Codex calls in `state.json`, because each one read the file, changed it and
@@ -110,3 +111,41 @@ The number of active calls is bounded to 3 by `shared.RunBounded` (`quoteCheckWo
 every 10 seconds (under the 15-second silence limit). The goroutine is cancelled through the context. A judge
 that ignores its context can leave at most three goroutines waiting until the process ends; the check still ends
 at the context limit. No other goroutines or channels are added.
+
+## Amendment 2026-12-23 (feature 013, SE-3: one window works on a project)
+
+`lockedPhaseService` also holds `LocalFileStore.TryLockFile("phase.lock")` from the first `StartPhase` or `ContinuePhase`
+until `EndRun`, so a second Forge window is refused with `ErrProjectInUse`. This is a second lock next to the one on the
+`.forge` folder, and it needs a lock file. Only `StartPhase(deploy)` goes without it, so an update can always deploy
+again. It uses no goroutine, no wait and no new mutex; the system frees it when the process dies.
+
+## Amendment 2026-12-23 (feature 013, HE-3: a waiting question and Ctrl-C)
+
+`sharedcommands.LineReader` may run one goroutine that reads one line of input into a channel of size 1. The question of
+the terminal prompter, `forge login` and `forge -p -` wait on that channel and on the context, so Ctrl-C or SIGTERM ends
+the wait at once. A read that is still running then is kept for the next question, so no line is lost and there is never
+more than one such goroutine per reader. It ends with its read or with the process, because a blocked read of stdin
+cannot be cancelled.
+
+## Amendment 2026-12-23 (feature 013, AL-3: a silent model stream)
+
+`openrouteradapters.chatClient.StreamChat` may own one `time.AfterFunc` timer per call. It cancels the call's own child
+context when no line arrived for 300 seconds, and every line sets it back. The timer runs that one cancel on a goroutine
+of the Go runtime; `StreamChat` stops the timer before it returns, and no channel or `sync` is added. Reason: the read of
+the stream blocks, so only a cancel from outside can end it.
+
+## Amendment 2026-12-23 (feature 013: a login next to a running turn)
+
+`shared.modelPriceService` may own one `sync.RWMutex`, `listMutex`. It guards the OpenRouter price list in memory: a `/login`
+in the chat downloads a new list on its own goroutine while a turn looks up the context window and prices of its model. The
+lock is held only to copy or to replace the list, never during a download, a file write or a search. A list is never changed
+after it is in use, so a reader may go on with its copy. The service starts no goroutine and has no channel.
+
+## Amendment 2026-12-23 (sidecar that dies)
+A crashed sidecar is replaced on the next call (feature 013, RE-6). This adds no goroutine of our own, no channel and no
+mutex, but one timer:
+
+- `waitForExit` in `internal/sidecar/reader.go` uses one `time.AfterFunc` per process. It kills a process that closed its
+  stdout and does not exit within the shutdown grace. It is stopped as soon as the process has ended.
+- `startMutex` of the sidecar core adapter also guards the replacement. Handlers still never take it, because the new
+  process may call them while its start holds the mutex.

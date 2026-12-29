@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -82,6 +83,31 @@ func slice29TemplateSpec(t *testing.T) *designmodels.WorkflowSpec {
 	}
 	copied := *template.Spec
 	return &copied
+}
+
+// Feature 013 (live run): "no email" in the goal is no email output, so design is told that the email template differs.
+func TestTemplateMatchingIgnoresARefusedOutput(t *testing.T) {
+	matcher := slice29TemplateMatcher(storage.NewMemoryFileStore())
+	intent := slice29NewsIntent(intakemodels.FrameworkTypeScript)
+	intent.Goal = "Every Monday save a news summary to out/report.md. No email, no accounts."
+	intent.Outputs = []intakemodels.NamedSource{{Name: "report", Value: "out/report.md"}}
+	intent.SuccessCriteria = []intakemodels.SuccessCriterion{{ID: "SC1", Text: "The workflow sends zero emails"}}
+
+	matches, err := matcher.MatchTemplates(context.Background(), intent, intent.Target)
+
+	if err != nil {
+		t.Fatalf("MatchTemplates: %v", err)
+	}
+	for _, match := range matches {
+		if match.TemplateID != "feed-digest-email" {
+			continue
+		}
+		if slices.Contains(match.Matched, "output:email") || !slices.Contains(match.Diff, "output: email not in request") {
+			t.Errorf("matched %v, differs %v; want the email output as a difference", match.Matched, match.Diff)
+		}
+		return
+	}
+	t.Fatal("the feed-digest-email template was not scored")
 }
 
 // T1: template matching scores trigger/source/output/processing/keywords and returns the differing parts.
@@ -524,8 +550,9 @@ func TestSlice29SharedCacheUsedBeforeWebAndSavedAfterResearch(t *testing.T) {
 	answer := researchmodels.ResearchAnswer{QuestionID: "Q1", Status: researchmodels.ResearchAnswerAnswered,
 		Answer: "CrewAI returns used tokens in token_usage.", URL: "https://docs.crewai.com/tokens",
 		Quote: "Used tokens come from the token_usage field.", Decides: "block:agent.task.cost"}
+	savedOn := fixture.baseTime.AddDate(0, 0, -20)
 	if err := research.SaveSharedCachedAnswerForQuestion(cacheRepository, intakemodels.FrameworkCrewAI, version,
-		researchmodels.ResearchQuestion{ID: "Q1", Text: questionText, Decides: "block:agent.task.cost"}, intent, answer, fixture.baseTime); err != nil {
+		researchmodels.ResearchQuestion{ID: "Q1", Text: questionText, Decides: "block:agent.task.cost"}, intent, answer, savedOn); err != nil {
 		t.Fatalf("seed cache: %v", err)
 	}
 	fixture.core.answer = func(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
@@ -543,6 +570,9 @@ func TestSlice29SharedCacheUsedBeforeWebAndSavedAfterResearch(t *testing.T) {
 	}
 	if len(answers) != 1 || answers[0].Place != researchmodels.LookupPlaceCache || answers[0].Answer != answer.Answer || answers[0].Quote != answer.Quote {
 		t.Errorf("expected the cached answer, got %+v", answers)
+	}
+	if len(answers) == 1 && answers[0].Retrieved != savedOn.UTC().Format("2006-01-02") {
+		t.Errorf("retrieved = %q, want the day of the cache entry", answers[0].Retrieved)
 	}
 
 	// A fresh run after web research stores the answer with source, quote and date, never project data.
@@ -626,5 +656,65 @@ func TestSlice29ResearchOutputListsQuestionsTemplateTimeAndWebActions(t *testing
 		if !found || question.Framework != framework || question.Text == "" || question.Decides == "" {
 			t.Errorf("expected a typical open question for %s, got %+v found=%v", framework, question, found)
 		}
+	}
+}
+
+// Feature 013: the answer "no" to one question does not take the first word of the next answer away.
+func TestTemplateMatchingKeepsTheAnswerAfterANo(t *testing.T) {
+	matcher := slice29TemplateMatcher(storage.NewMemoryFileStore())
+	scores := map[string]int{}
+	for _, packagesAnswer := range []string{"yes", "no"} {
+		intent := slice29NewsIntent(intakemodels.FrameworkTypeScript)
+		intent.Goal = "Every morning read the news"
+		intent.SuccessCriteria = nil
+		intent.Outputs = nil
+		intent.Assumptions = []intakemodels.Assumption{{Slot: "install_packages", Value: packagesAnswer}, {Slot: "accounts", Value: "digest account"}}
+		matches, err := matcher.MatchTemplates(context.Background(), intent, intent.Target)
+		if err != nil {
+			t.Fatalf("MatchTemplates: %v", err)
+		}
+		for _, match := range matches {
+			if match.TemplateID == "feed-digest-email" {
+				scores[packagesAnswer] = match.Score
+			}
+		}
+	}
+	if scores["no"] == 0 || scores["no"] != scores["yes"] {
+		t.Errorf("scores = %v, want the same score for both answers", scores)
+	}
+}
+
+// Feature 013: an email refused in the goal or in the output's text gives the email template no better score.
+func TestTemplateMatchingGivesNoPointsForARefusedEmail(t *testing.T) {
+	matcher := slice29TemplateMatcher(storage.NewMemoryFileStore())
+	scoreOf := func(goal string, output string) int {
+		intent := slice29NewsIntent(intakemodels.FrameworkTypeScript)
+		intent.Goal = goal
+		intent.SuccessCriteria = nil
+		intent.Outputs = []intakemodels.NamedSource{{Name: "result", Value: output}}
+		matches, err := matcher.MatchTemplates(context.Background(), intent, intent.Target)
+		if err != nil {
+			t.Fatalf("MatchTemplates: %v", err)
+		}
+		for _, match := range matches {
+			if match.TemplateID == "feed-digest-email" {
+				return match.Score
+			}
+		}
+		return 0
+	}
+	goal := "Every morning read the news and save it"
+	withoutEmail := scoreOf(goal, "a markdown file")
+
+	if wanted := scoreOf(goal, "a markdown file and an email"); wanted <= withoutEmail {
+		t.Fatalf("score with a wanted email = %d, want more than %d", wanted, withoutEmail)
+	}
+	for _, refusal := range []string{"I don't want an email", "Don't e-mail me"} {
+		if score := scoreOf(goal+". "+refusal, "a markdown file"); score > withoutEmail {
+			t.Errorf("goal with %q: score = %d, want at most %d", refusal, score, withoutEmail)
+		}
+	}
+	if score := scoreOf(goal, "a markdown file, no email"); score > withoutEmail {
+		t.Errorf("output with no email: score = %d, want at most %d", score, withoutEmail)
 	}
 }

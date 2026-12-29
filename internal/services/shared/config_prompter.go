@@ -9,14 +9,15 @@ import (
 )
 
 // ConfigPrompter records every question a stage asks and the answer the user gave in .forge/config.json, before
-// returning the answer unchanged. It never answers a gate by itself: it only keeps the project's decision record.
+// returning the answer unchanged. Questions about a credential and answers that hold a key are not recorded, because
+// config.json is no place for a secret. It never answers a gate by itself: it only keeps the project's decision record.
 type ConfigPrompter struct {
 	inner  types.Prompter
 	config types.ProjectConfigService
 	logger *slog.Logger
 }
 
-// NewConfigPrompter wraps a prompter so every answered question is recorded in config.json.
+// NewConfigPrompter wraps a prompter so every answered question without a credential is recorded in config.json.
 func NewConfigPrompter(inner types.Prompter, config types.ProjectConfigService, logger *slog.Logger) types.Prompter {
 	if inner == nil || config == nil {
 		return inner
@@ -29,11 +30,25 @@ func (prompter ConfigPrompter) AsksPerson() bool {
 	return prompteradapters.AsksPerson(prompter.inner)
 }
 
-// Ask records the question and answer in the config's decisions and returns the answer unchanged.
+// AnswerFilePath says what the wrapped prompter says.
+func (prompter ConfigPrompter) AnswerFilePath() string {
+	return prompteradapters.AnswerFilePath(prompter.inner)
+}
+
+// AnswerForSlot says what the wrapped prompter says. It is no decision of a question, so it is not recorded.
+func (prompter ConfigPrompter) AnswerForSlot(slotID string) ([]string, bool) {
+	return prompteradapters.AnswerForSlot(prompter.inner, slotID)
+}
+
+// Ask records the question and answer in the config's decisions, unless they hold a credential, and returns the answer
+// unchanged.
 func (prompter ConfigPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	answer, err := prompter.inner.Ask(question)
 	if err != nil {
 		return answer, err
+	}
+	if HoldsCredential(question.Text, answer.Values) {
+		return answer, nil
 	}
 	decision := sharedmodels.ConfigDecision{
 		ID:       question.ID,

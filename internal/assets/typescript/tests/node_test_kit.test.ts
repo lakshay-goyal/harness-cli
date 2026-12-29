@@ -121,3 +121,30 @@ test("validateAgainstSchema refuses malformed dates and closed-object extra fiel
   assert.deepEqual(kit.validateAgainstSchema({ name: "ok" }, closed), []);
   assert.notDeepEqual(kit.validateAgainstSchema({ name: "ok", extra: 1 }, closed), []);
 });
+
+test("only a model or a written body must keep to the fields the design names", async () => {
+  const shape: any = await import(pathToFileURL(join(kitTree, "src", "forge", "output_shape.ts")).href);
+  const cases: [string, string | undefined, boolean][] = [
+    ["trigger", undefined, true],
+    ["action", undefined, true],
+    ["store", undefined, true],
+    ["check", undefined, true],
+    ["branch", undefined, true],
+    ["human", undefined, true],
+    ["llm", undefined, false],
+    ["agent", undefined, false],
+    ["transform", undefined, false],
+    ["transform", "list.limit", true],
+    ["transform", "code.custom", true],
+    ["transform", "", false],
+    ["llm", "text.write", false],
+    ["agent", "agent.task", false],
+  ];
+  for (const [kind, block, expected] of cases) {
+    assert.equal(shape.givesItsOwnFields({ kind, block }), expected, `${kind} ${block}`);
+  }
+  const closed = { type: "object", additionalProperties: false, properties: { items: { type: "array", items: { type: "object", additionalProperties: false, properties: {} } } } };
+  const output = { items: [{ score: 1 }], seen_keys: [] };
+  assert.equal(kit.validateAgainstSchema(output, closed).length, 2);
+  assert.deepEqual(kit.validateAgainstSchema(output, closed, true), []);
+});

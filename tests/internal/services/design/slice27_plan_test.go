@@ -3,6 +3,7 @@ package design_test
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -103,6 +104,23 @@ func TestSlice27PlanOnceADayForEveryHourIsRefusedNamingR1(t *testing.T) {
 	}
 	if !strings.Contains(strings.Join(result.FailedPoints, "\n"), "R1: the plan says once a day") {
 		t.Errorf("expected failed point naming R1 and once a day, got %v", result.FailedPoints)
+	}
+}
+
+// SP-1: the failed point names a missing requirement with its text, so the next plan knows what to add.
+func TestPlanCheckNamesTheTextOfAMissingRequirement(t *testing.T) {
+	plan := slice27GoodPlan()
+	plan.Plan = append(plan.Plan[:1], plan.Plan[2:]...)
+
+	result, err := design.CheckPlanCoversRequest(plan, slice27PlanIntent())
+
+	expectedPoint := `R2: missing from the plan: "news about AI and AI agents"`
+	if err == nil || !slices.Contains(result.FailedPoints, expectedPoint) {
+		t.Errorf("expected the failed point %q, got %v and %v", expectedPoint, result.FailedPoints, err)
+	}
+	var missed *designerrors.ErrPlanMissesRequirement
+	if !errors.As(err, &missed) || missed.RequirementID != "R2" || missed.RequirementText != "news about AI and AI agents" {
+		t.Errorf("expected ErrPlanMissesRequirement for R2, got %v", err)
 	}
 }
 
@@ -219,10 +237,14 @@ func TestSlice27DesignEmitsPlanningIndicatorAndCoverageLine(t *testing.T) {
 		t.Errorf("expected the coverage line event, got %q", joined)
 	}
 	fillPrompt := harness.coreAdapter.requestsWithKey("a")[0].Prompt
-	for _, want := range []string{"TASK: plan_design: write variant a", "The plan covers 3 of 3 requirements", `<data name="plan">`, `"unknown": "reason"`} {
+	for _, want := range []string{"TASK: plan_design: write variant a", "The plan covers 3 of 3 requirements", `<data name="plan">`, "Use only these block names: "} {
 		if !strings.Contains(fillPrompt, want) {
 			t.Errorf("expected the fill call to carry %q (S05-092), got %q", want, fillPrompt[:min(len(fillPrompt), 400)])
 		}
+	}
+	// SP-4: the proposal schema has no "unknown" field, so the fill call does not offer it.
+	if strings.Contains(fillPrompt, `"unknown"`) {
+		t.Errorf("expected no unknown escape in the fill call")
 	}
 }
 

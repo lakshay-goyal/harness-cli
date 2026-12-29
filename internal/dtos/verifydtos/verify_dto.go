@@ -2,9 +2,9 @@ package verifydtos
 
 // VerifyReportDTO is what forge verify prints.
 type VerifyReportDTO struct {
+	Verdict                string             `json:"verdict"`
 	Workflow               string             `json:"workflow"`
 	SpecHash               string             `json:"spec_hash"`
-	Verdict                string             `json:"verdict"`
 	Layers                 []VerifyLayerDTO   `json:"layers"`   // ladder order, only the layers in the report
 	Problems               []VerifyProblemDTO `json:"problems"` // at most 50, layer order
 	Notes                  []string           `json:"notes"`    // every layer's notes, layer order
@@ -18,6 +18,38 @@ type VerifyReportDTO struct {
 	ReportPath             string             `json:"report_path"`
 	HTMLReportPath         string             `json:"html_report_path,omitempty"`
 	GateRecorded           bool               `json:"gate_recorded"`
+}
+
+// VerifyToolDTO is what the agent's run_verify tool returns: why the repair loop stopped, when it did, and then the
+// report. The order matters, because a long tool result is cut at the end. Every path starts with ".forge/".
+type VerifyToolDTO struct {
+	Blocked          *BlockedReportDTO `json:"blocked,omitempty"`
+	*VerifyReportDTO                   // nil, and left out of the JSON, when no report was saved
+}
+
+// BlockedReportDTO says why the repair loop gave up and what it tried.
+type BlockedReportDTO struct {
+	StopReason string          `json:"stop_reason"`
+	Reason     string          `json:"reason"` // one plain sentence
+	NodeID     string          `json:"node_id,omitempty"`
+	Layer      string          `json:"layer"`
+	Assertion  string          `json:"assertion,omitempty"`
+	Message    string          `json:"message,omitempty"`
+	TriesUsed  int             `json:"tries_used"`
+	MaxTries   int             `json:"max_tries"`
+	Attempts   []FixAttemptDTO `json:"attempts"`
+	ReportPath string          `json:"report_path"` // the saved blocked report
+}
+
+// FixAttemptDTO is one try of the repair loop.
+type FixAttemptDTO struct {
+	Number    int      `json:"number"` // counting from 1
+	NodeID    string   `json:"node_id"`
+	Layer     string   `json:"layer"`
+	Assertion string   `json:"assertion"`
+	Outcome   string   `json:"outcome"`
+	Problem   string   `json:"problem,omitempty"`
+	Files     []string `json:"files"` // project files this try wrote
 }
 
 // VerifyLayerDTO is one layer row of the verify output.

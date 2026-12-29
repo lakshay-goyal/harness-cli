@@ -42,6 +42,26 @@ func ToBuildDTO(result buildmodels.BuildResult) builddtos.BuildDTO {
 	}
 }
 
+// ToBuildToolDTO maps a build result to what the agent's run_build tool returns. notFinished says what is missing when
+// the product was built but never ran, and is "" otherwise.
+func ToBuildToolDTO(result buildmodels.BuildResult, notFinished string) builddtos.BuildToolDTO {
+	toolDTO := builddtos.BuildToolDTO{
+		NotFinished:  notFinished,
+		TestStatus:   buildPrintableText(result.TestStatus),
+		TestedFolder: buildPrintableText(result.TestedFolder),
+		BuildDTO:     ToBuildDTO(result),
+	}
+	if result.Failure != nil {
+		toolDTO.Failure = &builddtos.BuildFailureDTO{
+			Cause:    buildPrintableText(result.Failure.Cause),
+			NodeID:   buildPrintableText(result.Failure.NodeID),
+			Evidence: buildPrintableText(result.Failure.Evidence),
+			Fix:      buildPrintableText(result.Failure.Fix),
+		}
+	}
+	return toolDTO
+}
+
 // toBuildSecretDTO maps the secret files the build wrote, with name lists that are never nil.
 func toBuildSecretDTO(secretFiles buildmodels.SecretEnvFiles) builddtos.BuildSecretDTO {
 	return builddtos.BuildSecretDTO{

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -42,7 +43,7 @@ func (service *runSummaryService) BuildRunSummary(runID string, runError error) 
 	summary := &sharedmodels.RunSummary{
 		SchemaVersion: sharedmodels.CurrentRunSummarySchemaVersion,
 		RunID:         runID,
-		Result:        runResultOf(runError),
+		Result:        runResultOf(runError, events),
 		CostSource:    types.CostSourceUnknown,
 	}
 	service.fillProjectFields(summary)
@@ -89,10 +90,11 @@ func (service *runSummaryService) logSkippedLines(runID string, skippedLines int
 	}
 }
 
-// runResultOf turns how a run ended into ready, needs_you or failed.
-func runResultOf(runError error) string {
+// runResultOf turns how a run ended into ready, needs_you or failed. Leaving the chat is no error, so without an error
+// the phases of the run decide.
+func runResultOf(runError error, events []types.Event) string {
 	if runError == nil {
-		return sharedmodels.RunResultReady
+		return resultOfPhases(events)
 	}
 	var answerMissing *sharederrors.ErrAnswerMissing
 	if errors.As(runError, &answerMissing) {
@@ -104,6 +106,51 @@ func runResultOf(runError error) string {
 	default:
 		return sharedmodels.RunResultFailed
 	}
+}
+
+// phaseWorkEventTypes are the events that only the work on a phase sends. The chat sends other ones, which carry the open
+// phase too, so a question about a waiting phase is no work on it.
+var phaseWorkEventTypes = []string{
+	eventadapters.EventTypePhaseStarted, eventadapters.EventTypeFrameworkCheck, eventadapters.EventTypeProgress,
+	eventadapters.EventTypeQuestion, eventadapters.EventTypeRunStarted, eventadapters.EventTypeRunFinished,
+}
+
+// runLeavesPhaseOpen reports whether the run worked on a phase that did not end. A phase that an earlier run started has
+// no phase_started here, so every event of its work counts, not only its start.
+func runLeavesPhaseOpen(events []types.Event) bool {
+	openPhases := map[string]bool{}
+	for _, event := range events {
+		if event.Type == eventadapters.EventTypePhaseFinished {
+			delete(openPhases, event.Phase)
+		} else if event.Phase != "" && slices.Contains(phaseWorkEventTypes, event.Type) {
+			openPhases[event.Phase] = true
+		}
+	}
+	return len(openPhases) > 0
+}
+
+// resultOfPhases reads the result from the last phase that ended in the run. A phase that is still open, or that the
+// person stopped, needs the person. A run without any phase is ready: the person may only have asked a question.
+func resultOfPhases(events []types.Event) string {
+	if runLeavesPhaseOpen(events) {
+		return sharedmodels.RunResultNeedsYou
+	}
+	result := sharedmodels.RunResultReady
+	for _, event := range events {
+		var finished types.PhaseFinishedData
+		if event.Type != eventadapters.EventTypePhaseFinished || json.Unmarshal(event.Data, &finished) != nil {
+			continue
+		}
+		switch finished.Result {
+		case eventadapters.PhaseResultPassed:
+			result = sharedmodels.RunResultReady
+		case eventadapters.PhaseResultFailed:
+			result = sharedmodels.RunResultFailed
+		default:
+			result = sharedmodels.RunResultNeedsYou
+		}
+	}
+	return result
 }
 
 // fillProjectFields reads target and complexity from the saved state and contract.
@@ -141,11 +188,12 @@ type eventTotals struct {
 	repairs               int
 	callsByTool           map[string]int
 	answersByPlace        map[string]int
-	costUSD               float64
-	hasCost               bool
-	hasUnknownCost        bool
-	costSource            string
-	modelCallUsages       map[usageSignature]int
+	costUSD               float64 // the sum of the known costs
+	hasKnownCost          bool
+	costSource            string // the weakest source of all calls, "" before the first call
+	unknownCostTokens     int
+	codexCalls            int
+	codexTokens           int
 }
 
 // fillEventFields sums the numbers of the run's events.
@@ -169,27 +217,11 @@ func fillEventFields(summary *sharedmodels.RunSummary, events []types.Event) {
 
 // countEvents adds up every event of a run.
 func countEvents(events []types.Event) *eventTotals {
-	totals := &eventTotals{modelCallUsages: countModelCallUsages(events),
-		callsByTool: map[string]int{}, answersByPlace: map[string]int{}}
+	totals := &eventTotals{callsByTool: map[string]int{}, answersByPlace: map[string]int{}}
 	for _, event := range events {
 		totals.addEvent(event)
 	}
 	return totals
-}
-
-// countModelCallUsages indexes the model_call events so a matching run_finished is not counted twice.
-func countModelCallUsages(events []types.Event) map[usageSignature]int {
-	usages := map[usageSignature]int{}
-	for _, event := range events {
-		if event.Type != eventadapters.EventTypeModelCall {
-			continue
-		}
-		var data types.ModelCallData
-		if json.Unmarshal(event.Data, &data) == nil {
-			usages[modelCallSignature(data)]++
-		}
-	}
-	return usages
 }
 
 // addEvent counts one event by its type.
@@ -214,43 +246,54 @@ func (totals *eventTotals) addEvent(event types.Event) {
 	}
 }
 
-// addModelCall counts a model_call event's tokens, cost and web use.
+// addModelCall counts the calls that have no run_finished event: a chat call with its cost, and a Codex call on its own,
+// because it has no price. Every call of the agent core is counted by its run_finished event.
 func (totals *eventTotals) addModelCall(event types.Event) {
 	var data types.ModelCallData
 	if json.Unmarshal(event.Data, &data) != nil {
 		return
 	}
-	totals.tokens.Input += data.InputTokens
-	totals.tokens.Output += data.OutputTokens
-	totals.addCost(data.CostUSD, data.CostSource)
-	if isWebToolName(data.Role) {
-		totals.webCalls++
+	switch data.Provider {
+	case eventadapters.ModelProviderCodex:
+		totals.codexCalls++
+		totals.codexTokens += data.InputTokens + data.OutputTokens
+	case eventadapters.ModelProviderOpenRouter:
+		totals.addChatCall(data)
 	}
 }
 
-// addRunFinished counts a run_finished event, keeping cached tokens even when its call was already counted.
+// addChatCall counts the tokens and the cost of one chat call.
+func (totals *eventTotals) addChatCall(data types.ModelCallData) {
+	if chatCallWasRefused(data) {
+		return
+	}
+	totals.tokens.Input += data.InputTokens
+	totals.tokens.Output += data.OutputTokens
+	if data.CostUSD == nil {
+		totals.addUnknownCost(data.InputTokens + data.OutputTokens)
+		return
+	}
+	totals.addKnownCost(*data.CostUSD, data.CostSource)
+}
+
+// addRunFinished counts the tokens and the cost of one run of the agent core.
 func (totals *eventTotals) addRunFinished(event types.Event) {
 	var data types.RunFinishedData
 	if json.Unmarshal(event.Data, &data) != nil {
 		return
 	}
-	totals.tokens.Cached += data.Usage.CacheReadTokens + data.Usage.CacheWriteTokens
-	signature := runFinishedSignature(data)
-	if totals.modelCallUsages[signature] > 0 {
-		totals.modelCallUsages[signature]--
-		return
+	usage := data.Usage
+	totals.tokens.Input += usage.InputTokens
+	totals.tokens.Output += usage.OutputTokens
+	totals.tokens.Cached += usage.CacheReadTokens + usage.CacheWriteTokens
+	switch usage.CostSource {
+	case types.CostSourceUnknown:
+		totals.addUnknownCost(UnknownCostTokensOf(usage))
+	case "": // the event log replaced data that was too long by a marker, so the cost is lost
+		totals.addUnknownCost(UsageTokens(usage))
+	default:
+		totals.addKnownCost(usage.CostUSD, usage.CostSource)
 	}
-	totals.tokens.Input += data.Usage.InputTokens
-	totals.tokens.Output += data.Usage.OutputTokens
-	if data.Usage.CostSource == types.CostSourceUnknown {
-		totals.hasUnknownCost = true
-		return
-	}
-	runCost := data.RunCostUSD
-	if runCost == nil {
-		runCost = &data.Usage.CostUSD
-	}
-	totals.addCost(runCost, data.Usage.CostSource)
 }
 
 // addFrameworkCheck counts one framework check and whether it passed.
@@ -304,72 +347,31 @@ func (totals *eventTotals) addAnswer(event types.Event) {
 	totals.answersByPlace[data.Place]++
 }
 
-// addCost adds one known cost, or marks the run's cost as unknown.
-func (totals *eventTotals) addCost(cost *float64, source string) {
-	if source == types.CostSourceUnknown {
-		totals.hasUnknownCost = true
-		return
-	}
-	if cost == nil {
-		if source != "" {
-			totals.hasUnknownCost = true
-		}
-		return
-	}
-	totals.costUSD += *cost
-	totals.hasCost = true
-	if source != "" {
-		totals.costSource = source
-	}
+// addKnownCost adds one cost to the sum. The weakest source names the whole sum.
+func (totals *eventTotals) addKnownCost(costUSD float64, source string) {
+	totals.costUSD += costUSD
+	totals.hasKnownCost = true
+	totals.costSource = weakestCostSource(totals.costSource, source)
 }
 
-// applyCost writes the counted cost into the summary.
+// addUnknownCost counts the tokens of a call whose cost nobody knows. The known sum stays.
+func (totals *eventTotals) addUnknownCost(tokens int) {
+	totals.unknownCostTokens += tokens
+	totals.costSource = types.CostSourceUnknown
+}
+
+// applyCost writes the counted cost into the summary. Without any known cost it is null, never 0.
 func (totals *eventTotals) applyCost(summary *sharedmodels.RunSummary) {
-	switch {
-	case totals.hasUnknownCost || totals.costSource == "":
-		summary.CostSource = types.CostSourceUnknown
-		summary.CostUSD = nil
-	case totals.hasCost:
+	summary.UnknownCostTokens = totals.unknownCostTokens
+	summary.CodexCalls = totals.codexCalls
+	summary.CodexTokens = totals.codexTokens
+	if totals.costSource != "" {
+		summary.CostSource = totals.costSource
+	}
+	if totals.hasKnownCost {
 		rounded := math.Round(totals.costUSD*1e8) / 1e8
 		summary.CostUSD = &rounded
-		summary.CostSource = totals.costSource
-	default:
-		summary.CostSource = totals.costSource
-		summary.CostUSD = nil
 	}
-}
-
-// usageSignature names the counted part of one model call's usage, so a model_call and its run_finished are counted once.
-type usageSignature struct {
-	inputTokens  int
-	outputTokens int
-	costUSD      float64
-	costSource   string
-}
-
-// modelCallSignature builds the signature of one model_call event.
-func modelCallSignature(data types.ModelCallData) usageSignature {
-	signature := usageSignature{inputTokens: data.InputTokens, outputTokens: data.OutputTokens, costSource: data.CostSource}
-	if data.CostUSD != nil && data.CostSource != types.CostSourceUnknown {
-		signature.costUSD = *data.CostUSD
-	} else {
-		signature.costSource = types.CostSourceUnknown
-	}
-	return signature
-}
-
-// runFinishedSignature builds the signature of one run_finished event.
-func runFinishedSignature(data types.RunFinishedData) usageSignature {
-	signature := usageSignature{inputTokens: data.Usage.InputTokens, outputTokens: data.Usage.OutputTokens, costSource: data.Usage.CostSource}
-	if data.Usage.CostSource == types.CostSourceUnknown {
-		return signature
-	}
-	if data.RunCostUSD != nil {
-		signature.costUSD = *data.RunCostUSD
-	} else {
-		signature.costUSD = data.Usage.CostUSD
-	}
-	return signature
 }
 
 func isWebToolName(name string) bool {

@@ -19,7 +19,8 @@ func NewToolLimitCoreAdapter(inner types.CoreAdapter) types.ClosableCoreAdapter 
 	return &toolLimitCoreAdapter{inner: inner}
 }
 
-// Run runs the request once, and at a limit one more time in the same session without tools.
+// Run runs the request once, and at a limit one more time in the same session without tools. The second run gets only
+// the tokens the first one left, and the result holds the usage of both, also when the second run fails.
 func (adapter *toolLimitCoreAdapter) Run(ctx context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
 	result, err := adapter.inner.Run(ctx, request, sink)
 	if request.ToolBudget == nil || !shouldRunLastAnswerTurn(request.ToolBudget, result, err) {
@@ -29,11 +30,12 @@ func (adapter *toolLimitCoreAdapter) Run(ctx context.Context, request types.Agen
 		return result, err
 	}
 	lastRequest := lastAnswerRequest(request, result)
-	lastResult, lastErr := adapter.inner.Run(ctx, lastRequest, sink)
-	if lastErr != nil {
-		return lastResult, lastErr
+	if request.TokenBudget > 0 && lastRequest.TokenBudget == 0 {
+		return result, err // the first run used all its tokens, so nothing is left for one more turn
 	}
-	return lastResult, nil
+	lastResult, lastErr := adapter.inner.Run(ctx, lastRequest, sink)
+	lastResult.Usage = addRunUsage(result.Usage, lastResult.Usage)
+	return lastResult, lastErr
 }
 
 // shouldRunLastAnswerTurn says whether the first run stopped without a usable answer at a limit.
@@ -53,7 +55,8 @@ func shouldRunLastAnswerTurn(budget types.ToolCallBudget, result types.AgentRunR
 	return strings.TrimSpace(result.FinalText) == "" && strings.TrimSpace(string(result.StructuredOutputJSON)) == ""
 }
 
-// lastAnswerRequest builds the last turn: same session, no tools, the exact last-turn prompt.
+// lastAnswerRequest builds the last turn: same session, no tools, the exact last-turn prompt and the tokens that are
+// left. A request without a token budget (0) keeps none.
 func lastAnswerRequest(request types.AgentRunRequest, result types.AgentRunResult) types.AgentRunRequest {
 	lastRequest := request
 	lastRequest.ResumeSessionID = result.SessionID
@@ -63,6 +66,7 @@ func lastAnswerRequest(request types.AgentRunRequest, result types.AgentRunResul
 	lastRequest.AllowedTools = []string{}
 	lastRequest.WriteAllowlist = []string{}
 	lastRequest.Prompt = ToolBudgetLastTurnPrompt
+	lastRequest.TokenBudget = tokensLeft(request.TokenBudget, result.Usage)
 	return lastRequest
 }
 

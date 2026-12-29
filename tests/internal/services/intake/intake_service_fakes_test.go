@@ -429,6 +429,11 @@ func (recipes *intakeFakeRecipeService) MatchRecipe(goal string) (*intakemodels.
 	return &intakemodels.RecipeSummary{ID: recipes.recipe.ID, Version: recipes.recipe.Version, Title: recipes.recipe.Title}, nil
 }
 
+// GuardRecipeCanBePinned returns the configured error of PinRecipe.
+func (recipes *intakeFakeRecipeService) GuardRecipeCanBePinned(string, string) error {
+	return recipes.pinError
+}
+
 // PinRecipe records "id@version" and returns the configured error.
 func (recipes *intakeFakeRecipeService) PinRecipe(id string, version string) error {
 	recipes.pins = append(recipes.pins, id+"@"+version)

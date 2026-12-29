@@ -21,6 +21,7 @@ from .files import compact_json, new_run_id
 from .idempotency_store import IdempotencyStore
 from .llm_client import LlmRequest, LlmResponse, OpenRouterLlmClient, read_saved_openrouter_api_key
 from .node_context import RunOptions, create_node_context
+from .offline_guard import run_forge_call
 from .run_node import run_node
 from .tracing import run_trace_path
 from .workflow import BODY_KINDS, body_function_name, check_workflow, load_node_bodies, load_workflow, prompt_file_of
@@ -162,7 +163,8 @@ class LazyEvalLlm:
                 self.client = make_client(self.credentials_folder)
             else:
                 self.client = OpenRouterLlmClient(read_saved_openrouter_api_key(self.credentials_folder))
-        return self.client.complete(request)
+        # An edge test keeps step code offline, but Forge's own model call goes through.
+        return run_forge_call(lambda: self.client.complete(request))
 
 
 def eval_llm_client(credentials_folder, orchestrator):

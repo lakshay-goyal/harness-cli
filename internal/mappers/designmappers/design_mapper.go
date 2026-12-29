@@ -46,6 +46,7 @@ func ToDesignResultDTO(outcome designmodels.DesignOutcome) designdtos.DesignResu
 		Variants:      []designdtos.VariantSummaryDTO{},
 		Recommended:   outcome.Recommended,
 		Picked:        outcome.Picked,
+		Warnings:      outcome.Warnings,
 	}
 	for _, variant := range outcome.Variants {
 		resultDTO.Variants = append(resultDTO.Variants, ToVariantSummaryDTO(variant))

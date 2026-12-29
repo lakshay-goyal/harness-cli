@@ -36,7 +36,7 @@ func TestPageCacheNeverStoresASecret(t *testing.T) {
 		webadapters.NewTextExtractor(nil),
 		rig.judge,
 		nil,
-		types.QuoteVerifierSettings{HelperModel: quoteVerifierHelperModel, Redactor: cacheSecretRedactor{}},
+		types.QuoteVerifierSettings{HelperModel: fixedHelperModel(quoteVerifierHelperModel), Redactor: cacheSecretRedactor{}},
 		slog.New(slog.NewTextHandler(rig.logOutput, nil)),
 		testutil.FixedClock(),
 	)

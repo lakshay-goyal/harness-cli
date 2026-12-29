@@ -160,7 +160,7 @@ def retry_policy(retries):
 def definition_of(node):
     definition = {"id": node["id"], "kind": node["kind"], "effects": node.get("effects", "none"), "inputs": node.get("inputs", {}),
                   "replay": node.get("replay", "safe"), "retry": retry_policy(node.get("retries", 0))}
-    for field in ("connector", "operation", "idempotency_key", "on_fail", "output_schema", "human", "timeout_ms", "model"):
+    for field in ("connector", "operation", "idempotency_key", "on_fail", "output_schema", "human", "timeout_ms", "model", "block", "settings"):
         if field in node:
             definition[field] = node[field]
     return definition
@@ -188,7 +188,10 @@ def write_project(case_data, framework, project_directory):
     }
     (project_directory / "forge_workflow.json").write_text(json.dumps(stored), encoding="utf-8")
     for node in workflow["nodes"]:
-        if node["kind"] == "llm":
+        if "block" in node:
+            body = ("from forge_runtime.blocks import run_block\n\n\ndef body(inputs, context):\n"
+                    f"    return run_block({node['block']!r}, {node.get('settings', {})!r}, inputs, context)\n")
+        elif node["kind"] == "llm":
             (project_directory / "prompts" / f"{node['id']}.md").write_text(f"node:{node['id']}\n", encoding="utf-8")
             body = "def build_prompt(prompt_text, inputs):\n    return prompt_text\n"
         elif node["kind"] in ("agent", "transform", "check", "branch"):

@@ -11,6 +11,7 @@ import { createFixtureConnectorClient } from "./runtime/connector_client.ts";
 import type { ConnectorClient, ConnectorFixtureFile } from "./runtime/connector_client.ts";
 import { EffectGate } from "./runtime/effect_gate.ts";
 import type { EffectRequest } from "./runtime/effect_gate.ts";
+import { runForgeCall } from "./runtime/forge_calls.ts";
 import { IdempotencyStore } from "./runtime/idempotency_store.ts";
 import { isJsonObject, newRunId } from "./runtime/ledger.ts";
 import { createAnthropicLlmClient, createFixtureLlmClient } from "./runtime/llm_client.ts";
@@ -242,7 +243,8 @@ function createEvalLlmClient(forgeDirectory: string): LlmClient {
   return {
     complete: async (request: LlmRequest): Promise<LlmResponse> => {
       liveClient = liveClient ?? (await createAnthropicLlmClient({ mode: "live", forgeDirectory }));
-      return liveClient.complete(request);
+      const client = liveClient;
+      return runForgeCall(() => client.complete(request)); // an edge test keeps step code offline, not the model call
     },
   };
 }

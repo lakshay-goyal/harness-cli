@@ -46,6 +46,7 @@ func (blockPlan DesignBlockPlan) DesignPlan() DesignPlan {
 type SpecRepairOutcome struct {
 	Applied           bool     `json:"applied"`
 	NeedsConfirmation bool     `json:"needs_confirmation,omitempty"`
+	NextStep          string   `json:"next_step,omitempty"` // what the agent does now when nobody can confirm; before the long suggestion, which can be cut
 	Suggestion        string   `json:"suggestion,omitempty"`
 	Problems          []string `json:"problems,omitempty"`
 	OldHash           string   `json:"old_hash,omitempty"`

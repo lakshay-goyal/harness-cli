@@ -80,7 +80,8 @@ func (service *secretEnvFileService) PrepareSecretEnvFiles() (buildmodels.Secret
 	return service.WriteSecretEnvFiles(spec)
 }
 
-// SecretEnvironment adds the filled .env values to the shell's environment for the runs that need them.
+// SecretEnvironment adds the filled .env values to the shell's environment for the runs that need them. A name that the
+// shell sets too keeps the shell's value. SecretValues holds the value each listed name really has in the run.
 func (service *secretEnvFileService) SecretEnvironment() (buildmodels.SecretEnvironment, error) {
 	entries, err := service.secretEnvFileRepository.FindEnvEntries()
 	if err != nil {
@@ -91,7 +92,11 @@ func (service *secretEnvFileService) SecretEnvironment() (buildmodels.SecretEnvi
 		SecretValues: []string{},
 	}
 	for _, entry := range entries {
-		if strings.TrimSpace(entry.Value) == "" || environmentHasValue(service.settings.BaseEnvironment, entry.Name) {
+		if shellValue := environmentValue(service.settings.BaseEnvironment, entry.Name); shellValue != "" {
+			secretEnvironment.SecretValues = append(secretEnvironment.SecretValues, shellValue)
+			continue
+		}
+		if strings.TrimSpace(entry.Value) == "" {
 			continue
 		}
 		secretEnvironment.Variables = append(secretEnvironment.Variables, entry.Name+"="+entry.Value)
@@ -167,22 +172,22 @@ func missingSecretNames(names []string, entries []buildmodels.SecretEnvEntry, en
 	}
 	missing := []string{}
 	for _, name := range names {
-		if !filled[name] && !environmentHasValue(environment, name) {
+		if !filled[name] && environmentValue(environment, name) == "" {
 			missing = append(missing, name)
 		}
 	}
 	return missing
 }
 
-// environmentHasValue reports whether the environment sets the name to a non-blank value.
-func environmentHasValue(environment []string, name string) bool {
+// environmentValue returns the non-blank value the environment gives the name, or "".
+func environmentValue(environment []string, name string) string {
 	for _, variable := range environment {
 		variableName, value, hasValue := strings.Cut(variable, "=")
 		if hasValue && variableName == name && strings.TrimSpace(value) != "" {
-			return true
+			return value
 		}
 	}
-	return false
+	return ""
 }
 
 // secretPurposes lists a plain-words purpose for every secret name, from its connector or the step that uses it.

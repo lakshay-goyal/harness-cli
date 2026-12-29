@@ -12,6 +12,7 @@ src/forge/failure_log.ts
 src/forge/failure_route.ts
 src/forge/input_bindings.ts
 src/forge/node_context.ts
+src/forge/offline_guard.ts
 src/forge/output_shape.ts
 src/forge/run_node.ts
 src/forge/run_workflow.ts
@@ -34,6 +35,7 @@ src/runtime/connector_client.ts
 src/runtime/cron.ts
 src/runtime/effect_gate.ts
 src/runtime/errors.ts
+src/runtime/forge_calls.ts
 src/runtime/idempotency_store.ts
 src/runtime/ledger.ts
 src/runtime/llm_client.ts

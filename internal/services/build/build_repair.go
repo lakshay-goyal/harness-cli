@@ -26,9 +26,6 @@ func (service *buildService) repairUntilL1Passed(ctx context.Context, run *build
 	lastSignature := ""
 	var lastDiagnosis *FailureDiagnosis
 	for {
-		if refreshed, found := findSpecNode(run.spec, node.ID); found {
-			node = refreshed
-		}
 		nextLayer, diagnosis, signature, done, stopErr := service.repairRound(ctx, run, node, record, layer, result, lastSignature, lastDiagnosis)
 		if done {
 			return stopErr
@@ -434,7 +431,7 @@ func (service *buildService) applyDiagnosis(ctx context.Context, run *buildRun, 
 	case CauseTest:
 		return service.applyTestCause(ctx, run, node, record, diagnosis)
 	case CauseSpec:
-		return service.applySpecCause(ctx, run, node, record, diagnosis)
+		return nil, service.changeDesign(ctx, run, node, diagnosis)
 	case CauseTemplate:
 		return nil, builderrors.NewErrBuildForgeBug(node.ID, diagnosis.Evidence)
 	case CauseEnvironment:
@@ -459,20 +456,17 @@ func (service *buildService) applyTestCause(ctx context.Context, run *buildRun, 
 	return service.retestNode(ctx, run, node)
 }
 
-// applySpecCause repairs the spec for the failure, reloads it and retests the node.
-func (service *buildService) applySpecCause(ctx context.Context, run *buildRun, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, diagnosis FailureDiagnosis) (*verifymodels.LayerResult, error) {
+// changeDesign asks for a design change that fixes the failure. The error always stops this build: after a yes it is
+// ErrBuildDesignChanged and Build starts again with the new design, because the running build is out of date.
+func (service *buildService) changeDesign(ctx context.Context, run *buildRun, node designmodels.SpecNode, diagnosis FailureDiagnosis) error {
 	if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
-		return nil, err
+		return err
 	}
-	costBefore := record.CostUSD
 	if err := service.repairSpecForFailure(ctx, node, diagnosis); err != nil {
-		return nil, err
+		return err
 	}
-	if err := service.reloadSpecAndRegenerateTests(run, node.ID); err != nil {
-		return nil, err
-	}
-	service.emitRepair(run, node.ID, diagnosis, record.CostUSD-costBefore)
-	return service.retestNode(ctx, run, node)
+	service.emitRepair(run, node.ID, diagnosis, 0)
+	return builderrors.NewErrBuildDesignChanged(node.ID)
 }
 
 // applyEnvironmentCause retries a transient environment failure once, else stops unless L1 passed.
@@ -670,22 +664,6 @@ func (service *buildService) repairSpecForFailure(ctx context.Context, node desi
 	return nil
 }
 
-// reloadSpecAndRegenerateTests reloads the edited spec and regenerates tests before retesting a spec repair.
-func (service *buildService) reloadSpecAndRegenerateTests(run *buildRun, nodeID string) error {
-	reloaded, err := service.specService.GetSpec(buildSpecPathForDefault)
-	if err != nil {
-		service.logger.Error("reloading the spec after repair failed", "node_id", nodeID, "error", err)
-		return err
-	}
-	if reloaded != nil {
-		run.spec = reloaded
-	}
-	if err := service.regenerateNodeTests(run); err != nil {
-		return err
-	}
-	return nil
-}
-
 // specRepairPatchForNode builds the small repair_spec patch for a diagnosed spec failure.
 func specRepairPatchForNode(node designmodels.SpecNode, diagnosis FailureDiagnosis) []byte {
 	rules := append([]string{}, node.Rules...)
@@ -765,7 +743,7 @@ func (service *buildService) applyVerifiedProblem(ctx context.Context, run *buil
 	case CauseTest:
 		return service.applyVerifiedTestCause(run, node, record, diagnosis)
 	case CauseSpec:
-		return service.applyVerifiedSpecCause(ctx, run, node, record, diagnosis)
+		return service.changeDesign(ctx, run, node, diagnosis)
 	case CauseCode:
 		return service.applyVerifiedCodeCause(ctx, run, node, record, diagnosis, failure, pythonRepair)
 	case CauseTemplate:
@@ -782,22 +760,6 @@ func (service *buildService) applyVerifiedTestCause(run *buildRun, node designmo
 	}
 	costBefore := record.CostUSD
 	if err := service.regenerateNodeTests(run); err != nil {
-		return err
-	}
-	service.emitRepair(run, node.ID, diagnosis, record.CostUSD-costBefore)
-	return nil
-}
-
-// applyVerifiedSpecCause repairs the spec for a verified spec problem and regenerates the tests.
-func (service *buildService) applyVerifiedSpecCause(ctx context.Context, run *buildRun, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, diagnosis FailureDiagnosis) error {
-	if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
-		return err
-	}
-	costBefore := record.CostUSD
-	if err := service.repairSpecForFailure(ctx, node, diagnosis); err != nil {
-		return err
-	}
-	if err := service.reloadSpecAndRegenerateTests(run, node.ID); err != nil {
 		return err
 	}
 	service.emitRepair(run, node.ID, diagnosis, record.CostUSD-costBefore)

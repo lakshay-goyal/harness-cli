@@ -53,8 +53,9 @@ func TestFetchModelPricesSendsNoKeyAndNoProjectData(t *testing.T) {
 	}
 }
 
-// T5: prices are turned from USD per token into USD per million tokens; ids without a usable price are left out.
-func TestFetchModelPricesReadsPerMillionPricesAndSkipsUnusableEntries(t *testing.T) {
+// T5: prices are turned from USD per token into USD per million tokens. Since CF-4 a model without a usable price is not
+// left out: it is marked, so Forge knows that the model exists.
+func TestFetchModelPricesReadsPerMillionPricesAndMarksModelsWithoutAPrice(t *testing.T) {
 	var seenRequest http.Request
 	server := newModelListServer(t, http.StatusOK, modelListBody, &seenRequest)
 	fetcher := openrouteradapters.NewModelPriceFetcher(server.URL)
@@ -64,8 +65,16 @@ func TestFetchModelPricesReadsPerMillionPricesAndSkipsUnusableEntries(t *testing
 	if err != nil {
 		t.Fatalf("FetchModelPrices: %v", err)
 	}
-	if len(prices) != 2 {
-		t.Fatalf("expected 2 usable prices, got %+v", prices)
+	if len(prices) != 5 {
+		t.Fatalf("expected all 5 models, got %+v", prices)
+	}
+	for _, unpriced := range prices[2:] {
+		if !unpriced.HasNoPrice || unpriced.InputPerMillionUSD != 0 || unpriced.OutputPerMillionUSD != 0 || unpriced.Source != "" {
+			t.Errorf("expected %q marked as a model without a price, got %+v", unpriced.Model, unpriced)
+		}
+	}
+	if prices[0].HasNoPrice || prices[1].HasNoPrice {
+		t.Errorf("expected the first two models to have a price, got %+v", prices[:2])
 	}
 	qwen := prices[0]
 	if qwen.Model != "qwen/qwen4-35b-a3b" || qwen.Source != "openrouter_list_price" {
@@ -92,6 +101,7 @@ func TestFetchModelPricesReportsFailures(t *testing.T) {
 		{name: "server error", statusCode: http.StatusInternalServerError, body: `{"error":"down"}`},
 		{name: "not json", statusCode: http.StatusOK, body: `<html>`},
 		{name: "no models", statusCode: http.StatusOK, body: `{"data":[]}`},
+		{name: "no model with a price", statusCode: http.StatusOK, body: `{"data":[{"id":"openrouter/auto","pricing":{"prompt":"-1","completion":"-1"}}]}`},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {
@@ -119,5 +129,38 @@ func TestFetchModelPricesReportsAnUnreachableServer(t *testing.T) {
 
 	if err == nil {
 		t.Fatal("expected an error")
+	}
+}
+
+// CO-3 and CF-4: the window and the tool support are read from the same list; a missing fact stays unknown.
+func TestFetchModelPricesReadsTheWindowAndTheToolSupport(t *testing.T) {
+	testCases := []struct {
+		name                string
+		facts               string
+		expectedWindow      int
+		expectedToolSupport string
+	}{
+		{name: "window and tools", facts: `"context_length":32000,"supported_parameters":["temperature","tools"]`, expectedWindow: 32000, expectedToolSupport: "yes"},
+		{name: "the main provider's window comes first", facts: `"context_length":1000000,"top_provider":{"context_length":200000}`, expectedWindow: 200000},
+		{name: "a provider without a window", facts: `"context_length":2000000,"top_provider":{"context_length":null}`, expectedWindow: 2000000},
+		{name: "no tool support", facts: `"context_length":8000,"supported_parameters":["temperature"]`, expectedWindow: 8000, expectedToolSupport: "no"},
+		{name: "a negative window is unknown", facts: `"context_length":-1`},
+		{name: "no facts", facts: `"name":"A model"`},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			var seenRequest http.Request
+			body := `{"data":[{"id":"vendor/model","pricing":{"prompt":"0.000001","completion":"0.000002"},` + testCase.facts + `}]}`
+			server := newModelListServer(t, http.StatusOK, body, &seenRequest)
+
+			prices, err := openrouteradapters.NewModelPriceFetcher(server.URL).FetchModelPrices(context.Background())
+
+			if err != nil || len(prices) != 1 {
+				t.Fatalf("expected one model, got %+v (%v)", prices, err)
+			}
+			if prices[0].ContextWindowTokens != testCase.expectedWindow || prices[0].ToolSupport != testCase.expectedToolSupport {
+				t.Errorf("expected window %d and tool support %q, got %+v", testCase.expectedWindow, testCase.expectedToolSupport, prices[0])
+			}
+		})
 	}
 }

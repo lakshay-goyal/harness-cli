@@ -113,6 +113,22 @@ func (e *ErrProjectBusy) Error() string {
 func (e *ErrProjectBusy) ExitCode() int     { return ExitCodeConflict }
 func (e *ErrProjectBusy) ErrorCode() string { return "project_busy" }
 
+// ErrProjectInUse means that another Forge process works on a phase of this project now, so this one started nothing.
+type ErrProjectInUse struct{}
+
+// NewErrProjectInUse creates an ErrProjectInUse.
+func NewErrProjectInUse() error {
+	return &ErrProjectInUse{}
+}
+
+func (e *ErrProjectInUse) Error() string {
+	return "another Forge window is working in this project, so nothing was started here. " +
+		"Wait until it is done or close it, then try again. Reading and chatting still work here"
+}
+
+func (e *ErrProjectInUse) ExitCode() int     { return ExitCodeConflict }
+func (e *ErrProjectInUse) ErrorCode() string { return "project_in_use" }
+
 // ErrLockingProject wraps a lower-level failure while taking the lock of the project's state.
 type ErrLockingProject struct {
 	Folder string

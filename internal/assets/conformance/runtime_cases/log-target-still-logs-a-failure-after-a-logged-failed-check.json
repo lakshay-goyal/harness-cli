@@ -1,0 +1,109 @@
+{
+  "schema_version": 1,
+  "id": "log-target-still-logs-a-failure-after-a-logged-failed-check",
+  "about": "A check that does not pass is not a failure of the run, so the line of its log step does not stand for the real failure of a later step: that failure gets its own line.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "notify_target": "log:",
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "guard",
+        "kind": "check",
+        "on_fail": "route(log_skipped)"
+      },
+      {
+        "id": "after",
+        "kind": "transform"
+      },
+      {
+        "id": "log_skipped",
+        "kind": "action",
+        "effects": "write",
+        "block": "log.write",
+        "settings": {
+          "message": "no email at the weekend",
+          "level": "info"
+        }
+      },
+      {
+        "id": "clean_up",
+        "kind": "transform"
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "guard"
+      ],
+      [
+        "guard",
+        "after"
+      ],
+      [
+        "guard",
+        "log_skipped"
+      ],
+      [
+        "log_skipped",
+        "clean_up"
+      ]
+    ]
+  },
+  "answers": {
+    "steps": {
+      "guard": [
+        {
+          "returns": {
+            "passed": false,
+            "failures": [
+              "too long"
+            ]
+          }
+        }
+      ],
+      "clean_up": [
+        {
+          "fails": {
+            "code": "upstream_failed",
+            "message": "no access"
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "check fails, then the clean-up fails",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "clean_up",
+        "error_code": "upstream_failed",
+        "ran": [
+          "trigger",
+          "guard",
+          "log_skipped",
+          "clean_up"
+        ],
+        "files": {
+          "logs/failures.log": {
+            "lines": 2,
+            "contains": [
+              "log_skipped log.write",
+              "clean_up upstream_failed no access"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

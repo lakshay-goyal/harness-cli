@@ -3,6 +3,7 @@ package lintrules_test
 import (
 	"math"
 	"reflect"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -22,6 +23,14 @@ type costFakeProjector struct {
 	callCount  int
 	seenSpec   *designmodels.WorkflowSpec
 	seenIntent *intakemodels.IntentContract
+	// pricedModels are the models with a price; nil means that every model has one.
+	pricedModels []string
+}
+
+// FindModelPrice finds a price for the models of the fake's list.
+func (projector *costFakeProjector) FindModelPrice(model string) (types.ModelListPrice, bool) {
+	isPriced := projector.pricedModels == nil || slices.Contains(projector.pricedModels, model)
+	return types.ModelListPrice{Model: model}, isPriced
 }
 
 // ProjectMonthlyCost counts the call and returns the fixed answer.
@@ -168,6 +177,90 @@ func TestCostBudgetRuleWarnsWithoutFailingWhenTheTriggerHasNoSchedule(t *testing
 			t.Errorf("expected one over-budget error, got %+v", findings)
 		}
 	})
+}
+
+// costBudgetNoPriceMessage is the text for a step whose model has no price.
+func costBudgetNoPriceMessage(model string, nodeID string) string {
+	return "Forge has no price for the model \"" + model + "\" of step " + nodeID +
+		", so its cost is not checked; if the name is wrong, the step fails in its first run"
+}
+
+// CF-2: without a schedule nothing is priced, so a model without a price needs its own warning. It stays a warning,
+// because a model that exists can have no price.
+func TestCostBudgetRuleWarnsAboutAModelWithoutAPriceWhenTheTriggerHasNoSchedule(t *testing.T) {
+	projector := &costFakeProjector{pricedModels: []string{"claude-opus-5-5"}}
+	spec := &designmodels.WorkflowSpec{Trigger: designmodels.SpecTrigger{Type: designmodels.SpecTriggerManual}, Nodes: []designmodels.SpecNode{
+		{ID: "known", Kind: designmodels.NodeKindLLM, Model: "claude-opus-5-5"},
+		{ID: "default", Kind: designmodels.NodeKindLLM},
+		{ID: "invented", Kind: designmodels.NodeKindLLM, Block: "text.write", Model: "claude-opus-5-5", Settings: map[string]any{"model": "no/such-model"}},
+		{ID: "agent", Kind: designmodels.NodeKindAgent, Model: "also/invented"},
+		{ID: "code", Kind: designmodels.NodeKindTransform, Model: "never/called"},
+	}}
+
+	findings := costBudgetCheck(t, lintrules.NewCostBudgetRule(projector), types.LintInput{Spec: spec, Intent: costBudgetIntent(15)})
+
+	costBudgetExpect(t, []designmodels.LintFinding{
+		costBudgetFinding("warning", "", "trigger",
+			"cost not checked against the budget: a \"manual\" trigger has no schedule, so runs per month are unknown"),
+		costBudgetFinding("warning", "invented", "nodes[2]",
+			costBudgetNoPriceMessage("no/such-model", "invented")),
+		costBudgetFinding("warning", "agent", "nodes[3]",
+			costBudgetNoPriceMessage("also/invented", "agent")),
+	}, findings)
+}
+
+// CF-2: a model without a price is a warning for a scheduled workflow too, wherever the step names it. The other steps
+// are still checked against the budget.
+func TestCostBudgetRuleWarnsAboutAModelWithoutAPriceAndStillChecksTheOtherSteps(t *testing.T) {
+	newSpec := func() *designmodels.WorkflowSpec {
+		spec := costBudgetSpec("in-settings", "on-step", "priced")
+		spec.Nodes[0].Block, spec.Nodes[0].Settings = "text.write", map[string]any{"model": "openrouter/auto"}
+		spec.Nodes[1].Model = "qwen/unlisted"
+		spec.Nodes[2].Model = "claude-opus-5-5"
+		return spec
+	}
+	warnings := []designmodels.LintFinding{
+		costBudgetFinding("warning", "in-settings", "nodes[0]", costBudgetNoPriceMessage("openrouter/auto", "in-settings")),
+		costBudgetFinding("warning", "on-step", "nodes[1]", costBudgetNoPriceMessage("qwen/unlisted", "on-step")),
+	}
+	check := func(projection sharedmodels.CostProjection) []designmodels.LintFinding {
+		projector := &costFakeProjector{pricedModels: []string{"claude-opus-5-5"}, projection: projection}
+		spec := newSpec()
+
+		findings := costBudgetCheck(t, lintrules.NewCostBudgetRule(projector), types.LintInput{Spec: spec, Intent: costBudgetIntent(15)})
+
+		if projector.callCount != 1 || len(projector.seenSpec.Nodes) != 1 || projector.seenSpec.Nodes[0].ID != "priced" {
+			t.Errorf("expected one projection of the priced step only, got %d calls with %+v", projector.callCount, projector.seenSpec)
+		}
+		if !reflect.DeepEqual(spec, newSpec()) {
+			t.Errorf("the rule changed its input: %+v", spec)
+		}
+		return findings
+	}
+
+	costBudgetExpect(t, warnings, check(sharedmodels.CostProjection{TotalUSDPerMonth: 5}))
+	costBudgetExpect(t, append(slices.Clone(warnings), costBudgetFinding("error", "priced", "nodes[2]",
+		"projected cost $20.00 per month is over the budget of $15.00 (most expensive node: priced at $20.00)")),
+		check(sharedmodels.CostProjection{TotalUSDPerMonth: 20, PerNode: map[string]float64{"priced": 20}}))
+}
+
+// CF-1: no model has the name tier:smart, so it stays an error of the step, with and without a schedule.
+func TestCostBudgetRuleRefusesAnUnknownShortModelName(t *testing.T) {
+	for _, triggerType := range []string{designmodels.SpecTriggerSchedule, designmodels.SpecTriggerManual} {
+		t.Run(triggerType, func(t *testing.T) {
+			spec := costBudgetSpec("draft")
+			spec.Trigger.Type = triggerType
+			spec.Nodes[0].Model = "tier:smart"
+
+			findings := costBudgetCheck(t, lintrules.NewCostBudgetRule(&costFakeProjector{pricedModels: []string{}}), types.LintInput{Spec: spec, Intent: costBudgetIntent(15)})
+
+			expected := costBudgetFinding("error", "draft", "nodes[0]",
+				"step draft: \"tier:smart\" is not a short model name Forge knows (known: tier:fast)")
+			if !slices.Contains(findings, expected) {
+				t.Errorf("expected %+v, got %+v", expected, findings)
+			}
+		})
+	}
 }
 
 // T15 (R17, R20, E29, E30, E34): over budget in cents is an error at the most expensive node.

@@ -1,6 +1,7 @@
 package config_test
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -23,6 +24,26 @@ func TestLoadPythonConfigNeverPassesPythonPathOrVirtualEnv(t *testing.T) {
 	for _, entry := range pythonConfig.CheckEnvironment {
 		if strings.HasPrefix(entry, "PYTHONPATH=") || strings.HasPrefix(entry, "VIRTUAL_ENV=") {
 			t.Errorf("the check environment must not hold %q", entry)
+		}
+	}
+}
+
+// SI-6: on Windows a step finds the home folder and the folder for temporary files only through these variables, so its
+// step test needs them as much as the finished product does.
+func TestLoadPythonConfigPassesTheWindowsFoldersToChecks(t *testing.T) {
+	names := []string{"SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PATHEXT", "TEMP", "TMP"}
+	for _, name := range names {
+		t.Setenv(name, "folder of "+name)
+	}
+
+	pythonConfig, err := config.LoadPythonConfig()
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	for _, name := range names {
+		if !slices.Contains(pythonConfig.CheckEnvironment, name+"=folder of "+name) {
+			t.Errorf("expected %s in %q", name, pythonConfig.CheckEnvironment)
 		}
 	}
 }

@@ -653,6 +653,13 @@ func TestFillStructuredFieldsFromAssumptions(t *testing.T) {
 				t.Errorf("expected %+v, got %+v", expected, intent.IrreversibleActions)
 			}
 		}},
+		{name: "none is no irreversible action", saved: map[string]string{"irreversible_actions": " None "}, check: func(t *testing.T, intent *intakemodels.IntentContract) {
+			t.Helper()
+
+			if len(intent.IrreversibleActions) != 0 {
+				t.Errorf("expected no action, got %+v", intent.IrreversibleActions)
+			}
+		}},
 		{name: "commas, blanks and fail-closed financial words", saved: map[string]string{"irreversible_actions": "upload payload, , delete files;"}, check: func(t *testing.T, intent *intakemodels.IntentContract) {
 			t.Helper()
 
@@ -661,15 +668,15 @@ func TestFillStructuredFieldsFromAssumptions(t *testing.T) {
 				t.Errorf("expected %+v, got %+v", expected, intent.IrreversibleActions)
 			}
 		}},
-		{name: "no failure_notify gets the forge status default", answers: map[string]string{}, check: func(t *testing.T, intent *intakemodels.IntentContract) {
+		{name: "no failure_notify gets the default notice", answers: map[string]string{}, check: func(t *testing.T, intent *intakemodels.IntentContract) {
 			t.Helper()
 
-			expected := intakemodels.FailurePolicy{Notify: "forge status", On: []string{"run_failed"}}
+			expected := intakemodels.FailurePolicy{Notify: "the workflow's own run records", On: []string{"run_failed"}}
 			if !reflect.DeepEqual(intent.FailurePolicy, expected) {
 				t.Errorf("expected %+v, got %+v", expected, intent.FailurePolicy)
 			}
-			if notify := intakeFindAssumption(t, intent, "failure_notify"); notify.Value != "forge status" || !notify.Assumed {
-				t.Errorf("expected failure_notify assumed forge status, got %+v", notify)
+			if notify := intakeFindAssumption(t, intent, "failure_notify"); notify.Value != "the workflow's own run records" || !notify.Assumed {
+				t.Errorf("expected the default notice assumed, got %+v", notify)
 			}
 		}},
 	}
@@ -740,6 +747,26 @@ func TestRunIntakeRegulatedGoalLeavesWithAutonomyAtMostL1(t *testing.T) {
 			t.Errorf("expected no ApplyVerdictToIntent call for an allow verdict, got %d", len(harness.policy.appliedVerdicts))
 		}
 	})
+}
+
+// SP-4: every interviewer prompt that offers the "unknown" field is sent with a schema that has it. The complexity form
+// is not in the list: there "unknown" is a value of each fact, and its schema accepts any text as a value.
+func TestEveryInterviewerPromptAgreesWithItsSchema(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{})
+	harness.prompter.answers["accounts"] = []string{"Gmail"}
+
+	_, err := harness.runIntake(intakeTestRequest())
+
+	requireNoError(t, err, "RunIntake")
+	for _, task := range []string{intakeTestTaskPropose, intakeTestTaskListQuotes, intakeTestTaskDraft} {
+		calls := harness.core.callsFor(task)
+		if len(calls) == 0 {
+			t.Fatalf("expected a %s call, got %v", task, harness.core.tasks)
+		}
+		if strings.Contains(calls[0].Prompt, `"unknown"`) && !strings.Contains(string(calls[0].OutputSchemaJSON), `"unknown"`) {
+			t.Errorf("the %s prompt offers unknown, but its schema forbids it", task)
+		}
+	}
 }
 
 // T50 (R13, E-05): answer text that tries to close the data block stays escaped inside the criteria prompt.
@@ -839,4 +866,112 @@ func intakeTestJSONEscapedText(t *testing.T, text string) string {
 		t.Fatalf("expected <, > and & escaped, got %q", escapedText)
 	}
 	return escapedText
+}
+
+// intakeTestKey has the shape of a real key, but opens nothing.
+const intakeTestKey = "xoxb-1234567890-abcdefghijkl"
+
+// X-4: an answer that holds a key never reaches a file. The question comes back and says why, and a harmless answer
+// is saved.
+func TestRunIntakeAsksAgainWhenAnAnswerHoldsAKey(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{})
+	harness.prompter.answers["accounts"] = []string{"Slack, " + intakeTestKey, "Gmail, Slack"}
+
+	_, err := harness.runIntake(intakeTestRequest())
+
+	requireNoError(t, err, "RunIntake")
+	if savedText := string(harness.fileBytes(t, "intent.yaml")); strings.Contains(savedText, intakeTestKey) {
+		t.Errorf("intent.yaml holds the key:\n%s", savedText)
+	}
+	if accounts := intakeFindAssumption(t, harness.savedIntent(t), "accounts"); accounts.Value != "Gmail, Slack" {
+		t.Errorf("accounts = %+v, want the harmless answer", accounts)
+	}
+	question := harness.prompter.askedQuestion(t, "accounts")
+	if !strings.Contains(question.Text, "holds a password or key") || !strings.Contains(question.Text, ".env") {
+		t.Errorf("expected the question to say why it comes back, got %q", question.Text)
+	}
+	for _, event := range harness.sink.Events {
+		if strings.Contains(string(event.Data), intakeTestKey) {
+			t.Errorf("an event holds the key: %s", event.Data)
+		}
+	}
+}
+
+// X-4: the name of the variable that holds the key is no key. The chat accepts such a text, so the interview does too,
+// also from an answers file, which would give the same refused answer three times.
+func TestRunIntakeAcceptsTheNameOfTheVariableThatHoldsAKey(t *testing.T) {
+	for _, answer := range []string{"Slack, the bot token: SLACK_BOT_TOKEN", "Gmail. password: SMTP_PASSWORD in .env"} {
+		for _, answersFlagGiven := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s, answers file %v", answer, answersFlagGiven), func(t *testing.T) {
+				harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
+				harness.prompter.answers["accounts"] = []string{answer}
+				request := intakeTestRequest()
+				if answersFlagGiven {
+					request.AnswersFlagGiven, request.AnswersPath = true, intakeTestAnswersPath
+				}
+
+				_, err := harness.runIntake(request)
+
+				requireNoError(t, err, "RunIntake")
+				if accounts := intakeFindAssumption(t, harness.savedIntent(t), "accounts"); accounts.Value != answer {
+					t.Errorf("accounts = %+v, want %q", accounts, answer)
+				}
+				if askCount := harness.prompter.askCount("accounts"); askCount != 1 && !answersFlagGiven {
+					t.Errorf("accounts asked %d times, want once", askCount)
+				}
+			})
+		}
+	}
+}
+
+// X-4: an answer that keeps holding a key stops the interview with the reason, and the message does not show the key.
+func TestRunIntakeStopsWhenEveryAnswerHoldsAKey(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{})
+	harness.prompter.answers["accounts"] = []string{"Slack, " + intakeTestKey}
+
+	_, err := harness.runIntake(intakeTestRequest())
+
+	if errorCodeOf(err) != "intake_answer_rejected" || strings.Contains(err.Error(), intakeTestKey) || !strings.Contains(err.Error(), ".env") {
+		t.Fatalf("err = %v, want intake_answer_rejected without the key", err)
+	}
+}
+
+// X-4: a key in an answer saved by an older Forge never reaches the contract. The question is asked again.
+func TestRunIntakeAsksAgainWhenASavedAnswerHoldsAKey(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
+	savedAnswer := sharedmodels.ConfigAnswer{Slot: "accounts", Goal: intakeTestGoal, Question: "Which accounts?", Values: []string{"Slack, " + intakeTestKey}}
+	requireNoError(t, harness.config.RememberAnswer(savedAnswer), "saving the old answer")
+	harness.prompter.answers["accounts"] = []string{"Gmail"}
+
+	_, err := harness.runIntake(intakeTestRequest())
+
+	requireNoError(t, err, "RunIntake")
+	if askCount := harness.prompter.askCount("accounts"); askCount != 1 {
+		t.Errorf("accounts asked %d times, want once", askCount)
+	}
+	if savedText := string(harness.fileBytes(t, "intent.yaml")); strings.Contains(savedText, intakeTestKey) {
+		t.Errorf("intent.yaml holds the key:\n%s", savedText)
+	}
+}
+
+// X-4: a key in an answers file stops the run, and the message does not show the key.
+func TestRunIntakeStopsWhenTheAnswersFileHoldsAKey(t *testing.T) {
+	for _, slot := range []string{"accounts", "nothing_new"} {
+		t.Run(slot, func(t *testing.T) {
+			harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
+			harness.prompter.answers[slot] = []string{"Slack, " + intakeTestKey}
+			request := intakeTestRequest()
+			request.AnswersFlagGiven = true
+			request.AnswersPath = intakeTestAnswersPath
+
+			_, err := harness.runIntake(request)
+
+			if errorCodeOf(err) != "intake_answer_rejected" || strings.Contains(err.Error(), intakeTestKey) {
+				t.Errorf("err = %v, want intake_answer_rejected without the key", err)
+			}
+			if exists, _ := harness.memoryStore.FileExists("intent.yaml"); exists && strings.Contains(string(harness.fileBytes(t, "intent.yaml")), intakeTestKey) {
+				t.Errorf("intent.yaml holds the key")
+			}
+		})
+	}
 }

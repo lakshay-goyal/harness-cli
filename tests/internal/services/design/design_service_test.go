@@ -703,7 +703,7 @@ func TestProposeVariantsNeverLogsPromptOrProposalText(t *testing.T) {
 	logText := harness.logBuffer.String()
 	forbiddenTexts := []string{
 		designTestTitleMarker, designTestSummaryMarker, designTestTradeoffMarker, "SYSTEMPROMPTMARKER",
-		"The X API limits", testutil.NewXPostingIntent().Goal, "mcp:x/create_post", "Read the intent and research below",
+		"The X API limits", testutil.NewXPostingIntent().Goal, "mcp:x/create_post", "Read the intent below",
 	}
 	for _, forbidden := range forbiddenTexts {
 		if strings.Contains(logText, forbidden) {

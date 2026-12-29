@@ -267,6 +267,24 @@ func (store *LocalFileStore) WithLock(action func() error) error {
 	return actionError
 }
 
+// TryLockFile takes a lock of the operating system on the file and creates the file when it is missing. The file stays
+// after the release: deleting it could give two processes a lock each.
+// The caller must keep the release function: when nothing refers to it any more, Go closes the file and the lock is free.
+func (store *LocalFileStore) TryLockFile(relativePath string) (func() error, error) {
+	lockedFile, err := os.OpenFile(store.fullPath(relativePath), os.O_CREATE|os.O_RDWR, FilePermission)
+	if errors.Is(err, fs.ErrNotExist) {
+		return func() error { return nil }, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if err := tryLockFile(lockedFile); err != nil {
+		return nil, errors.Join(err, lockedFile.Close())
+	}
+	release := func() error { return errors.Join(unlockFile(lockedFile), lockedFile.Close()) }
+	return release, nil
+}
+
 // ListFiles returns the files directly inside a folder as root-relative paths, sorted.
 // Sub-folders and temporary files are skipped. A missing folder gives an empty list.
 func (store *LocalFileStore) ListFiles(relativeDirectory string) ([]string, error) {

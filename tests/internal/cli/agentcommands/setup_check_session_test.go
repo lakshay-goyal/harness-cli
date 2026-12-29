@@ -21,6 +21,8 @@ type sessionSetupService struct {
 	canRepair   bool
 	repairCalls int
 	repairItems []types.SetupCheckItem
+	// repairErrors holds the context error seen by each repair; a repair fails with it.
+	repairErrors []error
 }
 
 func (service *sessionSetupService) Check(context.Context) []types.SetupCheckItem {
@@ -30,8 +32,12 @@ func (service *sessionSetupService) Check(context.Context) []types.SetupCheckIte
 
 func (service *sessionSetupService) CanRepairHelper() bool { return service.canRepair }
 
-func (service *sessionSetupService) RepairHelper(context.Context) error {
+func (service *sessionSetupService) RepairHelper(ctx context.Context) error {
 	service.repairCalls++
+	service.repairErrors = append(service.repairErrors, ctx.Err())
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
 	if service.repairItems != nil {
 		service.items = service.repairItems
 	}
@@ -66,6 +72,19 @@ func newScreenWithSetup(agentService *fakeAgentService, loginService types.Login
 	}
 	model := agentcommands.NewSessionModel(dependencies, &agentcommands.MessageSender{})
 	return model
+}
+
+// repairResult runs the install that a yes started, without the spinner next to it, and returns its message.
+func repairResult(t *testing.T, command tea.Cmd) tea.Msg {
+	t.Helper()
+	if command == nil {
+		t.Fatal("choosing yes did not start the repair command")
+	}
+	installAndSpinner, isBatch := command().(tea.BatchMsg)
+	if !isBatch {
+		t.Fatal("the install runs without a spinner")
+	}
+	return installAndSpinner[0]()
 }
 
 func newTurnContextForTest() func() (context.Context, context.CancelFunc) {
@@ -172,10 +191,7 @@ func TestSetupRepairIsOfferedAtStartAfterYes(t *testing.T) {
 	// The confirm question starts on the default "no"; go up to "yes" and press Enter.
 	model.Route(tea.KeyMsg{Type: tea.KeyUp})
 	command := model.Route(tea.KeyMsg{Type: tea.KeyEnter})
-	if command == nil {
-		t.Fatal("choosing yes did not start the repair command")
-	}
-	model.Route(command())
+	model.Route(repairResult(t, command))
 
 	if setup.repairCalls != 1 || !model.SetupReady || !strings.Contains(printed(model), "Setup is ready") {
 		t.Errorf("repair calls = %d, ready = %v, printed = %q", setup.repairCalls, model.SetupReady, printed(model))
@@ -197,9 +213,104 @@ func TestSetupCommandOffersRepairAndBecomesReady(t *testing.T) {
 	}
 	model.Route(tea.KeyMsg{Type: tea.KeyUp})
 	command := model.Route(tea.KeyMsg{Type: tea.KeyEnter})
-	model.Route(command())
+	model.Route(repairResult(t, command))
 
 	if setup.repairCalls != 1 || !model.SetupReady {
 		t.Errorf("repair calls = %d, ready = %v; want ready after /setup repair", setup.repairCalls, model.SetupReady)
+	}
+}
+
+// startHelperInstall opens the screen with a missing helper and answers yes to the install.
+func startHelperInstall(setup *sessionSetupService) (*agentcommands.SessionModel, tea.Cmd) {
+	model := newScreenWithSetup(&fakeAgentService{}, &fakeLoginService{savedKey: "k"}, setup)
+	model.PendingOutput = nil
+	model.Route(tea.KeyMsg{Type: tea.KeyUp})
+	install := model.Route(tea.KeyMsg{Type: tea.KeyEnter})
+	return model, install
+}
+
+// TU-7: the install takes minutes, so the screen says that it works and how to stop it.
+func TestHelperInstallShowsThatItWorksUntilItIsDone(t *testing.T) {
+	setup := &sessionSetupService{items: sessionMissingHelperItems(), canRepair: true, repairItems: sessionReadyItems()}
+
+	model, command := startHelperInstall(setup)
+
+	if !model.Busy || !strings.Contains(printed(model), "(esc to stop)") || !strings.Contains(model.View(), "esc to interrupt") {
+		t.Fatalf("busy = %v, printed = %q, view = %q; want a busy screen that says how to stop", model.Busy, printed(model), model.View())
+	}
+	model.Route(repairResult(t, command))
+	if model.Busy || model.CancelTurn != nil || !model.SetupReady {
+		t.Fatalf("busy = %v, ready = %v; want the work ended and the setup ready", model.Busy, model.SetupReady)
+	}
+}
+
+// TU-7: Esc cancels the install's context, and the screen says it was stopped instead of showing a failure.
+func TestEscStopsTheHelperInstall(t *testing.T) {
+	setup := &sessionSetupService{items: sessionMissingHelperItems(), canRepair: true}
+	model, command := startHelperInstall(setup)
+
+	model.Route(tea.KeyMsg{Type: tea.KeyEsc})
+	model.Route(repairResult(t, command))
+
+	if len(setup.repairErrors) != 1 || setup.repairErrors[0] == nil {
+		t.Fatalf("context errors = %v, want the install's context cancelled", setup.repairErrors)
+	}
+	output := printed(model)
+	if model.Busy || !strings.Contains(output, "Stopped installing") || strings.Contains(output, "failed") {
+		t.Fatalf("busy = %v, printed = %q; want the install stopped, not failed", model.Busy, output)
+	}
+}
+
+// checkLoginOffersNoInstall ends a login while Forge works and the helper is missing. The screen must not offer an
+// install, and Esc must still stop the work that runs.
+func checkLoginOffersNoInstall(t *testing.T, model *agentcommands.SessionModel) {
+	t.Helper()
+	cancels := 0
+	model.CancelTurn = func() { cancels++ }
+	model.PendingOutput = nil
+
+	model.Route(types.LoginFinishedMessage{MaskedKey: "sk-or-…abcd"})
+
+	if model.Question != nil || strings.Contains(printed(model), "Or shall I do this now?") {
+		t.Errorf("question open = %v, printed = %q; want no install offered during other work", model.Question != nil, printed(model))
+	}
+	if !strings.Contains(printed(model), "npm ci") {
+		t.Errorf("printed = %q, want the list with the command that repairs the helper", printed(model))
+	}
+	model.Route(tea.KeyMsg{Type: tea.KeyEsc})
+	if cancels != 1 {
+		t.Errorf("cancels = %d, want Esc to stop the running work", cancels)
+	}
+}
+
+// TU-7: a login that ends during an install must not start a second one, which would take over Esc.
+func TestLoginDuringTheHelperInstallOffersNoSecondInstall(t *testing.T) {
+	setup := &sessionSetupService{items: sessionMissingHelperItems(), canRepair: true}
+	model, _ := startHelperInstall(setup)
+
+	checkLoginOffersNoInstall(t, model)
+}
+
+// TU-7: a login that ends during a turn must not start an install, because then Esc no longer stops the turn.
+func TestLoginDuringATurnOffersNoInstall(t *testing.T) {
+	setup := &sessionSetupService{items: sessionReadyItems(), canRepair: true}
+	model := newScreenWithSetup(&fakeAgentService{}, &fakeLoginService{savedKey: "k"}, setup)
+	typeText(model, "build me a digest")
+	setup.items = sessionMissingHelperItems()
+
+	checkLoginOffersNoInstall(t, model)
+}
+
+// TU-7: a model saved by /login during the install is used once the install ended.
+func TestAModelSavedDuringTheHelperInstallIsUsedAfterIt(t *testing.T) {
+	setup := &sessionSetupService{items: sessionMissingHelperItems(), canRepair: true, repairItems: sessionReadyItems()}
+	model, install := startHelperInstall(setup)
+
+	model.Route(types.LoginFinishedMessage{MaskedKey: "sk-or-…abcd", Model: "claude-haiku-5-5"})
+	modelDuringInstall := model.Session.Model
+	model.Route(repairResult(t, install))
+
+	if modelDuringInstall != "claude-opus-5-5" || model.Session.Model != "claude-haiku-5-5" {
+		t.Fatalf("model during the install = %q, after it = %q; want the saved model only after it", modelDuringInstall, model.Session.Model)
 	}
 }

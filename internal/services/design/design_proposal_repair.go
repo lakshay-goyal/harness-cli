@@ -40,6 +40,7 @@ var repairHintsByProblem = []struct {
 	{problemPart: "is not a node field", hint: "A patch sets one node field (verify, settings, in, rules, covers …) to a value of that field's shape; it never invents a field."},
 	{problemPart: "is not an output of the block", hint: "A block's output fields are fixed (block_settings shows each block's out): http.read_each outputs items, http.read outputs status, body and headers, text.format outputs text. Declare the node's out schema with those fields and bind the next node to one of them, for example items: fetch_items.out.items."},
 	{problemPart: "is required", hint: "Fill every required setting of the block (see block_settings), or pick the block made for the step."},
+	{problemPart: "settings.method: must be one of the listed values", hint: "http.read only reads, so its method is GET and it sends no body. For a step that sends or changes something at a service, use a connector: an action node with uses \"mcp:<server>/<tool>\" and effects external_write."},
 }
 
 // PersonAskedForNoAI reports whether the person asked for no AI: their own processing answer is "list", or, when

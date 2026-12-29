@@ -2,9 +2,12 @@ package agent_test
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
+	"harness_cli/internal/adapters/prompteradapters"
 	agent "harness_cli/internal/services/agent"
 	"harness_cli/internal/types"
 
@@ -116,6 +119,24 @@ func TestAskUserNeverSavesTheAnswerToAQuestionAboutACredential(t *testing.T) {
 	}
 }
 
+// SI-1: a harmless question answered with a key is not saved either, and the key does not go to the model.
+func TestAskUserNeverSavesOrReturnsAnAnswerThatIsAKey(t *testing.T) {
+	savedAnswers := newTestSavedAnswerService()
+	toolbox := newAskUserToolbox(t, savedAnswers)
+	fakeKey := "xoxb-" + "1234567890-abcdefghijkl"
+	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{fakeKey}}
+
+	result := toolbox.Run(context.Background(), types.ToolCall{Name: "ask_user", Arguments: `{"question":"Which channel should it use?"}`}, prompter)
+
+	if result.IsError || result.Text != agent.KeyTypedAsAnswerResult {
+		t.Fatalf("result = %+v, want the fixed text without the key", result)
+	}
+	loaded, err := savedAnswers.LoadSavedAnswers()
+	if err != nil || len(loaded.Answers) != 0 {
+		t.Fatalf("saved = %+v (err %v), want nothing saved", loaded, err)
+	}
+}
+
 func TestAskUserAsksAgainWhenTheModelAsksAgain(t *testing.T) {
 	testCases := []struct {
 		name      string
@@ -143,6 +164,44 @@ func TestAskUserAsksAgainWhenTheModelAsksAgain(t *testing.T) {
 				t.Fatalf("saved = %+v, want the new answer", saved)
 			}
 		})
+	}
+}
+
+// 013 X-3: a new answer that holds a key is not saved, but the answer it replaces must not come back either.
+func TestAskUserForgetsTheReplacedAnswerWhenTheNewOneHoldsAKey(t *testing.T) {
+	savedAnswers := newTestSavedAnswerService()
+	if err := savedAnswers.RememberAnswer(intakemodels.SavedAnswer{Question: "Where to send it?", Values: []string{"old inbox"}}); err != nil {
+		t.Fatal(err)
+	}
+	toolbox := newAskUserToolbox(t, savedAnswers)
+	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{"new channel " + "xoxb-" + "1234567890-abcdefghijkl"}}
+	toolbox.Run(context.Background(), types.ToolCall{Name: "ask_user", Arguments: `{"question":"Where to send it?","ask_again":true}`}, prompter)
+
+	toolbox.Run(context.Background(), types.ToolCall{Name: "ask_user", Arguments: `{"question":"Where to send it?"}`}, prompter)
+
+	if len(prompter.Questions) != 2 {
+		t.Errorf("questions = %d, want the question asked again", len(prompter.Questions))
+	}
+	if saved, isFound, _ := savedAnswers.FindAnswerToQuestion("Where to send it?"); isFound {
+		t.Errorf("saved = %+v, want no saved answer", saved)
+	}
+}
+
+func TestStartProjectRefusesChangedAnswersWhenAnAnswerFileDecides(t *testing.T) {
+	toolbox := newAskUserToolbox(t, newTestSavedAnswerService())
+	answerFile := filepath.Join(t.TempDir(), "answers.json")
+	if err := os.WriteFile(answerFile, []byte(`{"schema_version":1,"answers":{"schedule":"daily"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prompter, err := prompteradapters.NewAnswerFilePrompter(answerFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	result := toolbox.Run(context.Background(), types.ToolCall{Name: "start_project", Arguments: `{"goal":"draft one mail","forget_answers":["schedule"]}`}, prompter)
+
+	if !result.IsError || !strings.Contains(result.Text, answerFile) {
+		t.Fatalf("result = %+v, want a refusal that names the answer file", result)
 	}
 }
 
@@ -222,5 +281,56 @@ func TestAskUserReusesASavedTypedAnswerThatIsNoneOfTodaysOptions(t *testing.T) {
 
 	if len(prompter.Questions) != 0 || !strings.HasPrefix(result.Text, "my shared inbox") {
 		t.Fatalf("questions = %d, result = %+v; want the typed answer reused without asking again", len(prompter.Questions), result)
+	}
+}
+
+// A key typed as an answer would go to the model provider with every later call, like a key in a prompt. An answer that
+// only talks about a key, or a link with a random-looking id, passes.
+func TestNoModelCallHoldsAKeyTypedAsAnAnswer(t *testing.T) {
+	sheetLink := "https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit"
+	testCases := []struct {
+		name       string
+		answer     string
+		wantResult string
+	}{
+		{"a Slack token", "SLACK_BOT_TOKEN=xoxb-" + "123456789012-abcdefghijkl", agent.KeyTypedAsAnswerResult},
+		{"a sheet link", sheetLink, sheetLink},
+		{"the name of a variable", "token: SLACK_BOT_TOKEN", "token: SLACK_BOT_TOKEN"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{
+				toolCallAnswer("call_1", "ask_user", `{"question":"Which channel or sheet?"}`), {Response: testutil.AssistantText("done")}}}
+			service := agent.NewAgentService(types.AgentDependencies{ChatClient: chatClient, Tools: newAskUserToolbox(t, newTestSavedAnswerService()), Logger: testutil.DiscardLogger()})
+			prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{testCase.answer}}
+
+			err := service.RunTurn(context.Background(), service.NewSession("m"), "set it up", prompter, &recordingObserver{})
+
+			if err != nil || len(chatClient.Requests) != 2 {
+				t.Fatalf("error = %v, model calls = %d; want the question and the answer", err, len(chatClient.Requests))
+			}
+			if sent := lastRequestMessage(chatClient.Requests[1]).Content; sent != testCase.wantResult {
+				t.Errorf("tool result sent to the model = %q, want %q", sent, testCase.wantResult)
+			}
+		})
+	}
+}
+
+// An older Forge saved such an answer. It is not sent either: the person is asked again.
+func TestAskUserAsksAgainInsteadOfReusingASavedKey(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	repository := intakerepositories.NewSavedAnswersRepository(fileStore)
+	saved := &intakemodels.SavedAnswers{SchemaVersion: intakemodels.CurrentSavedAnswersSchemaVersion,
+		Answers: []intakemodels.SavedAnswer{{Question: "Which channel?", Values: []string{"xoxb-" + "123456789012-abcdefghijkl"}}}}
+	if err := repository.SaveSavedAnswers(saved); err != nil {
+		t.Fatal(err)
+	}
+	toolbox := newAskUserToolbox(t, intake.NewSavedAnswerService(repository, testutil.DiscardLogger(), testutil.FixedClock()))
+	prompter := &testutil.FakeQuestionPrompter{AnswerValues: []string{"#news"}}
+
+	result := toolbox.Run(context.Background(), types.ToolCall{Name: "ask_user", Arguments: `{"question":"Which channel?"}`}, prompter)
+
+	if len(prompter.Questions) != 1 || result.Text != "#news" {
+		t.Errorf("questions = %d, result = %q; want the question asked again", len(prompter.Questions), result.Text)
 	}
 }

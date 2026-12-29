@@ -3,6 +3,7 @@ package build
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -37,21 +38,31 @@ func RedactSecretValues(text string, secretValues []string) string {
 	return text
 }
 
-// SecretTextsInJSON returns the .env values plus the form each one has inside a JSON string (a quote is written as \"),
-// for hiding them in text that is JSON.
+// SecretTextsInJSON returns the .env values plus the forms each one has inside a JSON string, for hiding them in text that
+// is JSON. A quote is written as \", and json.Marshal also writes &, < and > as escapes such as \u0026.
 func SecretTextsInJSON(secretValues []string) []string {
 	secretTexts := append([]string{}, secretValues...)
 	for _, secretValue := range secretValues {
-		var encodedValue bytes.Buffer
-		encoder := json.NewEncoder(&encodedValue)
-		encoder.SetEscapeHTML(false)
-		if err := encoder.Encode(secretValue); err != nil {
-			continue // a string always encodes; the plain value is in the list already
+		for _, escapeHTML := range []bool{false, true} {
+			jsonForm := textInsideJSONString(secretValue, escapeHTML)
+			if !slices.Contains(secretTexts, jsonForm) {
+				secretTexts = append(secretTexts, jsonForm)
+			}
 		}
-		quotedValue := strings.TrimSuffix(encodedValue.String(), "\n")
-		secretTexts = append(secretTexts, quotedValue[1:len(quotedValue)-1])
 	}
 	return secretTexts
+}
+
+// textInsideJSONString returns the text as it is written between the quotes of a JSON string.
+func textInsideJSONString(text string, escapeHTML bool) string {
+	var encodedText bytes.Buffer
+	encoder := json.NewEncoder(&encodedText)
+	encoder.SetEscapeHTML(escapeHTML)
+	if err := encoder.Encode(text); err != nil {
+		return text // cannot happen: a string always encodes
+	}
+	quotedText := strings.TrimSuffix(encodedText.String(), "\n")
+	return quotedText[1 : len(quotedText)-1]
 }
 
 // HideSecrets is the way to hide .env values in text that Forge or a program may have CUT: messages, errors, payloads,
@@ -69,7 +80,7 @@ func HideSecrets(text string, secretTexts []string) string {
 // key. Only a start of at least minimumHiddenSecretStartLength characters that is shorter than the value counts.
 func RedactSecretStarts(text string, secretTexts []string) string {
 	text = RedactSecretStartsInJSON(text, secretTexts)
-	for _, secretStart := range secretStartsLongestFirst(secretTexts) {
+	for _, secretStart := range secretStartsLongestFirst(text, secretTexts) {
 		text = strings.ReplaceAll(text, secretStart+"\n", sharedmodels.SecretRedactionMarker+"\n")
 		if strings.HasSuffix(text, secretStart) {
 			return strings.TrimSuffix(text, secretStart) + sharedmodels.SecretRedactionMarker
@@ -81,24 +92,31 @@ func RedactSecretStarts(text string, secretTexts []string) string {
 // RedactSecretStartsInJSON does the same in JSON text: a cut string ends at its closing quote, and the values are
 // the JSON forms from SecretTextsInJSON.
 func RedactSecretStartsInJSON(jsonText string, secretTexts []string) string {
-	for _, secretStart := range secretStartsLongestFirst(secretTexts) {
+	for _, secretStart := range secretStartsLongestFirst(jsonText, secretTexts) {
 		jsonText = strings.ReplaceAll(jsonText, secretStart+`"`, sharedmodels.SecretRedactionMarker+`"`)
 	}
 	return jsonText
 }
 
-// secretStartsLongestFirst lists every start of every value that may be hidden, longest first. A start of lower-case
-// letters only is an ordinary word and stays (D72). A start that ends in a
-// backslash is left out: a cut never lands inside an escape, and hiding it could break the JSON around it.
-func secretStartsLongestFirst(secretTexts []string) []string {
+// secretStartsLongestFirst lists every start of every value that is in the text and may be hidden, longest first. A start of
+// lower-case letters only is an ordinary word and stays (D72). A start that ends in a backslash is left out: a cut never
+// lands inside an escape, and hiding it could break the JSON around it.
+func secretStartsLongestFirst(text string, secretTexts []string) []string {
 	secretStarts := []string{}
 	for _, secretText := range secretTexts {
 		characterCount := 0
 		for byteIndex := range secretText {
-			if characterCount >= minimumHiddenSecretStartLength && !strings.HasSuffix(secretText[:byteIndex], `\`) && !isOrdinaryWord(secretText[:byteIndex]) {
-				secretStarts = append(secretStarts, secretText[:byteIndex])
-			}
 			characterCount++
+			if characterCount <= minimumHiddenSecretStartLength {
+				continue
+			}
+			secretStart := secretText[:byteIndex]
+			if !strings.Contains(text, secretStart) {
+				break // no longer start can be in the text either, so a private key of 2,000 characters costs one search
+			}
+			if !strings.HasSuffix(secretStart, `\`) && !isOrdinaryWord(secretStart) {
+				secretStarts = append(secretStarts, secretStart)
+			}
 		}
 	}
 	sort.Slice(secretStarts, func(first int, second int) bool {

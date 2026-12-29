@@ -4,6 +4,9 @@
 //   --simulate --window <n>h|<n>d …  simulate it (S35's runtime/sim/run_simulation.ts; exit 4 = runs failed)
 //   --eval-node <id> --case <file>   evaluate one node (S40's eval_runner.ts)
 //   --proof <case>                   run one shared proof case with fake clock, connectors and model
+// The offline guard comes first: it must be on before a step body loads.
+import "./forge/offline_guard.ts";
+
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
@@ -21,6 +24,7 @@ import type { ApprovalDecision } from "./runtime/sim/simulation_types.ts";
 import { runTracePath } from "./runtime/tracing.ts";
 import { checkWorkflow } from "./forge/check_project.ts";
 import { LiveEffectGate, loadLiveConnectors } from "./forge/connectors.ts";
+import { hideSecrets, secretValuesOf } from "./forge/failure_log.ts";
 import { runWorkflowOnce } from "./forge/run_workflow.ts";
 import { schemas } from "./schemas.ts";
 import { projectDirectory, simulationWorkflow, workflow } from "./workflow.ts";
@@ -215,6 +219,7 @@ async function runProof(commandArguments: string[]): Promise<number> {
         traceFile: join(stateDirectory, "runs", runId, "trace.jsonl"),
         decideApproval: proofApproval(answers),
         fetchText: proofFetch(answers.feeds ?? {}, standInServer),
+        reportNodeFailure: (failure) => reportProofFailure(failure.nodeId, failure.message, stateDirectory),
       });
       if (summary.status !== "succeeded") {
         agentProofHook?.failRun?.();
@@ -360,6 +365,13 @@ function proofFetch(feeds: Record<string, any>, standInServer = "") {
     }
     return response;
   };
+}
+
+// reportProofFailure prints why a step failed on stderr: the proof line on stdout names only the step and its code, and
+// forge build shows this text to the model that repairs the step.
+function reportProofFailure(nodeId: string, message: string, stateDirectory: string): void {
+  const safeMessage = hideSecrets(message, secretValuesOf(workflow.secrets ?? [], process.env, stateDirectory));
+  process.stderr.write(`step ${nodeId} failed: ${safeMessage}\n`);
 }
 
 // readProofOutputs loads the saved step outputs of one proof run.

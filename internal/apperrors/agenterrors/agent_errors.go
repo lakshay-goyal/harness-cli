@@ -2,28 +2,87 @@ package agenterrors
 
 import (
 	"fmt"
+	"strings"
 
 	"harness_cli/internal/apperrors/sharederrors"
 )
 
+// What the person can do after a turn that failed. The same error is shown in the chat and by forge -p, where a run goes on
+// with the chat only with --continue and no slash command exists, so each text names both ways.
+const (
+	GoOnAdvice             = "type \"continue\" in the chat, or run forge -p again with --continue"
+	WhereToPickModelAdvice = "(/model in the chat, --model with forge -p)"
+)
+
+// The codes of the errors that refuse a tool call for its arguments, before the tool did anything.
+const (
+	ErrorCodeInvalidToolArguments = "agent_invalid_tool_arguments"
+	ErrorCodeUnknownToolArgument  = "agent_unknown_tool_argument"
+)
+
 // ErrCallingModel wraps a failed call to the agent's model on OpenRouter.
 type ErrCallingModel struct {
-	Model string
-	Err   error
+	Model  string
+	Advice string // what the person can do next; "" when Forge has no advice
+	Err    error
 }
 
 // NewErrCallingModel creates an ErrCallingModel.
-func NewErrCallingModel(model string, err error) error {
-	return &ErrCallingModel{Model: model, Err: err}
+func NewErrCallingModel(model string, advice string, err error) error {
+	return &ErrCallingModel{Model: model, Advice: advice, Err: err}
 }
 
 func (e *ErrCallingModel) Error() string {
-	return fmt.Sprintf("the agent's call to %s failed: %v", e.Model, e.Err)
+	message := fmt.Sprintf("the agent's call to %s failed: %v", e.Model, e.Err)
+	if e.Advice == "" {
+		return message
+	}
+	return strings.TrimRight(message, ". ") + ". " + e.Advice
 }
 
 func (e *ErrCallingModel) Unwrap() error     { return e.Err }
 func (e *ErrCallingModel) ExitCode() int     { return sharederrors.ExitCodeDependencyUnavailable }
 func (e *ErrCallingModel) ErrorCode() string { return "agent_model_call_failed" }
+
+// ErrAgentAnswerIncomplete means the model's answer was cut or empty twice in one turn.
+type ErrAgentAnswerIncomplete struct {
+	WasCut bool // true when the answer hit the model's output limit, false when it was empty
+}
+
+// NewErrAgentAnswerIncomplete creates an ErrAgentAnswerIncomplete.
+func NewErrAgentAnswerIncomplete(wasCut bool) error {
+	return &ErrAgentAnswerIncomplete{WasCut: wasCut}
+}
+
+func (e *ErrAgentAnswerIncomplete) Error() string {
+	problem := "the model gave no answer twice"
+	if e.WasCut {
+		problem = "the model's answer hit its output limit twice, so it is not complete"
+	}
+	return problem + "; " + GoOnAdvice + ", or pick another model " + WhereToPickModelAdvice
+}
+
+func (e *ErrAgentAnswerIncomplete) ExitCode() int     { return sharederrors.ExitCodeDependencyUnavailable }
+func (e *ErrAgentAnswerIncomplete) ErrorCode() string { return "agent_answer_incomplete" }
+
+// ErrAgentAnswerStopped means the provider ended the model's answer before it was done, for example with a content
+// filter.
+type ErrAgentAnswerStopped struct {
+	Reason string // the finish reason the provider named
+}
+
+// NewErrAgentAnswerStopped creates an ErrAgentAnswerStopped.
+func NewErrAgentAnswerStopped(reason string) error {
+	return &ErrAgentAnswerStopped{Reason: reason}
+}
+
+func (e *ErrAgentAnswerStopped) Error() string {
+	return fmt.Sprintf("the provider stopped the model's answer before it was done (reason: %s); %s, ask in other words, or pick another model %s",
+		e.Reason, GoOnAdvice, WhereToPickModelAdvice)
+}
+
+func (e *ErrAgentAnswerStopped) ExitCode() int     { return sharederrors.ExitCodeDependencyUnavailable }
+func (e *ErrAgentAnswerStopped) ErrorCode() string { return "agent_answer_stopped" }
 
 // ErrTooManyAgentSteps means the agent kept calling tools past its step limit in one turn.
 type ErrTooManyAgentSteps struct {
@@ -36,7 +95,7 @@ func NewErrTooManyAgentSteps(maxSteps int) error {
 }
 
 func (e *ErrTooManyAgentSteps) Error() string {
-	return fmt.Sprintf("the agent stopped after %d steps in one turn; type \"continue\" to let it go on", e.MaxSteps)
+	return fmt.Sprintf("the agent stopped after %d steps in one turn; %s", e.MaxSteps, GoOnAdvice)
 }
 
 func (e *ErrTooManyAgentSteps) ExitCode() int     { return sharederrors.ExitCodeBlocked }
@@ -88,7 +147,7 @@ func (e *ErrInvalidToolArguments) Error() string {
 
 func (e *ErrInvalidToolArguments) Unwrap() error     { return e.Err }
 func (e *ErrInvalidToolArguments) ExitCode() int     { return sharederrors.ExitCodeInvalidInput }
-func (e *ErrInvalidToolArguments) ErrorCode() string { return "agent_invalid_tool_arguments" }
+func (e *ErrInvalidToolArguments) ErrorCode() string { return ErrorCodeInvalidToolArguments }
 
 // ErrProjectFileRefused means the agent asked to read a file it may not read: outside the project, a secret
 // file, or too large.
@@ -167,8 +226,12 @@ func NewErrIntentReopenUnfinished(signedCopy string, err error) error {
 }
 
 func (e *ErrIntentReopenUnfinished) Error() string {
+	nextStep := "call start_project again to finish the changes, then sign_intent"
+	if sharederrors.IsMissingAnswer(e.Err) {
+		nextStep = "a person must answer the open question first, then start_project can finish the changes"
+	}
 	return fmt.Sprintf("%v. The signed intent contract was reopened for this change and is no longer signed (the signed version "+
-		"is kept at %s); call start_project again to finish the changes, then sign_intent", e.Err, e.SignedCopy)
+		"is kept at %s); %s", e.Err, e.SignedCopy, nextStep)
 }
 
 func (e *ErrIntentReopenUnfinished) Unwrap() error     { return e.Err }

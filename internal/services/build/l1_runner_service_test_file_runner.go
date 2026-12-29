@@ -76,6 +76,9 @@ func (runner *NodeTestFileRunner) CheckVersion(ctx context.Context) (string, err
 	return runner.nodeRunner.CheckVersion(ctx)
 }
 
+// OfflineGuardPath is the product file that keeps step code away from the network during a test.
+const OfflineGuardPath = "src/forge/offline_guard.ts"
+
 // NodeTestArguments returns the node arguments for one test file.
 func NodeTestArguments(testFilePath string) []string {
 	return []string{"--test", "--test-reporter=junit", "--test-reporter-destination=stdout", testFilePath}
@@ -105,7 +108,19 @@ func (runner *NodeTestFileRunner) RunTestFile(ctx context.Context, testFilePath 
 
 	// 4. Read node's report and turn it into a result.
 	result := runner.buildResultFromRun(testFilePath, runResult)
-	return cutLongFailureMessages(result), nil
+	if !isTestFileCrash(result) {
+		return cutLongFailureMessages(result), nil
+	}
+
+	// 5. The report of a crashed file does not say why. Run the file once more without --test to learn the reason.
+	plainResult, err := runner.nodeRunner.Run(ctx, runner.buildPlainRunRequest(testFilePath))
+	if ctx.Err() != nil {
+		return verifymodels.NodeResult{}, ctx.Err()
+	}
+	if err != nil {
+		return cutLongFailureMessages(result), nil //nolint:nilerr // the crash itself is already the result; the second run only explains it
+	}
+	return explainCrash(result, testFilePath, string(plainResult.Stderr)), nil
 }
 
 // checkTestFileExists returns a result and true when the file is missing or cannot be checked.
@@ -130,10 +145,27 @@ func (runner *NodeTestFileRunner) buildRunRequest(testFilePath string) types.Nod
 	}
 	return types.NodeRunRequest{
 		Directory:   runner.projectFileStore.RootDirectory(),
-		Arguments:   NodeTestArguments(testFilePath),
+		Arguments:   append(runner.offlineGuardArguments(), NodeTestArguments(testFilePath)...),
 		Environment: nil,
 		Timeout:     timeout,
 	}
+}
+
+// offlineGuardArguments load the offline guard before the test file, so it is on before any step code. A product that an
+// older Forge compiled has no guard file yet; it gets one with the next compile.
+func (runner *NodeTestFileRunner) offlineGuardArguments() []string {
+	guardExists, err := runner.projectFileStore.FileExists(OfflineGuardPath)
+	if err == nil && !guardExists {
+		return nil
+	}
+	return []string{"--import", "./" + OfflineGuardPath} // after an error node itself says what is wrong with the file
+}
+
+// buildPlainRunRequest is the same request without --test: node then prints a load error to stderr.
+func (runner *NodeTestFileRunner) buildPlainRunRequest(testFilePath string) types.NodeRunRequest {
+	request := runner.buildRunRequest(testFilePath)
+	request.Arguments = append(runner.offlineGuardArguments(), testFilePath)
+	return request
 }
 
 // buildResultFromRun checks the size of node's report, parses it and classifies it.
@@ -167,7 +199,7 @@ func buildFileLevelResult(report types.NodeTestReport, testFilePath string) (ver
 		return verifymodels.NodeResult{}, false
 	}
 	onlyCase := report.Cases[0]
-	if !onlyCase.AtRoot || onlyCase.Skipped || onlyCase.Name != path.Base(testFilePath) {
+	if !onlyCase.AtRoot || onlyCase.Skipped || !namesTestFile(onlyCase.Name, testFilePath) {
 		return verifymodels.NodeResult{}, false
 	}
 	if onlyCase.Failed {
@@ -175,6 +207,18 @@ func buildFileLevelResult(report types.NodeTestReport, testFilePath string) (ver
 		return nodeResultWithFailure(sharedmodels.CheckStatusErrorInfra, testFileCrashAssertion, message), true
 	}
 	return nodeResultWithFailure(sharedmodels.CheckStatusUnknown, testFileNoTestsAssertion, "test file defines no tests"), true
+}
+
+// namesTestFile reports whether a case is named after the file itself. Node reports the bare file name, the path it was
+// given or the full path, depending on its version.
+func namesTestFile(caseName string, testFilePath string) bool {
+	reportedPath := strings.ReplaceAll(caseName, `\`, "/")
+	return reportedPath == path.Base(testFilePath) || reportedPath == testFilePath || strings.HasSuffix(reportedPath, "/"+testFilePath)
+}
+
+// isTestFileCrash reports a result that says the file stopped before its tests ran.
+func isTestFileCrash(result verifymodels.NodeResult) bool {
+	return len(result.Failures) == 1 && result.Failures[0].Assertion == testFileCrashAssertion
 }
 
 // buildResultFromCases combines the case statuses into one status, the failures and the metrics.
@@ -195,6 +239,9 @@ func buildResultFromCases(report types.NodeTestReport) verifymodels.NodeResult {
 			passedCount++
 		case sharedmodels.CheckStatusSkipped:
 			skippedCount++
+			if testCase.SkipReason != "" {
+				result.SkipReason = testCase.SkipReason
+			}
 		case sharedmodels.CheckStatusFail, sharedmodels.CheckStatusErrorInfra:
 			result.Failures = append(result.Failures, sharedmodels.CheckFailure{Assertion: testCase.Name, Message: testCase.FailureMessage})
 		default:

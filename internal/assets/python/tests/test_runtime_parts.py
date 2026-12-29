@@ -20,6 +20,7 @@ from forge_runtime.errors import (
 from forge_runtime.files import canonical_json, format_time
 from forge_runtime.idempotency_store import IdempotencyStore
 from forge_runtime.llm_client import LlmRequest, OpenRouterLlmClient, read_saved_openrouter_api_key, to_openrouter_model
+from forge_runtime.output_shape import gives_its_own_fields
 from forge_runtime.retry import SeededRandom, seed_from_text, with_retry
 
 
@@ -250,3 +251,23 @@ def test_the_saved_key_is_read_from_credentials_json_and_its_absence_is_typed(tm
 )
 def test_model_ids_become_openrouter_ids_like_the_go_side(model, openrouter_model):
     assert to_openrouter_model(model) == openrouter_model
+
+
+@pytest.mark.parametrize("kind, block, expected", [
+    ("trigger", None, True),
+    ("action", None, True),
+    ("store", None, True),
+    ("check", None, True),
+    ("branch", None, True),
+    ("human", None, True),
+    ("llm", None, False),
+    ("agent", None, False),
+    ("transform", None, False),
+    ("transform", "list.limit", True),
+    ("transform", "code.custom", True),
+    ("transform", "", False),
+    ("llm", "text.write", False),
+    ("agent", "agent.task", False),
+])
+def test_only_a_model_or_a_written_body_must_keep_to_the_fields_the_design_names(kind, block, expected):
+    assert gives_its_own_fields({"kind": kind, "block": block}) is expected

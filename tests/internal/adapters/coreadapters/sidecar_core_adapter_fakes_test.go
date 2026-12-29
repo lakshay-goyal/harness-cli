@@ -84,6 +84,7 @@ type sidecarCoreFakeClient struct {
 	closeCount       int
 	customTools      bool
 	closed           bool
+	broken           bool // the fake process is gone, as Broken of the real client reports
 	calls            []sidecarCoreFakeCall
 	answers          []sidecarCoreFakeAnswer
 }
@@ -122,6 +123,20 @@ func (client *sidecarCoreFakeClient) Capabilities() []string {
 func (client *sidecarCoreFakeClient) Hello() types.HelloResult {
 	return types.HelloResult{ProtocolVersion: sidecar.ProtocolVersion, Language: sidecar.LanguageTypeScript,
 		Capabilities: client.Capabilities(), CustomTools: client.customTools}
+}
+
+// Broken reports what breakProcess set.
+func (client *sidecarCoreFakeClient) Broken() bool {
+	client.mutex.Lock()
+	defer client.mutex.Unlock()
+	return client.broken
+}
+
+// breakProcess makes the fake a client whose process crashed.
+func (client *sidecarCoreFakeClient) breakProcess() {
+	client.mutex.Lock()
+	defer client.mutex.Unlock()
+	client.broken = true
 }
 
 // Close counts the call, marks the fake closed and returns closeError.
@@ -173,7 +188,7 @@ func (client *sidecarCoreFakeClient) playRun(ctx context.Context, params any, re
 	if ctx.Err() != nil {
 		return sharederrors.NewErrSidecarCallCancelled(sidecarCoreMethodAgentRun, ctx.Err())
 	}
-	if client.isClosed() {
+	if client.isClosed() && !client.Broken() { // like the real client: a crash stays the reason after Close
 		return sharederrors.NewErrSidecarClosed(sidecar.LanguageTypeScript)
 	}
 	return sidecarCoreDecodeOrFail(script.err, script.resultJSON, result)
@@ -264,7 +279,9 @@ func (client *sidecarCoreFakeClient) closeCalls() int {
 type sidecarCoreFakeStarter struct {
 	mutex        sync.Mutex
 	client       *sidecarCoreFakeClient
+	laterClients []*sidecarCoreFakeClient // the clients of start 2, 3 …; when there is none, client is handed out again
 	startErrors  []error
+	startAction  func() // when set, called inside every start, before it answers
 	startCount   int
 	handlers     types.Handlers
 	startContext context.Context // the context of the last start
@@ -280,13 +297,22 @@ func (starter *sidecarCoreFakeStarter) StartSidecar(ctx context.Context, handler
 	startIndex := starter.startCount - 1
 	starter.handlers = handlers
 	starter.startContext = ctx
+	startAction := starter.startAction
 	starter.mutex.Unlock()
+
+	if startAction != nil {
+		startAction()
+	}
 
 	if startIndex < len(starter.startErrors) && starter.startErrors[startIndex] != nil {
 		return nil, starter.startErrors[startIndex]
 	}
-	starter.client.setHandlers(handlers)
-	return starter.client, nil
+	client := starter.client
+	if startIndex > 0 && startIndex <= len(starter.laterClients) {
+		client = starter.laterClients[startIndex-1]
+	}
+	client.setHandlers(handlers)
+	return client, nil
 }
 
 func (starter *sidecarCoreFakeStarter) startCalls() int {

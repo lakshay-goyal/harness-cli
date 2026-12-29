@@ -34,6 +34,7 @@ func (model *SessionModel) reflectionIsDue() bool {
 func (model *SessionModel) startReflection(next int) tea.Cmd {
 	reflectionContext, cancel := model.Dependencies.NewTurnContext()
 	model.beginWork()
+	model.turnEnded = nil
 	model.CancelTurn = cancel
 	model.Print(renderNotice(model.styles, "Reviewing this conversation for memory changes… (esc to skip)"))
 	agentService := model.Dependencies.AgentService

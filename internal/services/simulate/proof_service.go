@@ -192,10 +192,12 @@ func (service *proofService) RunProof(ctx context.Context) (*verifymodels.ProofS
 	if err != nil {
 		return nil, err
 	}
-	sheet, err := RunProofScenariosWithSpec(ctx, spec, intent, framework, service.runnerFor(ctx, framework, program, specHash))
+	runner := &madeUpWebDataRunner{runner: service.runnerFor(ctx, framework, program, specHash), spec: spec, isN8n: framework == intakemodels.FrameworkN8n}
+	sheet, err := RunProofScenariosWithSpec(ctx, spec, intent, framework, runner)
 	if err != nil {
 		return nil, err
 	}
+	runner.recordUntestedSteps(sheet)
 	if productCheck != nil {
 		sheet.ProductCheck = productCheck
 	}
@@ -1340,6 +1342,7 @@ func proofModelAnswer(spec *designmodels.WorkflowSpec, node designmodels.SpecNod
 	}
 	if node.Out.Schema != "" {
 		if schema, found := spec.Schemas[node.Out.Schema]; found && schema.Type == "object" {
+			answer["text"] = definitions.FitSampleText("Summary of "+ProofSampleNewsTitle, schema.Properties["text"], node.ID)
 			answer["json"] = proofSampleValue(schema, node.ID, scenarioID == proofScenarioEmptyInput)
 		}
 	}
@@ -1365,7 +1368,7 @@ func proofSampleValue(schema designmodels.JSONSchemaSubset, key string, empty bo
 	case "array":
 		return proofSampleArray(schema, key, empty)
 	case "string":
-		return proofSampleString(schema)
+		return proofSampleString(schema, key)
 	case "integer", "number":
 		return 0
 	case "boolean":
@@ -1389,7 +1392,7 @@ func proofSampleArray(schema designmodels.JSONSchemaSubset, key string, empty bo
 	return []any{proofSampleValue(*schema.Items, key, empty)}
 }
 
-func proofSampleString(schema designmodels.JSONSchemaSubset) string {
+func proofSampleString(schema designmodels.JSONSchemaSubset, key string) string {
 	switch schema.Format {
 	case "date-time":
 		return "2027-01-04T09:00:00.000Z"
@@ -1400,7 +1403,7 @@ func proofSampleString(schema designmodels.JSONSchemaSubset) string {
 	case "email":
 		return "person@example.com"
 	}
-	return ProofSampleNewsTitle
+	return definitions.FitSampleText(ProofSampleNewsTitle, schema, key)
 }
 
 func countProof24HourRuns(spec *designmodels.WorkflowSpec) int {

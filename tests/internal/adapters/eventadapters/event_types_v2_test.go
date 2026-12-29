@@ -30,6 +30,7 @@ func TestEventTypesListsTheNewTypes(t *testing.T) {
 		eventadapters.EventTypeWaitingForUser: "waiting_for_user",
 		eventadapters.EventTypeFrameworkCheck: "framework_check",
 		eventadapters.EventTypeToolLimit:      "tool_limit",
+		eventadapters.EventTypeChatTool:       "chat_tool",
 	}
 	counts := map[string]int{}
 	for _, listedType := range eventadapters.EventTypes {
@@ -66,6 +67,8 @@ func TestNewEventPayloadsHaveTheDocumentedKeys(t *testing.T) {
 		{"waiting_for_user", types.WaitingForUserData{QuestionID: "q1", State: "started"}, []string{"question_id", "state"}},
 		{"framework_check", types.FrameworkCheckData{Stage: "build", Expected: "a", Found: "b", Source: "s", Result: "ok"}, []string{"stage", "expected", "found", "source", "result"}},
 		{"tool_limit", types.ToolLimitData{Role: "researcher", Tool: "WebFetch", Count: 3}, []string{"role", "tool", "count"}},
+		{"chat_tool", types.ChatToolData{SessionID: "s", Turn: 1, ToolUseID: "call_1", Tool: "run_build", Arguments: json.RawMessage(`{}`), IsError: true, Error: "e", ResultLength: 1, DurationMS: 2},
+			[]string{"session_id", "turn", "tool_use_id", "tool", "arguments", "is_error", "error", "result_length", "ms"}},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.name, func(t *testing.T) {

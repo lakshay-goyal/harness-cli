@@ -59,7 +59,8 @@ func runMemoryCommand(host Host, arguments string) Result {
 	return Result{}
 }
 
-// rememberFromCommand saves "/memory remember <scope> <kind> <name>: <description>".
+// rememberFromCommand saves "/memory remember <scope> <kind> <name>: <description>" and tells the running
+// conversation about it.
 func rememberFromCommand(host Host, memoryService types.MemoryService, arguments string) {
 	scope, kind, rest, found := splitMemoryAddress(arguments)
 	name, description, hasDescription := strings.Cut(rest, ":")
@@ -77,10 +78,12 @@ func rememberFromCommand(host Host, memoryService types.MemoryService, arguments
 	if replaced {
 		verb = "Updated"
 	}
-	host.PrintNotice(verb + " " + scope + " " + kind + " " + request.Name + ". New sessions start with it.")
+	agent.AddMemoryChangeNote(host.SessionState(), fmt.Sprintf("The person saved the %s %s %q: %s. Follow it from now on.",
+		scope, kind, request.Name, request.Description))
+	host.PrintNotice(verb + " " + scope + " " + kind + " " + request.Name + ". This conversation and new sessions use it.")
 }
 
-// forgetFromCommand deletes "/memory forget <scope> <kind> <name>".
+// forgetFromCommand deletes "/memory forget <scope> <kind> <name>" and tells the running conversation about it.
 func forgetFromCommand(host Host, memoryService types.MemoryService, arguments string) {
 	scope, kind, name, found := splitMemoryAddress(arguments)
 	if !found || strings.TrimSpace(name) == "" {
@@ -91,6 +94,8 @@ func forgetFromCommand(host Host, memoryService types.MemoryService, arguments s
 		host.PrintError(err.Error())
 		return
 	}
+	agent.AddMemoryChangeNote(host.SessionState(), fmt.Sprintf("The person deleted the %s %s %q. Do not follow it any more.",
+		scope, kind, strings.TrimSpace(name)))
 	host.PrintNotice("Forgot " + scope + " " + kind + " " + strings.TrimSpace(name) + ".")
 }
 

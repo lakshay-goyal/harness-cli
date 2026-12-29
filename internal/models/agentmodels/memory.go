@@ -1,4 +1,4 @@
-// Package agentmodels holds the plain data the forge agent saves: its memory notes and episodes.
+// Package agentmodels holds the plain data the forge agent saves: its memory notes, episodes and chats.
 package agentmodels
 
 import "time"

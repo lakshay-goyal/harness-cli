@@ -213,3 +213,17 @@ func TestAnalyzeGapsKeepsTheJudgeMessageWhenTheJudgeFailed(t *testing.T) {
 		t.Errorf("error = %v, want the unchanged judge message", err)
 	}
 }
+
+// 013: the error also names the questions that an earlier Forge process left unanswered.
+func TestAnalyzeGapsWithNoClaimsNamesTheUnansweredQuestionsOfAnEarlierProcess(t *testing.T) {
+	harness := newGapTestHarness(t, gapTestOptions{})
+	savedUnanswered(t, researchrepositories.NewResearchAnswerRepository(harness.store, stoppedRunID))
+	service := gapServiceWithRepositories(harness, researchrepositories.NewResearchAnswerRepository(harness.store, laterRunID),
+		researchrepositories.NewFacetProgressRepository(harness.store, laterRunID))
+
+	_, err := service.AnalyzeGaps(t.Context())
+
+	if err == nil || !strings.Contains(err.Error(), "2 research questions stayed unanswered") {
+		t.Errorf("error = %v, want the 2 unanswered questions of the earlier process", err)
+	}
+}

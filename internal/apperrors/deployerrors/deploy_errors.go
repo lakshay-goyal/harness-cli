@@ -27,7 +27,7 @@ func NewErrDeploymentNotFound(location string) error {
 }
 
 func (e *ErrDeploymentNotFound) Error() string {
-	return fmt.Sprintf("nothing is deployed (no active deployment in %s); run forge deploy", e.Location)
+	return fmt.Sprintf("nothing is deployed (no active deployment in %s); deploying is not available from the chat yet", e.Location)
 }
 
 func (e *ErrDeploymentNotFound) ExitCode() int     { return sharederrors.ExitCodeNotFound }
@@ -44,7 +44,7 @@ func NewErrAlreadyDeployed(entryID string, status string) error {
 }
 
 func (e *ErrAlreadyDeployed) Error() string {
-	return fmt.Sprintf("%s is already deployed (status %s); run forge undeploy first", e.EntryID, e.Status)
+	return fmt.Sprintf("%s is already deployed (status %s); deploying again is not available from the chat yet", e.EntryID, e.Status)
 }
 
 func (e *ErrAlreadyDeployed) ExitCode() int     { return sharederrors.ExitCodeConflict }
@@ -180,7 +180,7 @@ func NewErrCompiledWorkflowNotFound(path string) error {
 }
 
 func (e *ErrCompiledWorkflowNotFound) Error() string {
-	return fmt.Sprintf("src/main.ts not found in %s; run forge build", e.Path)
+	return fmt.Sprintf("src/main.ts not found in %s; ask Forge in the chat to build again (run_build)", e.Path)
 }
 
 func (e *ErrCompiledWorkflowNotFound) ExitCode() int     { return sharederrors.ExitCodeNotFound }
@@ -198,7 +198,7 @@ func NewErrFrameworkExportNotFound(framework string, path string) error {
 }
 
 func (e *ErrFrameworkExportNotFound) Error() string {
-	return fmt.Sprintf("the %s export is missing (%s not found); run forge build", e.Framework, e.Path)
+	return fmt.Sprintf("the %s export is missing (%s not found); ask Forge in the chat to build again (run_build)", e.Framework, e.Path)
 }
 
 func (e *ErrFrameworkExportNotFound) ExitCode() int     { return sharederrors.ExitCodeNotFound }
@@ -239,7 +239,7 @@ func NewErrDeployedSpecChanged(deployedHash string, currentHash string) error {
 }
 
 func (e *ErrDeployedSpecChanged) Error() string {
-	return fmt.Sprintf("spec.yaml changed since deploy (%s… → %s…); the live version is immutable: use forge update or deploy again",
+	return fmt.Sprintf("spec.yaml changed since deploy (%s… → %s…); the live version is never changed in place, and changing it is not available from the chat yet",
 		deployHashPrefix(e.DeployedHash), deployHashPrefix(e.CurrentHash))
 }
 

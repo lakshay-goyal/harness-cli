@@ -5,10 +5,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -18,7 +19,8 @@ import (
 // Chat completion settings (ADR 0009: the forge agent talks to OpenRouter's OpenAI-compatible chat API).
 const (
 	chatCompletionsPath   = "/v1/chat/completions"
-	chatConnectTimeout    = 30 * time.Second
+	chatConnectTimeout    = 30 * time.Second // for the connection, and again for the first line of the answer
+	chatTLSTimeout        = 10 * time.Second
 	chatMaxErrorBodyBytes = 64 << 10
 	chatMaxLineBytes      = 4 << 20
 	serverSentDataPrefix  = "data:"
@@ -28,6 +30,10 @@ const (
 	contentTypeHeader     = "Content-Type"
 	jsonContentType       = "application/json"
 )
+
+// DefaultChatIdleLimit is how long an answer may stay silent. It is long, because some models think for minutes
+// without sending a word.
+const DefaultChatIdleLimit = 300 * time.Second
 
 // The roles a chat message can have.
 const (
@@ -45,44 +51,42 @@ func NewToolDefinition(name string, description string, parameters json.RawMessa
 	return types.ToolDefinition{Type: toolTypeFunction, Function: types.ToolFunctionDefinition{Name: name, Description: description, Parameters: parameters}}
 }
 
-// ChatStatusError is returned when OpenRouter answers a chat call with a status other than 200.
-type ChatStatusError struct {
-	StatusCode int
-	Body       string
-}
-
-func (e *ChatStatusError) Error() string {
-	return "OpenRouter answered the chat call with HTTP " + strconv.Itoa(e.StatusCode) + ": " + e.Body
-}
-
-// ChatStreamError is returned when OpenRouter reports an error inside the stream.
-type ChatStreamError struct {
-	Message string
-}
-
-func (e *ChatStreamError) Error() string {
-	return "OpenRouter stopped the stream: " + e.Message
-}
-
 type chatClient struct {
 	apiBaseURL string
 	readAPIKey func() (string, error)
 	httpClient *http.Client
+	idleLimit  time.Duration
 }
 
 // NewChatClient builds a client that posts to apiBaseURL + "/v1/chat/completions". readAPIKey returns the key
 // `forge login` saved; it is read on every call so a /login during a session takes effect at once.
 func NewChatClient(apiBaseURL string, readAPIKey func() (string, error)) types.ChatClient {
-	transport := &http.Transport{Proxy: http.ProxyFromEnvironment, ResponseHeaderTimeout: chatConnectTimeout}
+	return NewChatClientWithIdleLimit(apiBaseURL, readAPIKey, DefaultChatIdleLimit)
+}
+
+// NewChatClientWithIdleLimit is NewChatClient with another limit for the silence between two lines of an answer.
+func NewChatClientWithIdleLimit(apiBaseURL string, readAPIKey func() (string, error), idleLimit time.Duration) types.ChatClient {
+	dialer := &net.Dialer{Timeout: chatConnectTimeout}
+	transport := &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           dialer.DialContext,
+		TLSHandshakeTimeout:   chatTLSTimeout,
+		ResponseHeaderTimeout: chatConnectTimeout,
+		ForceAttemptHTTP2:     true, // a transport with its own dialer uses HTTP/1.1 without this
+	}
 	return &chatClient{
 		apiBaseURL: apiBaseURL,
 		readAPIKey: readAPIKey,
 		httpClient: &http.Client{Transport: transport, CheckRedirect: refuseRedirects},
+		idleLimit:  idleLimit,
 	}
 }
 
-// StreamChat posts the request and reads the server-sent events until the model stops.
+// StreamChat posts the request and reads the server-sent events until the model stops. A server that keeps the
+// connection open but sends nothing for idleLimit ends the call with a ChatIdleError. An answer that began and then failed
+// still returns what it used so far (types.ChatClient).
 func (client *chatClient) StreamChat(ctx context.Context, request types.ChatRequest, onDelta func(types.ChatDelta)) (types.ChatResponse, error) {
+	// 1. Check the address before the key is read, and build the request.
 	if !isSafeChatBaseURL(client.apiBaseURL) {
 		return types.ChatResponse{}, &ChatStreamError{Message: (&UnsafeBaseURLError{BaseURL: client.apiBaseURL}).Error()}
 	}
@@ -90,19 +94,39 @@ func (client *chatClient) StreamChat(ctx context.Context, request types.ChatRequ
 	if err != nil {
 		return types.ChatResponse{}, err
 	}
-	httpRequest, err := client.newHTTPRequest(ctx, request, apiKey)
+	streamContext, stopStream := context.WithCancelCause(ctx)
+	defer stopStream(nil)
+	httpRequest, err := client.newHTTPRequest(streamContext, request, apiKey)
 	if err != nil {
 		return types.ChatResponse{}, err
 	}
-	response, err := client.httpClient.Do(httpRequest)
+
+	// 2. Send it. The transport limits how long this may take.
+	httpResponse, err := client.httpClient.Do(httpRequest)
 	if err != nil {
 		return types.ChatResponse{}, err
 	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return types.ChatResponse{}, readChatStatusError(response)
+	defer httpResponse.Body.Close()
+
+	// 3. Read the answer. The timer stops the stream when no line arrives for idleLimit (ADR 0005).
+	idleTimer := time.AfterFunc(client.idleLimit, func() { stopStream(&ChatIdleError{IdleLimit: client.idleLimit}) })
+	defer idleTimer.Stop()
+	response, err := readChatAnswer(httpResponse, onDelta, func() { idleTimer.Reset(client.idleLimit) })
+
+	// 4. Say that the server went silent, but only when the caller did not cancel the call itself.
+	var idleError *ChatIdleError
+	if err != nil && ctx.Err() == nil && errors.As(context.Cause(streamContext), &idleError) {
+		return response, idleError
 	}
-	return readChatStream(response.Body, onDelta)
+	return response, err
+}
+
+// readChatAnswer reads the stream of a good answer, or the reason of a refused one.
+func readChatAnswer(httpResponse *http.Response, onDelta func(types.ChatDelta), onLine func()) (types.ChatResponse, error) {
+	if httpResponse.StatusCode != http.StatusOK {
+		return types.ChatResponse{}, readChatStatusError(httpResponse)
+	}
+	return readChatStream(httpResponse.Body, onDelta, onLine)
 }
 
 // newHTTPRequest encodes the body and sets the headers.
@@ -123,12 +147,12 @@ func (client *chatClient) newHTTPRequest(ctx context.Context, request types.Chat
 
 // chatRequestBody is the JSON body of one chat call.
 type chatRequestBody struct {
-	Model     string                 `json:"model"`
-	Messages  []types.ChatMessage    `json:"messages"`
-	Tools     []types.ToolDefinition `json:"tools,omitempty"`
-	Stream    bool                   `json:"stream"`
-	Reasoning *chatReasoning         `json:"reasoning,omitempty"`
-	Usage     chatUsageOption        `json:"usage"`
+	Model     string            `json:"model"`
+	Messages  []chatBodyMessage `json:"messages"`
+	Tools     []chatBodyTool    `json:"tools,omitempty"`
+	Stream    bool              `json:"stream"`
+	Reasoning *chatReasoning    `json:"reasoning,omitempty"`
+	Usage     chatUsageOption   `json:"usage"`
 }
 
 type chatReasoning struct {
@@ -143,14 +167,15 @@ type chatUsageOption struct {
 func newChatRequestBody(request types.ChatRequest) chatRequestBody {
 	body := chatRequestBody{
 		Model:    ToOpenRouterModel(request.Model),
-		Messages: request.Messages,
-		Tools:    request.Tools,
+		Messages: newChatBodyMessages(request.Messages),
+		Tools:    newChatBodyTools(request.Tools),
 		Stream:   true,
 		Usage:    chatUsageOption{Include: true},
 	}
 	if request.ReasoningEffort != "" {
 		body.Reasoning = &chatReasoning{Effort: request.ReasoningEffort}
 	}
+	addCacheMarks(&body)
 	return body
 }
 
@@ -160,14 +185,15 @@ func readChatStatusError(response *http.Response) error {
 	if err != nil {
 		return err
 	}
-	return &ChatStatusError{StatusCode: response.StatusCode, Body: strings.TrimSpace(string(body))}
+	return &ChatStatusError{StatusCode: response.StatusCode, Body: strings.TrimSpace(string(body)), RetryAfter: retryAfterOf(response.Header)}
 }
 
 // chatStreamChunk is one server-sent event of the stream.
 type chatStreamChunk struct {
+	ID      string             `json:"id"` // OpenRouter's id of the call, the same in every event
 	Choices []chatStreamChoice `json:"choices"`
 	Usage   *chatStreamUsage   `json:"usage"`
-	Error   *chatStreamFailure `json:"error"`
+	Error   *chatFailure       `json:"error"`
 }
 
 // chatStreamUsage is what the call used. Cost is nil when OpenRouter sent none, which is not the same as free.
@@ -183,10 +209,6 @@ type chatStreamUsage struct {
 // chatCompletionTokensDetails is the nested token breakdown OpenRouter or its providers may send.
 type chatCompletionTokensDetails struct {
 	ReasoningTokens *int `json:"reasoning_tokens,omitempty"`
-}
-
-type chatStreamFailure struct {
-	Message string `json:"message"`
 }
 
 type chatStreamChoice struct {
@@ -207,13 +229,15 @@ type chatStreamToolCall struct {
 	Function types.ToolCallFunction `json:"function"`
 }
 
-// readChatStream reads every event line and builds the finished response.
-func readChatStream(body io.Reader, onDelta func(types.ChatDelta)) (types.ChatResponse, error) {
+// readChatStream reads every event line and builds the finished response. It calls onLine for every line, keep-alive
+// comments included. With an error it returns what the answer used until then.
+func readChatStream(body io.Reader, onDelta func(types.ChatDelta), onLine func()) (types.ChatResponse, error) {
 	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 0, 64<<10), chatMaxLineBytes)
 	builder := newChatResponseBuilder()
 	sawDone := false
 	for scanner.Scan() {
+		onLine()
 		payload, isData := serverSentPayload(scanner.Text())
 		if !isData {
 			continue
@@ -222,17 +246,21 @@ func readChatStream(body io.Reader, onDelta func(types.ChatDelta)) (types.ChatRe
 			sawDone = true
 			break
 		}
-		if err := builder.addChunk(payload, onDelta); err != nil {
-			return types.ChatResponse{}, err
+		err := builder.addChunk(payload, onDelta)
+		if isBrokenJSON(err) && !scanner.Scan() {
+			break // no line follows, so the stream was cut in the middle of this one
+		}
+		if err != nil {
+			return builder.failedResponse(), err
 		}
 	}
 	if err := scanner.Err(); err != nil {
-		return types.ChatResponse{}, err
+		return builder.failedResponse(), errorOfStreamRead(err)
 	}
 	response := builder.response()
 	// A stream cut off before the end would leave half a tool call or an empty answer: refuse it.
 	if !sawDone && response.FinishReason == "" {
-		return types.ChatResponse{}, &ChatStreamError{Message: "the stream ended before the model finished"}
+		return builder.failedResponse(), &ChatStreamError{Message: "the stream ended before the model finished", EndedEarly: true}
 	}
 	return response, nil
 }

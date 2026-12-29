@@ -3,6 +3,7 @@ package simulatecommands
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -100,6 +101,9 @@ func printSimulationText(output io.Writer, simulationDTO simulatedtos.Simulation
 	printSimulationAssertions(output, simulationDTO.Assertions)
 	printProofSheet(output, simulationDTO.Proof)
 	for _, note := range simulationNotesAfterSettings(simulationDTO.Notes) {
+		if simulationDTO.Proof != nil && slices.Contains(simulationDTO.Proof.Notes, note) {
+			continue // the proof sheet already printed it
+		}
 		fmt.Fprintf(output, "Note: %s\n", note)
 	}
 	if simulationDTO.ExitCode != 0 {

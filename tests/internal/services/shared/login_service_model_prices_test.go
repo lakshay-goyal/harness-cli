@@ -17,6 +17,12 @@ import (
 type fakeModelPriceService struct {
 	err       error
 	refreshes int
+	notice    string
+}
+
+// ModelNotice returns the fixed notice with the model it was asked about.
+func (service *fakeModelPriceService) ModelNotice(model string) string {
+	return service.notice + model
 }
 
 func (service *fakeModelPriceService) FindModelPrice(string) (types.ModelListPrice, bool) {

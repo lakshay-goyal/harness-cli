@@ -16,6 +16,7 @@ import (
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/intake"
 	"harness_cli/internal/types"
 )
 
@@ -146,7 +147,7 @@ type intentTagProfile struct {
 // buildIntentTagProfile derives the request's trigger, source, output and processing tags.
 func buildIntentTagProfile(intent *intakemodels.IntentContract, framework string) intentTagProfile {
 	text := intentText(intent)
-	words := splitTagWords(text)
+	words := splitTagWords(intake.WithoutRefusedThings(text))
 	profile := intentTagProfile{framework: framework, trigger: strings.ToLower(strings.TrimSpace(intent.Trigger.Type)),
 		text: text, words: words, tags: map[string]map[string]bool{
 			tagGroupTrigger: {}, tagGroupSource: {}, tagGroupOutput: {}, tagProcessing: {},
@@ -154,13 +155,18 @@ func buildIntentTagProfile(intent *intakemodels.IntentContract, framework string
 	if profile.trigger != "" {
 		profile.tags[tagGroupTrigger][profile.trigger] = true
 	}
-	inputText := namedSourcesText(intent.Inputs)
-	outputText := namedSourcesText(intent.Outputs)
-	addDictionaryTags(profile.tags[tagGroupSource], inputText+" "+goalText(intent), sourceTagPhrases())
-	addDictionaryTags(profile.tags[tagGroupOutput], outputText+" "+goalText(intent), outputTagPhrases())
+	inputText := intake.WithoutRefusedThings(namedSourcesText(intent.Inputs))
+	outputText := intake.WithoutRefusedThings(namedSourcesText(intent.Outputs))
+	// "no email" is no output to email. The processing tags keep the whole goal, because "no repeats" is a wish.
+	wantedText := intake.WithoutRefusedThings(goalText(intent))
+	addDictionaryTags(profile.tags[tagGroupSource], inputText+" "+wantedText, sourceTagPhrases())
+	addDictionaryTags(profile.tags[tagGroupOutput], outputText+" "+wantedText, outputTagPhrases())
 	addDictionaryTags(profile.tags[tagProcessing], goalText(intent)+" "+strings.Join(intent.Constraints, " "), processingTagPhrases())
 	return profile
 }
+
+// separateTexts keeps two answers apart, so that the answer "no" does not refuse the first word of the next answer.
+const separateTexts = ".\n"
 
 // goalText returns the intent goal and success criteria in lower case.
 func goalText(intent *intakemodels.IntentContract) string {
@@ -168,12 +174,12 @@ func goalText(intent *intakemodels.IntentContract) string {
 	for _, criterion := range intent.SuccessCriteria {
 		parts = append(parts, criterion.Text, criterion.Evidence)
 	}
-	return strings.ToLower(strings.Join(parts, " "))
+	return strings.ToLower(strings.Join(parts, separateTexts))
 }
 
 // intentText joins every searchable piece of the intent.
 func intentText(intent *intakemodels.IntentContract) string {
-	parts := []string{intent.Goal, intent.RegulatedDomain, strings.Join(intent.Constraints, " ")}
+	parts := []string{intent.Goal, intent.RegulatedDomain, strings.Join(intent.Constraints, separateTexts)}
 	for _, criterion := range intent.SuccessCriteria {
 		parts = append(parts, criterion.Text, criterion.Evidence)
 	}
@@ -181,7 +187,7 @@ func intentText(intent *intakemodels.IntentContract) string {
 	for _, assumption := range intent.Assumptions {
 		parts = append(parts, assumption.Value)
 	}
-	return strings.ToLower(strings.Join(parts, " "))
+	return strings.ToLower(strings.Join(parts, separateTexts))
 }
 
 // namedSourcesText joins the names, values and settings of inputs or outputs.
@@ -195,7 +201,7 @@ func namedSourcesText(sources []intakemodels.NamedSource) string {
 			}
 		}
 	}
-	return strings.ToLower(strings.Join(parts, " "))
+	return strings.ToLower(strings.Join(parts, separateTexts))
 }
 
 // addDictionaryTags adds tags whose phrase appears in text.

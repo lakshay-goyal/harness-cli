@@ -56,6 +56,82 @@ func TestRememberAnswerReplacesTheEarlierAnswerToTheSameSlotOrQuestion(t *testin
 	}
 }
 
+func TestRememberAnswerNeverWritesAnAnswerThatHoldsAKey(t *testing.T) {
+	const key = "xoxb-1234567890-abcdefghijkl"
+	testCases := []struct {
+		name      string
+		answer    intakemodels.SavedAnswer
+		wantSaved string
+	}{
+		{name: "a key in the answer", answer: intakemodels.SavedAnswer{Slot: "accounts", Question: "Which apps?", Values: []string{"Gmail", "send with " + key}}},
+		{name: "a key in the question", answer: intakemodels.SavedAnswer{Question: "goal source decision: answer " + key, Values: []string{"goal"}}},
+		{name: "a harmless answer to a question that mentions a password", wantSaved: "Gmail, Slack",
+			answer: intakemodels.SavedAnswer{Slot: "accounts", Question: "Which apps? Never type a password or key here.", Values: []string{"Gmail, Slack"}}},
+		{name: "the name of the variable that holds the password", wantSaved: "SMTP_PASSWORD",
+			answer: intakemodels.SavedAnswer{Slot: "accounts", Question: "Which apps?", Values: []string{"Gmail. password: SMTP_PASSWORD in .env"}}},
+		{name: "a link to a sheet", wantSaved: "docs.google.com",
+			answer: intakemodels.SavedAnswer{Slot: "inputs", Question: "Which source?", Values: []string{"https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms"}}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
+			requireNoError(t, harness.savedAnswers.RememberAnswer(intakemodels.SavedAnswer{Slot: "budget", Values: []string{"5"}}), "saving another answer")
+
+			err := harness.savedAnswers.RememberAnswer(testCase.answer)
+
+			requireNoError(t, err, "RememberAnswer")
+			savedText := string(harness.fileBytes(t, "config.json"))
+			if strings.Contains(savedText, key) {
+				t.Errorf("config.json holds the key:\n%s", savedText)
+			}
+			if !strings.Contains(savedText, testCase.wantSaved) {
+				t.Errorf("config.json = %s, want %q saved", savedText, testCase.wantSaved)
+			}
+		})
+	}
+}
+
+// The person changed the answer, so the old one must not come back in the next interview.
+func TestRememberAnswerWithAKeyDropsTheEarlierAnswerToTheSlot(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
+	requireNoError(t, harness.savedAnswers.RememberAnswer(intakemodels.SavedAnswer{Slot: "accounts", Values: []string{"Gmail"}}), "saving the first answer")
+
+	err := harness.savedAnswers.RememberAnswer(intakemodels.SavedAnswer{Slot: "accounts", Values: []string{"xoxb-1234567890-abcdefghijkl"}})
+
+	requireNoError(t, err, "RememberAnswer")
+	answers, loadError := harness.savedAnswers.LoadSavedAnswers()
+	requireNoError(t, loadError, "LoadSavedAnswers")
+	if len(answers.Answers) != 0 {
+		t.Fatalf("answers = %+v, want none, so the slot is asked again", answers.Answers)
+	}
+}
+
+// X-3: the same for a question the agent asked again. It has no slot, so its text finds the earlier answer.
+func TestRememberAnswerWithAKeyDropsTheEarlierAnswerToTheQuestion(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
+	for _, answer := range []intakemodels.SavedAnswer{
+		{Question: "Which sender should the mail use?", Values: []string{"home"}},
+		{Question: "Which inbox?", Values: []string{"work"}},
+		{Slot: "budget", Question: "Budget?", Values: []string{"5"}},
+	} {
+		requireNoError(t, harness.savedAnswers.RememberAnswer(answer), "saving an earlier answer")
+	}
+
+	err := harness.savedAnswers.RememberAnswer(intakemodels.SavedAnswer{Question: "which sender  should the mail use?", Values: []string{"xoxb-1234567890-abcdefghijkl"}})
+
+	requireNoError(t, err, "RememberAnswer")
+	_, isFound, findError := harness.savedAnswers.FindAnswerToQuestion("Which sender should the mail use?")
+	requireNoError(t, findError, "FindAnswerToQuestion")
+	if isFound {
+		t.Error("the replaced answer came back, want the question asked again")
+	}
+	answers, loadError := harness.savedAnswers.LoadSavedAnswers()
+	requireNoError(t, loadError, "LoadSavedAnswers")
+	if len(answers.Answers) != 2 {
+		t.Errorf("answers = %+v, want the two other answers kept", answers.Answers)
+	}
+}
+
 func TestForgetSlotAnswersKeepsOtherSlotsAndAgentQuestions(t *testing.T) {
 	service := newTestSavedAnswerService(storage.NewMemoryFileStore())
 	for _, answer := range []intakemodels.SavedAnswer{

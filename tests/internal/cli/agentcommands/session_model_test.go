@@ -536,9 +536,9 @@ func TestFooterShowsModelEffortAndCost(t *testing.T) {
 }
 
 func TestSanitizeScreenTextDropsEscapeSequences(t *testing.T) {
-	cleaned := agentcommands.SanitizeScreenText("ok\x1b]52;c;aGFjaw==\x07\x1b[2J line\nnext\tcol")
+	cleaned := agentcommands.SanitizeScreenText("ok\x1b]52;c;aGFjaw==\x07\x1b[2J\u202e\u2066 line\nnext\tcol")
 
-	if strings.ContainsRune(cleaned, '\x1b') || strings.ContainsRune(cleaned, '\x07') || !strings.Contains(cleaned, "\nnext\tcol") {
+	if strings.ContainsRune(cleaned, '\x1b') || strings.ContainsAny(cleaned, "\x07\u202e\u2066") || !strings.Contains(cleaned, "\nnext\tcol") {
 		t.Fatalf("sanitizeScreenText() = %q", cleaned)
 	}
 }
@@ -587,5 +587,31 @@ func TestANoticeStaysOnScreen(t *testing.T) {
 	output := printed(model)
 	if !strings.Contains(output, "Framework: crewai (from your login)") || strings.Contains(output, "\x1b[2J") {
 		t.Errorf("printed = %q, want the notice without the escape sequence", output)
+	}
+}
+
+// A turn that ends with an error says where the details are; a turn the person stopped does not.
+func TestOnlyAFailedTurnPointsToTheLogs(t *testing.T) {
+	testCases := []struct {
+		name      string
+		turnError error
+		want      bool
+	}{
+		{name: "failed", turnError: errors.New("bad gateway"), want: true},
+		{name: "finished", turnError: nil, want: false},
+		{name: "interrupted", turnError: agenterrors.NewErrAgentTurnCancelled(), want: false},
+		{name: "not logged in", turnError: sharederrors.NewErrNotLoggedIn("/project"), want: false},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			model, _ := newTestScreen(&fakeAgentService{}, &fakeLoginService{savedKey: "k"})
+			typeText(model, "go")
+
+			model.Route(types.TurnFinishedMessage{Err: testCase.turnError})
+
+			if got := strings.Contains(printed(model), "Details: /logs"); got != testCase.want {
+				t.Fatalf("printed = %q, points to /logs = %v, want %v", printed(model), got, testCase.want)
+			}
+		})
 	}
 }

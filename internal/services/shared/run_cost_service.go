@@ -65,13 +65,15 @@ func usageWithUnknownCost(usage types.Usage, runModels []types.SessionModelUsage
 	for _, runModel := range runModels {
 		usage.UnknownCostTokens += sessionModelTokens(runModel)
 	}
+	usage.UnknownCostTokensKnown = true
 	return usage
 }
 
 // weakestCostSource returns the source of a sum of two costs. A blank source belongs to a part without any cost.
 func weakestCostSource(firstSource string, secondSource string) string {
 	sourcesFromWeakest := []string{
-		types.CostSourceUnknown, types.CostSourceClaudeListPrice, types.CostSourceOpenRouterListPrice, types.CostSourceOpenRouterCost,
+		types.CostSourceUnknown, types.CostSourceLegacySDK, types.CostSourceClaudeListPrice, types.CostSourceOpenRouterListPrice,
+		types.CostSourceOpenRouterCost,
 	}
 	for _, costSource := range sourcesFromWeakest {
 		if firstSource == costSource || secondSource == costSource {
@@ -322,13 +324,13 @@ func UsageTokens(usage types.Usage) int {
 	return sessionModelTokens(sessionModelOfUsage(usage))
 }
 
-// UnknownCostTokensOf returns the tokens of a usage whose cost is unknown, helper calls included when the pricer counted
-// them, and 0 for a usage with a known cost.
+// UnknownCostTokensOf returns the tokens of a usage whose cost is unknown, and 0 for a usage with a known cost. When
+// nobody counted them (a usage of an older Forge), these are all tokens of the usage.
 func UnknownCostTokensOf(usage types.Usage) int {
 	if usage.CostSource != types.CostSourceUnknown {
 		return 0
 	}
-	if usage.UnknownCostTokens > 0 {
+	if usage.UnknownCostTokensKnown || usage.UnknownCostTokens > 0 {
 		return usage.UnknownCostTokens
 	}
 	return UsageTokens(usage)

@@ -300,6 +300,30 @@ func claimsForNodes(claims []researchmodels.Claim, nodeIDs map[string]bool) []re
 	return filtered
 }
 
+// claimsByImportance returns a copy of the claims with the most important ones first. Claims of the same importance keep
+// their order.
+func claimsByImportance(claims []researchmodels.Claim) []researchmodels.Claim {
+	sorted := append([]researchmodels.Claim{}, claims...)
+	sort.SliceStable(sorted, func(left int, right int) bool { return claimImportance(sorted[left]) > claimImportance(sorted[right]) })
+	return sorted
+}
+
+// claimImportance is higher for a claim the design needs more. A rejected claim is needed least, whatever its level is.
+func claimImportance(claim researchmodels.Claim) int {
+	if claim.Status == researchmodels.ClaimStatusRejected {
+		return 0
+	}
+	switch claim.Level {
+	case researchmodels.ClaimLevelMust:
+		return 4
+	case researchmodels.ClaimLevelShould:
+		return 3
+	case researchmodels.ClaimLevelCould:
+		return 2
+	}
+	return 1
+}
+
 // adoptedGaps keeps only the gaps the user adopted; unadopted gaps are not sent to fill settings.
 func adoptedGaps(gaps *researchmodels.GapList) []researchmodels.Gap {
 	if gaps == nil {

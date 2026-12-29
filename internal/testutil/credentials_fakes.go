@@ -72,6 +72,7 @@ func (checker *FakeKeyChecker) CheckKey(ctx context.Context, apiKey string) (typ
 type FakeLoginService struct {
 	APIKey string
 	Err    error
+	Notice string // what ModelNotice answers for every model
 }
 
 // LoggedInLoginService is a FakeLoginService with the test key saved.
@@ -88,6 +89,9 @@ func (service *FakeLoginService) Login(ctx context.Context, request requests.Log
 func (service *FakeLoginService) SavedAgentModel() string {
 	return sharedmodels.DefaultAgentModel
 }
+
+// ModelNotice returns the fixed notice.
+func (service *FakeLoginService) ModelNotice(string) string { return service.Notice }
 
 // SavedFramework returns typescript, the default framework.
 func (service *FakeLoginService) SavedFramework() string {

@@ -524,20 +524,26 @@ func outcomeIsContextInterruption(judged judgedQuoteSupport) bool {
 
 // judgeIsStopped reports whether three judge failures in a row stopped the judge for this run.
 func (service *quoteVerifierService) judgeIsStopped(run *quoteVerificationRun) bool {
+	return service.judgeFailuresInARow(run) >= maximumConsecutiveJudgeFailures
+}
+
+// judgeFailuresInARow reads the count of judge failures in a row while other workers may change it.
+func (service *quoteVerifierService) judgeFailuresInARow(run *quoteVerificationRun) int {
 	run.mutex.Lock()
 	defer run.mutex.Unlock()
-	return run.consecutiveJudgeFailures >= maximumConsecutiveJudgeFailures
+	return run.consecutiveJudgeFailures
 }
 
 // askJudgeBatchItems asks the judge once for a whole batch; a refused or failed batch is retried one fact at a time.
 func (service *quoteVerifierService) askJudgeBatchItems(ctx context.Context, run *quoteVerificationRun, batch []*judgeItem) map[*judgeItem]judgedQuoteSupport {
 	outcomes := map[*judgeItem]judgedQuoteSupport{}
+	failuresBefore := service.judgeFailuresInARow(run)
 	if len(batch) == 1 {
 		item := batch[0]
 		judged := service.askJudgeSingleItem(ctx, run, item)
 		outcomes[item] = judged
 		if ctx.Err() == nil {
-			service.recordJudgeCall(run, judged.outcome == SourceOutcomeJudgeError, item.claimID, judged.failure)
+			service.recordJudgeCall(run, failuresBefore, judged.outcome == SourceOutcomeJudgeError, item.claimID, judged.failure)
 		}
 		return outcomes
 	}
@@ -546,7 +552,7 @@ func (service *quoteVerifierService) askJudgeBatchItems(ctx context.Context, run
 		if ctx.Err() != nil {
 			return outcomes
 		}
-		service.recordJudgeCall(run, true, batch[0].claimID, callError)
+		service.recordJudgeCall(run, failuresBefore, true, batch[0].claimID, callError)
 		return service.retryJudgeBatchItems(ctx, run, batch, outcomes)
 	}
 	if ctx.Err() != nil {
@@ -558,13 +564,13 @@ func (service *quoteVerifierService) askJudgeBatchItems(ctx context.Context, run
 	}
 	verdicts, valid := parseQuoteSupportBatchVerdict(result.VerdictJSON, expectedIDs)
 	if valid {
-		service.recordJudgeCall(run, false, "", nil)
+		service.recordJudgeCall(run, failuresBefore, false, "", nil)
 		for _, item := range batch {
 			outcomes[item] = judgedQuoteSupport{outcome: sourceOutcomeForVerdict(verdicts[item.id]), fellBack: result.FellBack}
 		}
 		return outcomes
 	}
-	service.recordJudgeCall(run, true, batch[0].claimID, nil)
+	service.recordJudgeCall(run, failuresBefore, true, batch[0].claimID, nil)
 	return service.retryJudgeBatchItems(ctx, run, batch, outcomes)
 }
 
@@ -583,23 +589,26 @@ func (service *quoteVerifierService) retryJudgeBatchItems(ctx context.Context, r
 			}
 			return outcomes
 		}
+		failuresBefore := service.judgeFailuresInARow(run)
 		judged := service.askJudgeSingleItem(ctx, run, item)
 		outcomes[item] = judged
 		if ctx.Err() != nil {
 			return outcomes
 		}
-		service.recordJudgeCall(run, judged.outcome == SourceOutcomeJudgeError, item.claimID, judged.failure)
+		service.recordJudgeCall(run, failuresBefore, judged.outcome == SourceOutcomeJudgeError, item.claimID, judged.failure)
 	}
 	return outcomes
 }
 
-// recordJudgeCall counts one actually made judge call, resets the run's consecutive failures on success and logs a failure.
-func (service *quoteVerifierService) recordJudgeCall(run *quoteVerificationRun, failed bool, claimID string, failure error) {
+// recordJudgeCall counts one actually made judge call, resets the run's consecutive failures on success and logs a
+// failure. failuresBefore is the count when the call started: when the count has risen since, another call that ran at
+// the same time already reported this outage, so it is not counted twice.
+func (service *quoteVerifierService) recordJudgeCall(run *quoteVerificationRun, failuresBefore int, failed bool, claimID string, failure error) {
 	run.mutex.Lock()
-	if failed {
-		run.consecutiveJudgeFailures++
-	} else {
+	if !failed {
 		run.consecutiveJudgeFailures = 0
+	} else if run.consecutiveJudgeFailures <= failuresBefore {
+		run.consecutiveJudgeFailures++
 	}
 	run.mutex.Unlock()
 	if failed {
@@ -634,7 +643,7 @@ func (service *quoteVerifierService) askJudgeBatchCall(ctx context.Context, run 
 	return service.callJudge(ctx, run, types.JudgeRequest{
 		RunID: run.runID, RubricText: assets.QuoteSupportBatchRubric, MaterialsJSON: materialsJSON,
 		OutputSchemaJSON: json.RawMessage(assets.QuoteSupportBatchVerdictSchemaJSON),
-		Model:            service.settings.HelperModel, Role: types.ModelRoleQuoteVerifier,
+		Model:            shared.CurrentHelperModel(service.settings.HelperModel), Role: types.ModelRoleQuoteVerifier,
 		TaskCard: card, ThinkingLevel: level,
 	})
 }
@@ -654,7 +663,7 @@ func (service *quoteVerifierService) askJudgeSingleItem(ctx context.Context, run
 	result, err := service.callJudge(ctx, run, types.JudgeRequest{
 		RunID: run.runID, RubricText: assets.QuoteSupportRubric, MaterialsJSON: materialsJSON,
 		OutputSchemaJSON: json.RawMessage(assets.QuoteSupportVerdictSchemaJSON),
-		Model:            service.settings.HelperModel, Role: types.ModelRoleQuoteVerifier,
+		Model:            shared.CurrentHelperModel(service.settings.HelperModel), Role: types.ModelRoleQuoteVerifier,
 		TaskCard: card, ThinkingLevel: level,
 	})
 	if err != nil {

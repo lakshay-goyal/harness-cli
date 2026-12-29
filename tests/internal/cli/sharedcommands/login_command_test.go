@@ -1,11 +1,15 @@
 package sharedcommands_test
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
+	"time"
 
+	"harness_cli/internal/apperrors/sharederrors"
 	sharedcommands "harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/types"
 
@@ -288,5 +292,60 @@ func TestLoginCommandDoesNotOfferRepairForWrongVersionOrUnknownHelper(t *testing
 				t.Errorf("stdout = %q, wrong version must not offer the repair", result.Stdout)
 			}
 		})
+	}
+}
+
+// CF-4: a login with an unknown model succeeds and prints the notice of the model list.
+func TestLoginCommandPrintsTheNoticeOfTheModel(t *testing.T) {
+	testCases := []struct {
+		name          string
+		notice        string
+		expectedCount int
+	}{
+		{name: "unknown model", notice: "x is not in OpenRouter's model list. Check the spelling.", expectedCount: 1},
+		{name: "known model", notice: "", expectedCount: 0},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			loginService := testutil.LoggedInLoginService()
+			loginService.Notice = testCase.notice
+
+			result := runCommandForTest(t, sharedcommands.NewLoginCommand(loginService, nil), testutil.TestOpenRouterAPIKey+"\n\n\n")
+
+			if result.ExitCode != 0 || strings.Count(result.Stdout, "Check the spelling.\n") != testCase.expectedCount {
+				t.Errorf("expected exit 0 and the notice %d times, got %d and %q", testCase.expectedCount, result.ExitCode, result.Stdout)
+			}
+		})
+	}
+}
+
+// 013 HE-3: `forge login` that waits for the key ends soon after Ctrl-C or SIGTERM, and saves nothing.
+func TestLoginCommandStopsWaitingWhenTheContextEnds(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	command := sharedcommands.NewLoginCommand(newLoginServiceOnStore(fileStore, testutil.AcceptingKeyChecker()), nil)
+	silentInput, inputWriter := io.Pipe()
+	defer inputWriter.Close()
+	command.SetArgs([]string{})
+	command.SetIn(silentInput)
+	command.SetOut(io.Discard)
+	command.SetErr(io.Discard)
+	command.SilenceErrors, command.SilenceUsage = true, true
+	ctx, cancel := context.WithCancel(context.Background())
+	loginError := make(chan error, 1)
+	go func() { loginError <- command.ExecuteContext(ctx) }()
+	time.Sleep(20 * time.Millisecond) // let the command reach its blocking read
+
+	cancel()
+
+	select {
+	case err := <-loginError:
+		if sharederrors.ExitCodeFor(err) != sharederrors.ExitCodeCancelled {
+			t.Fatalf("expected exit 10, got %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("forge login still waits 2 seconds after the cancel")
+	}
+	if exists, _ := fileStore.FileExists(sharedrepositories.CredentialsFileName); exists {
+		t.Error("expected no saved key after a cancel")
 	}
 }

@@ -9,8 +9,10 @@ import (
 	"harness_cli/internal/apperrors/builderrors"
 	"harness_cli/internal/apperrors/deployerrors"
 	"harness_cli/internal/apperrors/monitorerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/deploymodels"
 	"harness_cli/internal/models/monitormodels"
+	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/types"
 )
@@ -275,6 +277,26 @@ func TestReinstallPassesTheRestoredWarningOn(t *testing.T) {
 	if err != nil || result.Status != monitormodels.UpdateStatusRepaired || result.Warning != kit.deployService.restoreWarning {
 		t.Errorf("result = %+v, err = %v; want repaired with the restored warning", result, err)
 	}
+}
+
+// X-5: a deploy needs verify and simulate passed, so a reinstall that would undeploy first asks for that before it
+// touches the running workflow. Without them the old deployment stays up.
+func TestReinstallKeepsTheDeploymentWhenVerifyDidNotPass(t *testing.T) {
+	kit := newPythonUpdateTestKit(t)
+	kit.environment.Checked = types.ProductEnvironment{Status: types.ProductEnvironmentNotAllowed, Reason: "its .venv is gone"}
+	kit.environment.Repaired = types.ProductEnvironment{Status: types.ProductEnvironmentReady, PythonPath: "/moved/project/.venv/bin/python"}
+	kit.livePhase.state = &sharedmodels.ProjectState{}
+
+	_, err := kit.service(t).ReinstallLiveVersion(kit.ctx, kit.prompter)
+
+	var notApproved *sharederrors.ErrGateNotApproved
+	if !errors.As(err, &notApproved) {
+		t.Errorf("err = %v, want ErrGateNotApproved", err)
+	}
+	if kit.deployService.undeployCalls != 0 || len(kit.deployService.restoreRequests) != 0 {
+		t.Errorf("calls = %v, want the running workflow untouched", kit.callOrder)
+	}
+	updateTestRequireDeploymentStatus(t, kit, deploymodels.DeploymentStatusLive)
 }
 
 // F10: when the restore fails after the undeploy, the error says the workflow is not deployed now and to run forge

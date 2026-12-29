@@ -103,6 +103,7 @@ type BenchWorkspace struct {
 	WorkspaceFolder    string // absolute: <task>/workspace (child cwd and FORGE_PROJECT_DIR)
 	ForgeFolder        string // absolute: <task>/workspace/.forge (child FORGE_DIR)
 	TemporaryFolder    string // absolute: <task>/tmp (child TMPDIR)
+	ForgeHomeFolder    string // absolute: <task>/forge-home (child FORGE_HOME)
 	PersonaPath        string // absolute: <task>/persona.yaml
 }
 
@@ -159,9 +160,11 @@ type BenchRunnerDependencies struct {
 	LoginService LoginService
 	// OpenTaskCredentials opens the credentials of a task's forge folder (NewCredentialsRepository on a LocalFileStore).
 	OpenTaskCredentials func(absoluteForgeDirectory string) CredentialsRepository
-	Logger              *slog.Logger
-	Clock               func() time.Time
-	RandomSource        io.Reader // crypto/rand.Reader in production
+	// OpenModelPrices opens the price list of a global Forge folder: the person's own one, or the one of a task.
+	OpenModelPrices func(globalForgeDirectory string) ModelPriceRepository
+	Logger          *slog.Logger
+	Clock           func() time.Time
+	RandomSource    io.Reader // crypto/rand.Reader in production
 }
 
 // NoResearchServices are the services wiring builds with the no-research lint and traceability services (§8).
@@ -176,10 +179,13 @@ type BenchContributionSettings struct {
 	HomeDirectory string // os.UserHomeDir(); "" when unknown
 }
 
-// BenchRunnerSettings are fixed for the process. All paths are absolute.
+// BenchRunnerSettings are fixed for the process. All paths are absolute, except where a field says otherwise.
 type BenchRunnerSettings struct {
 	ProjectDirectory string   // absolute FORGE_PROJECT_DIR
 	ForgeDirectory   string   // absolute FORGE_DIR (out must not be inside it)
 	ForgeBinaryPath  string   // os.Executable()
 	BaseEnvironment  []string // os.Environ()
+	// GlobalForgeDirectory is MemoryConfig.GlobalForgeDirectory: "" when the home folder is unknown, and relative when
+	// FORGE_HOME is.
+	GlobalForgeDirectory string
 }

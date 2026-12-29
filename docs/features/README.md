@@ -16,6 +16,8 @@ the folder is owned by one skill. A file still holding the `<!-- PLACEHOLDER` ma
 | 009 | Stop the research rerun loop: judge model, fail-soft quote checks, honest run_research results | in progress | [009-research-loop-fixes](009-research-loop-fixes/) |
 | 010 | Agent memory (global + project facts and procedures, episodes) and context engineering (grep/list/windowed reads, lossless + lossy compaction, `/compact`), end-of-session reflection, `/memory` | done | [010-agent-memory-and-context](010-agent-memory-and-context/) |
 | 011 | One configuration file: `.forge/config.json` holds login choices, every answer and every stage decision and is checked before asking | done | [011-project-config](011-project-config/) |
+| 012 | Better workflows for every framework, also with cheaper models | built, slices 1–31 | [012-harness-quality](012-harness-quality/) |
+| 013 | Forge compared with Codex, OpenCode and Pi: 24 reports, a ranked backlog, and the improvements built from it | done | [013-harness-comparison](013-harness-comparison/) |
 
 ## The folder layout
 

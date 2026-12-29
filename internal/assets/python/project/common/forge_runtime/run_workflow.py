@@ -40,6 +40,7 @@ from .tracing import COST_SOURCE_UNKNOWN, OpenSpan, append_span, run_record_path
 _NOTIFY_NODE_ID = "on_error"
 _NOTIFY_OPERATION = "notify"
 _NOTIFY_KEY_PREFIX = "notify_failure"
+_FAILURE_LOG_BLOCK = "log.write"
 _MAX_NOTIFY_MESSAGE_LENGTH = 500
 _NOTIFY_CONNECTOR_PATTERN = re.compile(r"^[a-z][a-z0-9_-]*$")
 
@@ -121,6 +122,8 @@ class WorkflowRun:
             return True
         definition = self.workflow.nodes[node_id]
         error_code = error_code_of(result)
+        if self.options.report_node_failure is not None:
+            self.options.report_node_failure(node_id, result)
         if self.failure is None:
             self.failure = result
             self._mark_stopped(node_id, result)
@@ -249,12 +252,45 @@ class WorkflowRun:
         if code is not None:
             self.summary["error_code"] = code
 
+    def _failure_logged_by_step(self):
+        """True when a log.write step on a failure route already wrote the line of this failed run.
+
+        A failure step is entered only through route(x) edges and other failure steps, so a step the normal path also
+        enters ends the route. A failure step counts when a failed step led to it; a check that did not pass is not a
+        failure of the run. Only the saved outputs and open edges are read, so a resumed run gives the same answer. One
+        pass is enough, because the run order lists a step after the steps it follows.
+        """
+        failure_steps = set()
+        steps_after_failure = set()
+        for node_id in self.workflow.order:
+            previous_nodes = [edge[0] for edge in self.workflow.edges if edge[1] == node_id]
+            is_failure_step = all(
+                previous in failure_steps or route_target_of(self.workflow.nodes[previous]) == node_id
+                for previous in previous_nodes
+            )
+            if not previous_nodes or not is_failure_step:
+                continue
+            failure_steps.add(node_id)
+            opened_by = [previous for previous in previous_nodes if (previous, node_id) in self.active_edges]
+            is_after_failure = any(
+                previous in self.failure_nodes or previous in steps_after_failure for previous in opened_by
+            )
+            if not is_after_failure or node_id not in self.outputs:
+                continue
+            steps_after_failure.add(node_id)
+            if self.workflow.nodes[node_id].get("block") == _FAILURE_LOG_BLOCK and node_id not in self.failure_nodes:
+                return True
+        return False
+
     def _notify_failure(self):
-        """Reports a failed run to the built-in log target or to a connector through the effect gate, once per run."""
+        """Reports a failed run to the built-in log target, unless a step already logged the failure, or to a connector
+        through the effect gate, once per run."""
         target = self.workflow.notify_target
         run_id = self.options.run_id
         key = sha256_hex(canonical_json([_NOTIFY_KEY_PREFIX, run_id]))
         if target.strip().startswith("log:"):
+            if self._failure_logged_by_step():
+                return
             message = str(self.failure)
             safe_message = hide_secrets(
                 message, secret_values_of(self.workflow.secrets, self.options.environment, self.options.state_directory)

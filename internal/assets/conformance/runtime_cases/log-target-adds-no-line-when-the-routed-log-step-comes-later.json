@@ -1,0 +1,127 @@
+{
+  "schema_version": 1,
+  "id": "log-target-adds-no-line-when-the-routed-log-step-comes-later",
+  "about": "The log.write step runs two steps after the failed step. The run is killed on the way there and started again: the log still holds one line.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "notify_target": "log:",
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "fetch",
+        "kind": "action",
+        "effects": "read",
+        "connector": "news",
+        "operation": "list",
+        "on_fail": "route(collect)"
+      },
+      {
+        "id": "after",
+        "kind": "transform"
+      },
+      {
+        "id": "collect",
+        "kind": "transform"
+      },
+      {
+        "id": "log_failure",
+        "kind": "action",
+        "effects": "write",
+        "block": "log.write",
+        "settings": {
+          "message": "the news email failed",
+          "level": "error"
+        }
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "fetch"
+      ],
+      [
+        "fetch",
+        "after"
+      ],
+      [
+        "fetch",
+        "collect"
+      ],
+      [
+        "collect",
+        "log_failure"
+      ]
+    ]
+  },
+  "answers": {
+    "connectors": {
+      "news.list": [
+        {
+          "fails": {
+            "status": 400
+          }
+        }
+      ]
+    },
+    "steps": {
+      "collect": [
+        {
+          "kill": true
+        },
+        {
+          "returns": {
+            "ok": true
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "killed on the failure route",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "killed",
+        "ran": [
+          "trigger",
+          "fetch"
+        ],
+        "files": {
+          "logs/failures.log": {
+            "exists": false
+          }
+        }
+      }
+    },
+    {
+      "name": "resumed",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "fetch",
+        "error_code": "connector_error",
+        "ran": [
+          "collect",
+          "log_failure"
+        ],
+        "files": {
+          "logs/failures.log": {
+            "lines": 1,
+            "contains": [
+              "log_failure log.write"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

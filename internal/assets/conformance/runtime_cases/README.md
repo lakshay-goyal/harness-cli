@@ -28,7 +28,8 @@ The real runtime code runs. Only the connectors, the model, the node bodies and 
 
 - `workflow.nodes` is in run order. A node has `id`, `kind` and the fields of the runtime's node definition:
   `effects` (default `none`), `connector`, `operation`, `inputs`, `idempotency_key`, `replay` (default `safe`),
-  `retries` (how many tries after the first, default 0, no waiting), `on_fail`, `output_schema`, `human`, `timeout_ms`, `model`.
+  `retries` (how many tries after the first, default 0, no waiting), `on_fail`, `output_schema`, `human`, `timeout_ms`, `model`,
+  `block` and `settings` (a node with a block runs the real block, not a fake).
 - An input is a binding: `{"node": "fetch", "field": "items"}`. `"optional": true` is a binding that ends in `?`: it gives null when the field is absent.
 - `workflow.schemas` holds the JSON Schemas that `output_schema` names. `workflow.secrets` names environment variables whose values must never reach a log line.
 - `notify_target` is `""`, `"chat:#ops"` (a connector, the notice is the call `chat.notify`) or `"log:"` (the built-in log target).

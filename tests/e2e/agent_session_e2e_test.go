@@ -3,15 +3,24 @@
 package e2e
 
 import (
+	"bufio"
+	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
+	"time"
 
+	"harness_cli/internal/apperrors/sharederrors"
+	"harness_cli/internal/dtos/shareddtos"
+	"harness_cli/internal/repositories/intakerepositories"
 	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
@@ -171,5 +180,137 @@ func TestUserCannotRunPhaseOrScriptingCommands(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(workingDirectory, ".forge")); !os.IsNotExist(err) {
 		t.Errorf("expected no project folder created by a refused command, got %v", err)
+	}
+}
+
+// printProjectWithChat returns a folder with a saved key and the environment of a chat model that gives these answers.
+func printProjectWithChat(t *testing.T, answers ...scriptedChatAnswer) (string, []string, *scriptedOpenRouterChat) {
+	t.Helper()
+	workingDirectory := t.TempDir()
+	saveE2EOpenRouterKey(t, workingDirectory)
+	fakeServer := &scriptedOpenRouterChat{answers: answers}
+	httpServer := httptest.NewServer(fakeServer)
+	t.Cleanup(httpServer.Close)
+	return workingDirectory, []string{"FORGE_CORE=scripted", "FORGE_AGENT_API_BASE_URL=" + httpServer.URL + "/api"}, fakeServer
+}
+
+// 013 HE-1, HE-2, HE-5: a script pipes the prompt in and reads the result: run_build cannot start without a project, so
+// the JSON on stdout and the process have the exit code of that error.
+func TestForgePrintModeJSONReportsAFailedStageToAScript(t *testing.T) {
+	workingDirectory, environment, fakeServer := printProjectWithChat(t,
+		scriptedChatAnswer{toolName: "run_build", arguments: `{}`}, scriptedChatAnswer{text: "There is no project yet."})
+
+	standardOutput, errorOutput, exitCode := runForgeWithInputAndEnvironment(t, workingDirectory, "build the digest from stdin\n", environment, "-p", "-", "--json")
+
+	var printed shareddtos.PrintSessionDTO
+	if err := json.Unmarshal([]byte(standardOutput), &printed); err != nil {
+		t.Fatalf("stdout is not one JSON object: %v\n%s", err, standardOutput)
+	}
+	if exitCode != sharederrors.ExitCodeNotFound || printed.ExitCode != exitCode || printed.Status != "failed" || printed.Answer != "There is no project yet." {
+		t.Errorf("exit = %d, JSON = %+v, stderr = %q; want exit 3 in both", exitCode, printed, errorOutput)
+	}
+	if !strings.Contains(errorOutput, "the build stage did not finish") || !strings.Contains(errorOutput, "Run build") {
+		t.Errorf("stderr = %q, want the error and the tool lines", errorOutput)
+	}
+	if len(fakeServer.requestBodies) == 0 || !strings.Contains(fakeServer.requestBodies[0], "build the digest from stdin") {
+		t.Errorf("requests = %v, want the piped text as the prompt", fakeServer.requestBodies)
+	}
+}
+
+// 013 HE-2: a question that finds stdin closed ends with exit 7, although the agent then says goodbye. An answer file
+// answers the same question.
+func TestForgePrintModeExitsWithSevenWhenNobodyAnswers(t *testing.T) {
+	question := scriptedChatAnswer{toolName: "ask_user", arguments: `{"question":"How often should it run?"}`}
+	workingDirectory, environment, _ := printProjectWithChat(t, question, scriptedChatAnswer{text: "Tell me later."}, question, scriptedChatAnswer{text: "Thanks."})
+
+	_, closedErrors, closedExitCode := runForgeWithInputAndEnvironment(t, workingDirectory, "", environment, "-p", "build a digest")
+	if err := os.WriteFile(filepath.Join(workingDirectory, "answers.json"), []byte(`{"schema_version":1,"answers":{"agent.ask_user":"every hour"}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, answeredErrors, answeredExitCode := runForgeWithInputAndEnvironment(t, workingDirectory, "", environment, "-p", "build a digest", "--answers", "answers.json")
+
+	if closedExitCode != sharederrors.ExitCodeBlocked || !strings.Contains(closedErrors, "How often should it run?") {
+		t.Errorf("without an answer: exit = %d, stderr = %q; want 7 and the question", closedExitCode, closedErrors)
+	}
+	if answeredExitCode != 0 {
+		t.Errorf("with an answer file: exit = %d, stderr = %q; want 0", answeredExitCode, answeredErrors)
+	}
+}
+
+// 013 HE-1, HE-2: a script gives the requirements in an answer file, but no yes for the signature. The run stops there with
+// exit 7. An answer that did not reach the contract is named on stderr, so none is lost in silence.
+func TestForgePrintModeWithAnAnswerFileStopsAtTheSignature(t *testing.T) {
+	workingDirectory, environment, _ := printProjectWithChat(t,
+		scriptedChatAnswer{toolName: "start_project", arguments: `{"goal":"` + waveFourGoal + `"}`},
+		scriptedChatAnswer{toolName: "sign_intent", arguments: `{}`}, scriptedChatAnswer{text: "All set."})
+	scriptPath := filepath.Join(workingDirectory, "core_script.json")
+	if err := os.WriteFile(scriptPath, []byte(waveFourCoreScript), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	answersPath := waveFourWriteAnswers(t, workingDirectory, `{"schema_version":1,"answers":{"autonomy":"L1","accounts":"Notion",
+		"schedule":"daily 07:00","outputs":"a page in my Notion workspace","budget":"$1 per month","owner_timezone":"Asia/Tokyo"}}`)
+	environment = append(environment, "FORGE_CORE_SCRIPT="+scriptPath, "FORGE_JUDGE=scripted")
+
+	standardOutput, errorOutput, exitCode := runForgeWithInputAndEnvironment(t, workingDirectory, "", environment, "-p", "go", "--answers", answersPath, "--json")
+
+	var printed shareddtos.PrintSessionDTO
+	if err := json.Unmarshal([]byte(standardOutput), &printed); err != nil {
+		t.Fatalf("stdout is not one JSON object: %v\n%s", err, standardOutput)
+	}
+	if exitCode != sharederrors.ExitCodeBlocked || printed.ExitCode != exitCode || printed.Status != "needs_person" || !strings.Contains(printed.Question, "Sign the intent contract") {
+		t.Errorf("exit = %d, JSON = %+v, stderr = %q; want 7 and the signature question", exitCode, printed, errorOutput)
+	}
+	intent, err := intakerepositories.NewIntentRepository(storage.NewLocalFileStore(filepath.Join(workingDirectory, ".forge"))).FindIntent()
+	if err != nil || intent == nil {
+		t.Fatalf("intent = %v, err = %v; want a draft", intent, err)
+	}
+	if intent.Budget.LLMUSDPerMonth != 1 || intent.OwnerTimezone != "Asia/Tokyo" {
+		t.Errorf("budget = %v, timezone = %q; want the values of the answer file", intent.Budget.LLMUSDPerMonth, intent.OwnerTimezone)
+	}
+	if _, warning, _ := strings.Cut(errorOutput, "had no effect"); strings.Contains(warning, "budget") || strings.Contains(warning, "owner_timezone") {
+		t.Errorf("stderr = %q; want no warning about entries that were used", errorOutput)
+	}
+}
+
+// 013 HE-3: one SIGTERM ends a waiting question with exit 10, although stdin stays open.
+func TestForgePrintModeEndsAWaitingQuestionOnTheFirstSignal(t *testing.T) {
+	workingDirectory, environment, _ := printProjectWithChat(t, scriptedChatAnswer{toolName: "ask_user", arguments: `{"question":"How often should it run?"}`})
+	command := exec.CommandContext(t.Context(), forgeBinaryPath, "-p", "build a digest")
+	command.Dir = workingDirectory
+	command.Env = forgeEnvironment(workingDirectory, environment...)
+	silentInput, err := command.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silentInput.Close()
+	standardOutput, err := command.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := command.Start(); err != nil {
+		t.Fatal(err)
+	}
+	lines := bufio.NewScanner(standardOutput)
+	sawQuestion := false
+	for !sawQuestion && lines.Scan() {
+		sawQuestion = strings.Contains(lines.Text(), "How often should it run?")
+	}
+	if !sawQuestion {
+		t.Fatal("the question was not printed")
+	}
+	time.Sleep(200 * time.Millisecond) // the first match can be the tool line, just before the question
+
+	signalledAt := time.Now()
+	if err := command.Process.Signal(syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	waitError := command.Wait()
+
+	var exitError *exec.ExitError
+	if !errors.As(waitError, &exitError) || exitError.ExitCode() != sharederrors.ExitCodeCancelled {
+		t.Errorf("wait = %v, want exit 10", waitError)
+	}
+	if waited := time.Since(signalledAt); waited > 5*time.Second {
+		t.Errorf("forge ended %s after the signal, want at once", waited)
 	}
 }

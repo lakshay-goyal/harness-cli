@@ -49,7 +49,7 @@ type FolderDeletingStore interface {
 }
 
 // SecretFileStore is a FileStore that can also write a file only its owner may read (mode 0600).
-// Only the credentials repository needs it, so the plain FileStore stays small.
+// Only files with private content need it (the credentials, .env and the saved chats), so the plain FileStore stays small.
 type SecretFileStore interface {
 	FileStore
 	// WriteSecretFile saves data atomically, like WriteFile, but the file is readable and writable by its owner
@@ -76,4 +76,14 @@ type LockingFileStore interface {
 	// The action must not call WithLock again. When someone else holds the lock too long, the action does not run and the
 	// error is storage.ErrLockTimeout.
 	WithLock(action func() error) error
+}
+
+// FileLockingStore is a FileStore with locks that are held for long, each with its own file: the phase
+// lock of a project and the lock of an open chat. The lock of LockingFileStore must stay free for short changes.
+type FileLockingStore interface {
+	// TryLockFile takes the lock of this file and returns the function that gives it back. It never waits: when someone
+	// else, in this or another process, holds it, the error is storage.ErrLockHeld. When the root folder does not exist
+	// yet, or the file system has no locks, there is no lock and no error. The system frees the lock of a process that
+	// ends or is killed.
+	TryLockFile(relativePath string) (release func() error, err error)
 }

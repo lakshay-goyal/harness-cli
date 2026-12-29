@@ -299,11 +299,22 @@ func (e *ErrBuildInfrastructure) ErrorCode() string { return "build_infra_error"
 type ErrBuildPreflightFailed struct {
 	Stage  string
 	Detail string
+	Step   FailedWorkflowStep
+}
+
+// FailedWorkflowStep is the step a whole-workflow sample run stopped at. It is empty when the run names none.
+type FailedWorkflowStep struct {
+	NodeID       string // the step that failed; "" when unknown
+	ErrorCode    string // the short code of the step's error; "" when it has none
+	InputJSON    string // the input the step got from the sample data; "" when it cannot be worked out
+	TimedOut     bool   // the workflow never ended after this step was added
+	DoesNotLoad  bool   // the step's body stopped the program before the workflow started
+	NeedsInstall bool   // a package or a Forge runtime file is missing, so new code would not help
 }
 
 // NewErrBuildPreflightFailed creates an ErrBuildPreflightFailed.
-func NewErrBuildPreflightFailed(stage string, detail string) error {
-	return &ErrBuildPreflightFailed{Stage: stage, Detail: detail}
+func NewErrBuildPreflightFailed(stage string, detail string, step FailedWorkflowStep) error {
+	return &ErrBuildPreflightFailed{Stage: stage, Detail: detail, Step: step}
 }
 
 func (e *ErrBuildPreflightFailed) Error() string {
@@ -312,6 +323,45 @@ func (e *ErrBuildPreflightFailed) Error() string {
 
 func (e *ErrBuildPreflightFailed) ExitCode() int     { return sharederrors.ExitCodeCheckFailed }
 func (e *ErrBuildPreflightFailed) ErrorCode() string { return "build_preflight_failed" }
+
+// ErrBuildWorkflowStepFailed means the whole workflow still stops at a step the builder wrote, after its repairs.
+type ErrBuildWorkflowStepFailed struct {
+	NodeID  string
+	Repairs int
+	Detail  string
+}
+
+// NewErrBuildWorkflowStepFailed creates an ErrBuildWorkflowStepFailed.
+func NewErrBuildWorkflowStepFailed(nodeID string, repairs int, detail string) error {
+	return &ErrBuildWorkflowStepFailed{NodeID: nodeID, Repairs: repairs, Detail: detail}
+}
+
+func (e *ErrBuildWorkflowStepFailed) Error() string {
+	return fmt.Sprintf("the whole workflow stops at step %q with sample data, also after %d repairs of its code: %s; "+
+		"Forge invented this sample data, so the data may be the cause and not the code; "+
+		"check what the step really gets, then build again: the next build writes the step again", e.NodeID, e.Repairs, e.Detail)
+}
+
+func (e *ErrBuildWorkflowStepFailed) ExitCode() int     { return sharederrors.ExitCodeCheckFailed }
+func (e *ErrBuildWorkflowStepFailed) ErrorCode() string { return "build_workflow_step_failed" }
+
+// ErrBuildDesignChanged means the person said yes to a design change during the build, so the running build is out of
+// date. BuildService.Build catches it and starts the build again; a user never sees it.
+type ErrBuildDesignChanged struct {
+	NodeID string
+}
+
+// NewErrBuildDesignChanged creates an ErrBuildDesignChanged naming the changed step.
+func NewErrBuildDesignChanged(nodeID string) error {
+	return &ErrBuildDesignChanged{NodeID: nodeID}
+}
+
+func (e *ErrBuildDesignChanged) Error() string {
+	return fmt.Sprintf("the design of step %q changed during the build; build again", e.NodeID)
+}
+
+func (e *ErrBuildDesignChanged) ExitCode() int     { return sharederrors.ExitCodeBlocked }
+func (e *ErrBuildDesignChanged) ErrorCode() string { return "build_design_changed" }
 
 // ErrBuilderUnknown means the builder gave a legal unknown reason instead of a body, even after one retry.
 // Nothing was written for the node.

@@ -29,6 +29,7 @@ mkdir hn-digest && cd hn-digest
                           # framework in .forge/config.json; the framework is fixed after this first login.
                           # Login uses this key for Forge's own work and for the AI steps of your workflow.
 ../bin/forge              # opens the agent session: describe the automation you want
+../bin/forge --continue   # goes on with your newest chat; /resume in the chat lists the older ones
 ../bin/forge -p "every morning, email me new Hacker News posts about Go"   # one turn, no screen (scripts)
 make verify               # every check: format, vet, build, tests, e2e, coverage, lint
 ```
@@ -36,6 +37,33 @@ make verify               # every check: format, vet, build, tests, e2e, coverag
 The examples use `../bin/forge` because the quick start made a project folder next to the repository; always run the
 full path of the running program (for example `/path/to/harness-cli/bin/forge login`), because another tool named
 `forge` may be installed.
+
+### Forge in a script
+
+```bash
+forge -p "build the workflow"                          # one prompt; questions read one answer per line from stdin
+cat goal.txt | forge -p - --answers answers.json       # the prompt from stdin, the answers from a file
+forge --continue -p "make it hourly"                   # goes on with the newest chat instead of starting a new one
+forge -p "verify it" --json > result.json              # one JSON object on stdout, everything else on stderr
+```
+
+- **Exit code:** 0 only when the turn ended, every question got an answer and the last call of each stage worked. 7 means
+  that a person is needed: a question had no answer, the answer file has no yes for a step that needs one (such as
+  signing), or a stage is blocked. A failed stage gives its own code, 10 is a cancelled run. All codes:
+  [`docs/architecture/errors-and-validation.md`](docs/architecture/errors-and-validation.md).
+- **`--json`** has `status` (`done`, `needs_person` or `failed`), `exit_code`, `answer`, `question` (the first one
+  nobody answered), `phases`, `cost` (`chat` for this run, `project` for everything saved for the project so far; chat calls
+  made before the project exists are only in `chat`) and `report_path`. It is
+  printed for failed runs too, but not for wrong flags (exit 2). `exit_code` is the exit code of the process, with one
+  exception: when the work is done and only closing the AI helper process fails, the process exits 1 after the JSON.
+- **`--answers <file>`** is JSON: `{"schema_version": 1, "answers": {"schedule": "every morning", "agent.sign_intent": "yes"}}`.
+  The keys are the ids of the questions; the error of a missing answer names the id. A question without an entry takes
+  its default when it has one, but a step that needs a yes, such as signing, then stops the run with exit 7. All questions
+  the agent asks in its own words share the id `agent.ask_user`. An entry that no question asks for has no effect, and
+  Forge names it on stderr. The requirements that intake fills in without a question can be set too: `budget`,
+  `owner_timezone`, `irreversible_actions`, `constraints`, `hosting`, `install_packages`, `failure_notify`, `processing`
+  and `nothing_new`. `framework` has no effect when `.forge/config.json` already names one. `--answers -` reads one
+  answer per line from stdin, like `-p` without the flag; it cannot be used together with `-p -`.
 
 The only user-facing commands are `forge` and `forge login`. The agent runs intake, research, design, build,
 verify, simulate and report itself; there are no phase subcommands to type. In the chat, `/setup` runs the setup

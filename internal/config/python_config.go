@@ -15,15 +15,16 @@ const PythonCommandEnvName = "FORGE_PYTHON_COMMAND"
 // DefaultPythonCommand is the program used when FORGE_PYTHON_COMMAND is blank.
 const DefaultPythonCommand = "python3"
 
-// pythonCheckPassedVariables are the only variables of Forge's environment the export's load check gets. The check
-// imports builder-ported Python that has not been tested yet, so it must not see API keys or other secrets. PYTHONPATH
-// and VIRTUAL_ENV are left out too, because they can load packages from outside the export's own environment.
+// pythonCheckPassedVariables are, with the system folders of Windows, the only variables of Forge's environment that the
+// load check, the step tests and the sample runs of a Python product get. They run builder-written Python that has not
+// been tested yet, so it must not see API keys or other secrets. PYTHONPATH and VIRTUAL_ENV are left out too, because
+// they can load packages from outside the export's own environment.
 var pythonCheckPassedVariables = []string{"PATH", "HOME", "LANG", "TMPDIR"}
 
 // pythonWindowsPassedVariables are the system folders Windows needs to start a program; they are not network settings.
 var pythonWindowsPassedVariables = []string{"SYSTEMROOT", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PATHEXT", "TEMP", "TMP"}
 
-// pythonCheckFixedVariables are always set for the load check: no .pyc files land in the export.
+// pythonCheckFixedVariables are always set for those runs: no .pyc files land in the export.
 var pythonCheckFixedVariables = []string{"PYTHONDONTWRITEBYTECODE=1"}
 
 // pythonStartPassedVariables are the variables of the short start: the harmless check variables and the system folders
@@ -45,9 +46,9 @@ var pythonInstallPassedVariables = []string{
 func LoadPythonConfig() (types.PythonConfig, error) {
 	pythonConfig := types.PythonConfig{
 		Command:            DefaultPythonCommand,
-		CheckEnvironment:   append(passedPythonVariables(pythonCheckPassedVariables), pythonCheckFixedVariables...),
-		InstallEnvironment: append(passedPythonVariables(pythonCheckPassedVariables), passedPythonVariables(pythonInstallPassedVariables)...),
-		StartEnvironment:   passedPythonVariables(pythonStartPassedVariables),
+		CheckEnvironment:   append(passedVariables(pythonStartPassedVariables), pythonCheckFixedVariables...),
+		InstallEnvironment: append(passedVariables(pythonCheckPassedVariables), passedVariables(pythonInstallPassedVariables)...),
+		StartEnvironment:   passedVariables(pythonStartPassedVariables),
 	}
 	commandValue := os.Getenv(PythonCommandEnvName)
 	if strings.TrimSpace(commandValue) == "" {
@@ -61,8 +62,8 @@ func LoadPythonConfig() (types.PythonConfig, error) {
 	return pythonConfig, nil
 }
 
-// passedPythonVariables copies the named variables that are set in Forge's own environment.
-func passedPythonVariables(names []string) []string {
+// passedVariables copies the named variables that are set in Forge's own environment.
+func passedVariables(names []string) []string {
 	environment := []string{}
 	for _, name := range names {
 		if value, isSet := os.LookupEnv(name); isSet {

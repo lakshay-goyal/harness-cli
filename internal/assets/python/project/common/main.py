@@ -19,6 +19,11 @@ def _run():
     if sys.version_info < _MINIMUM_PYTHON:
         sys.stderr.write("this project needs Python 3.11 or newer\n")
         return 1
+    from forge_runtime.offline_guard import OFFLINE_MODES, install_offline_guard
+
+    # The offline guard comes first: it must be on before a step body loads.
+    if len(sys.argv) > 1 and sys.argv[1] in OFFLINE_MODES:
+        install_offline_guard()
     import orchestrator
     from forge_runtime.entrypoint import main
 

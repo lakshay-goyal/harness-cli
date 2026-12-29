@@ -71,6 +71,10 @@ func TestSlice27ClosedListNamesAreCheckedByGo(t *testing.T) {
 	if !strings.Contains(line, "feed.read") || !strings.Contains(line, `"unknown": "reason"`) {
 		t.Errorf("expected closed values and unknown escape in prompt line, got %q", line)
 	}
+	namesLine := shared.ClosedNamesPromptLine("block", []string{"feed.read", "email.send"})
+	if namesLine != "Use only these block names: feed.read, email.send. Never invent another one." {
+		t.Errorf("expected the names without the unknown escape, got %q", namesLine)
+	}
 }
 
 // T5: decoding a sourced answer JSON object refuses an invented source.

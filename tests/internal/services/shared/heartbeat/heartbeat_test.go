@@ -184,3 +184,45 @@ func TestTheHeartbeatTextHasThePhraseTheLabelAndTheSeconds(t *testing.T) {
 		t.Errorf("expected one line, got %q", text)
 	}
 }
+
+// TU-6: streamed text is activity. It resets the silent time and keeps the label; silence after it gives a heartbeat.
+func TestNoteActivityResetsTheSilentTimeAndKeepsTheLabel(t *testing.T) {
+	clock := newFakeClock()
+	heartbeat := shared.NewHeartbeat(clock.now)
+	heartbeat.Start("planning the design")
+
+	beatsWhileStreaming := []types.HeartbeatBeat{}
+	for second := 0; second < 60; second++ {
+		beatsWhileStreaming = append(beatsWhileStreaming, silentSeconds(clock, heartbeat, 1)...)
+		heartbeat.NoteActivity()
+	}
+	beatsAfterwards := silentSeconds(clock, heartbeat, 15)
+
+	if len(beatsWhileStreaming) != 0 {
+		t.Errorf("expected no heartbeat in 60 seconds of steady text, got %+v", beatsWhileStreaming)
+	}
+	if len(beatsAfterwards) != 1 || beatsAfterwards[0].Label != "planning the design" || beatsAfterwards[0].ElapsedSeconds != 15 {
+		t.Errorf("expected one heartbeat with the old label after 15 silent seconds, got %+v", beatsAfterwards)
+	}
+}
+
+// TU-6: activity never ends a wait for the user and never wakes a stopped heartbeat.
+func TestNoteActivityDoesNotEndAWaitOrAStop(t *testing.T) {
+	clock := newFakeClock()
+	waiting := shared.NewHeartbeat(clock.now)
+	waiting.Start("asking")
+	waiting.SetWaiting(true)
+	stopped := shared.NewHeartbeat(clock.now)
+	stopped.Start("working")
+	stopped.Stop()
+
+	waiting.NoteActivity()
+	stopped.NoteActivity()
+
+	if beats := silentSeconds(clock, waiting, 30); len(beats) != 0 {
+		t.Errorf("expected no heartbeat while waiting for the user, got %+v", beats)
+	}
+	if beats := silentSeconds(clock, stopped, 30); len(beats) != 0 {
+		t.Errorf("expected no heartbeat after Stop, got %+v", beats)
+	}
+}

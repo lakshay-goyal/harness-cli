@@ -158,11 +158,16 @@ func newQuoteVerifierRigWithClock(fileStore types.FileStore, clock func() time.T
 		webadapters.NewTextExtractor(nil),
 		rig.judge,
 		nil,
-		types.QuoteVerifierSettings{HelperModel: quoteVerifierHelperModel},
+		types.QuoteVerifierSettings{HelperModel: fixedHelperModel(quoteVerifierHelperModel)},
 		logger,
 		clock,
 	)
 	return rig
+}
+
+// fixedHelperModel answers every read of the helper model with the same model.
+func fixedHelperModel(model string) func() string {
+	return func() string { return model }
 }
 
 // quoteVerifierSource builds a source with a recent published date.
@@ -300,6 +305,30 @@ func quoteVerifierRequireSameJSON(t *testing.T, actual []byte, expected string) 
 // quoteVerifierNetworkError is what a real dial failure looks like.
 func quoteVerifierNetworkError() error {
 	return &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("connection refused")}
+}
+
+// CF-3: the model is read at each judge call, the call for a batch and the calls for one fact, so a login made in between
+// counts from the next call on.
+func TestTheQuoteCheckReadsTheHelperModelAtEachCall(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	rig := newQuoteVerifierRig(fileStore)
+	rig.judge.answers = []quoteVerifierJudgeAnswer{{verdictJSON: `{}`}, {verdictJSON: quoteVerifierSupportsVerdict}}
+	currentModel := "first/model"
+	rig.judge.duringJudge = func() { currentModel = "second/model" }
+	service := research.NewQuoteVerifierService(researchrepositories.NewResearchRepository(fileStore),
+		researchrepositories.NewPageCacheRepository(fileStore), rig.fetcher, webadapters.NewTextExtractor(nil), rig.judge, nil,
+		types.QuoteVerifierSettings{HelperModel: func() string { return currentModel }}, testutil.DiscardLogger(), testutil.FixedClock())
+
+	_, err := service.VerifyClaims(context.Background(), quoteVerifierGuideClaims(rig, 2))
+
+	if err != nil || len(rig.judge.requests) != 3 {
+		t.Fatalf("expected one call for the batch and one for each fact, got %d calls and %v", len(rig.judge.requests), err)
+	}
+	for index, expectedModel := range []string{"first/model", "second/model", "second/model"} {
+		if rig.judge.requests[index].Model != expectedModel {
+			t.Errorf("call %d: expected %q, got %q", index+1, expectedModel, rig.judge.requests[index].Model)
+		}
+	}
 }
 
 // T20
@@ -859,7 +888,7 @@ func TestVerifyClaimsStopsWhenCancelledDuringTextExtraction(t *testing.T) {
 		&quoteVerifierCancellingExtractor{cancel: cancel},
 		&quoteVerifierRecordingJudge{},
 		nil,
-		types.QuoteVerifierSettings{HelperModel: quoteVerifierHelperModel},
+		types.QuoteVerifierSettings{HelperModel: fixedHelperModel(quoteVerifierHelperModel)},
 		testutil.DiscardLogger(),
 		testutil.FixedClock(),
 	)
@@ -1865,4 +1894,93 @@ func TestVerifyClaimsReusesAVerdictFromBeforeTheJudgeStop(t *testing.T) {
 		t.Errorf("expected 1 refused batch and 4 single retries (C5 reuses the verdict of C1), got %d", len(rig.judge.requests))
 	}
 	quoteVerifierRequireStatusesAndReasons(t, results, "verified,unverified,unverified,unverified,verified", ",judge_error,judge_error,judge_error,")
+}
+
+// judgeFailureLog is a log output that closes allLogged when it holds the expected number of failed judge calls. The
+// verifier logs a failure right after it counted it.
+type judgeFailureLog struct {
+	expected  int
+	failures  int
+	allLogged chan struct{}
+}
+
+func (log *judgeFailureLog) Write(line []byte) (int, error) {
+	if bytes.Contains(line, []byte("quote judge failed")) {
+		log.failures++
+		if log.failures == log.expected {
+			close(log.allLogged)
+		}
+	}
+	return len(line), nil
+}
+
+// 013 PA-2: three calls that fail in the same moment are one outage, not three failures in a row. The judge is asked
+// again and every fact is checked. Every later call answers only after all three failures were counted, so no success
+// can reset the count in between.
+func TestVerifyClaimsGoesOnWhenThreeCallsFailInTheSameMoment(t *testing.T) {
+	firstThreeStarted := sync.WaitGroup{}
+	firstThreeStarted.Add(3)
+	failureLog := &judgeFailureLog{expected: 3, allLogged: make(chan struct{})}
+	judge := &fastJudge{answer: func(_ context.Context, request types.JudgeRequest, callIndex int) (types.JudgeResult, error) {
+		if callIndex <= 3 {
+			firstThreeStarted.Done()
+			firstThreeStarted.Wait()
+			return types.JudgeResult{}, errors.New("the provider is down for a moment")
+		}
+		select {
+		case <-failureLog.allLogged:
+		case <-time.After(10 * time.Second):
+			return types.JudgeResult{}, errors.New("the three failures were never logged")
+		}
+		if ids := fastBatchIDs(request); ids != nil {
+			return fastBatchVerdict(ids, "supports"), nil
+		}
+		return fastSingleVerdict("supports"), nil
+	}}
+	fileStore := storage.NewMemoryFileStore()
+	fetcher := newQuoteVerifierFakeFetcher()
+	fetcher.addPage(quoteVerifierGuideURL, quoteVerifierPageText)
+	service := research.NewQuoteVerifierService(researchrepositories.NewResearchRepository(fileStore),
+		researchrepositories.NewPageCacheRepository(fileStore), fetcher, webadapters.NewTextExtractor(nil), judge,
+		&fastQuoteEventSink{}, types.QuoteVerifierSettings{HelperModel: fixedHelperModel(quoteVerifierHelperModel)},
+		slog.New(slog.NewJSONHandler(failureLog, nil)), testutil.FixedClock())
+
+	results, err := service.VerifyClaims(context.Background(), fastNumberedClaims(60))
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	unverified := 0
+	for _, result := range results {
+		if result.Status != researchmodels.ClaimStatusVerified {
+			unverified++
+		}
+	}
+	if len(results) != 60 || unverified != 0 {
+		t.Errorf("expected all 60 facts checked, got %d results and %d unverified", len(results), unverified)
+	}
+}
+
+// 013 PA-2 with D1710: a judge that stays down is still stopped, also when 3 calls run at once. Each of the 3 counted
+// failures can come with at most two other calls that ran at the same time.
+func TestVerifyClaimsStillStopsAJudgeThatStaysDownWithParallelCalls(t *testing.T) {
+	judge := &fastJudge{answer: func(context.Context, types.JudgeRequest, int) (types.JudgeResult, error) {
+		return types.JudgeResult{}, errors.New("judge down")
+	}}
+	rig := newFastQuoteRig(storage.NewMemoryFileStore(), judge, types.QuoteVerifierSettings{}, testutil.FixedClock())
+	rig.fetcher.addPage(quoteVerifierGuideURL, quoteVerifierPageText)
+
+	results, err := rig.service.VerifyClaims(context.Background(), fastNumberedClaims(60))
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if calls := len(judge.requestSnapshot()); calls < 3 || calls > 9 {
+		t.Errorf("expected the judge stopped after 3 to 9 calls, got %d", calls)
+	}
+	for _, result := range results {
+		if result.Status != researchmodels.ClaimStatusUnverified {
+			t.Fatalf("expected every claim unverified, got %s", result.Status)
+		}
+	}
 }

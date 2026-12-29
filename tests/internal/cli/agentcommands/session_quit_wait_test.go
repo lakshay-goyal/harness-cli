@@ -49,6 +49,43 @@ func TestQuitWaitsForTheInterruptedTurn(t *testing.T) {
 	}
 }
 
+// slowToStopSetupService is a helper install that ends a moment after it was cancelled, like npm.
+type slowToStopSetupService struct {
+	sessionSetupService
+	started      chan struct{}
+	installEnded bool
+}
+
+// RepairHelper waits for the cancel, works a little longer and then ends.
+func (service *slowToStopSetupService) RepairHelper(ctx context.Context) error {
+	close(service.started)
+	<-ctx.Done()
+	time.Sleep(50 * time.Millisecond)
+	service.installEnded = true
+	return ctx.Err()
+}
+
+// TU-7: quitting during the helper install waits until npm was stopped, like a turn.
+func TestQuitWaitsForTheHelperInstall(t *testing.T) {
+	setup := &slowToStopSetupService{started: make(chan struct{})}
+	setup.items = sessionMissingHelperItems()
+	setup.canRepair = true
+	model := newScreenWithSetup(&fakeAgentService{}, &fakeLoginService{savedKey: "k"}, setup)
+	model.Route(tea.KeyMsg{Type: tea.KeyUp})
+	install, isBatch := model.Route(tea.KeyMsg{Type: tea.KeyEnter})().(tea.BatchMsg)
+	if !isBatch {
+		t.Fatal("expected a yes to start the install and the spinner")
+	}
+	go install[0]() // Bubble Tea runs the install on its own goroutine too
+	<-setup.started
+
+	model.WaitForInterruptedTurn(5 * time.Second)
+
+	if !setup.installEnded {
+		t.Error("expected the wait to last until the install ended")
+	}
+}
+
 // D97: with no turn running there is nothing to wait for.
 func TestQuitWithoutATurnDoesNotWait(t *testing.T) {
 	model, cancelled := newTestScreen(&fakeAgentService{}, &fakeLoginService{savedKey: "k"})

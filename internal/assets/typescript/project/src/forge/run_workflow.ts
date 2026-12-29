@@ -65,6 +65,9 @@ const notifyKeyPrefix = "notify_failure";
 // notifyConnectorPattern is what the text before ":" of a notify target must look like to name a connector.
 const notifyConnectorPattern = /^[a-z][a-z0-9_-]*$/;
 
+// failureLogBlock is the block of a design's own failure log step.
+const failureLogBlock = "log.write";
+
 // maxNotifyMessageLength keeps the error message in a failure notice short.
 const maxNotifyMessageLength = 500;
 
@@ -200,7 +203,8 @@ export async function runWorkflowOnce(workflow: WorkflowModule, options: NodeCon
   // simulation (D20).
   writeRunRecord(recordPath, { ...record, status: summary.status, finished_at: now().toISOString() });
   if (summary.status === "failed") {
-    await notifyFailure(workflow, options, summary, firstFailure?.error);
+    const loggedByStep = failureLoggedByStep(workflow, record, outputs, activeEdges);
+    await notifyFailure(workflow, options, summary, firstFailure?.error, loggedByStep);
   }
   if (options.rethrowRuntimeErrors === true && firstFailure !== undefined && !(firstFailure.error instanceof WorkflowError)) {
     throw firstFailure.error;
@@ -362,12 +366,45 @@ function errorCodeOf(error: unknown): string | undefined {
   return undefined;
 }
 
-// notifyFailure reports a failed run: to the built-in log target ("log:") as one line in logs/failures.log, or
-// to a connector through the effect gate. The key comes from the run id, so a replayed run never notifies twice.
-async function notifyFailure(workflow: WorkflowModule, options: NodeContextOptions, summary: RunSummary, failure: unknown): Promise<void> {
+// failureLoggedByStep reports whether a log.write step on a failure route already wrote the line of this failed run.
+// A failure step is entered only through route(x) edges and other failure steps, so a step the normal path also enters
+// ends the route. A failure step counts when a failed step led to it; a check that did not pass is not a failure of the
+// run. Only the saved outputs and open edges are read, so a resumed run gives the same answer. One pass is enough,
+// because the run order lists a step after the steps it follows.
+function failureLoggedByStep(workflow: WorkflowModule, record: RunRecord, outputs: Map<string, unknown>, activeEdges: Set<string>): boolean {
+  const failedNodes = new Set((record.failures ?? []).map((failure) => failure.failed_node));
+  const failureSteps = new Set<string>();
+  const stepsAfterFailure = new Set<string>();
+  for (const nodeId of workflow.order) {
+    const previousNodes = workflow.edges.filter((edge) => edge[1] === nodeId).map((edge) => edge[0]);
+    const isFailureStep = previousNodes.every((from) => failureSteps.has(from) || routeTargetOf(workflow.nodes[from].definition) === nodeId);
+    if (previousNodes.length === 0 || !isFailureStep) {
+      continue;
+    }
+    failureSteps.add(nodeId);
+    const openedBy = previousNodes.filter((from) => activeEdges.has(edgeKey(from, nodeId)));
+    const isAfterFailure = openedBy.some((from) => failedNodes.has(from) || stepsAfterFailure.has(from));
+    if (!isAfterFailure || !outputs.has(nodeId)) {
+      continue;
+    }
+    stepsAfterFailure.add(nodeId);
+    if (workflow.nodes[nodeId].definition.block === failureLogBlock && !failedNodes.has(nodeId)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// notifyFailure reports a failed run: to the built-in log target ("log:") as one line in logs/failures.log, unless a
+// step already logged the failure, or to a connector through the effect gate. The key comes from the run id, so a
+// replayed run never notifies twice.
+async function notifyFailure(workflow: WorkflowModule, options: NodeContextOptions, summary: RunSummary, failure: unknown, loggedByStep: boolean): Promise<void> {
   const target = workflow.notifyTarget ?? "";
   const key = createHash("sha256").update(canonicalJson([notifyKeyPrefix, options.runId]), "utf8").digest("hex");
   if (target.trim().startsWith("log:")) {
+    if (loggedByStep) {
+      return;
+    }
     const safeMessage = hideSecrets(messageOf(failure), secretValuesOf(workflow.secrets ?? [], process.env, options.stateDirectory));
     const failureRecord: RunFailure = { failed_node: summary.failed_node ?? "-", error_code: summary.error_code, message: safeMessage };
     const appendLine = async (): Promise<unknown> => {

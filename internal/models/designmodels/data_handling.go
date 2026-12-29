@@ -19,7 +19,7 @@ type DataFlow struct {
 	NodeKind string   `json:"node_kind"`
 	Category string   `json:"category"` // one of the DataDestination constants
 	Reason   string   `json:"reason"`   // "it is an llm node" | "it is an agent node" | "it makes an external write" | "it calls a connector" | "it declares data_egress"
-	Model    string   `json:"model"`    // node.model, may be ""
+	Model    string   `json:"model"`    // the id of the model the step runs, may be ""
 	Uses     string   `json:"uses"`     // connector id, may be ""
 	Fields   []string `json:"fields"`   // in bindings ordered by input name, never nil
 	Hosts    []string `json:"hosts"`    // data_egress entries, never nil

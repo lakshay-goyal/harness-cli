@@ -66,6 +66,24 @@ func (e *ErrUnknownModelPrice) Error() string {
 func (e *ErrUnknownModelPrice) ExitCode() int     { return ExitCodeInvalidInput }
 func (e *ErrUnknownModelPrice) ErrorCode() string { return "unknown_model_price" }
 
+// ErrUnknownShortModelName means a spec holds a short model name, such as "tier:smart", that Forge does not know.
+type ErrUnknownShortModelName struct {
+	Name       string
+	KnownNames []string
+}
+
+// NewErrUnknownShortModelName creates an ErrUnknownShortModelName.
+func NewErrUnknownShortModelName(name string, knownNames []string) error {
+	return &ErrUnknownShortModelName{Name: name, KnownNames: knownNames}
+}
+
+func (e *ErrUnknownShortModelName) Error() string {
+	return fmt.Sprintf("%q is not a short model name Forge knows (known: %s)", e.Name, strings.Join(e.KnownNames, ", "))
+}
+
+func (e *ErrUnknownShortModelName) ExitCode() int     { return ExitCodeInvalidInput }
+func (e *ErrUnknownShortModelName) ErrorCode() string { return "unknown_short_model_name" }
+
 // ErrCostNotProjectable means the monthly cost of a spec cannot be worked out.
 type ErrCostNotProjectable struct {
 	Reason string

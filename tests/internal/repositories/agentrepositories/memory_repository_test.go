@@ -1,6 +1,7 @@
 package agentrepositories_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -140,5 +141,43 @@ func TestFindEpisodesOfAMissingLogIsEmpty(t *testing.T) {
 
 	if err != nil || len(episodes) != 0 {
 		t.Errorf("FindEpisodes() = %+v, %v; want empty", episodes, err)
+	}
+}
+
+func TestAppendEpisodeKeepsTheLogOutOfGitAndKeepsTheLinesOfThePerson(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	if err := fileStore.WriteFile(".gitignore", []byte("my-notes/\n")); err != nil {
+		t.Fatal(err)
+	}
+	repository := agentrepositories.NewMemoryRepository(fileStore)
+
+	for _, prompt := range []string{"first", "second"} {
+		if err := repository.AppendEpisode(agentmodels.Episode{Prompt: prompt}); err != nil {
+			t.Fatalf("AppendEpisode() error = %v", err)
+		}
+	}
+
+	data, err := fileStore.ReadFile(".gitignore")
+	if err != nil || string(data) != "my-notes/\nmemory/episodes.jsonl\n" {
+		t.Errorf(".gitignore = %q, %v; want the line of the person, then the episode log once", data, err)
+	}
+}
+
+// noNewFilesStore can append to files but refuses to write one, so the .gitignore line cannot be added.
+type noNewFilesStore struct {
+	*storage.MemoryFileStore
+}
+
+func (noNewFilesStore) WriteFile(string, []byte) error { return errors.New("the disk is read-only") }
+
+func TestAppendEpisodeWritesNothingWhenTheIgnoreLineCannotBeAdded(t *testing.T) {
+	fileStore := noNewFilesStore{storage.NewMemoryFileStore()}
+	repository := agentrepositories.NewMemoryRepository(fileStore)
+
+	err := repository.AppendEpisode(agentmodels.Episode{Prompt: "first"})
+
+	exists, _ := fileStore.FileExists("memory/episodes.jsonl")
+	if err == nil || exists {
+		t.Errorf("AppendEpisode() error = %v, log written = %v; want the storage error and no log", err, exists)
 	}
 }

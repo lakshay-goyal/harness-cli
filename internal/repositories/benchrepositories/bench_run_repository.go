@@ -25,6 +25,7 @@ const (
 	BenchStderrFileName          = "stderr.log"
 	BenchWorkspaceFolderName     = "workspace"
 	BenchTemporaryFolderName     = "tmp"
+	BenchForgeHomeFolderName     = "forge-home" // the task's own FORGE_HOME, beside workspace/
 	BenchWorkspaceMarkerFileName = ".forge-bench-workspace"
 	BenchTemporaryKeepFileName   = ".keep"
 )

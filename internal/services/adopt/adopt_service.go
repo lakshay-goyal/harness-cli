@@ -43,7 +43,7 @@ const (
 	adoptDefaultCriterionID   = "SC1"
 	AdoptDefaultBudgetUSD     = 10.0
 	adoptDefaultBudgetText    = "10"
-	AdoptDefaultFailureNotify = "forge status"
+	AdoptDefaultFailureNotify = shared.DefaultFailureNotify
 	adoptDefaultFailureEvent  = "run_failed"
 	adoptAuditKind            = "adopted"
 	adoptAuditAuthor          = "user"

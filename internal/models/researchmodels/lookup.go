@@ -58,6 +58,11 @@ type ResearchAnswer struct {
 	Decides    string `json:"decides,omitempty"`
 	Place      string `json:"place,omitempty"`
 	Quote      string `json:"quote,omitempty"`
+	// Retrieved is the day the answer was found (YYYY-MM-DD); its page can be an older copy from the page cache. For an
+	// answer of the shared research cache it is the day of that entry. FrameworkVersion is the version of the framework
+	// the question was asked for. Both are empty in files of an older Forge and for an answer that came from no web page.
+	Retrieved        string `json:"retrieved,omitempty"`
+	FrameworkVersion string `json:"framework_version,omitempty"`
 }
 
 // LookupBlock is one tested block fact Go may answer a question from (place 1).

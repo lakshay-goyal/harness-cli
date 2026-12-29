@@ -33,6 +33,8 @@ type RecipeService interface {
 	GetRecipe(id string) (*intakemodels.Recipe, error)
 	// MatchRecipe returns the one recipe that best fits the goal, or nil, nil when there is no single best match.
 	MatchRecipe(goal string) (*intakemodels.RecipeSummary, error)
+	// GuardRecipeCanBePinned returns the error PinRecipe would return for this recipe, and writes nothing.
+	GuardRecipeCanBePinned(id string, version string) error
 	// PinRecipe writes the recipe's version and hash into forge.lock.
 	PinRecipe(id string, version string) error
 }
@@ -43,7 +45,8 @@ type SavedAnswerService interface {
 	// LoadSavedAnswers returns every saved answer; no file yet means no answers.
 	LoadSavedAnswers() (*intakemodels.SavedAnswers, error)
 	// RememberAnswer saves the answer with the current time, replacing an earlier answer to the same slot (or,
-	// without a slot, the same question text).
+	// without a slot, the same question text). An answer that holds a key is never saved: the slot's earlier answer
+	// is dropped and the slot is asked again next time.
 	RememberAnswer(answer intakemodels.SavedAnswer) error
 	// ForgetSlotAnswers removes the answers of these slots, so the interview asks them again.
 	ForgetSlotAnswers(slotIDs []string) error

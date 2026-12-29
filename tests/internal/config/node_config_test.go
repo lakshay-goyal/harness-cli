@@ -3,6 +3,8 @@ package config_test
 import (
 	"errors"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -114,6 +116,35 @@ func TestLoadNodeConfigTreatsWhitespaceAsBlankAndKeepsOtherValues(t *testing.T) 
 			}
 			if nodeConfig.Command != testCase.expectedCommand {
 				t.Errorf("expected command %q, got %q", testCase.expectedCommand, nodeConfig.Command)
+			}
+		})
+	}
+}
+
+// SI-6: the runs that test generated TypeScript get a few harmless variables and FORGE_DIR, never a secret of the
+// user's shell. A chosen node program changes nothing about that.
+func TestLoadNodeConfigPassesOnlyHarmlessVariablesToChecks(t *testing.T) {
+	for _, command := range []string{"", "/opt/node/bin/node"} {
+		t.Run("command "+command, func(t *testing.T) {
+			t.Setenv(config.NodeCommandEnvName, command)
+			t.Setenv(config.ForgeDirectoryEnvName, "state")
+			t.Setenv("HOME", "/home/ada")
+			t.Setenv("DEMO_SHELL_SECRET", "shell-secret-4711")
+			t.Setenv("NODE_OPTIONS", "--require ./other.js")
+
+			nodeConfig, err := config.LoadNodeConfig()
+
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			for _, expected := range []string{"FORGE_DIR=state", "HOME=/home/ada", "PATH=" + os.Getenv("PATH")} {
+				if !slices.Contains(nodeConfig.CheckEnvironment, expected) {
+					t.Errorf("expected %q in %v", expected, nodeConfig.CheckEnvironment)
+				}
+			}
+			allVariables := strings.Join(nodeConfig.CheckEnvironment, "\n")
+			if strings.Contains(allVariables, "DEMO_SHELL_SECRET") || strings.Contains(allVariables, "NODE_OPTIONS") {
+				t.Errorf("expected no other variable, got %v", nodeConfig.CheckEnvironment)
 			}
 		})
 	}

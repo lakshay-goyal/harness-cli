@@ -9,7 +9,7 @@ import (
 	"harness_cli/internal/types"
 )
 
-// retainedRunCount is how many recent runs keep their full logs and work (S08-036).
+// retainedRunCount is how many recent runs keep all their work and saved outputs (S08-036).
 const retainedRunCount = 10
 
 type runCleanupService struct {
@@ -21,8 +21,10 @@ func NewRunCleanupService(forgeFileStore types.FileStore) types.RunCleanupServic
 	return &runCleanupService{fileStore: forgeFileStore}
 }
 
-// Clean removes work/ and saved step outputs/ of runs older than the last ten runs, keeping their summary.json
-// and never touching a deployed run. It reports what it removed.
+// Clean removes the saved step outputs/ of runs older than the last ten runs, and those of their work/ files that a newer
+// run also has. The newest copy of a work file stays, however old its run is, because later runs still read it: a chat
+// is a run too, and it writes no research or design. Summaries and deployed runs are never touched. It reports what it
+// removed.
 func (service *runCleanupService) Clean() (types.RunCleanupResult, error) {
 	result := types.RunCleanupResult{RemovedWork: []string{}, KeptRuns: []string{}, Protected: []string{}}
 	runIDs, err := sharedrepositories.ListProjectRunIDs(service.fileStore)
@@ -44,11 +46,15 @@ func (service *runCleanupService) Clean() (types.RunCleanupResult, error) {
 	for _, runID := range deployedIDs {
 		protectedSet[runID] = true
 	}
+	newestRuns, err := sharedrepositories.NewestRunByWorkFile(service.fileStore)
+	if err != nil {
+		return result, err
+	}
 	for _, runID := range older {
 		if protectedSet[runID] {
 			continue
 		}
-		removed, cleanErr := service.cleanRun(runID)
+		removed, cleanErr := service.cleanRun(runID, newestRuns)
 		if cleanErr != nil {
 			return result, cleanErr
 		}
@@ -58,9 +64,9 @@ func (service *runCleanupService) Clean() (types.RunCleanupResult, error) {
 	return result, nil
 }
 
-// cleanRun removes the work and saved outputs of one old run and returns the removed paths.
-func (service *runCleanupService) cleanRun(runID string) ([]string, error) {
-	removedWork, err := sharedrepositories.ListRunWorkFiles(service.fileStore, runID)
+// cleanRun removes the replaced work files and the saved outputs of one old run and returns the removed paths.
+func (service *runCleanupService) cleanRun(runID string, newestRuns map[string]string) ([]string, error) {
+	removed, err := service.deleteReplacedWorkFiles(runID, newestRuns)
 	if err != nil {
 		return nil, err
 	}
@@ -68,16 +74,33 @@ func (service *runCleanupService) cleanRun(runID string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(removedWork) == 0 && len(removedOutputs) == 0 {
-		return nil, nil
-	}
-	if err := sharedrepositories.DeleteRunWork(service.fileStore, runID); err != nil {
-		return nil, err
+	if len(removedOutputs) == 0 {
+		return removed, nil
 	}
 	if err := sharedrepositories.DeleteRunOutputs(service.fileStore, runID); err != nil {
 		return nil, err
 	}
-	return append(removedWork, removedOutputs...), nil
+	return append(removed, removedOutputs...), nil
+}
+
+// deleteReplacedWorkFiles deletes the work files of one old run that a newer run also has, so a reader gets the same
+// answer before and after. It returns the deleted paths.
+func (service *runCleanupService) deleteReplacedWorkFiles(runID string, newestRuns map[string]string) ([]string, error) {
+	workFiles, err := sharedrepositories.ListRunWorkFiles(service.fileStore, runID)
+	if err != nil {
+		return nil, err
+	}
+	deleted := []string{}
+	for _, workFile := range workFiles {
+		if newestRuns[sharedrepositories.PathInsideRunWork(runID, workFile)] == runID {
+			continue
+		}
+		if err := service.fileStore.DeleteFile(workFile); err != nil {
+			return nil, err
+		}
+		deleted = append(deleted, workFile)
+	}
+	return deleted, nil
 }
 
 // ClearCache removes cache/ and reports what it removed.

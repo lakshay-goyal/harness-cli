@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"time"
 
 	"harness_cli/internal/apperrors/sharederrors"
 )
@@ -39,9 +40,25 @@ func (client *sidecarClient) readMessages(scanner *bufio.Scanner) {
 		client.breakOnOverlongLine()
 	}
 
-	waitError := client.command.Wait()
+	waitError := client.waitForExit()
 	client.stderr.flush()
 	client.calls.failAll(client.failureAfterExit(waitError))
+}
+
+// waitForExit waits for a process whose stdout ended, and leaves nothing of its process group behind.
+func (client *sidecarClient) waitForExit() error {
+	// A process that closed its stdout can never answer again. If it does not exit by itself, it is killed after the
+	// grace; otherwise this wait, and every call that waits for an answer, would never end.
+	killTimer := time.AfterFunc(client.spec.ShutdownGrace, client.killProcessGroupIfRunning)
+	waitError := client.command.Wait()
+	killTimer.Stop()
+
+	// The programs the sidecar started may still run (spec D06). Their group keeps its id while one of them is alive,
+	// and an empty group is not an error.
+	if err := killProcessGroup(client.command.Process); err != nil {
+		client.spec.Logger.Warn("could not stop the programs the sidecar started", "language", client.spec.Language, "error", err.Error())
+	}
+	return waitError
 }
 
 // breakOnOverlongLine treats the sidecar as broken: the stream can no longer be trusted (spec R07, D03).
@@ -61,7 +78,7 @@ func (client *sidecarClient) failureAfterExit(waitError error) clientFailure {
 	if client.command.ProcessState != nil {
 		exitStatus = client.command.ProcessState.ExitCode()
 	}
-	return clientFailure{err: sharederrors.NewErrSidecarCrashed(client.spec.Language, exitStatus, waitError)}
+	return clientFailure{err: sharederrors.NewErrSidecarCrashedWithOutput(client.spec.Language, exitStatus, client.stderr.lastOutput(), waitError)}
 }
 
 // handleLine classifies one stdout line as a response, a notification or a request (spec R07).

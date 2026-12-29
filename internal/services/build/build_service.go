@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -34,6 +35,8 @@ const (
 	buildCompileDefaultFolder = "" // Compile's "" folder is the project store
 	buildAction               = "the build"
 	buildGateNoteFormat       = "%d nodes, %d built, %d reused, L1 pass on %d tested nodes"
+	stepTimeLimitAssertion    = "step tests finish"
+	stepTimeLimitReason       = "its tests reached the time limit, so the step may never end"
 )
 
 type buildService struct {
@@ -141,8 +144,41 @@ type buildRun struct {
 // Build is `forge build`: compile, generate tests, then for each node in spec order let the builder write the body
 // and run the node's L1 tests, stopping at the first node that does not pass. When every node passed, the project is
 // compiled again (load check), exported to the framework the user picked in intake, and the build_compiled gate is
-// recorded.
+// recorded. When the person says yes to a design change during the build, the build starts again by itself.
 func (service *buildService) Build(ctx context.Context) (buildmodels.BuildResult, error) {
+	repairs := newBuildRepairs()
+	earlierTries := buildmodels.BuildResult{}
+	for {
+		// 1. Build with the saved design. Every outcome except a changed design ends the build.
+		result, err := service.buildOnce(ctx, repairs)
+		result = addEarlierTries(result, earlierTries)
+		var designChanged *builderrors.ErrBuildDesignChanged
+		if !errors.As(err, &designChanged) {
+			return result, err
+		}
+		// 2. The design changed: start again. Finished steps that did not change are reused, and the repair counts go
+		//    on, so this ends after two changes for one step and six for the whole build.
+		service.logger.Info("the design changed during the build, so the build starts again", "node_id", designChanged.NodeID)
+		earlierTries = result
+	}
+}
+
+// addEarlierTries adds the builder runs, the cost and the warnings of the tries before a design change to the result.
+func addEarlierTries(result buildmodels.BuildResult, earlier buildmodels.BuildResult) buildmodels.BuildResult {
+	result.BuilderRuns += earlier.BuilderRuns
+	result.CostUSD += earlier.CostUSD
+	result.UnknownCostTokens += earlier.UnknownCostTokens
+	result.CostQuality = shared.MergeCostQuality(result.CostQuality, earlier.CostQuality)
+	for _, warning := range earlier.Warnings {
+		if !slices.Contains(result.Warnings, warning) {
+			result.Warnings = append(result.Warnings, warning)
+		}
+	}
+	return result
+}
+
+// buildOnce runs one build from the saved design to the build_compiled gate.
+func (service *buildService) buildOnce(ctx context.Context, repairs *types.BuildRepairs) (buildmodels.BuildResult, error) {
 	// 1. Check the settings, and that no canary or live deployment runs the files a build rewrites.
 	if err := service.guardBuildCanStart(); err != nil {
 		return buildmodels.BuildResult{}, err
@@ -168,7 +204,7 @@ func (service *buildService) Build(ctx context.Context) (buildmodels.BuildResult
 	}
 	// 5. Let the strategy build the product in its own runtime family.
 	result, err := strategy.Build(ctx, &types.BuildRun{
-		Spec: run.spec, Intent: run.intent, Profile: run.profile, SystemPrompt: run.systemPrompt, Framework: framework,
+		Spec: run.spec, Intent: run.intent, Profile: run.profile, SystemPrompt: run.systemPrompt, Framework: framework, Repairs: repairs,
 	})
 	if err != nil {
 		return service.finishBuild(result, buildCancelledWhenContextEnded(ctx, err))
@@ -200,14 +236,14 @@ func (service *buildService) buildTypeScript(ctx context.Context, run *buildRun)
 		return buildmodels.BuildResult{}, buildCancelledWhenContextEnded(ctx, err)
 	}
 	// 2. Compile the project: templates, plus stubs for bodies and prompts that do not exist yet.
-	compileResult, err := service.compileService.Compile(ctx, buildCompileDefaultTarget, buildCompileDefaultFolder)
+	compileResult, err := service.compileWithoutBrokenBodies(ctx, run, buildCompileDefaultTarget, run.writer)
 	if err != nil {
 		return buildmodels.BuildResult{}, buildCancelledWhenContextEnded(ctx, err)
 	}
 	run.specHash = compileResult.SpecHash
 	result := newBuildResult(run, compileResult)
 	// 3. Run the whole workflow once with sample data before the builder writes any body (S06 part 3).
-	if err := service.runWholeWorkflowSample(ctx, run, buildmodels.CompileTargetTypeScript, "preflight", allNodeIDs(run.spec)); err != nil {
+	if err := service.runWholeWorkflowSample(ctx, run, buildmodels.CompileTargetTypeScript, preflightStage, allNodeIDs(run.spec)); err != nil {
 		return result, err
 	}
 	// 4. Generate every node's L1 tests; a check node's model call waits until its earlier bodies exist.
@@ -220,8 +256,7 @@ func (service *buildService) buildTypeScript(ctx context.Context, run *buildRun)
 	//    and the remaining steps stubbed (S06 part 3). Stop at the first node that does not pass.
 	finished := map[string]bool{}
 	if err := service.buildEveryNode(ctx, run, &result, func(node designmodels.SpecNode) error {
-		finished[node.ID] = true
-		return service.runWholeWorkflowSample(ctx, run, buildmodels.CompileTargetTypeScript, "after-"+node.ID, stubNodesNotFinished(run.spec, finished))
+		return service.runSampleAfterStep(ctx, run, &result, buildmodels.CompileTargetTypeScript, finished, node)
 	}); err != nil {
 		return result, err
 	}
@@ -236,8 +271,22 @@ func (service *buildService) buildTypeScript(ctx context.Context, run *buildRun)
 // buildRunOf turns the public run passed to a strategy into the internal build state.
 func (service *buildService) buildRunOf(run *types.BuildRun) *buildRun {
 	writer := NewNodeBodyWriter(service.projectFileStore, run.Profile.WriteAllowlist)
+	repairs := run.Repairs
+	if repairs == nil {
+		repairs = newBuildRepairs()
+	}
+	repairsTotal := 0
+	for _, nodeRepairs := range repairs.ByNode {
+		repairsTotal += nodeRepairs
+	}
 	return &buildRun{spec: run.Spec, intent: run.Intent, profile: run.Profile, systemPrompt: run.SystemPrompt, writer: writer,
-		testFileStore: service.projectFileStore, repairsByNode: map[string]int{}, environmentRetried: map[string]bool{}, strongerForNode: map[string]bool{}}
+		testFileStore: service.projectFileStore, repairsByNode: repairs.ByNode, repairsTotal: repairsTotal,
+		environmentRetried: repairs.EnvironmentRetried, strongerForNode: repairs.StrongerForNode}
+}
+
+// newBuildRepairs is a build that used no repair yet.
+func newBuildRepairs() *types.BuildRepairs {
+	return &types.BuildRepairs{ByNode: map[string]int{}, EnvironmentRetried: map[string]bool{}, StrongerForNode: map[string]bool{}}
 }
 
 // guardBuildRunCanPay runs the checks that must pass before the first paid builder run: every body path is on the
@@ -277,7 +326,7 @@ func (service *buildService) writeSecretsAndCompletePhase(run *buildRun, result 
 	return service.recordGateAndCompletePhase(*result)
 }
 
-// blockBuildThatWasNotRun blocks the build phase, so `forge status` says what is missing, and returns the same reason.
+// blockBuildThatWasNotRun blocks the build phase, so the phase status says what is missing, and returns the same reason.
 func (service *buildService) blockBuildThatWasNotRun(export buildmodels.FrameworkExport) error {
 	notRunError := builderrors.NewErrBuiltNotRun(export.Framework, compiletarget.PackageInstallDirectoryOf(export.Framework),
 		pythonEnvironmentQuestionPrefix+export.Framework, export.NotRunReason)
@@ -651,7 +700,45 @@ func (service *buildService) runNodeL1(ctx context.Context, run *buildRun, nodeI
 		service.logger.Error("running a node's L1 tests failed", "node_id", nodeID, "error", err)
 		return verifymodels.LayerResult{}, err
 	}
-	return layerForOneNode(nodeID, layer), nil
+	nodeLayer := layerForOneNode(nodeID, layer)
+	if !reachedTimeLimit(nodeLayer.Nodes[0]) {
+		return nodeLayer, nil
+	}
+	reason, err := service.writeStepAgainAfterTimeLimit(run.writer, nodeID)
+	if err != nil {
+		return verifymodels.LayerResult{}, err
+	}
+	nodeLayer.Nodes[0].Failures = []sharedmodels.CheckFailure{{Assertion: stepTimeLimitAssertion, Message: reason, NodeID: nodeID}}
+	return nodeLayer, nil
+}
+
+// reachedTimeLimit reports whether the step's own tests were stopped at their time limit.
+func reachedTimeLimit(nodeResult verifymodels.NodeResult) bool {
+	if nodeResult.Status != sharedmodels.CheckStatusErrorInfra {
+		return false
+	}
+	for _, failure := range nodeResult.Failures {
+		if strings.Contains(failure.Message, context.DeadlineExceeded.Error()) {
+			return true
+		}
+	}
+	return false
+}
+
+// writeStepAgainAfterTimeLimit deletes the builder's body of a step whose tests never ended, and returns what the
+// person reads. A body that runs forever would stop every later build at the same place, and one that does so while it
+// loads would stop the compile; without the body the next build writes the step again.
+func (service *buildService) writeStepAgainAfterTimeLimit(remover builderBodyRemover, nodeID string) (string, error) {
+	removed, err := remover.RemoveBuilderBody(nodeID)
+	if err != nil {
+		service.logger.Error("removing the body of a step that never ends failed", "node_id", nodeID, "error", err)
+		return "", err
+	}
+	if !removed {
+		return stepTimeLimitReason, nil
+	}
+	service.logger.Warn("the tests of a step reached their time limit, so the next build writes the step again", "node_id", nodeID)
+	return stepTimeLimitReason + ". The next build writes this step again", nil
 }
 
 // runNodeTests calls the folder-aware L1 runner when the run's tests live in an export folder.

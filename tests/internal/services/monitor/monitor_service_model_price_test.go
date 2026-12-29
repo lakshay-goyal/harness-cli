@@ -19,19 +19,22 @@ import (
 
 // The models of these tests. The dearest model of the whole list costs $180 per million tokens, as on OpenRouter.
 const (
-	monitorCheapModel       = "cheap/model"     // $1 in, $2 out
-	monitorSpecModel        = "dearer/model"    // $4 in, $20 out
-	monitorUnpricedModel    = "nobody/knows"    // no price
-	monitorDearestListPrice = 180.0             // the highest price of the whole list
-	monitorModelPriceRunID  = "run-nov-a"       // the only run of the month
-	monitorLoginModel       = "login/own-model" // $10 in, $10 out
+	monitorCheapModel       = "cheap/model"      // $1 in, $2 out
+	monitorSpecModel        = "dearer/model"     // $4 in, $20 out
+	monitorUnpricedModel    = "nobody/knows"     // no price
+	monitorDearestListPrice = 180.0              // the highest price of the whole list
+	monitorModelPriceRunID  = "run-nov-a"        // the only run of the month
+	monitorLoginModel       = "login/own-model"  // $10 in, $10 out
+	monitorRealModel        = "claude-haiku-5-5" // $1 in, $5 out; the short name tier:fast stands for it
 )
 
 // monitorModelPriceCase is one month of one run with one span.
 type monitorModelPriceCase struct {
 	modelCalls []deploymodels.ModelCall
 	specModels []string // "" leaves the project without a spec
-	loginModel string
+	// settingsModel is the model in the block settings of every step; "" gives steps without a block.
+	settingsModel string
+	loginModel    string
 }
 
 // monitorModelPriceCheck runs the monitor on the case and returns llm_cost. The budget is $15.00 a month.
@@ -42,12 +45,18 @@ func monitorModelPriceCheck(t *testing.T, testCase monitorModelPriceCase) monito
 	harness.modelPrices = testutil.FakeModelPrices{
 		monitorCheapModel: {Model: monitorCheapModel, InputPerMillionUSD: 1, OutputPerMillionUSD: 2, Source: types.CostSourceOpenRouterListPrice},
 		monitorSpecModel:  {Model: monitorSpecModel, InputPerMillionUSD: 4, OutputPerMillionUSD: 20, Source: types.CostSourceOpenRouterListPrice},
+		monitorRealModel:  {Model: monitorRealModel, InputPerMillionUSD: 1, OutputPerMillionUSD: 5, Source: types.CostSourceOpenRouterListPrice},
 		monitorLoginModel: {Model: monitorLoginModel, InputPerMillionUSD: 10, OutputPerMillionUSD: 10, Source: types.CostSourceOpenRouterListPrice},
 	}
 	if len(testCase.specModels) > 0 {
 		spec := &designmodels.WorkflowSpec{ID: "x-posting"}
 		for _, model := range testCase.specModels {
-			spec.Nodes = append(spec.Nodes, designmodels.SpecNode{ID: "draft", Kind: designmodels.NodeKindLLM, Model: model})
+			node := designmodels.SpecNode{ID: "draft", Kind: designmodels.NodeKindLLM, Model: model}
+			if testCase.settingsModel != "" {
+				node.Block = "text.write"
+				node.Settings = map[string]any{"prompt": "Write one line.", "model": testCase.settingsModel}
+			}
+			spec.Nodes = append(spec.Nodes, node)
 		}
 		if err := designrepositories.NewSpecRepository(harness.store).SaveSpec(designmodels.DefaultSpecPath, spec); err != nil {
 			t.Fatalf("arrange the spec: %v", err)
@@ -132,6 +141,26 @@ func TestCheckMonitorsLimitsUnpricedTokensWithTheWorkflowsOwnModels(t *testing.T
 				t.Errorf("expected tripped %v naming %q, got %+v", testCase.expectedTrip, testCase.expectedText, costCheck)
 			}
 		})
+	}
+}
+
+// CF-2: a block step runs the model of its settings, so that model limits the tokens and not the one on the step.
+func TestCheckMonitorsLimitsUnpricedTokensWithTheModelInTheBlockSettings(t *testing.T) {
+	costCheck := monitorModelPriceCheck(t, monitorModelPriceCase{specModels: []string{monitorCheapModel}, settingsModel: monitorSpecModel,
+		modelCalls: []deploymodels.ModelCall{{Model: monitorUnpricedModel, InputTokens: 800000}}})
+
+	if costCheck.Status != monitormodels.MonitorStatusTripped || !strings.Contains(costCheck.Message, monitorSpecModel) {
+		t.Errorf("expected tripped naming %q, got %+v", monitorSpecModel, costCheck)
+	}
+}
+
+// CF-1: the message about the limit names the model that really runs, and not the short name of the spec.
+func TestCheckMonitorsNamesTheRealModelOfAShortName(t *testing.T) {
+	costCheck := monitorModelPriceCheck(t, monitorModelPriceCase{specModels: []string{"tier:fast"},
+		modelCalls: []deploymodels.ModelCall{{Model: monitorUnpricedModel, InputTokens: 9000000}}})
+
+	if costCheck.Status != monitormodels.MonitorStatusTripped || !strings.Contains(costCheck.Message, monitorRealModel) || strings.Contains(costCheck.Message, "tier:") {
+		t.Errorf("expected tripped naming %s, got %+v", monitorRealModel, costCheck)
 	}
 }
 

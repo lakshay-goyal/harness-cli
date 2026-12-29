@@ -554,8 +554,8 @@ func (service *monitorService) workflowModels() []string {
 	}
 	models := []string{}
 	for _, node := range spec.Nodes {
-		if node.Model != "" {
-			models = append(models, node.Model)
+		if model := shared.ModelIDOfStep(node); model != "" {
+			models = append(models, model)
 		}
 	}
 	return models

@@ -1,7 +1,7 @@
 """Checks what a step gives against the JSON Schema its design names (output_schema).
 
-Fields the schema does not name are allowed unless the schema sets additionalProperties false. Pattern and
-date/date-time formats are checked.
+A field the schema does not name is refused only when the schema sets additionalProperties false and the design
+decides the fields of the step (see gives_its_own_fields). Pattern and date/date-time formats are checked.
 """
 
 import datetime
@@ -10,6 +10,14 @@ import re
 from .errors import WorkflowError
 
 _MAX_REPORTED_PROBLEMS = 5
+
+# The kinds of a step without a block whose fields the design decides: a model or a written body gives them. A
+# trigger, a service or the runtime gives the fields of the other kinds, and the runtime itself asks for the fields of a
+# check and a branch.
+_WRITTEN_KINDS = ("llm", "agent", "transform")
+
+# The blocks whose output a model writes.
+_MODEL_BLOCKS = ("text.write", "agent.task")
 
 
 def require_output_shape(definition, context, output, schemas):
@@ -22,7 +30,7 @@ def require_output_shape(definition, context, output, schemas):
         return
     if context.mode == "simulate" and definition.get("effects") in ("write", "external_write"):
         return
-    problems = _find_shape_problems("out", output, schema)
+    problems = _find_shape_problems("out", output, schema, gives_its_own_fields(definition))
     if problems:
         problem_text = "; ".join(problems[:_MAX_REPORTED_PROBLEMS])
         raise WorkflowError(
@@ -31,12 +39,23 @@ def require_output_shape(definition, context, output, schemas):
         )
 
 
+def gives_its_own_fields(definition):
+    """Reports whether a step may give fields the design did not name.
+
+    Such a step is a trigger, a service behind an action, or a block. A later step cannot bind to such a field by
+    name, but it gets it inside a list item or an object that it binds to as a whole.
+    """
+    if definition.get("block"):
+        return definition["block"] not in _MODEL_BLOCKS
+    return definition.get("kind") not in _WRITTEN_KINDS
+
+
 def find_shape_problems(value, schema):
     """Returns the problems of value against a JSON Schema, each a short text."""
-    return _find_shape_problems("$", value, schema)
+    return _find_shape_problems("$", value, schema, False)
 
 
-def _find_shape_problems(path, value, schema):
+def _find_shape_problems(path, value, schema, allows_more_fields):
     type_name = schema.get("type")
     if isinstance(type_name, str) and not _matches_type(value, type_name):
         return [f"{path} must be {type_name}"]
@@ -46,9 +65,9 @@ def _find_shape_problems(path, value, schema):
     if isinstance(value, str):
         return _find_string_problems(path, value, schema)
     if isinstance(value, list):
-        return _find_item_problems(path, value, schema)
+        return _find_item_problems(path, value, schema, allows_more_fields)
     if isinstance(value, dict):
-        return _find_field_problems(path, value, schema)
+        return _find_field_problems(path, value, schema, allows_more_fields)
     return []
 
 
@@ -114,17 +133,17 @@ def _is_date_time_text(text):
     return True
 
 
-def _find_item_problems(path, items, schema):
+def _find_item_problems(path, items, schema, allows_more_fields):
     item_schema = schema.get("items")
     if not isinstance(item_schema, dict):
         return []
     problems = []
     for index, item in enumerate(items):
-        problems.extend(_find_shape_problems(f"{path}[{index}]", item, item_schema))
+        problems.extend(_find_shape_problems(f"{path}[{index}]", item, item_schema, allows_more_fields))
     return problems
 
 
-def _find_field_problems(path, value, schema):
+def _find_field_problems(path, value, schema, allows_more_fields):
     problems = []
     required = schema.get("required") if isinstance(schema.get("required"), list) else []
     for name in required:
@@ -133,8 +152,8 @@ def _find_field_problems(path, value, schema):
     properties = schema.get("properties") if isinstance(schema.get("properties"), dict) else {}
     for name, field_schema in properties.items():
         if name in value and isinstance(field_schema, dict):
-            problems.extend(_find_shape_problems(f"{path}.{name}", value[name], field_schema))
-    if schema.get("additionalProperties") is False:
+            problems.extend(_find_shape_problems(f"{path}.{name}", value[name], field_schema, allows_more_fields))
+    if schema.get("additionalProperties") is False and not allows_more_fields:
         for name in value:
             if name not in properties:
                 problems.append(f"{path}.{name} is not allowed")

@@ -72,6 +72,15 @@ func (heartbeat *heartbeat) NoteEvent(event types.Event) {
 	heartbeat.touch()
 }
 
+// NoteActivity resets the silent time and keeps the label. A wait for the user goes on.
+func (heartbeat *heartbeat) NoteActivity() {
+	heartbeat.mutex.Lock()
+	defer heartbeat.mutex.Unlock()
+	if heartbeat.active {
+		heartbeat.touch()
+	}
+}
+
 // noteWaitingEvent pauses or resumes the heartbeat for a waiting question. The caller holds heartbeat.mutex.
 func (heartbeat *heartbeat) noteWaitingEvent(data json.RawMessage) {
 	var waiting types.WaitingForUserData

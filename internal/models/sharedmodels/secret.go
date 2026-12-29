@@ -34,6 +34,7 @@ const (
 	SecretRuleGitHubToken          = "github_token"
 	SecretRuleAWSAccessKeyID       = "aws_access_key_id"
 	SecretRuleSlackToken           = "slack_token"
+	SecretRuleSlackWebhook         = "slack_webhook"
 	SecretRuleGoogleAPIKey         = "google_api_key"
 	SecretRuleStripeSecretKey      = "stripe_secret_key"
 	SecretRulePrivateKeyBlock      = "private_key_block"

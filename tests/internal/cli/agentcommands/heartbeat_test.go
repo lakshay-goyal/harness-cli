@@ -285,3 +285,63 @@ func TestPrintModePausesTheHeartbeatWhileThePrompterWaits(t *testing.T) {
 		t.Fatalf("expected -p to finish, got %v", err)
 	}
 }
+
+// streamingPrintAgent streams one piece of text every time the test releases it.
+type streamingPrintAgent struct {
+	printModeAgent
+	pieces  chan string
+	written chan struct{}
+}
+
+func (agentService *streamingPrintAgent) RunTurn(_ context.Context, _ *types.Session, _ string, _ types.Prompter, observer types.Observer) error {
+	for piece := range agentService.pieces {
+		if strings.HasPrefix(piece, "thought") {
+			observer.ReasoningDelta(piece)
+		} else {
+			observer.TextDelta(piece)
+		}
+		agentService.written <- struct{}{}
+	}
+	return nil
+}
+
+// 013 TU-6: 60 seconds of steady thoughts and text print no heartbeat in forge -p. 15 silent seconds after it print one.
+func TestPrintModeStreamedTextIsASignOfLife(t *testing.T) {
+	clock := newHeartbeatTestClock()
+	ticks := make(chan time.Time)
+	agentService := &streamingPrintAgent{pieces: make(chan string), written: make(chan struct{})}
+	rootCommand := &cobra.Command{Use: "forge"}
+	agentcommands.AttachSession(rootCommand, types.SessionServices{
+		AgentService: agentService, EventObserver: discardEventLogForSetup(), CurrentTime: clock.current, HeartbeatTicks: ticks,
+	})
+	output := newNotifyingWriter()
+	rootCommand.SetArgs([]string{"-p", "write a long answer"})
+	rootCommand.SetIn(strings.NewReader(""))
+	rootCommand.SetOut(output)
+	rootCommand.SetErr(&bytes.Buffer{})
+	done := make(chan error, 1)
+	go func() { done <- rootCommand.Execute() }()
+
+	for _, piece := range []string{"thought 1 ", "thought 2 ", "thought 3 ", "text 1 ", "text 2 ", "text 3 "} {
+		clock.advance(10 * time.Second)
+		agentService.pieces <- piece
+		<-agentService.written
+		// The second tick is taken only after the first was handled, so the output is complete here.
+		ticks <- clock.current()
+		ticks <- clock.current()
+	}
+	if strings.Contains(output.String(), shared.HeartbeatPhrase) {
+		t.Errorf("output = %q, want no heartbeat while text streams", output.String())
+	}
+
+	clock.advance(shared.HeartbeatInterval)
+	ticks <- clock.current()
+	ticks <- clock.current()
+	if !strings.Contains(output.String(), shared.HeartbeatPhrase) {
+		t.Errorf("output = %q, want a heartbeat after 15 silent seconds", output.String())
+	}
+	close(agentService.pieces)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}

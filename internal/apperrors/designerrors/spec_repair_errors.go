@@ -94,3 +94,24 @@ func (e *ErrSpecEditedInvalid) Error() string {
 
 func (e *ErrSpecEditedInvalid) ExitCode() int     { return sharederrors.ExitCodeCheckFailed }
 func (e *ErrSpecEditedInvalid) ErrorCode() string { return "spec_edited_invalid" }
+
+// ErrorCodeSpecChangeNotConfirmed is the code of ErrSpecChangeNotConfirmed. The agent reads it too.
+const ErrorCodeSpecChangeNotConfirmed = "spec_change_not_confirmed"
+
+// ErrSpecChangeNotConfirmed means a change of the design needs a yes that nobody gave: a hand edit of spec.yaml, or a
+// repair that the agent proposed. The stage that needed it stopped.
+type ErrSpecChangeNotConfirmed struct {
+	Change string // which change, for example "the hand edit of spec.yaml"
+}
+
+// NewErrSpecChangeNotConfirmed creates an ErrSpecChangeNotConfirmed.
+func NewErrSpecChangeNotConfirmed(change string) error {
+	return &ErrSpecChangeNotConfirmed{Change: change}
+}
+
+func (e *ErrSpecChangeNotConfirmed) Error() string {
+	return "nobody confirmed " + e.Change + ", so nothing was run with it"
+}
+
+func (e *ErrSpecChangeNotConfirmed) ExitCode() int     { return sharederrors.ExitCodeBlocked }
+func (e *ErrSpecChangeNotConfirmed) ErrorCode() string { return ErrorCodeSpecChangeNotConfirmed }

@@ -356,6 +356,31 @@ type benchRunnerFixture struct {
 	projectStoreOverride  types.FileStore // when set, the runner saves here instead of fileStore
 	loginService          *testutil.FakeLoginService
 	taskCredentials       *benchTaskCredentialsStores
+	openedPriceFolders    *benchOpenedPriceFolders
+}
+
+// benchOpenedPriceFolders opens price lists on disk, as production does, and remembers the folders. Tasks run in
+// parallel, so the list is guarded by a mutex.
+type benchOpenedPriceFolders struct {
+	mutex   sync.Mutex
+	folders []string
+}
+
+// Open returns the price list repository of that global Forge folder.
+func (opened *benchOpenedPriceFolders) Open(globalForgeDirectory string) types.ModelPriceRepository {
+	opened.mutex.Lock()
+	defer opened.mutex.Unlock()
+
+	opened.folders = append(opened.folders, globalForgeDirectory)
+	return sharedrepositories.NewModelPriceRepository(storage.NewLocalFileStore(globalForgeDirectory))
+}
+
+// list returns a copy of the opened folders.
+func (opened *benchOpenedPriceFolders) list() []string {
+	opened.mutex.Lock()
+	defer opened.mutex.Unlock()
+
+	return append([]string{}, opened.folders...)
 }
 
 // benchTaskCredentialsStores opens one memory credentials store per forge folder and keeps them, so a test can read
@@ -404,10 +429,11 @@ func newBenchRunnerFixture(t *testing.T, tasks ...benchmodels.BenchTask) *benchR
 			ForgeBinaryPath:  benchRunnerBinaryPath,
 			BaseEnvironment:  benchRunnerBaseEnvironment,
 		},
-		runContext:       runContext,
-		cancelRunContext: cancelRunContext,
-		loginService:     &testutil.FakeLoginService{Err: sharederrors.NewErrNotLoggedIn(benchRunnerForgeDirectory)},
-		taskCredentials:  &benchTaskCredentialsStores{Stores: map[string]*storage.MemoryFileStore{}},
+		runContext:         runContext,
+		cancelRunContext:   cancelRunContext,
+		loginService:       &testutil.FakeLoginService{Err: sharederrors.NewErrNotLoggedIn(benchRunnerForgeDirectory)},
+		taskCredentials:    &benchTaskCredentialsStores{Stores: map[string]*storage.MemoryFileStore{}},
+		openedPriceFolders: &benchOpenedPriceFolders{},
 	}
 	return fixture
 }
@@ -445,6 +471,7 @@ func (fixture *benchRunnerFixture) service() types.BenchRunnerService {
 		OpenTaskDirectory:      fixture.openTaskDirectory,
 		LoginService:           fixture.loginService,
 		OpenTaskCredentials:    fixture.taskCredentials.Open,
+		OpenModelPrices:        fixture.openedPriceFolders.Open,
 		Logger:                 slog.New(slog.NewTextHandler(fixture.logOutput, nil)),
 		Clock:                  fixture.clock.currentTime,
 		RandomSource:           fixture.randomSource,

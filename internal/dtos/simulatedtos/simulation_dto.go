@@ -17,6 +17,25 @@ type SimulationDTO struct {
 	Proof      *ProofSheetDTO           `json:"proof,omitempty"`
 }
 
+// SimulationToolDTO is what the agent's run_simulation tool returns. What matters most comes first, because a long
+// result is cut at the end, and only the first lines of the timeline are shown: result_path has all of them.
+type SimulationToolDTO struct {
+	RunID                string                   `json:"run_id"` // collect_acceptance needs it
+	Status               string                   `json:"status"`
+	TestStatus           string                   `json:"test_status,omitempty"` // "tested" or "converted, not tested"
+	TestedFolder         string                   `json:"tested_folder,omitempty"`
+	ResultPath           string                   `json:"result_path"` // ".forge/sim/<run-id>/result.json"
+	Assertions           []SimulationAssertionDTO `json:"assertions"`
+	Proof                *ProofSheetDTO           `json:"proof,omitempty"`
+	Notes                []string                 `json:"notes"`
+	Metrics              map[string]string        `json:"metrics"`
+	Window               string                   `json:"window"`
+	TimeZone             string                   `json:"time_zone"`
+	Faults               bool                     `json:"faults"`
+	Timeline             []string                 `json:"timeline"`
+	TimelineLinesLeftOut int                      `json:"timeline_lines_left_out"` // lines that are only in result_path
+}
+
 // ProofSheetDTO is the S06 proof sheet as `forge simulate` prints it.
 type ProofSheetDTO struct {
 	Header         string        `json:"header"`

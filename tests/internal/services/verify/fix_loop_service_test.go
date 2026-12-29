@@ -211,7 +211,7 @@ func TestRunFixLoopWithZeroTriesBehavesLikeVerify(t *testing.T) {
 }
 
 // T14 (R09, R15, R17; spec E06): one try repairs draft. The builder request matches S46's, the prompt is
-// BuildNodePrompt with the evidence, the body is written with the spec-hash marker, then verify re-runs L1 and the
+// BuildNodePrompt with the evidence, the body is written with the mark of a real build, then verify re-runs L1 and the
 // original request, whose outcome comes back.
 func TestRunFixLoopRepairsAFailingNodeAndRerunsTheFailedLayerThenTheFullRequest(t *testing.T) {
 	fixture := newFixLoopFixture(t)
@@ -275,7 +275,7 @@ func TestRunFixLoopRepairsAFailingNodeAndRerunsTheFailedLayerThenTheFullRequest(
 	if err := fixture.coreAdapter.sinks[0].Emit(types.Event{RunID: "run-marker", Type: "test_marker"}); err != nil || len(fixture.eventSink.Events) != before+1 {
 		t.Errorf("expected the wrapped sink to forward events to the fixture sink: %v", err)
 	}
-	expectedBody := build.BuilderMarkerLine("draft", fixLoopSpecHash) + "\n" + fixLoopDraftBody("1")
+	expectedBody := fixLoopDraftMark(t) + "\n" + fixLoopDraftBody("1")
 	if fixture.projectFile("src/nodes/draft/body.ts") != expectedBody || fixture.projectFile("prompts/draft.md") != fixLoopFixedPrompt {
 		t.Errorf("expected the marked body and the new prompt written, got %q and %q", fixture.projectFile("src/nodes/draft/body.ts"), fixture.projectFile("prompts/draft.md"))
 	}
@@ -1357,7 +1357,7 @@ func TestRunFixLoopKeepsTheTriedBodiesPerNode(t *testing.T) {
 	if outcome.TriesUsed != 2 {
 		t.Errorf("expected 2 tries, got %d", outcome.TriesUsed)
 	}
-	if fixture.projectFile("src/nodes/tidy/body.ts") != build.BuilderMarkerLine("tidy", fixLoopSpecHash)+"\n"+sharedBody {
+	if fixture.projectFile("src/nodes/tidy/body.ts") != fixLoopMark(t, fixture.specService.spec, "tidy")+"\n"+sharedBody {
 		t.Errorf("expected tidy's body written, got %q", fixture.projectFile("src/nodes/tidy/body.ts"))
 	}
 	expectedRequests := []requests.VerifyRequest{{}, {TopLayer: verifymodels.LayerL1}, {}, {TopLayer: verifymodels.LayerL2}, {}}
@@ -1546,7 +1546,7 @@ func TestRunFixLoopTwiceAfterABlockSavesASecondReportAndAudit(t *testing.T) {
 // the builder echoes it, with or without the marker, the try is repeated_fix: nothing is written and verify is not
 // re-run.
 func TestRunFixLoopStopsOnARepeatedFixOfABuilderWrittenBody(t *testing.T) {
-	markerLine := build.BuilderMarkerLine("draft", fixLoopSpecHash) + "\n"
+	markerLine := fixLoopDraftMark(t) + "\n"
 	markedStartBody := markerLine + fixLoopStartBody
 	testCases := []struct {
 		name       string
@@ -1585,7 +1585,7 @@ func TestRunFixLoopStopsOnARepeatedFixOfABuilderWrittenBody(t *testing.T) {
 // F01 (R11, R15): a new answer that copies the marker line is written with exactly one marker, and an answer that
 // is only the marker line is an invalid_answer that writes nothing.
 func TestRunFixLoopWritesOneMarkerAndRefusesAMarkerOnlyAnswer(t *testing.T) {
-	markerLine := build.BuilderMarkerLine("draft", fixLoopSpecHash) + "\n"
+	markerLine := fixLoopDraftMark(t) + "\n"
 
 	t.Run("new body with a copied marker", func(t *testing.T) {
 		fixture := newFixLoopFixture(t)

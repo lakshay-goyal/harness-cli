@@ -555,3 +555,55 @@ func TestSecretScannerFindsAndRedactsAnOpenRouterKey(t *testing.T) {
 		t.Errorf("expected the key hidden, got %q", redacted)
 	}
 }
+
+// SI-3 (feature 013): the id in a Google Docs, Sheets or Drive link is no secret; the same id anywhere else still is.
+func TestScannerDoesNotFlagAGoogleSheetsLink(t *testing.T) {
+	documentID := "1" + secretFixtureHighEntropyToken() + "hJ4kL8nPq2Z"
+	for _, link := range []string{
+		"https://docs.google.com/spreadsheets/d/" + documentID + "/edit#gid=0",
+		"https://docs.google.com/document/d/" + documentID,
+		"https://drive.google.com/file/d/" + documentID + "/view",
+		"https://drive.google.com/drive/folders/" + documentID,
+		`{"url": "https://docs.google.com/spreadsheets/d/1Ab-` + documentID + `/export?format=csv"}`,
+	} {
+		secretExpectNoMatches(t, link)
+	}
+
+	flaggedTexts := map[string]string{
+		"token=" + documentID:                 sharedmodels.SecretRuleHighEntropyString,
+		"token: " + documentID:                sharedmodels.SecretRuleCredentialAssignment,
+		"value " + documentID:                 sharedmodels.SecretRuleHighEntropyString,
+		"https://example.com/d/" + documentID: sharedmodels.SecretRuleHighEntropyString,
+		"https://docs.google.com/spreadsheets/d/" + documentID + "=" + "aB3": sharedmodels.SecretRuleHighEntropyString,
+		"https://docs.google.com/spreadsheets/d/abc/edit?key=" + documentID:  sharedmodels.SecretRuleHighEntropyString,
+	}
+	for text, rule := range flaggedTexts {
+		if match := secretFindOneMatch(t, text); match.Rule != rule {
+			t.Errorf("%q: expected rule %s, got %s", text, rule, match.Rule)
+		}
+	}
+}
+
+// SI-3 (feature 013): a key with a known prefix is found inside a Google link too.
+func TestScannerFindsAKnownKeyInsideAGoogleLink(t *testing.T) {
+	match := secretFindOneMatch(t, "https://docs.google.com/spreadsheets/d/"+secretFixtureAnthropicKey())
+
+	if match.Rule != sharedmodels.SecretRuleAnthropicAPIKey {
+		t.Errorf("expected rule %s, got %s", sharedmodels.SecretRuleAnthropicAPIKey, match.Rule)
+	}
+}
+
+// SI-4 (feature 013): the secret part of a Slack webhook address is found and hidden; an address without it is not.
+func TestScannerFindsASlackWebhookAddress(t *testing.T) {
+	secretPath := "T01234567/B01234567/" + strings.Repeat("aB3d", 6)
+	text := "post to https://hooks.slack.com/services/" + secretPath + " now"
+
+	match := secretFindOneMatch(t, text)
+
+	if match.Rule != sharedmodels.SecretRuleSlackWebhook || text[match.Start:match.End] != secretPath {
+		t.Errorf("expected rule %s on the secret part, got %+v", sharedmodels.SecretRuleSlackWebhook, match)
+	}
+	secretExpectNoMatches(t, "https://hooks.slack.com/services/$SLACK_WEBHOOK_PATH")
+	secretExpectNoMatches(t, "https://hooks.slack.com/services/")
+	secretExpectNoMatches(t, "see https://api.slack.com/messaging/webhooks")
+}

@@ -125,22 +125,27 @@ func (target *n8nTarget) Compile(spec *designmodels.WorkflowSpec, intent *intake
 	if err != nil {
 		return buildmodels.CompileResult{}, err
 	}
-	// 4. Map every spec node to its n8n node, then connect and place them.
+	// 4. From here on the product is written from a copy of the spec whose model names are real model ids.
+	spec, err = definitions.SpecForProduct(spec, target.Name())
+	if err != nil {
+		return buildmodels.CompileResult{}, err
+	}
+	// 5. Map every spec node to its n8n node, then connect and place them.
 	triggerNode := findN8nTriggerNode(spec)
 	mappedNodes, err := target.mapEveryNode(spec, triggerNode)
 	if err != nil {
 		return buildmodels.CompileResult{}, err
 	}
 	workflow := target.assembleWorkflow(spec, intent, triggerNode.ID, mappedNodes)
-	// 5. Build the files in memory: report, import file, mock file with pinned data, and the label of the product.
+	// 6. Build the files in memory: report, import file, mock file with pinned data, and the label of the product.
 	report := target.buildReport(spec, intent, specHash, mappedNodes, workflow)
 	mockWorkflow := addN8nPinData(workflow, spec, mappedNodes)
 	label := n8nProductLabel{SchemaVersion: currentN8nLabelVersion, Framework: target.Name(), SpecID: spec.ID, SpecHash: specHash}
-	// 6. Write them.
+	// 7. Write them.
 	if err := writeN8nFiles(out, label, report, workflow, mockWorkflow, spec); err != nil {
 		return buildmodels.CompileResult{}, err
 	}
-	// 7. Say what was written.
+	// 8. Say what was written.
 	return buildN8nCompileResult(spec, specHash, out.RootDirectory()), nil
 }
 

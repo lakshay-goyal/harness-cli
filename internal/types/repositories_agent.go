@@ -18,6 +18,22 @@ type ContextRepository interface {
 	DeleteToolResult(relativePath string) error
 }
 
+// ChatRepository saves and loads the conversations of a project, one file per chat.
+type ChatRepository interface {
+	// SaveChat replaces the whole file at once. Only its owner may read it, and git ignores the folder.
+	SaveChat(chat agentmodels.Chat) error
+	// FindChat loads one chat. A missing chat gives an error that matches fs.ErrNotExist. A file that is damaged or
+	// written by a newer Forge gives another error.
+	FindChat(chatID string) (agentmodels.Chat, error)
+	// ListChatIDs returns the id of every chat file, also of one that cannot be read, sorted by the start of the chat.
+	ListChatIDs() ([]string, error)
+	// DeleteChat removes a chat. The caller holds its lock.
+	DeleteChat(chatID string) error
+	// LockChat takes the lock of a chat and returns the function that gives it back; the caller must keep that function.
+	// When another Forge process holds it, the error is storage.ErrLockHeld.
+	LockChat(chatID string) (release func() error, err error)
+}
+
 // MemoryRepository saves and loads one memory folder. A missing file is never an error: it reads as empty.
 type MemoryRepository interface {
 	// FindMemoryNotes reads facts.md or procedures.md.

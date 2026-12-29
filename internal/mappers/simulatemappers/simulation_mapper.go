@@ -13,6 +13,9 @@ import (
 // simulationFolderPrefix is where a run's files live, as the user sees it.
 const simulationFolderPrefix = ".forge/sim/"
 
+// maxToolTimelineLines is how many timeline lines the agent's tool result shows.
+const maxToolTimelineLines = 20
+
 // ToSimulationDTO maps a saved simulation run to what `forge simulate` prints. Every text is cleaned:
 // control characters become '?', so harness output cannot move the terminal.
 func ToSimulationDTO(run *verifymodels.SimulationRun) simulatedtos.SimulationDTO {
@@ -52,6 +55,29 @@ func ToSimulationDTO(run *verifymodels.SimulationRun) simulatedtos.SimulationDTO
 		simulationDTO.Proof = toProofSheetDTO(proof)
 	}
 	return simulationDTO
+}
+
+// ToSimulationToolDTO maps a saved simulation run to what the agent's run_simulation tool returns: the printed facts in
+// another order, the test status, the file with the whole result and the start of the timeline.
+func ToSimulationToolDTO(run *verifymodels.SimulationRun) simulatedtos.SimulationToolDTO {
+	printed := ToSimulationDTO(run)
+	shownLines := min(len(printed.Timeline), maxToolTimelineLines)
+	return simulatedtos.SimulationToolDTO{
+		RunID:                printed.RunID,
+		Status:               printed.Status,
+		TestStatus:           simulationPrintableText(run.TestStatus),
+		TestedFolder:         simulationPrintableText(run.TestedFolder),
+		ResultPath:           printed.Directory + verifymodels.SimulationResultFileName,
+		Assertions:           printed.Assertions,
+		Proof:                printed.Proof,
+		Notes:                printed.Notes,
+		Metrics:              printed.Metrics,
+		Window:               printed.Window,
+		TimeZone:             printed.TimeZone,
+		Faults:               printed.Faults,
+		Timeline:             printed.Timeline[:shownLines],
+		TimelineLinesLeftOut: len(printed.Timeline) - shownLines,
+	}
 }
 
 // toProofSheetDTO maps the proof sheet, cleaning every text.

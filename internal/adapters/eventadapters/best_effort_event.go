@@ -67,6 +67,27 @@ func ShortenRepairCause(data json.RawMessage) json.RawMessage {
 	return shortened
 }
 
+// maxModelCallErrorRunes is how much of its error the event of a failed model call keeps.
+const maxModelCallErrorRunes = 500
+
+// ShortenModelCallError cuts a long error in the data of a model_call event. Other data comes back as it is.
+func ShortenModelCallError(data json.RawMessage) json.RawMessage {
+	var modelCall types.ModelCallData
+	if err := json.Unmarshal(data, &modelCall); err != nil {
+		return data
+	}
+	errorRunes := []rune(modelCall.Error)
+	if len(errorRunes) <= maxModelCallErrorRunes {
+		return data
+	}
+	modelCall.Error = string(errorRunes[:maxModelCallErrorRunes]) + "…"
+	shortened, err := json.Marshal(modelCall)
+	if err != nil {
+		return data
+	}
+	return shortened
+}
+
 // ModelCall is what one finished call of a judge, a phase task or a helper model looked like.
 type ModelCall struct {
 	Role           string
@@ -77,9 +98,14 @@ type ModelCall struct {
 	Err            error // nil when the call worked
 	// ThinkingLevel is the level the call sent: off, low, medium or high. Blank is written as "unknown".
 	ThinkingLevel string
+	// FinishReason is why the model stopped, or "" when the call does not report it.
+	FinishReason string
+	// GenerationID is OpenRouter's id of the call, or "" when the call has none.
+	GenerationID string
 }
 
 // EmitModelCall sends the one model_call event of a finished call. A value nobody measured is "unknown", never 0.
+// It sends the whole error text. The event log removes the secrets first and then calls ShortenModelCallError.
 func EmitModelCall(sink types.EventSink, runID string, call ModelCall) {
 	usage := UsageWithModel(call.Usage, call.RequestedModel)
 	thinkingTokens, thinkingKnown := measuredThinkingTokens(usage)
@@ -98,9 +124,12 @@ func EmitModelCall(sink types.EventSink, runID string, call ModelCall) {
 		CostUSD:        knownCostOf(usage),
 		CostSource:     usage.CostSource,
 		ThinkingLevel:  thinkingLevelText(call.ThinkingLevel),
+		FinishReason:   call.FinishReason,
+		GenerationID:   call.GenerationID,
 	}
 	if call.Err != nil {
 		data.Result = ModelCallResultError
+		data.Error = call.Err.Error()
 	}
 	if data.CostUSD == nil {
 		data.CostSource = types.CostSourceUnknown

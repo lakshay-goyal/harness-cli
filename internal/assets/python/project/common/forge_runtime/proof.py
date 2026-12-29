@@ -7,12 +7,14 @@ import datetime
 import json
 import os
 import shutil
+import sys
 import tempfile
 import urllib.parse
 import urllib.request
 
 from .approvals import approval_file_path, decide_approval
 from .errors import WorkflowError
+from .failure_log import hide_secrets, secret_values_of
 from .files import new_run_id
 from .llm_client import LlmResponse
 from .tracing import run_trace_path
@@ -342,6 +344,13 @@ def run_proof(project_directory, orchestrator, case_path):
             proof_environment = dict(environment)
             proof_environment["FORGE_DIR"] = state_directory
             stub_nodes = case.get("stub_nodes")
+            secret_values = secret_values_of(workflow.secrets, {**os.environ, **proof_environment}, state_directory)
+
+            def report_node_failure(node_id, error):
+                """Prints why a step failed: the proof line names only the step, and forge build shows this text to
+                the model that repairs the step."""
+                message = hide_secrets(f"{type(error).__name__}: {error}", secret_values)
+                sys.stderr.write(f"step {node_id} failed: {message}\n")
 
             def run_attempt(run_sends, decide):
                 def proof_gate_factory(run_workflow, _connectors, clock, directory):
@@ -358,8 +367,10 @@ def run_proof(project_directory, orchestrator, case_path):
                         stub_nodes=stub_nodes if isinstance(stub_nodes, list) else None,
                         stub_outputs=case.get("stub_outputs") if isinstance(case.get("stub_outputs"), dict) else {},
                         framework_metrics=framework_metrics,
+                        report_node_failure=report_node_failure,
                     )
                 except Exception as error:  # noqa: BLE001 - a failed product run is reported as an outcome
+                    sys.stderr.write(f"{hide_secrets(str(error), secret_values)}\n")
                     return {"status": "failed", "nodes_run": 0, "nodes_skipped": 0, "error_code": "uncaught_error", "message": str(error)}
 
             run_sends = []

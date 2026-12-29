@@ -10,6 +10,7 @@ import (
 	"github.com/charmbracelet/bubbles/textarea"
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/apperrors/agenterrors"
@@ -28,14 +29,20 @@ const (
 	maxLiveSubEvents     = 5
 	maxLiveReasoningRows = 6
 	maxInputRows         = 8
-	inputPlaceholder     = `Try "every morning, email me a digest of new Hacker News posts about Go"`
+	// typingPause is how long the prompt box must be quiet before a new question takes keys at once, and how long
+	// the question ignores keys otherwise.
+	typingPause      = time.Second
+	inputPlaceholder = `Try "every morning, email me a digest of new Hacker News posts about Go"`
 	// setupRepairQuestionID is the question that offers the npm ci repair of the helper.
 	setupRepairQuestionID = "setup.repair_helper"
 )
 
 // Messages the screen sends to itself.
 type (
-	setupRepairFinishedMessage struct{ Err error }
+	setupRepairFinishedMessage struct {
+		Err        error
+		WasStopped bool // the person pressed Esc, so Err is no failure
+	}
 )
 
 // SessionModel is the whole state of the session screen. Only Update changes it.
@@ -46,6 +53,7 @@ type SessionModel struct {
 	Session      *types.Session
 	Input        textarea.Model
 	width        int
+	height       int // rows of the terminal; 0 until the first window size message
 	LoggedIn     bool
 	// SetupReady is false while a required setup item is missing. SetupItems is the last check result.
 	SetupReady bool
@@ -60,13 +68,18 @@ type SessionModel struct {
 	CancelTurn    context.CancelFunc
 	spinnerFrame  int
 	reasoning     strings.Builder
-	streamedText  strings.Builder
+	streamedText  strings.Builder // the part of the answer that is not in the scrollback yet
 	runningTool   *types.ToolCall
 	subEvents     []string
-	Usage         types.SessionUsage
-	codexCalls    int // Codex calls of the phases this conversation ran
-	codexTokens   int
-	usageKnown    bool // a model call reported usage; before that the total cost is unknown
+	Usage         types.SessionUsage // the chat alone, as its agent counts it
+	phaseUsage    phaseUsage         // the agent runs and Codex calls of the phases this conversation ran
+	// answerHasBullet is true while an answer streams and its first piece, which got the bullet, is already printed.
+	answerHasBullet bool
+	usageKnown      bool // a model call of the chat reported usage; before that the total cost is unknown
+
+	// lastTypedAt is when a key last went to the prompt box while Forge worked. A question that opens right after it
+	// ignores keys for a moment, so a key meant for the box does not answer it.
+	lastTypedAt time.Time
 
 	Question   *questionPanel
 	LoginInput *textinput.Model
@@ -82,13 +95,16 @@ type SessionModel struct {
 
 	History          []string
 	historyIndex     int
+	historyDraft     string // the person's own text while an earlier prompt is in the box
 	exitArmedAt      time.Time
 	FooterNotice     string
 	PendingOutput    []string
 	printInFlight    bool
+	paragraphIsOpen  bool // the paragraph printed last goes on, so its next piece follows without an empty row
 	QuitAfterPrinted bool
 
-	// turnEnded is closed when the goroutine of the last turn ended (ADR 0005, amendment 2026-12-17).
+	// turnEnded is closed when the goroutine of the last turn or helper install ended (ADR 0005, amendment 2026-12-17). It
+	// is nil during a reflection and a compaction.
 	turnEnded <-chan struct{}
 }
 
@@ -102,18 +118,25 @@ func NewSessionModel(dependencies types.SessionDependencies, sender *MessageSend
 		Dependencies: dependencies,
 		styles:       newSessionStyles(),
 		Sender:       sender,
-		Session:      dependencies.AgentService.NewSession(dependencies.Model),
 		Input:        newPromptInput(),
 		width:        80,
 		clock:        clock,
 		heartbeat:    shared.NewHeartbeat(clock),
 		SetupReady:   true,
 	}
+	if dependencies.ContinuedSession != nil {
+		model.showSession(dependencies.ContinuedSession)
+	} else {
+		model.showSession(dependencies.AgentService.NewSession(dependencies.Model))
+	}
 	_, keyError := dependencies.LoginService.SavedOpenRouterAPIKey()
 	model.LoggedIn = keyError == nil
-	model.Print(renderWelcome(model.styles, dependencies.Version, dependencies.Model, dependencies.Folder, model.LoggedIn, codexReviewsEnabled(dependencies.CodexInstalled, dependencies.ProcessRunner)))
+	model.Print(renderWelcome(model.styles, dependencies.Version, model.Session.Model, dependencies.Folder, model.LoggedIn, codexReviewsEnabled(dependencies.CodexInstalled, dependencies.ProcessRunner)))
 	if framework, isFrameworkFixed := dependencies.LoginService.FixedFramework(); isFrameworkFixed {
 		model.Print(renderNotice(model.styles, SanitizeScreenText(shared.FrameworkLoginLine(framework))))
+	}
+	if dependencies.ContinuedSession != nil {
+		model.printLastExchange()
 	}
 	if dependencies.SetupCheckService != nil {
 		model.showSetupCheck(true)
@@ -157,9 +180,10 @@ func (model *SessionModel) showSetupCheck(offerRepair bool) {
 	}
 }
 
-// offerSetupRepair asks yes or no before running npm ci for a missing helper SDK.
+// offerSetupRepair asks yes or no before running npm ci for a missing helper SDK. It does not ask while Forge works:
+// a login can end during a turn or an install, and a second install would take over the Esc key of that work.
 func (model *SessionModel) offerSetupRepair() {
-	if model.Question != nil || model.Dependencies.SetupCheckService == nil {
+	if model.Busy || model.Question != nil || model.Dependencies.SetupCheckService == nil {
 		return
 	}
 	if !sharedcommands.SetupCheckNeedsHelperRepair(model.SetupItems) || !model.Dependencies.SetupCheckService.CanRepairHelper() {
@@ -180,50 +204,46 @@ func setupRepairQuestion() sharedmodels.Question {
 	}
 }
 
-// startSetupRepair runs npm ci on a Bubble Tea command so the screen stays responsive.
+// startSetupRepair runs npm ci on its own goroutine, like a turn. It can take minutes, so the spinner turns and Esc
+// stops it.
 func (model *SessionModel) startSetupRepair() tea.Cmd {
 	if model.Dependencies.SetupCheckService == nil {
 		return nil
 	}
-	ctx := context.Background()
-	cancel := func() {}
-	if model.Dependencies.NewTurnContext != nil {
-		ctx, cancel = model.Dependencies.NewTurnContext()
+	newRepairContext := model.Dependencies.NewTurnContext
+	if newRepairContext == nil {
+		newRepairContext = newTurnContextFrom(context.Background())
 	}
+	repairContext, cancel := newRepairContext()
+	model.beginWork()
+	model.CancelTurn = cancel
+	model.Print(renderNotice(model.styles, "Installing Forge's AI helper… (esc to stop)"))
 	service := model.Dependencies.SetupCheckService
-	return func() tea.Msg {
-		defer cancel()
-		return setupRepairFinishedMessage{Err: service.RepairHelper(ctx)}
+	repairEnded := make(chan struct{})
+	model.turnEnded = repairEnded
+	repair := func() tea.Msg {
+		defer close(repairEnded)
+		err := service.RepairHelper(repairContext)
+		return setupRepairFinishedMessage{Err: err, WasStopped: repairContext.Err() != nil}
 	}
+	return tea.Batch(repair, spinnerTick())
 }
 
 // handleSetupRepairFinished reports the repair and runs the check again without a restart.
-func (model *SessionModel) handleSetupRepairFinished(repairErr error) {
-	if repairErr != nil {
-		model.Print(renderErrorLine(model.styles, "Installing Forge's AI helper failed: "+repairErr.Error()))
+func (model *SessionModel) handleSetupRepairFinished(message setupRepairFinishedMessage) {
+	model.endWork()
+	model.switchToPendingModel()
+	if model.CancelTurn != nil {
+		model.CancelTurn()
+		model.CancelTurn = nil
+	}
+	switch {
+	case message.Err != nil && message.WasStopped:
+		model.Print(renderNotice(model.styles, "Stopped installing Forge's AI helper."))
+	case message.Err != nil:
+		model.Print(renderErrorLine(model.styles, "Installing Forge's AI helper failed: "+message.Err.Error()))
 	}
 	model.showSetupCheck(false)
-}
-
-// newPromptInput builds the prompt box: "❯ " on the first line, Enter sends, Ctrl-J or Alt-Enter adds a line.
-func newPromptInput() textarea.Model {
-	input := textarea.New()
-	input.Placeholder = inputPlaceholder
-	input.ShowLineNumbers = false
-	input.CharLimit = 0
-	input.SetHeight(1)
-	input.MaxHeight = maxInputRows
-	input.SetPromptFunc(2, func(lineIndex int) string {
-		if lineIndex == 0 {
-			return GlyphPrompt + " "
-		}
-		return "  "
-	})
-	input.FocusedStyle.CursorLine = input.FocusedStyle.Base
-	input.FocusedStyle.Placeholder = newSessionStyles().faint
-	input.KeyMap.InsertNewline.SetKeys("ctrl+j", "alt+enter")
-	input.Focus()
-	return input
 }
 
 // Init prints the header and starts the cursor blinking.
@@ -240,12 +260,23 @@ func (model *SessionModel) Update(message tea.Msg) (tea.Model, tea.Cmd) {
 	return model, tea.Batch(command, model.flushOutput())
 }
 
-// Route sends each kind of message to its handler.
+// Route handles one message. Every message can change the height of the screen, so the open question is checked last.
 func (model *SessionModel) Route(message tea.Msg) tea.Cmd {
+	command := model.routeMessage(message)
+	model.keepQuestionOnScreen()
+	return command
+}
+
+// routeMessage sends each kind of message to its handler.
+func (model *SessionModel) routeMessage(message tea.Msg) tea.Cmd {
 	switch typed := message.(type) {
 	case tea.WindowSizeMsg:
 		model.width = typed.Width
-		model.Input.SetWidth(safeWidth(typed.Width - 2))
+		model.height = typed.Height
+		model.setPromptWidth(typed.Width)
+		if model.Question != nil {
+			model.Question.setWidth(typed.Width)
+		}
 		return nil
 	case tea.KeyMsg:
 		return model.handleKey(typed)
@@ -281,7 +312,7 @@ func (model *SessionModel) routeLifecycleMessage(message tea.Msg) bool {
 		model.handleCompactionFinished(typed)
 		return true
 	case setupRepairFinishedMessage:
-		model.handleSetupRepairFinished(typed.Err)
+		model.handleSetupRepairFinished(typed)
 		return true
 	default:
 		return false
@@ -292,10 +323,13 @@ func (model *SessionModel) routeLifecycleMessage(message tea.Msg) bool {
 func (model *SessionModel) routeAgentMessage(message tea.Msg) tea.Cmd {
 	switch typed := message.(type) {
 	case types.ReasoningDeltaMessage:
+		model.heartbeat.NoteActivity()
 		model.reasoning.WriteString(typed.Text)
-	case textDeltaMessage:
+	case types.TextDeltaMessage:
+		model.heartbeat.NoteActivity()
 		model.commitReasoning()
 		model.streamedText.WriteString(typed.Text)
+		model.printFinishedText()
 	case types.ModelCallFinishedMessage:
 		model.commitStreams()
 		model.Usage = typed.Usage
@@ -309,26 +343,42 @@ func (model *SessionModel) routeAgentMessage(message tea.Msg) tea.Cmd {
 		model.handleToolFinished(typed.Call, typed.Result)
 	case types.SubEventMessage:
 		model.addSubEvent(typed.Line)
-	case types.CodexCallMessage:
-		model.codexCalls++
-		model.codexTokens += typed.Tokens
+	case types.CodexCallMessage, types.PhaseCostMessage:
+		model.countPhaseCall(typed)
 	case types.NoticeMessage:
 		model.commitStreams()
 		model.Print(renderNotice(model.styles, SanitizeScreenText(typed.Text)))
 	case types.QuestionMessage:
 		model.commitStreams()
-		model.Question = newQuestionPanel(typed.Question, typed.Reply, model.width)
+		model.openQuestion(typed)
 	default:
-		return model.forwardToInput(message)
+		return model.updatePromptBox(message) // the box's own messages, such as a blink or a paste
 	}
 	return nil
 }
 
-// forwardToInput lets the prompt box handle its own blink messages.
-func (model *SessionModel) forwardToInput(message tea.Msg) tea.Cmd {
-	var command tea.Cmd
-	model.Input, command = model.Input.Update(message)
-	return command
+// openQuestion shows a phase service's question. When the person was typing just before, the question ignores keys for
+// a moment and says why.
+func (model *SessionModel) openQuestion(message types.QuestionMessage) {
+	model.Question = newQuestionPanel(message.Question, message.Reply, model.width)
+	now := model.clock()
+	if now.Sub(model.lastTypedAt) < typingPause {
+		model.Question.ignoresKeysUntil = now.Add(typingPause)
+		model.Question.Reason = openedWhileTypingReason
+	}
+}
+
+// keepQuestionOnScreen prints the whole question to the scrollback when the screen is higher than the terminal, because
+// Bubble Tea drops the first rows of a screen that does not fit. The panel is drawn short from then on.
+func (model *SessionModel) keepQuestionOnScreen() {
+	if model.Question == nil || model.Question.isPrintedAbove || model.height == 0 {
+		return
+	}
+	if lipgloss.Height(model.View()) <= model.height {
+		return
+	}
+	model.Print(model.Question.fullText(model.styles, model.width))
+	model.Question.isPrintedAbove = true
 }
 
 // handleSpinnerTick turns the star while a turn runs and prints a heartbeat for every 15 silent seconds.
@@ -389,11 +439,21 @@ func (model *SessionModel) statusLineText() string {
 	return shared.StatusLine(model.phase, model.label, shared.ElapsedSeconds(model.turnStartedAt, model.clock()), model.sessionCostParts())
 }
 
-// sessionCostParts is the session's total cost, unknown until a model call reported usage.
+// sessionCostParts is the total cost of the chat and its phases. It has an unknown part until a model call of the chat
+// reported usage.
 func (model *SessionModel) sessionCostParts() sharedmappers.CostParts {
-	return sharedmappers.CostParts{
-		KnownUSD: model.Usage.CostUSD, UnknownTokens: model.Usage.UnknownCostTokens,
-		HasUnknown: model.Usage.HasUnknownCost || !model.usageKnown,
+	total := sharedmappers.ToTotalCostParts(model.SessionUsage())
+	total.HasUnknown = total.HasUnknown || !model.usageKnown
+	return total
+}
+
+// countPhaseCall counts a Codex call or an agent run of a phase.
+func (model *SessionModel) countPhaseCall(message tea.Msg) {
+	switch typed := message.(type) {
+	case types.CodexCallMessage:
+		model.phaseUsage.addCodexCall(typed.Tokens)
+	case types.PhaseCostMessage:
+		model.phaseUsage.addRun(typed.Cost)
 	}
 }
 
@@ -433,6 +493,7 @@ func (model *SessionModel) handleTurnFinished(err error) {
 	model.commitStreams()
 	model.endWork()
 	model.switchToPendingModel()
+	model.saveChat()
 	model.runningTool = nil
 	model.subEvents = nil
 	model.closeQuestion()
@@ -451,6 +512,7 @@ func (model *SessionModel) handleTurnFinished(err error) {
 		model.Print(renderErrorLine(model.styles, "Not logged in. Type /login to save your OpenRouter API key."))
 	default:
 		model.Print(renderErrorLine(model.styles, err.Error()))
+		model.Print(renderNotice(model.styles, "Details: /logs"))
 	}
 }
 
@@ -472,13 +534,53 @@ func (model *SessionModel) closeQuestion() {
 	model.Question = nil
 }
 
-// commitStreams moves the streamed reasoning and text into the scrollback.
+// commitStreams moves the streamed reasoning and text into the scrollback. The next text is a new answer.
 func (model *SessionModel) commitStreams() {
 	model.commitReasoning()
-	if model.streamedText.Len() > 0 {
-		model.Print(renderAssistantText(model.styles, model.streamedText.String(), model.width))
-		model.streamedText.Reset()
+	model.printAnswerPiece(model.streamedText.String(), false)
+	model.streamedText.Reset()
+	model.answerHasBullet = false
+}
+
+// printFinishedText moves the finished paragraphs of the streaming answer into the scrollback, so a long answer can be
+// read from its start. A paragraph that is too high for the terminal, such as a long list, moves up to its last line.
+func (model *SessionModel) printFinishedText() {
+	finished, rest := splitAtLastBlankLine(model.streamedText.String())
+	paragraphGoesOn := false
+	if strings.TrimSpace(finished) == "" && model.streamedTextIsTooHigh() {
+		finished, rest = splitBeforeLastLine(model.streamedText.String())
+		paragraphGoesOn = true
 	}
+	if strings.TrimSpace(finished) == "" {
+		return
+	}
+	model.printAnswerPiece(finished, paragraphGoesOn)
+	model.streamedText.Reset()
+	model.streamedText.WriteString(rest)
+}
+
+// streamedTextIsTooHigh reports whether the screen is higher than the terminal and the streamed text can be split. The
+// line breaks are looked for first, because drawing the screen is slow.
+func (model *SessionModel) streamedTextIsTooHigh() bool {
+	hasLineBreak := strings.Contains(model.streamedText.String(), "\n")
+	return hasLineBreak && model.height > 0 && lipgloss.Height(model.View()) > model.height
+}
+
+// printAnswerPiece prints one piece of the answer; only the first one gets the bullet. A piece that continues the
+// paragraph printed last follows right under it.
+func (model *SessionModel) printAnswerPiece(text string, paragraphGoesOn bool) {
+	piece := renderAnswerPiece(model.styles, text, model.width, !model.answerHasBullet)
+	if piece == "" {
+		return
+	}
+	lastBlock := len(model.PendingOutput) - 1
+	if model.paragraphIsOpen && lastBlock >= 0 {
+		model.PendingOutput[lastBlock] += "\n" + piece
+	} else {
+		model.PendingOutput = append(model.PendingOutput, piece)
+	}
+	model.answerHasBullet = true
+	model.paragraphIsOpen = paragraphGoesOn
 }
 
 // commitReasoning moves the streamed reasoning into the scrollback.
@@ -495,16 +597,24 @@ func (model *SessionModel) Print(block string) {
 	if strings.TrimSpace(block) == "" {
 		return
 	}
+	if model.paragraphIsOpen && len(model.PendingOutput) == 0 {
+		block = "\n" + block // the open paragraph was printed without an empty row under it
+	}
+	model.paragraphIsOpen = false
 	model.PendingOutput = append(model.PendingOutput, block)
 }
 
-// flushOutput prints the queued blocks above the live area. One print runs at a time and tells the screen when it
-// is done, because Bubble Tea runs commands in parallel and two prints could otherwise swap places.
+// flushOutput prints the queued blocks above the live area, with an empty row under each block. One print runs at a
+// time and tells the screen when it is done, because Bubble Tea runs commands in parallel and two prints could
+// otherwise swap places.
 func (model *SessionModel) flushOutput() tea.Cmd {
 	if model.printInFlight || len(model.PendingOutput) == 0 {
 		return nil
 	}
-	text := strings.Join(model.PendingOutput, "\n\n") + "\n"
+	text := strings.Join(model.PendingOutput, "\n\n")
+	if !model.paragraphIsOpen {
+		text += "\n"
+	}
 	model.PendingOutput = nil
 	model.printInFlight = true
 	return tea.Sequence(tea.Println(text), func() tea.Msg { return types.PrintDoneMessage{} })

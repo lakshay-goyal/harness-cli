@@ -17,7 +17,8 @@ var readEachPlaceholderPattern = regexp.MustCompile(`\{[A-Za-z_][A-Za-z0-9_.]*\}
 // ReadEachSampleFeeds returns the extra per-URL answers a whole-workflow sample run or a proof run needs for each
 // http.read_each step whose list is the body of an http.read step (the documented "read the ids, then read each id"
 // shape): the list URL answers the JSON list [1] ([] when empty), and the item URL filled with 1 answers the block's
-// example item as JSON. Every other URL keeps the run's "*" answer. Proof and sample fetchers look a URL up exactly.
+// example item as JSON, with the fields the design names for the items of the step. Every other URL keeps the run's
+// "*" answer. Proof and sample fetchers look a URL up exactly.
 // A broken block catalogue is returned as an error, never hidden.
 func ReadEachSampleFeeds(spec *designmodels.WorkflowSpec, empty bool) (map[string]any, error) {
 	catalogue, catalogueErr := DefaultBlockCatalogue()
@@ -41,7 +42,7 @@ func ReadEachSampleFeedsFrom(spec *designmodels.WorkflowSpec, empty bool, catalo
 		feeds[listURL] = sampleJSONAnswer(readEachSampleList(empty))
 		template, _ := node.Settings["url"].(string)
 		itemURL := readEachPlaceholderPattern.ReplaceAllLiteralString(template, readEachSampleID)
-		feeds[itemURL] = sampleJSONAnswer(readEachSampleItem(catalogue))
+		feeds[itemURL] = sampleJSONAnswer(readEachSampleItem(catalogue, readEachItemSchema(spec, node), node.ID))
 	}
 	return feeds, nil
 }
@@ -72,14 +73,37 @@ func readEachSampleList(empty bool) string {
 	return "[" + readEachSampleID + "]"
 }
 
-// readEachSampleItem is the block's first example item as JSON text, so later steps see realistic fields.
-func readEachSampleItem(catalogue BlockCatalogue) string {
+// readEachItemSchema returns what the design says about one item of an http.read_each step; empty when it says nothing.
+func readEachItemSchema(spec *designmodels.WorkflowSpec, node designmodels.SpecNode) designmodels.JSONSchemaSubset {
+	items := spec.Schemas[node.Out.Schema].Properties["items"].Items
+	if items == nil {
+		return designmodels.JSONSchemaSubset{}
+	}
+	return *items
+}
+
+// readEachSampleItem is the block's first example item as JSON text, so later steps see realistic fields. A field the
+// design names is added, or changed when the design does not allow its example.
+func readEachSampleItem(catalogue BlockCatalogue, itemSchema designmodels.JSONSchemaSubset, stepID string) string {
 	definition, _ := catalogue.Definition("http.read_each")
 	items, _ := definition.ExampleOut["items"].([]any)
 	if len(items) == 0 {
 		return `{"id":` + readEachSampleID + `}`
 	}
-	encoded, err := json.Marshal(items[0])
+	item := map[string]any{}
+	exampleItem, _ := items[0].(map[string]any)
+	for name, value := range exampleItem {
+		item[name] = value
+	}
+	for name, property := range itemSchema.Properties {
+		value, hasExample := exampleItem[name]
+		if !hasExample || !valueMatchesType(value, property.Type) {
+			item[name] = SampleOfSchema(property, stepID)
+			continue
+		}
+		item[name] = fitExampleToSchema(value, nil, property, stepID)
+	}
+	encoded, err := json.Marshal(item)
 	if err != nil {
 		return `{"id":` + readEachSampleID + `}`
 	}

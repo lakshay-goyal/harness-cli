@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode"
 
+	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -895,14 +896,11 @@ func selectEntriesOfNode(entries []verifymodels.LedgerEntry, nodeID string) []ve
 	return selected
 }
 
-// findNotifyConnector takes the text before the first ":" of the spec's on_error.notify, else the intent's
-// failure_policy.notify; it is a connector only when it matches ^[a-z][a-z0-9_-]*$ (D08).
+// findNotifyConnector takes the text before the first ":" of the failure notice the product is compiled with (the
+// spec's on_error.notify, else the intent's failure_policy.notify); it is a connector only when it matches
+// ^[a-z][a-z0-9_-]*$ (D08).
 func findNotifyConnector(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) string {
-	notifyTarget := intent.FailurePolicy.Notify
-	if spec.OnError != nil && strings.TrimSpace(spec.OnError.Notify) != "" {
-		notifyTarget = spec.OnError.Notify
-	}
-	scheme, _, _ := strings.Cut(notifyTarget, ":")
+	scheme, _, _ := strings.Cut(definitions.FailureNotice(spec, intent), ":")
 	scheme = strings.TrimSpace(scheme)
 	if !notifyConnectorPattern.MatchString(scheme) {
 		return ""

@@ -180,7 +180,7 @@ func (service *costService) oldestPriceDateAndSource(spec *designmodels.Workflow
 		if node.Kind != designmodels.NodeKindLLM && node.Kind != designmodels.NodeKindAgent {
 			continue
 		}
-		model := node.Model
+		model := ModelOfStep(node)
 		if strings.TrimSpace(model) == "" {
 			model = service.priceTable.DefaultModel
 		}
@@ -295,7 +295,7 @@ func PriceNodeForMonth(node designmodels.SpecNode, nodeKey string, runsPerMonth 
 	nodeName := DisplayName(nodeKey)
 	assumptions := []string{}
 
-	model := node.Model
+	model := ModelOfStep(node)
 	if strings.TrimSpace(model) == "" {
 		model = priceTable.DefaultModel
 		assumptions = append(assumptions, fmt.Sprintf("node %s has no model; priced as %s", nodeName, model))

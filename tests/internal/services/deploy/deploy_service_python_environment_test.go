@@ -544,7 +544,7 @@ func TestKeepDeployedPythonRefusesWhenTheProductCodeIsGone(t *testing.T) {
 	_, err := fixture.build().KeepDeployedPython(context.Background())
 
 	var notFound *deployerrors.ErrFrameworkExportNotFound
-	if !errors.As(err, &notFound) || !strings.Contains(err.Error(), "exports/crewai/main.py") || !strings.Contains(err.Error(), "forge build") {
-		t.Errorf("err = %v, want ErrFrameworkExportNotFound naming main.py and forge build", err)
+	if !errors.As(err, &notFound) || !strings.Contains(err.Error(), "exports/crewai/main.py") || !strings.Contains(err.Error(), "(run_build)") {
+		t.Errorf("err = %v, want ErrFrameworkExportNotFound naming main.py and run_build", err)
 	}
 }

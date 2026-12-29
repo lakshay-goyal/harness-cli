@@ -138,7 +138,8 @@ func (core *focusedFakeCore) Run(ctx context.Context, request types.AgentRunRequ
 	core.mutex.Lock()
 	core.active--
 	core.mutex.Unlock()
-	return types.AgentRunResult{SessionID: "focused", StopReason: coreadapters.StopReasonCompleted}, errors.New("no answer scripted")
+	// Without a scripted answer the researcher reaches its turn limit, so the question stays unknown.
+	return types.AgentRunResult{SessionID: "focused", StopReason: coreadapters.StopReasonMaxTurns}, nil
 }
 
 func (core *focusedFakeCore) totalCalls() int {
@@ -159,6 +160,7 @@ type focusedResearcherTestFixture struct {
 	answersRepository types.ResearchAnswerRepository
 	blocks            []researchmodels.LookupBlock
 	searcher          types.WebSearcher
+	settings          types.FocusedResearcherSettings
 	ticks             int
 	ticksMutex        sync.Mutex
 	baseTime          time.Time
@@ -171,6 +173,7 @@ func newFocusedResearcherTestFixture(t *testing.T) *focusedResearcherTestFixture
 		base: base, core: &focusedFakeCore{}, fetcher: newQuoteVerifierFakeFetcher(),
 		answersRepository: researchrepositories.NewResearchAnswerRepository(base.fileStore),
 		baseTime:          time.Date(2026, 12, 18, 9, 0, 0, 0, time.UTC),
+		settings:          types.FocusedResearcherSettings{WorkingDirectory: researchFacetTestWorkingDirectory, CallTimeout: 5 * time.Second},
 	}
 }
 
@@ -196,8 +199,7 @@ func (fixture *focusedResearcherTestFixture) service() types.FocusedResearcherSe
 		AnswerRepository:   fixture.answersRepository, PageReader: fixture.pageReader(), WebSearcher: fixture.searcher,
 		LookupBlocks: fixture.blocks,
 	}
-	settings := types.FocusedResearcherSettings{WorkingDirectory: researchFacetTestWorkingDirectory, CallTimeout: 5 * time.Second}
-	return research.NewFocusedResearcherService(dependencies, settings, fixture.base.logger, fixture.advancingClock())
+	return research.NewFocusedResearcherService(dependencies, fixture.settings, fixture.base.logger, fixture.advancingClock())
 }
 
 // structuredAnswer builds a valid focused answer JSON for a question.
@@ -416,7 +418,8 @@ func TestSlice28StopLimitKeepsEarlierAnswersAndSucceedsWithUnknown(t *testing.T)
 		t.Fatalf("expected Q1 answered and Q2 unknown, got %+v", answers)
 	}
 	saved, err := fixture.answersRepository.FindAnswers()
-	if err != nil || len(saved) != 2 || saved[0].Status != researchmodels.ResearchAnswerAnswered {
+	// Q2 is must-have, so it was asked and saved first (013 PA-4).
+	if err != nil || len(saved) != 2 || saved[0].QuestionID != "Q2" || saved[1].Status != researchmodels.ResearchAnswerAnswered {
 		t.Errorf("expected both answers kept on disk, got %+v err=%v", saved, err)
 	}
 	unanswered, err := fixture.answersRepository.FindUnanswered()
@@ -431,5 +434,128 @@ func TestSlice28StopLimitKeepsEarlierAnswersAndSucceedsWithUnknown(t *testing.T)
 	}
 	if !mustHaveAsked {
 		t.Errorf("expected the must-have unknown question to become a question to the user")
+	}
+}
+
+// crewAIWebQuestion returns one question that only a web researcher can answer.
+func crewAIWebQuestion(questionID string, text string, mustHave bool) researchmodels.ResearchQuestion {
+	return researchmodels.ResearchQuestion{ID: questionID, Framework: "crewai", Text: text, Decides: "block:agent.task.cost", MustHave: mustHave}
+}
+
+// threeCrewAIWebQuestions returns three different web questions, none of them must-have.
+func threeCrewAIWebQuestions() []researchmodels.ResearchQuestion {
+	return []researchmodels.ResearchQuestion{
+		crewAIWebQuestion("Q1", "How does the CrewAI runtime return used tokens in its result object for each task?", false),
+		crewAIWebQuestion("Q2", "Which JSON field in the CrewAI result object carries the used tokens for each run?", false),
+		crewAIWebQuestion("Q3", "What is the retry budget for CrewAI workers?", false),
+	}
+}
+
+// 013 PA-4: one hanging question does not use the time of the others.
+func TestFocusedResearchAnswersLaterQuestionsWhenTheFirstOneHangs(t *testing.T) {
+	fixture := newFocusedResearcherTestFixture(t)
+	fixture.settings.TotalTimeout = 3 * time.Second
+	fixture.settings.QuestionReserve = 1400 * time.Millisecond
+	fixture.settings.MinimumQuestionTime = 100 * time.Millisecond
+	pageURL := "https://docs.crewai.com/tokens"
+	fixture.fetcher.addPage(pageURL, "CrewAI returns used tokens in token_usage.")
+	fixture.core.answer = func(ctx context.Context, request types.AgentRunRequest, _ types.EventSink) (types.AgentRunResult, error) {
+		if questionIDFromFocusedPrompt(request.Prompt) == "Q1" {
+			<-ctx.Done()
+			return types.AgentRunResult{StopReason: coreadapters.StopReasonAborted}, ctx.Err()
+		}
+		return answerFromPage(ctx, request, pageURL)
+	}
+
+	answers, err := fixture.service().RunQuestions(context.Background(), crewAIIntent(), threeCrewAIWebQuestions())
+
+	if err != nil {
+		t.Fatalf("expected research to succeed, got %v", err)
+	}
+	statuses := []string{}
+	for _, answer := range answers {
+		statuses = append(statuses, answer.QuestionID+" "+answer.Status)
+	}
+	if strings.Join(statuses, ", ") != "Q1 unknown, Q2 answered, Q3 answered" {
+		t.Errorf("expected only the hanging question unknown, got %v", statuses)
+	}
+}
+
+// 013 PA-4: a web question leaves a reserve for each later web question, but never gets less than the minimum.
+func TestFocusedResearchLimitsTheTimeOfTheFirstQuestion(t *testing.T) {
+	goQuestion := researchmodels.ResearchQuestion{ID: "Q2", Framework: "crewai", Text: "What does email.send do?", Decides: "block:email.send"}
+	personQuestion := researchmodels.ResearchQuestion{ID: "Q3", Framework: "crewai", Text: "Which mailbox do you want?",
+		Decides: "input:mailbox", AnsweredBy: researchmodels.AnsweredByPerson}
+	testCases := []struct {
+		name         string
+		questions    []researchmodels.ResearchQuestion
+		total        time.Duration
+		reserve      time.Duration
+		minimum      time.Duration
+		expectedTime time.Duration
+	}{
+		{name: "two later web questions with the default reserve of 15 s", questions: threeCrewAIWebQuestions(), expectedTime: 90 * time.Second},
+		{name: "one question may use all the time", questions: threeCrewAIWebQuestions()[:1], expectedTime: 120 * time.Second},
+		{name: "questions Go or the person answers need no reserve",
+			questions: []researchmodels.ResearchQuestion{threeCrewAIWebQuestions()[0], goQuestion, personQuestion}, expectedTime: 120 * time.Second},
+		{name: "the default minimum of 30 s", questions: threeCrewAIWebQuestions(), reserve: time.Minute, expectedTime: 30 * time.Second},
+		{name: "a minimum from the settings", questions: threeCrewAIWebQuestions(), reserve: time.Minute, minimum: 50 * time.Second, expectedTime: 50 * time.Second},
+		{name: "the total is never passed", questions: threeCrewAIWebQuestions(), total: 20 * time.Second, expectedTime: 20 * time.Second},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			fixture := newFocusedResearcherTestFixture(t)
+			fixture.blocks = []researchmodels.LookupBlock{{Name: "email.send", Says: "Send one email through the configured mailbox.", Settings: []string{"to"}}}
+			fixture.settings.CallTimeout = 0
+			fixture.settings.TotalTimeout = testCase.total
+			fixture.settings.QuestionReserve = testCase.reserve
+			fixture.settings.MinimumQuestionTime = testCase.minimum
+			timeOfFirstQuestion := time.Duration(0)
+			fixture.core.answer = func(ctx context.Context, request types.AgentRunRequest, _ types.EventSink) (types.AgentRunResult, error) {
+				if questionIDFromFocusedPrompt(request.Prompt) == "Q1" {
+					deadline, _ := ctx.Deadline()
+					timeOfFirstQuestion = time.Until(deadline)
+				}
+				return types.AgentRunResult{StopReason: coreadapters.StopReasonMaxTurns}, nil
+			}
+
+			_, err := fixture.service().RunQuestions(context.Background(), crewAIIntent(), testCase.questions)
+
+			if err != nil {
+				t.Fatalf("expected no error, got %v", err)
+			}
+			const tolerance = 5 * time.Second
+			if timeOfFirstQuestion > testCase.expectedTime || timeOfFirstQuestion < testCase.expectedTime-tolerance {
+				t.Errorf("expected about %s for the first question, got %s", testCase.expectedTime, timeOfFirstQuestion)
+			}
+		})
+	}
+}
+
+// 013 PA-4: must-have questions are asked first, and the answers keep the order of the questions.
+func TestFocusedResearchAsksMustHaveQuestionsFirstAndKeepsTheOutputOrder(t *testing.T) {
+	fixture := newFocusedResearcherTestFixture(t)
+	questions := threeCrewAIWebQuestions()
+	questions[1].MustHave = true
+	askedOrder := []string{}
+	fixture.core.answer = func(_ context.Context, request types.AgentRunRequest, _ types.EventSink) (types.AgentRunResult, error) {
+		askedOrder = append(askedOrder, questionIDFromFocusedPrompt(request.Prompt))
+		return types.AgentRunResult{StopReason: coreadapters.StopReasonMaxTurns}, nil
+	}
+
+	answers, err := fixture.service().RunQuestions(context.Background(), crewAIIntent(), questions)
+
+	if err != nil {
+		t.Fatalf("expected no error, got %v", err)
+	}
+	if strings.Join(askedOrder, " ") != "Q2 Q1 Q3" {
+		t.Errorf("expected the must-have question first, got %v", askedOrder)
+	}
+	answerOrder := []string{}
+	for _, answer := range answers {
+		answerOrder = append(answerOrder, answer.QuestionID)
+	}
+	if strings.Join(answerOrder, " ") != "Q1 Q2 Q3" {
+		t.Errorf("expected the answers in the order of the questions, got %v", answerOrder)
 	}
 }

@@ -16,6 +16,7 @@ import (
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/repositories/researchrepositories"
 	research "harness_cli/internal/services/research"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
@@ -310,7 +311,7 @@ func TestSlice29FixQuestionModelUsesHelperModelAndSharedBudget(t *testing.T) {
 	}
 	service := research.NewFocusedResearcherService(deps, types.FocusedResearcherSettings{
 		WorkingDirectory: researchFacetTestWorkingDirectory, CallTimeout: 5 * time.Second,
-		TotalTimeout: 80 * time.Millisecond, HelperModel: "small-helper-7",
+		TotalTimeout: 80 * time.Millisecond, HelperModel: fixedHelperModel("small-helper-7"),
 	}, fixture.base.logger, fixture.advancingClock())
 	intent := slice29NewsIntent(intakemodels.FrameworkAgentSDK)
 	intent.SuccessCriteria = intent.SuccessCriteria[:1]
@@ -342,12 +343,44 @@ func TestSlice29FixQuestionModelUsesHelperModelAndSharedBudget(t *testing.T) {
 	}
 	runService := research.NewFocusedResearcherService(runDeps, types.FocusedResearcherSettings{
 		WorkingDirectory: researchFacetTestWorkingDirectory, CallTimeout: 5 * time.Second,
-		TotalTimeout: 80 * time.Millisecond, HelperModel: "small-helper-7",
+		TotalTimeout: 80 * time.Millisecond, HelperModel: fixedHelperModel("small-helper-7"),
 	}, runFixture.base.logger, runFixture.advancingClock())
 	startRun := time.Now()
 	_, _ = runService.RunResearch(callerContext, intent)
 	if time.Since(startRun) > 300*time.Millisecond {
 		t.Errorf("expected RunResearch question model call to share the research budget, elapsed %v", time.Since(startRun))
+	}
+}
+
+// CF-3: the model of the question list is read at each call, so a login during a session reaches the next research.
+func TestTheOpenQuestionsReadTheHelperModelAtEachCall(t *testing.T) {
+	fixture := newFocusedResearcherTestFixture(t)
+	questionModels := []string{}
+	fixture.core.answer = func(_ context.Context, request types.AgentRunRequest, _ types.EventSink) (types.AgentRunResult, error) {
+		if strings.Contains(request.Prompt, "research_questions:") {
+			questionModels = append(questionModels, request.Model)
+		}
+		return types.AgentRunResult{StopReason: coreadapters.StopReasonMaxTurns}, nil // a reached limit: no answer
+	}
+	currentModel := "first/model"
+	service := research.NewFocusedResearcherService(types.FocusedResearcherDependencies{
+		PhaseService: fixture.base.phase, IntentService: fixture.base.intentService,
+		ProfileService: fixture.base.profiles, CoreAdapter: fixture.core, EventSink: fixture.base.sink,
+		ResearchRepository: researchrepositories.NewResearchRepository(fixture.base.fileStore),
+		AnswerRepository:   fixture.answersRepository, PageReader: fixture.pageReader(),
+	}, types.FocusedResearcherSettings{WorkingDirectory: researchFacetTestWorkingDirectory,
+		HelperModel: func() string { return currentModel }}, fixture.base.logger, fixture.advancingClock())
+	intent := slice29NewsIntent(intakemodels.FrameworkAgentSDK)
+
+	_, firstError := service.RunResearch(context.Background(), intent)
+	currentModel = "second/model"
+	_, secondError := service.RunResearch(context.Background(), intent)
+
+	if firstError != nil || secondError != nil {
+		t.Fatalf("expected no error, got %v and %v", firstError, secondError)
+	}
+	if strings.Join(questionModels, " ") != "first/model second/model" {
+		t.Errorf("expected the model of each moment, got %v", questionModels)
 	}
 }
 
@@ -610,6 +643,21 @@ func TestSlice29FixRound2GenericValuesDoNotBlockPublicReuse(t *testing.T) {
 	} {
 		if key, cacheable := research.SanitizeQuestionForCache(question, intent); !cacheable {
 			t.Errorf("expected public question accepted despite generic values %q, got key=%q", question, key)
+		}
+	}
+}
+
+// HE-7: neither the default failure notice nor the old default of a signed contract counts as private project data.
+func TestDefaultFailureNoticesDoNotBlockPublicReuse(t *testing.T) {
+	for _, notice := range []string{shared.DefaultFailureNotify, shared.OldDefaultFailureNotify} {
+		intent := slice29NewsIntent(intakemodels.FrameworkCrewAI)
+		intent.FailurePolicy = intakemodels.FailurePolicy{Notify: notice, On: []string{"run_failed"}}
+		intent.Assumptions = []intakemodels.Assumption{{Slot: "failure_notify", Value: notice, Assumed: true}}
+
+		_, cacheable := research.SanitizeQuestionForCache("How does CrewAI write to "+notice+"?", intent)
+
+		if !cacheable {
+			t.Errorf("expected the default notice %q to stay a public word", notice)
 		}
 	}
 }

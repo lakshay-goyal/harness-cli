@@ -24,6 +24,13 @@ type processNodeRunner struct {
 	nodeCommand   string
 	processRunner types.ProcessRunner
 	clock         func() time.Time
+	environment   []string // for a request without an environment; nil = Forge's whole environment
+}
+
+// NewCheckNodeRunner returns a NodeRunner for runs that test generated code: a request that names no environment gets
+// only environment, so code nobody has checked yet does not see the secrets of the user's shell.
+func NewCheckNodeRunner(nodeCommand string, processRunner types.ProcessRunner, clock func() time.Time, environment []string) types.NodeRunner {
+	return &processNodeRunner{nodeCommand: nodeCommand, processRunner: processRunner, clock: clock, environment: environment}
 }
 
 // NewNodeRunner returns a NodeRunner that starts nodeCommand through processRunner and measures time with clock.
@@ -37,12 +44,16 @@ func (runner *processNodeRunner) Run(ctx context.Context, request types.NodeRunR
 	if program == "" {
 		program = runner.nodeCommand
 	}
+	environment := request.Environment
+	if environment == nil {
+		environment = runner.environment
+	}
 	command := append([]string{program}, request.Arguments...)
 	startedAt := runner.clock()
 	processResult, err := runner.processRunner.Run(ctx, types.ProcessRequest{
 		Command:          command,
 		WorkingDirectory: request.Directory,
-		Env:              request.Environment,
+		Env:              environment,
 		Timeout:          request.Timeout,
 	})
 	if err != nil {
@@ -61,6 +72,7 @@ func (runner *processNodeRunner) Run(ctx context.Context, request types.NodeRunR
 func (runner *processNodeRunner) CheckVersion(ctx context.Context) (string, error) {
 	processResult, err := runner.processRunner.Run(ctx, types.ProcessRequest{
 		Command: []string{runner.nodeCommand, nodeVersionFlag},
+		Env:     runner.environment,
 		Timeout: nodeVersionTimeout,
 	})
 	if err != nil {

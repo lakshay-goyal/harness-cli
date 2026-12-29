@@ -218,7 +218,7 @@ def _run_one_node(workflow, orchestrator, project_directory, node_id, outcome):
         try:
             result = _run_body(node_id, kind, definition, workflow, body, inputs, orchestrator.FRAMEWORK, project_directory, data)
         except Exception as error:  # noqa: BLE001 - report any body failure as a case failure
-            outcome.failures.append(f"node {node_id} case {name}: {error}")
+            outcome.failures.append(f"node {node_id} case {name}: {type(error).__name__}: {error}")
             continue
         if kind == "check" and isinstance(result, dict) and result.get("passed") is False:
             outcome.failures.append(f"node {node_id} case {name}: known-good input was rejected: {result.get('failures')}")

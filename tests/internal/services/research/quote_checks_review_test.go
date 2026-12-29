@@ -234,7 +234,7 @@ func TestSlice13JudgeProgressPulsesDuringSlowJudgeCall(t *testing.T) {
 		webadapters.NewTextExtractor(nil),
 		judge,
 		eventLog,
-		types.QuoteVerifierSettings{HelperModel: quoteVerifierHelperModel, JudgePulseInterval: 10 * time.Millisecond},
+		types.QuoteVerifierSettings{HelperModel: fixedHelperModel(quoteVerifierHelperModel), JudgePulseInterval: 10 * time.Millisecond},
 		testutil.DiscardLogger(),
 		clock,
 	)

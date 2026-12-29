@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "id": "log-target-logs-an-unrouted-failure-of-a-workflow-with-a-routed-log-step",
+  "about": "Only fetch routes to the log.write step. A failure of the step after it has no route, so the built-in log target writes the line.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "notify_target": "log:",
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "fetch",
+        "kind": "action",
+        "effects": "read",
+        "connector": "news",
+        "operation": "list",
+        "on_fail": "route(log_failure)"
+      },
+      {
+        "id": "after",
+        "kind": "transform"
+      },
+      {
+        "id": "log_failure",
+        "kind": "action",
+        "effects": "write",
+        "block": "log.write",
+        "settings": {
+          "message": "the news email failed",
+          "level": "error"
+        }
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "fetch"
+      ],
+      [
+        "fetch",
+        "after"
+      ],
+      [
+        "fetch",
+        "log_failure"
+      ]
+    ]
+  },
+  "answers": {
+    "connectors": {
+      "news.list": [
+        {
+          "returns": {
+            "items": []
+          }
+        }
+      ]
+    },
+    "steps": {
+      "after": [
+        {
+          "fails": {
+            "code": "upstream_failed",
+            "message": "no access"
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "after fails without a route",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "after",
+        "error_code": "upstream_failed",
+        "ran": [
+          "trigger",
+          "fetch",
+          "after"
+        ],
+        "files": {
+          "logs/failures.log": {
+            "lines": 1,
+            "contains": [
+              "after upstream_failed no access"
+            ],
+            "not_contains": [
+              "log.write"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

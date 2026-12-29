@@ -51,6 +51,14 @@ const (
 	facetMissingOutputReason  = "the run finished without structured output"
 )
 
+// facetAnswer is the checked answer of one facet run: the good claims, or why the run gave no usable answer.
+type facetAnswer struct {
+	output        facetClaimsOutput
+	badClaims     []string // what is wrong with each claim that was left out
+	failureCode   string   // "" when the answer is usable
+	failureReason string
+}
+
 // What each facet researches, word for word from PRD §9.1.
 const (
 	facetObjectiveBestPractice = "How experts run this process by hand: cadence, sequencing, personalization depth, follow-up timing."
@@ -113,6 +121,8 @@ type facetRunResult struct {
 	agentResult     types.AgentRunResult
 	FailureCode     string
 	FailureReason   string
+	badClaims       []string // what is wrong with each claim that was left out
+	noAnswerReason  string   // why the last turn at the tool limit gave no answer, for a topic saved without claims
 	stagedSaveError error
 	eventError      error // the first event of this facet's agent that could not be saved
 	budgetState     shared.ToolBudgetState
@@ -191,17 +201,18 @@ func (service *researchFacetService) RunFacets(ctx context.Context, intent *inta
 	}
 	// 4. Load research/facets.json, or start a new one for this intent.
 	// 5. Finish an append of claims that a crash interrupted.
+	// 6. The topics ask no single question, so an open-question list of earlier focused research no longer counts.
 	now := service.currentTime().UTC()
-	progress, err := service.loadProgressAndFinishAppend(intent, now)
+	progress, err := service.prepareFacetProgress(intent, now)
 	if err != nil {
 		return nil, service.logResearchFailure(err)
 	}
-	// 6. Every facet is done already: return this research run's claims without calling the agent.
+	// 7. Every facet is done already: return this research run's claims without calling the agent.
 	if allFacetsAppended(progress) {
 		return service.findClaimsOfThisRun(progress)
 	}
-	// 7. Reuse the staged outputs that a crash left behind.
-	// 8. Plan one run per unfinished facet and save them as running before anything starts. Raises apply only
+	// 8. Reuse the staged outputs that a crash left behind.
+	// 9. Plan one run per unfinished facet and save them as running before anything starts. Raises apply only
 	//    when a person asked for deep research in this run; a saved intent file or a headless run never raises it.
 	deepResearch := intent.DeepResearch && shared.PersonRequest(ctx)
 	customTools := service.customToolsAvailable(ctx)
@@ -209,19 +220,19 @@ func (service *researchFacetService) RunFacets(ctx context.Context, intent *inta
 	if err != nil {
 		return nil, service.logResearchFailure(err)
 	}
-	// 9. Run the facets in parallel; their events reach the event log at once, each worker keeps its result to itself.
+	// 10. Run the facets in parallel; their events reach the event log at once, each worker keeps its result to itself.
 	service.runFacetWorkers(ctx, runs)
-	// 10. Save what every facet did.
-	// 11. Stop when an event of a facet could not be saved.
+	// 11. Save what every facet did.
+	// 12. Stop when an event of a facet could not be saved.
 	if err := service.recordFacetResultsAndCheckEvents(progress, runs); err != nil {
 		return nil, service.logResearchFailure(err)
 	}
-	// 12. Stop when research was cancelled, a staged output could not be saved, or a facet failed.
-	// 13. Once all six facets are staged, give the staged claims their ids and append them to claims.jsonl.
+	// 13. Stop when research was cancelled, a staged output could not be saved, or a facet failed.
+	// 14. Once all six facets are staged, give the staged claims their ids and append them to claims.jsonl.
 	if err := service.guardAndAppendStagedClaims(ctx, progress, runs); err != nil {
 		return nil, service.logResearchFailure(err)
 	}
-	// 14. Log one line per facet and return this research run's claims.
+	// 15. Log one line per facet and return this research run's claims.
 	service.logFacetResults(progress)
 	return service.findClaimsOfThisRun(progress)
 }
@@ -239,9 +250,9 @@ func (service *researchFacetService) loadSafeResearcherProfile() (types.Research
 	return researcher, nil
 }
 
-// loadProgressAndFinishAppend loads research/facets.json (or starts a new one) and finishes an append of claims
-// that a crash interrupted.
-func (service *researchFacetService) loadProgressAndFinishAppend(intent *intakemodels.IntentContract, now time.Time) (*researchmodels.FacetProgress, error) {
+// prepareFacetProgress loads research/facets.json (or starts a new one), finishes an append of claims that a crash
+// interrupted, and forgets the open questions of earlier focused research.
+func (service *researchFacetService) prepareFacetProgress(intent *intakemodels.IntentContract, now time.Time) (*researchmodels.FacetProgress, error) {
 	progress, err := service.loadOrStartFacetProgress(intent, now)
 	if err != nil {
 		return nil, err
@@ -249,7 +260,21 @@ func (service *researchFacetService) loadProgressAndFinishAppend(intent *intakem
 	if err := service.finishAppendingFacets(progress); err != nil {
 		return nil, err
 	}
+	if err := service.forgetUnansweredQuestions(); err != nil {
+		return nil, err
+	}
 	return progress, nil
+}
+
+// forgetUnansweredQuestions replaces the open-question list of earlier focused research with an empty one.
+func (service *researchFacetService) forgetUnansweredQuestions() error {
+	if service.answerRepository == nil {
+		return nil
+	}
+	if err := service.answerRepository.SaveUnanswered([]researchmodels.ResearchAnswer{}); err != nil {
+		return researcherrors.NewErrSavingResearch(researchrepositories.ResearchUnansweredFile, err)
+	}
+	return nil
 }
 
 // planUnfinishedFacetRuns reuses the staged outputs a crash left behind, then plans one run per unfinished facet.
@@ -783,19 +808,27 @@ func (run *FacetRun) run(workerContext context.Context) error {
 		run.Result.budgetState = run.budget.Snapshot()
 		run.Result.hasBudgetState = true
 	}
-	output, failureCode, failureReason := checkFacetAnswer(run.Facet, agentResult, runError)
+	answer := checkFacetAnswer(run.Facet, agentResult, runError)
 	switch {
-	case failureCode == "":
-		run.stageOutput(output)
-	case workerContext.Err() == nil && run.budget != nil && (run.budget.LimitReached() || run.budget.LastTurnTaken()):
+	case answer.failureCode == "":
+		run.Result.badClaims = answer.badClaims
+		run.stageOutput(answer.output)
+	case workerContext.Err() == nil && runError == nil && answer.failureCode != facetFailureInvalidOutput && run.reachedToolLimit():
+		// The last turn at the tool limit gave no answer: a normal end (S10), so the topic is saved without claims.
+		run.Result.noAnswerReason = answer.failureReason
 		run.stageOutput(facetClaimsOutput{Facet: run.Facet, Claims: []types.FacetClaimOutput{}})
 	default:
-		run.recordFailure(workerContext, facetContext, callTimeout, failureCode, failureReason)
+		run.recordFailure(workerContext, facetContext, callTimeout, answer.failureCode, answer.failureReason)
 	}
 	if workerContext.Err() == nil {
 		run.finished.reportOneMore(run.request.RunID)
 	}
 	return nil
+}
+
+// reachedToolLimit reports whether the facet used all its tool calls or its last turn.
+func (run *FacetRun) reachedToolLimit() bool {
+	return run.budget != nil && (run.budget.LimitReached() || run.budget.LastTurnTaken())
 }
 
 // Emit sends the event to the event log and keeps the first error for RunFacets. The agent does not hear about it: its
@@ -839,27 +872,37 @@ func (service *researchFacetService) facetCallTimeout() time.Duration {
 	return service.settings.FacetCallTimeout
 }
 
-// checkFacetAnswer accepts a run only when it completed without error and its output passes every rule.
-// It returns the decoded output, or a failure code and reason.
-func checkFacetAnswer(facet string, agentResult types.AgentRunResult, runError error) (facetClaimsOutput, string, string) {
+// checkFacetAnswer accepts a run only when it completed without error and its output passes the rules. A bad claim is
+// left out and the good ones are kept; an answer whose claims are all bad is not usable, unless it says "unknown".
+func checkFacetAnswer(facet string, agentResult types.AgentRunResult, runError error) facetAnswer {
 	if runError != nil {
-		return facetClaimsOutput{}, facetFailureAdapterError, researchFirstRunes(runError.Error(), maxFacetAdapterErrorRunes)
+		return failedFacetAnswer(facetFailureAdapterError, researchFirstRunes(runError.Error(), maxFacetAdapterErrorRunes))
 	}
 	if stopCode, stopReason := facetRunStopFailure(agentResult.StopReason); stopCode != "" {
-		return facetClaimsOutput{}, stopCode, stopReason
+		return failedFacetAnswer(stopCode, stopReason)
 	}
 	trimmedOutput := strings.TrimSpace(string(agentResult.StructuredOutputJSON))
 	if trimmedOutput == "" || trimmedOutput == shared.ApprovalNullPayload {
-		return facetClaimsOutput{}, facetFailureMissingOutput, facetMissingOutputReason
+		return failedFacetAnswer(facetFailureMissingOutput, facetMissingOutputReason)
 	}
 	output, decodeProblem := decodeFacetClaimsOutput(agentResult.StructuredOutputJSON)
 	if decodeProblem != "" {
-		return facetClaimsOutput{}, facetFailureInvalidOutput, decodeProblem
+		return failedFacetAnswer(facetFailureInvalidOutput, decodeProblem)
 	}
 	if ruleProblem := checkFacetClaimsOutput(output, facet); ruleProblem != "" {
-		return facetClaimsOutput{}, facetFailureInvalidOutput, ruleProblem
+		return failedFacetAnswer(facetFailureInvalidOutput, ruleProblem)
 	}
-	return output, "", ""
+	goodClaims, badClaims := splitFacetClaims(output.Claims)
+	if len(goodClaims) == 0 && len(badClaims) > 0 && output.Unknown == nil {
+		return failedFacetAnswer(facetFailureInvalidOutput, badClaims[0])
+	}
+	output.Claims = goodClaims
+	return facetAnswer{output: output, badClaims: badClaims}
+}
+
+// failedFacetAnswer is a run that gave no usable answer.
+func failedFacetAnswer(failureCode string, failureReason string) facetAnswer {
+	return facetAnswer{failureCode: failureCode, failureReason: failureReason}
 }
 
 // researchFirstRunes cuts text to at most maxRunes characters, never inside a character.
@@ -943,9 +986,22 @@ func (service *researchFacetService) recordFacetResults(progress *researchmodels
 	finishedAt := service.currentTime().UTC()
 	for _, run := range runs {
 		recordFacetRunResult(&progress.Facets[run.recordIndex], run.Result, finishedAt)
+		service.warnAboutMissingClaims(run)
 	}
 	progress.UpdatedAt = finishedAt
 	return service.saveFacetProgress(progress)
+}
+
+// warnAboutMissingClaims logs why a facet has fewer claims than its agent gave, or none at all.
+func (service *researchFacetService) warnAboutMissingClaims(run *FacetRun) {
+	for _, problem := range run.Result.badClaims {
+		service.logger.Warn("a bad research claim was left out", "facet", run.Facet, "run_id", run.request.RunID,
+			"reason", researchFirstRunes(problem, maxFacetAdapterErrorRunes))
+	}
+	if run.Result.noAnswerReason != "" {
+		service.logger.Warn("a research topic gave no answer at its tool limit", "facet", run.Facet, "run_id", run.request.RunID,
+			"reason", run.Result.noAnswerReason)
+	}
 }
 
 // recordFacetRunResult marks a facet staged, failed, or (when it was stopped by a cancel) pending again.

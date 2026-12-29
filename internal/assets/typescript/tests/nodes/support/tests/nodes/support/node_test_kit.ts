@@ -83,6 +83,9 @@ export interface TestContextOptions {
   clock?: VirtualClock;
   connector?: FixtureConnectorClient;
   effectGate?: EffectGate;
+  // fetchText and resolveHost answer the web reads of a block.
+  fetchText?: NodeContextOptions["fetchText"];
+  resolveHost?: NodeContextOptions["resolveHost"];
 }
 
 // TestContext is a node context plus the pieces a test checks afterwards.
@@ -146,12 +149,14 @@ export function createTestContext(definition: NodeDefinition, options: TestConte
     idempotencyStore: new IdempotencyStore(idempotencyStorePath(stateDirectory), now),
     seedBase: runId,
     traceFile: join(stateDirectory, "trace.jsonl"),
+    fetchText: options.fetchText,
+    resolveHost: options.resolveHost,
   };
   const context = createNodeContext(contextOptions, definition.id, outputs);
   return { context, clock, stateDirectory, outputs, inputs: resolveInputs(definition, outputs) };
 }
 
-// sampleOutputsFor gives every node the definition reads (inputs and key parts) a sample output:
+// sampleOutputsFor gives every node the definition reads (inputs, key parts and block settings) a sample output:
 // "sample-<node>-<field>" for a field, and { sample: "<node>" } for the whole output.
 function sampleOutputsFor(definition: NodeDefinition): Map<string, unknown> {
   const outputs = new Map<string, unknown>();
@@ -170,7 +175,47 @@ function sampleOutputsFor(definition: NodeDefinition): Map<string, unknown> {
     }
     outputs.set(binding.node, sample);
   }
+  for (const [name, setting] of Object.entries((definition.settings ?? {}) as Record<string, unknown>)) {
+    addSettingSamples(setting, outputs, settingSamples[name]);
+  }
   return outputs;
+}
+
+// settingSamples are the settings of a block whose value must look right. A web address always starts as a fixed text.
+const settingSamples: Record<string, string> = { to: "person@example.com" };
+
+// addSettingSamples walks one setting of a block and gives every value it reads from an earlier node a sample. The value
+// a setting starts with gets startSample, because it decides whether an email address looks right.
+function addSettingSamples(setting: unknown, outputs: Map<string, unknown>, startSample: string | undefined): void {
+  if (Array.isArray(setting)) {
+    setting.forEach((part, index) => addSettingSamples(part, outputs, index === 0 ? startSample : undefined));
+    return;
+  }
+  if (!isJsonObject(setting)) {
+    return;
+  }
+  if (typeof setting.$node_binding !== "string") {
+    Object.values(setting).forEach((child) => addSettingSamples(child, outputs, startSample));
+    return;
+  }
+  // A binding is "<node>.out" or "<node>.out.<field>", and the field may be a path.
+  const [node, , ...path] = setting.$node_binding.split(".");
+  let holder = (outputs.get(node) ?? {}) as Record<string, unknown>;
+  outputs.set(node, holder);
+  const lastField = path.pop();
+  if (lastField === undefined) {
+    holder.sample = node;
+    return;
+  }
+  for (const field of path) {
+    if (!isJsonObject(holder[field])) {
+      holder[field] = {};
+    }
+    holder = holder[field] as Record<string, unknown>;
+  }
+  if (holder[lastField] === undefined || startSample !== undefined) {
+    holder[lastField] = startSample ?? `sample-${node}-${lastField}`;
+  }
 }
 
 // refusingLlmClient fails every call: node tests never reach a model.
@@ -647,15 +692,16 @@ function randomObject(schema: Record<string, unknown>, random: () => number): Re
   return value;
 }
 
-// validateAgainstSchema returns every way a value breaks a schema; [] means it is valid.
-export function validateAgainstSchema(value: unknown, schema: Record<string, unknown>): string[] {
+// validateAgainstSchema returns every way a value breaks a schema; [] means it is valid. With allowsMoreFields a field
+// the schema does not name is never a problem.
+export function validateAgainstSchema(value: unknown, schema: Record<string, unknown>, allowsMoreFields = false): string[] {
   const problems: string[] = [];
-  collectSchemaProblems(value, schema, "out", problems);
+  collectSchemaProblems(value, schema, "out", problems, allowsMoreFields);
   return problems;
 }
 
 // collectSchemaProblems checks the type, then the string, array or object rules, adding each problem with its path.
-function collectSchemaProblems(value: unknown, schema: Record<string, unknown>, where: string, problems: string[]): void {
+function collectSchemaProblems(value: unknown, schema: Record<string, unknown>, where: string, problems: string[], allowsMoreFields: boolean): void {
   if (!hasSchemaType(value, schema.type)) {
     problems.push(`${where} must be ${String(schema.type)}`);
     return;
@@ -665,11 +711,11 @@ function collectSchemaProblems(value: unknown, schema: Record<string, unknown>, 
   }
   if (Array.isArray(value) && isJsonObject(schema.items)) {
     for (let index = 0; index < value.length; index += 1) {
-      collectSchemaProblems(value[index], schema.items, `${where}[${index}]`, problems);
+      collectSchemaProblems(value[index], schema.items, `${where}[${index}]`, problems, allowsMoreFields);
     }
   }
   if (isJsonObject(value) && schema.type === "object") {
-    collectObjectProblems(value, schema, where, problems);
+    collectObjectProblems(value, schema, where, problems, allowsMoreFields);
   }
 }
 
@@ -724,7 +770,7 @@ function collectTextProblems(value: string, schema: Record<string, unknown>, whe
 }
 
 // collectObjectProblems checks that every required property is there and every known property matches its schema.
-function collectObjectProblems(value: Record<string, unknown>, schema: Record<string, unknown>, where: string, problems: string[]): void {
+function collectObjectProblems(value: Record<string, unknown>, schema: Record<string, unknown>, where: string, problems: string[], allowsMoreFields: boolean): void {
   const required = Array.isArray(schema.required) ? schema.required : [];
   for (const name of required) {
     if (!(String(name) in value)) {
@@ -734,10 +780,10 @@ function collectObjectProblems(value: Record<string, unknown>, schema: Record<st
   const properties = propertySchemas(schema);
   for (const name of Object.keys(properties)) {
     if (name in value) {
-      collectSchemaProblems(value[name], properties[name], `${where}.${name}`, problems);
+      collectSchemaProblems(value[name], properties[name], `${where}.${name}`, problems, allowsMoreFields);
     }
   }
-  if (schema.additionalProperties === false) {
+  if (schema.additionalProperties === false && !allowsMoreFields) {
     for (const name of Object.keys(value)) {
       if (!(name in properties)) {
         problems.push(`${where}.${name} is not allowed`);

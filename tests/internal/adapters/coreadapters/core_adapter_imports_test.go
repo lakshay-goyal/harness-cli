@@ -93,6 +93,7 @@ func TestEventTypesListsEveryTypeOnceInOrder(t *testing.T) {
 		eventadapters.EventTypeWaitingForUser,
 		eventadapters.EventTypeFrameworkCheck,
 		eventadapters.EventTypeToolLimit,
+		eventadapters.EventTypeChatTool,
 	}
 
 	actualEventTypes := eventadapters.EventTypes

@@ -102,8 +102,8 @@ func (service *recipeService) MatchRecipe(goal string) (*intakemodels.RecipeSumm
 	}
 
 	// 3. Score every recipe against the words of the goal; a file path or file name such as /data/report.md names
-	// where the result goes, not what kind of workflow it is.
-	goalWords := SplitIntoWords(WithoutFilePaths(goal))
+	// where the result goes, not what kind of workflow it is, and "no email" is no wish for an email workflow.
+	goalWords := SplitIntoWords(WithoutFilePaths(WithoutRefusedThings(goal)))
 	scores := []int{}
 	for _, summary := range summaries {
 		scores = append(scores, scoreRecipe(summary, goalWords))
@@ -126,38 +126,27 @@ func (service *recipeService) MatchRecipe(goal string) (*intakemodels.RecipeSumm
 	return &bestSummary, nil
 }
 
+// GuardRecipeCanBePinned runs the checks of PinRecipe and writes nothing.
+func (service *recipeService) GuardRecipeCanBePinned(id string, version string) error {
+	_, _, err := service.loadRecipeAndLock(id, version)
+	return err
+}
+
 // PinRecipe records the embedded recipe's version and hash in forge.lock.
 func (service *recipeService) PinRecipe(id string, version string) error {
-	// 1. Check the shape of the id and the version.
-	if err := guardRecipeIDShape(id); err != nil {
-		return err
-	}
-	if err := guardRecipeVersionShape(version); err != nil {
-		return err
-	}
-
-	// 2. Load the recipe and check this build holds the asked version.
-	recipe, err := service.GetRecipe(id)
-	if err != nil {
-		return err
-	}
-	if err := guardEmbeddedVersion(recipe, version); err != nil {
-		return err
-	}
-
-	// 3. Load forge.lock, or start an empty one.
-	lock, err := service.loadLockOrStartNew()
+	// 1. Load the recipe and forge.lock; a wrong version or a different pin stops here.
+	recipe, lock, err := service.loadRecipeAndLock(id, version)
 	if err != nil {
 		return err
 	}
 
-	// 4. An equal pin needs no write; a different pin is a conflict.
-	pinnedItem := findPinnedRecipe(lock, recipe.ID)
-	if pinnedItem != nil {
-		return service.guardAndLogExistingPin(*pinnedItem, recipe)
+	// 2. An equal pin needs no write.
+	if findPinnedRecipe(lock, recipe.ID) != nil {
+		service.logger.Info("recipe already pinned", "recipe_id", recipe.ID, "version", recipe.Version)
+		return nil
 	}
 
-	// 5. Add the pin, keep the list sorted by id and save.
+	// 3. Add the pin, keep the list sorted by id and save.
 	lock.Recipes = append(lock.Recipes, sharedmodels.LockedItem{ID: recipe.ID, Version: recipe.Version, Hash: recipe.ContentHash})
 	sort.Slice(lock.Recipes, func(first int, second int) bool { return lock.Recipes[first].ID < lock.Recipes[second].ID })
 	if err := service.lockRepository.SaveLock(lock); err != nil {
@@ -170,6 +159,37 @@ func (service *recipeService) PinRecipe(id string, version string) error {
 }
 
 // ---- plumbing, in the order the features call it ----
+
+// loadRecipeAndLock loads the recipe in the asked version and forge.lock. A lock that pins the recipe differently is a
+// conflict.
+func (service *recipeService) loadRecipeAndLock(id string, version string) (*intakemodels.Recipe, *sharedmodels.ForgeLock, error) {
+	if err := guardRecipeIDShape(id); err != nil {
+		return nil, nil, err
+	}
+	if err := guardRecipeVersionShape(version); err != nil {
+		return nil, nil, err
+	}
+	recipe, err := service.GetRecipe(id)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := guardEmbeddedVersion(recipe, version); err != nil {
+		return nil, nil, err
+	}
+	lock, err := service.loadLockOrStartNew()
+	if err != nil {
+		return nil, nil, err
+	}
+	pinnedItem := findPinnedRecipe(lock, recipe.ID)
+	if pinnedItem == nil {
+		return recipe, lock, nil
+	}
+	if err := guardPinDoesNotConflict(*pinnedItem, recipe); err != nil {
+		service.logger.Error("forge.lock pins the recipe differently", "recipe_id", recipe.ID, "pinned_version", pinnedItem.Version)
+		return nil, nil, err
+	}
+	return recipe, lock, nil
+}
 
 // wrapRecipeRepositoryError turns a bad recipe file into ErrRecipeInvalid and any other failure into ErrLoadingRecipes.
 func (service *recipeService) wrapRecipeRepositoryError(err error) error {
@@ -225,16 +245,6 @@ func findPinnedRecipe(lock *sharedmodels.ForgeLock, recipeID string) *sharedmode
 			return &lock.Recipes[index]
 		}
 	}
-	return nil
-}
-
-// guardAndLogExistingPin returns nil for an equal pin (nothing to write) and the conflict error for a different one.
-func (service *recipeService) guardAndLogExistingPin(pinnedItem sharedmodels.LockedItem, recipe *intakemodels.Recipe) error {
-	if err := guardPinDoesNotConflict(pinnedItem, recipe); err != nil {
-		service.logger.Error("forge.lock pins the recipe differently", "recipe_id", recipe.ID, "pinned_version", pinnedItem.Version)
-		return err
-	}
-	service.logger.Info("recipe already pinned", "recipe_id", recipe.ID, "version", recipe.Version)
 	return nil
 }
 

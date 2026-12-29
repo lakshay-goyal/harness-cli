@@ -19,6 +19,17 @@ const (
 	minimumEntropyBitsPerCharacter = 4.2
 )
 
+// googleDocumentLinkPattern finds a link to one Google document or Drive folder. Group 1 is its id: long and
+// random-looking, but no secret. An id that stands anywhere else is still checked.
+var googleDocumentLinkPattern = regexp.MustCompile(`\b(?:docs\.google\.com/[a-z]+/d/|drive\.google\.com/file/d/|drive\.google\.com/drive/folders/)([A-Za-z0-9_-]+)`)
+
+// dottedNamePattern matches a name with a dot, such as inputs.fetch.token or process.env.NEWS_API_KEY, and the closing
+// characters of the code around it.
+var dottedNamePattern = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*(?:\??\.[A-Za-z_$][A-Za-z0-9_$]*)+[)}\]!]*$`)
+
+// wholeBindingPattern matches a value that is one binding and nothing else, such as {{read.out.token}}.
+var wholeBindingPattern = regexp.MustCompile(`^\{\{[^{}]+\}\}$`)
+
 // secretPatternRule is one regular-expression rule of the scanner.
 type secretPatternRule struct {
 	ruleID         string
@@ -44,8 +55,67 @@ func (scanner *literalSecretScanner) FindLiteralSecrets(text string) []sharedmod
 	for _, rule := range scanner.patternRules {
 		matches = append(matches, findPatternMatches(rule, text)...)
 	}
-	matches = append(matches, findHighEntropyTokens(text)...)
+	matches = append(matches, dropGoogleDocumentIDs(text, findHighEntropyTokens(text))...)
 	return logger.MergeSecretMatches(matches)
+}
+
+// ReadsValueInCode reports whether a "token = value" found in source code only reads the value: a call or a binding, such
+// as readToken(inputs), or a dotted name without quotes, such as inputs.fetch.token. The secret itself is then not written
+// in the code, unless FindKnownKeyRule finds one in the value. A text in quotes is never a read: a password may hold a
+// bracket too.
+func ReadsValueInCode(code string, match sharedmodels.SecretMatch) bool {
+	if IsQuotedLiteral(code, match) {
+		return false
+	}
+	// Code inside a JSON file has the two characters \n for a line end, so the value ends at the backslash.
+	value, _, _ := strings.Cut(code[match.Start:match.End], `\`)
+	return HoldsBracket(value) || dottedNamePattern.MatchString(value)
+}
+
+// IsQuotedLiteral reports whether the value of a "token = value" is a text in quotes, so it is written in the file
+// itself. A text that is only a binding, such as "{{read.out.token}}", and a `text ${with} code` are no literals. A pair inside a longer text, such as
+// "user: me, password: x(y", is not seen: only the character before the value is read.
+func IsQuotedLiteral(code string, match sharedmodels.SecretMatch) bool {
+	value := code[match.Start:match.End]
+	// The scanner takes the quote " or ' off the value, but not a backtick.
+	if strings.HasPrefix(value, "`") {
+		return !strings.Contains(value, "${")
+	}
+	if match.Start == 0 || !strings.ContainsRune(`"'`, rune(code[match.Start-1])) {
+		return false
+	}
+	return !wholeBindingPattern.MatchString(value) && !followsClosedText(code, match)
+}
+
+// followsClosedText reports whether the quote before the value ends a text, as in "?token="+readToken(inputs), so the
+// value is the code after that text. The quote then has an open quote before it on its line, and the code goes on with
+// an operator, a dot or a closing bracket.
+func followsClosedText(code string, match sharedmodels.SecretMatch) bool {
+	if !strings.ContainsRune("+.)]", rune(code[match.Start])) {
+		return false
+	}
+	quoteIndex := match.Start - 1
+	// Code inside a JSON file has the two characters \n for a line end, so a line also starts after a backslash.
+	lineStart := strings.LastIndexAny(code[:quoteIndex], "\n\\") + 1
+	quotesBefore := strings.Count(code[lineStart:quoteIndex], code[quoteIndex:match.Start])
+	return quotesBefore%2 == 1
+}
+
+// HoldsBracket reports whether a value has an opening bracket, as a call, an index or a binding such as
+// {{read.out.token}} has.
+func HoldsBracket(value string) bool {
+	return strings.ContainsAny(value, "([{")
+}
+
+// FindKnownKeyRule returns the rule of the first secret in the value of a "token = value" that is one by its own look,
+// such as a key that starts with sk-ant-, or "" when there is none.
+func FindKnownKeyRule(value string, finder types.LiteralSecretFinder) string {
+	for _, match := range finder.FindLiteralSecrets(value) {
+		if match.Rule != sharedmodels.SecretRuleCredentialAssignment {
+			return match.Rule
+		}
+	}
+	return ""
 }
 
 // RedactText replaces every match with RedactionMarker. A nil scanner means NewSecretScanner().
@@ -57,7 +127,7 @@ func RedactText(text string, scanner types.SecretScanner) string {
 	return logger.RedactUntilStable(text, scanner)
 }
 
-// newSecretPatternRules returns the 12 pattern rules in the order the scanner applies them.
+// newSecretPatternRules returns the 13 pattern rules in the order the scanner applies them.
 func newSecretPatternRules() []secretPatternRule {
 	return []secretPatternRule{
 		{ruleID: sharedmodels.SecretRuleAnthropicAPIKey, pattern: regexp.MustCompile(`\bsk-ant-[A-Za-z0-9_-]{20,}`)},
@@ -65,6 +135,7 @@ func newSecretPatternRules() []secretPatternRule {
 		{ruleID: sharedmodels.SecretRuleGitHubToken, pattern: regexp.MustCompile(`\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})`)},
 		{ruleID: sharedmodels.SecretRuleAWSAccessKeyID, pattern: regexp.MustCompile(`\b(?:AKIA|ASIA|ABIA|ACCA)[A-Z2-7]{16}\b`)},
 		{ruleID: sharedmodels.SecretRuleSlackToken, pattern: regexp.MustCompile(`\bxox[abposr]-[A-Za-z0-9-]{10,}`)},
+		{ruleID: sharedmodels.SecretRuleSlackWebhook, pattern: regexp.MustCompile(`\bhooks\.slack\.com/(?:services|workflows|triggers)/([A-Za-z0-9/_-]{20,})`), valueGroup: 1},
 		{ruleID: sharedmodels.SecretRuleGoogleAPIKey, pattern: regexp.MustCompile(`\bAIza[A-Za-z0-9_-]{35}`)},
 		{ruleID: sharedmodels.SecretRuleStripeSecretKey, pattern: regexp.MustCompile(`\b(?:sk|rk)_(?:test|live|prod)_[A-Za-z0-9]{10,}`)},
 		{ruleID: sharedmodels.SecretRulePrivateKeyBlock, pattern: regexp.MustCompile(`-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----(?s:.*?)(?:-----END[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----|\z)`)},
@@ -75,7 +146,7 @@ func newSecretPatternRules() []secretPatternRule {
 	}
 }
 
-// credentialAssignmentPattern is rule 12: the spec S13 key names, or an env-style name that ends with one of
+// credentialAssignmentPattern is the last rule: the spec S13 key names, or an env-style name that ends with one of
 // validators.CredentialKeySuffixes (PRD §14, "DB_PASSWORD=…"), then ":" or "=" and a value of 8+ characters.
 func credentialAssignmentPattern() *regexp.Regexp {
 	specKeyNames := `password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret`
@@ -116,6 +187,33 @@ func isReferenceOrMarker(value string) bool {
 		return true
 	}
 	return value == RedactionMarker
+}
+
+// dropGoogleDocumentIDs removes the high-entropy matches that are the id in a Google document link, so a workflow that
+// reads a sheet by its link holds no "secret".
+func dropGoogleDocumentIDs(text string, highEntropyMatches []sharedmodels.SecretMatch) []sharedmodels.SecretMatch {
+	if len(highEntropyMatches) == 0 {
+		return nil
+	}
+	documentLinks := googleDocumentLinkPattern.FindAllStringSubmatchIndex(text, -1)
+	var kept []sharedmodels.SecretMatch
+	for _, match := range highEntropyMatches {
+		if !isInsideDocumentID(match, documentLinks) {
+			kept = append(kept, match)
+		}
+	}
+	return kept
+}
+
+// isInsideDocumentID says whether the whole match lies inside the id of one link. The id is group 1 of the pattern.
+func isInsideDocumentID(match sharedmodels.SecretMatch, documentLinks [][]int) bool {
+	for _, link := range documentLinks {
+		idStart, idEnd := link[2], link[3]
+		if match.Start >= idStart && match.End <= idEnd {
+			return true
+		}
+	}
+	return false
 }
 
 // findHighEntropyTokens finds long, random-looking runs of letters, digits, "+" and "=".

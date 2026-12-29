@@ -66,9 +66,13 @@ type junitFailure struct {
 	Message string `xml:"message,attr"`
 }
 
+// skippedWithoutReason is the message node writes for a skipped test that gives no reason.
+const skippedWithoutReason = "true"
+
 // junitSkipped is the <skipped> child of a skipped or todo test.
 type junitSkipped struct {
-	Type string `xml:"type,attr"`
+	Type    string `xml:"type,attr"`
+	Message string `xml:"message,attr"`
 }
 
 // ParseNodeTestReport reads the JUnit XML that `node --test --test-reporter=junit` prints.
@@ -119,18 +123,27 @@ func collectNodeTestCases(cases []junitCase, suiteNames []string, atRoot bool) [
 	collectedCases := []types.NodeTestCase{}
 	for _, decodedCase := range cases {
 		testCase := types.NodeTestCase{
-			Name:    strings.Join(joinSuiteName(suiteNames, decodedCase.Name), NodeTestNameSeparator),
+			Name:    decodeNodeQuotes(strings.Join(joinSuiteName(suiteNames, decodedCase.Name), NodeTestNameSeparator)),
 			AtRoot:  atRoot,
 			Skipped: decodedCase.Skipped != nil,
+		}
+		if decodedCase.Skipped != nil && decodedCase.Skipped.Message != skippedWithoutReason {
+			testCase.SkipReason = decodeNodeQuotes(decodedCase.Skipped.Message)
 		}
 		if decodedCase.Failure != nil {
 			testCase.Failed = true
 			testCase.FailureType = decodedCase.Failure.Type
-			testCase.FailureMessage = decodedCase.Failure.Message
+			testCase.FailureMessage = decodeNodeQuotes(decodedCase.Failure.Message)
 		}
 		collectedCases = append(collectedCases, testCase)
 	}
 	return collectedCases
+}
+
+// decodeNodeQuotes turns the &quot; that is left after decoding the XML back into a quote: node's JUnit reporter
+// writes a quote as &quot; and then escapes the & again.
+func decodeNodeQuotes(text string) string {
+	return strings.ReplaceAll(text, "&quot;", `"`)
 }
 
 // ClassifyNodeTestCase returns the check status of one case.

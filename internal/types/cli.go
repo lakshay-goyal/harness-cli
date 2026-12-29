@@ -34,6 +34,7 @@ type SessionServices struct {
 	HeartbeatTicks    <-chan time.Time // tests send ticks here; nil uses a one-second ticker
 	ConfigService     ProjectConfigService
 	ProcessRunner     ProcessRunner
+	ChatService       ChatService // --continue and /resume; nil saves no chats
 }
 
 // SessionDependencies are what the session screen calls. newTurnContext gives each turn a context the user can
@@ -54,6 +55,9 @@ type SessionDependencies struct {
 	CodexInstalled func() bool
 	ConfigService  ProjectConfigService // /models reads and writes the models block
 	ProcessRunner  ProcessRunner        // codex program lookup for the start header; nil hides Reviews: Codex
+	ChatService    ChatService          // nil: chats are not saved and /resume is unavailable
+	// ContinuedSession is the chat that --continue goes on with; nil starts a new one.
+	ContinuedSession *Session
 }
 
 // ReflectionFinishedMessage is sent when the end-of-session reflection returns.
@@ -73,6 +77,9 @@ type CommandResult struct {
 // ReasoningDeltaMessage carries a piece of the model's reasoning.
 type ReasoningDeltaMessage struct{ Text string }
 
+// TextDeltaMessage carries a piece of the model's answer.
+type TextDeltaMessage struct{ Text string }
+
 // ModelCallFinishedMessage carries the session usage after a model call.
 type ModelCallFinishedMessage struct{ Usage SessionUsage }
 
@@ -90,6 +97,10 @@ type SubEventMessage struct{ Line string }
 
 // CodexCallMessage carries the tokens of one Codex call a phase service made.
 type CodexCallMessage struct{ Tokens int }
+
+// PhaseCostMessage carries what one finished agent run of a phase service used and cost. Cost.Phase is the phase that was
+// open in the event log, or "".
+type PhaseCostMessage struct{ Cost PhaseCost }
 
 // NoticeMessage carries one line from Forge itself that stays on screen, such as the framework of a stage.
 type NoticeMessage struct{ Text string }

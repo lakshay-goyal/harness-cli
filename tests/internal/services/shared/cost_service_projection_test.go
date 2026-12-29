@@ -18,6 +18,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/lintrules"
 	"harness_cli/internal/testutil"
 )
 
@@ -608,5 +609,56 @@ func TestProjectMonthlyCostQuotesUnsafeNodeIDsInAssumptions(t *testing.T) {
 		if strings.ContainsRune(assumption, '\x1b') {
 			t.Errorf("an assumption holds a raw control character: %q", assumption)
 		}
+	}
+}
+
+// CF-2: a block runtime reads the model of its settings, so that model is priced, whatever the step itself says.
+func TestProjectMonthlyCostPricesTheModelInTheSettingsOfABlockStep(t *testing.T) {
+	blockStep := func(stepModel string, settingsModel string) designmodels.SpecNode {
+		return designmodels.SpecNode{ID: "write", Kind: designmodels.NodeKindLLM, Block: "text.write", Model: stepModel,
+			Settings: map[string]any{"prompt": "Write one line.", "model": settingsModel}}
+	}
+	expected := costTestMustProject(t, costTestSpec(costTestDailyTrigger, blockStep("", "claude-opus-5-5")))
+
+	for name, node := range map[string]designmodels.SpecNode{
+		"the step names a cheaper model": blockStep("tier:fast", "claude-opus-5-5"),
+		"only the step names a model":    blockStep("claude-opus-5-5", ""),
+	} {
+		projection := costTestMustProject(t, costTestSpec(costTestDailyTrigger, node))
+		if !costTestClose(projection.TotalUSDPerMonth, expected.TotalUSDPerMonth) {
+			t.Errorf("%s: expected the Opus price $%v, got $%v", name, expected.TotalUSDPerMonth, projection.TotalUSDPerMonth)
+		}
+	}
+	if strings.Contains(strings.Join(expected.Assumptions, "\n"), "has no model") {
+		t.Errorf("the step names a model in its settings, got %v", expected.Assumptions)
+	}
+
+	_, err := costTestProject(t, costTestSpec(costTestDailyTrigger, blockStep("tier:fast", "no/such-model")))
+	var unknownModel *sharederrors.ErrUnknownModelPrice
+	if !errors.As(err, &unknownModel) || unknownModel.NodeID != "write" || unknownModel.Model != "no/such-model" {
+		t.Errorf("expected ErrUnknownModelPrice for no/such-model in step write, got %v", err)
+	}
+}
+
+// CF-2: with the real price table, a scheduled block step on a model without a price is only a warning of L0-08, and a
+// dear step next to it still breaks the budget.
+func TestCostBudgetRuleWithTheCostServiceWarnsAboutAModelWithoutAPrice(t *testing.T) {
+	unpricedStep := designmodels.SpecNode{ID: "write", Kind: designmodels.NodeKindLLM, Block: "text.write",
+		Settings: map[string]any{"prompt": "Write one line.", "model": "openrouter/auto"}}
+	dearStep := designmodels.SpecNode{ID: "researcher", Kind: designmodels.NodeKindAgent, Model: "claude-opus-5-5", StepCap: 50}
+	severitiesOf := func(nodes ...designmodels.SpecNode) []string {
+		rule := lintrules.NewCostBudgetRule(costTestNewService(t))
+		severities := []string{}
+		for _, finding := range rule.Check(types.LintInput{Spec: costTestSpec(costTestDailyTrigger, nodes...), Intent: testutil.NewJobSearchIntent()}) {
+			severities = append(severities, finding.NodeID+" "+finding.Severity)
+		}
+		return severities
+	}
+
+	if severities := severitiesOf(unpricedStep); !reflect.DeepEqual(severities, []string{"write warning"}) {
+		t.Errorf("expected one warning for write, got %v", severities)
+	}
+	if severities := severitiesOf(unpricedStep, dearStep); !reflect.DeepEqual(severities, []string{"write warning", "researcher error"}) {
+		t.Errorf("expected a warning for write and an error for researcher, got %v", severities)
 	}
 }

@@ -107,9 +107,11 @@ type App struct {
 	AgentService         types.AgentService            // ADR 0009: the interactive agent `forge` runs
 	AgentToolbox         types.AgentToolbox            // ADR 0009: the tools the agent calls (tests call them too)
 	AgentModel           string                        // ADR 0009: the model the agent starts with
+	AgentChatService     types.ChatService             // the saved chats of --continue and /resume
 	AgentMemoryService   types.MemoryService           // feature 010: the agent's global and project memory
 	AgentReflectOnExit   bool                          // feature 010: reflect on the session when it ends
 	LoginModel           string                        // the model `forge login` saved, or "" (read once, at start)
+	readHelperModel      func() string                 // the model of the small helper calls, read from the saved login at each call
 	ProfileService       types.ProfileService
 	ToolGateService      types.ToolGateService
 	// FrameworkChangeService notices a framework edited in config.json after signing (feature 012, S01).
@@ -144,7 +146,8 @@ type App struct {
 	PythonFinder             types.PythonFinder             // S01: the one finder of a fitting Python
 	// ProductEnvironmentService installs a Python product's packages into exports/<framework>/.venv after one yes.
 	ProductEnvironmentService types.ProductEnvironmentService
-	NodeRunner                types.NodeRunner // S34; the one Node runner of the App
+	NodeRunner                types.NodeRunner // S34; simulations, live runs and model evals, with Forge's whole environment
+	CheckNodeRunner           types.NodeRunner // runs that test generated code, with NodeConfig.CheckEnvironment only
 	// Wave 5.
 	GapService            types.GapService            // S37
 	DesignService         types.DesignService         // S38
@@ -239,13 +242,21 @@ func NewAppWithDependencies(appConfig types.Config, forgeFileStore types.FileSto
 // live adapters for a candidate App (S63 update workspaces).
 func NewApplication(appConfig types.Config, forgeFileStore types.FileStore, projectFileStore types.FileStore,
 	appLogger *slog.Logger, sharedAdapters *types.AgentAdapters, currentTime func() time.Time) (*App, error) {
-	application := &App{Config: appConfig, Logger: appLogger, ProjectFileStore: projectFileStore,
-		SecretScanner: shared.NewSecretScanner(), CurrentTime: currentTime}
 	eventRunID, err := shared.NewPolicyRunID(currentTime())
 	if err != nil {
-		return nil, sharederrors.NewErrBuildingApplication("event run id", err)
+		return nil, sharederrors.NewErrBuildingApplication(eventRunIDPart, err)
 	}
-	application.EventRunID = eventRunID
+	projectDirectory, err := absoluteProjectDirectory(appConfig)
+	if err != nil {
+		return nil, err
+	}
+	// All projects write to one session log, so every line names its run and its project folder. The name is forge_run,
+	// because many services log a run_id of their own. The logger a candidate App gets from the live App has both already.
+	if sharedAdapters == nil {
+		appLogger = appLogger.With("forge_run", eventRunID, "project", projectDirectory)
+	}
+	application := &App{Config: appConfig, Logger: appLogger, ProjectFileStore: projectFileStore,
+		SecretScanner: shared.NewSecretScanner(), CurrentTime: currentTime, EventRunID: eventRunID}
 	builtRepositories := NewRepositorySet(forgeFileStore, projectFileStore, eventRunID)
 	builtRepositories.runProofRepository = verifyrepositories.NewRunProofRepository(forgeFileStore, scannerEventRedactor{scanner: application.SecretScanner})
 	if err := addAllApplicationServices(application, builtRepositories, sharedAdapters, forgeFileStore); err != nil {
@@ -338,7 +349,7 @@ func (application *App) writeRunSummary(runError error) {
 		return
 	}
 	if _, err := application.RunSummaryService.WriteRunSummary(application.EventRunID, runError); err != nil {
-		application.Logger.Warn("writing the run summary failed", "run_id", application.EventRunID, "error", err)
+		application.Logger.Warn("writing the run summary failed", "error", err)
 	}
 }
 
@@ -365,7 +376,7 @@ func (application *App) runHasEvents() bool {
 	}
 	events, err := application.EventLogService.ListEvents(application.EventRunID)
 	if err != nil {
-		application.Logger.Warn("reading this run's events failed", "run_id", application.EventRunID, "error", err)
+		application.Logger.Warn("reading this run's events failed", "error", err)
 		return false
 	}
 	return len(events) > 0
@@ -403,6 +414,13 @@ func addForgeAgentService(application *App, builtRepositories RepositorySet, for
 	}, types.ToolboxSettings{ProjectDirectory: application.AbsoluteProjectDirectory})
 	application.AgentToolbox = toolbox
 	chatClient := openrouteradapters.NewChatClient(agentConfig.APIBaseURL, application.LoginService.SavedOpenRouterAPIKey)
+	// The chat service reads .env at every save and logs a failure itself, once. So its reader of .env logs nothing.
+	quietSecretEnvFileService := newSecretEnvFileService(application, slog.New(slog.DiscardHandler))
+	application.AgentChatService = agent.NewChatService(types.ChatDependencies{
+		ChatRepository:       agentrepositories.NewChatRepository(storage.AsSecretFileStore(forgeFileStore)),
+		SecretEnvFileService: quietSecretEnvFileService, SavedAPIKey: application.LoginService.SavedOpenRouterAPIKey,
+		SecretScanner: application.SecretScanner, Logger: application.Logger, CurrentTime: application.CurrentTime,
+	})
 	application.AgentService = agent.NewAgentService(types.AgentDependencies{
 		ChatClient: chatClient, Tools: toolbox, Logger: application.Logger, Memory: memoryService,
 		ContextWindowTokens: memoryConfig.ContextWindowTokens, CurrentTime: application.CurrentTime,
@@ -415,6 +433,7 @@ func addForgeAgentService(application *App, builtRepositories RepositorySet, for
 		EventRunID:                  application.eventRunID,
 		PhaseService:                application.PhaseService,
 		IntentService:               application.IntentService,
+		Chats:                       application.AgentChatService,
 	})
 }
 
@@ -713,9 +732,14 @@ func addBuildCostRecorder(application *App, sharedAdapters *types.AgentAdapters)
 // addContractServices builds the intent and spec services.
 func addContractServices(application *App, builtRepositories RepositorySet) {
 	application.SpecService = design.NewSpecService(builtRepositories.specRepository, application.Logger)
-	application.SecretEnvFileService = build.NewSecretEnvFileService(application.SpecService,
+	application.SecretEnvFileService = newSecretEnvFileService(application, application.Logger)
+}
+
+// newSecretEnvFileService builds the service that reads and writes .env. The failure logger gets its failures.
+func newSecretEnvFileService(application *App, failureLogger *slog.Logger) types.SecretEnvFileService {
+	return build.NewSecretEnvFileService(application.SpecService,
 		buildrepositories.NewSecretEnvFileRepository(storage.AsSecretFileStore(application.ProjectFileStore)),
-		types.SecretEnvFileSettings{BaseEnvironment: os.Environ()}, application.Logger)
+		types.SecretEnvFileSettings{BaseEnvironment: os.Environ()}, failureLogger)
 }
 
 // addEventLogService builds the event log, then makes PhaseService report its phases to it. It needs PhaseService, so
@@ -819,6 +843,9 @@ func addAgentServices(application *App, builtRepositories RepositorySet) error {
 	// Builder-side prompts carry FORGE.md; the wrap is here, before the tool gate reads ProfileService (D80).
 	// Every profile then uses the model `forge login` saved (D1695).
 	application.LoginModel = savedLoginModel(builtRepositories.credentialsRepository)
+	application.readHelperModel = func() string {
+		return HelperModelName(savedLoginModel(builtRepositories.credentialsRepository))
+	}
 	application.ProfileService = shared.NewLoginModelProfileService(shared.NewForgeIndexProfileService(
 		shared.NewProfileService(builtRepositories.profileRepository, application.Logger),
 		application.ForgeIndexService, application.Logger), builtRepositories.credentialsRepository, application.ConfigService)
@@ -1025,7 +1052,7 @@ func addUsePolicyService(application *App) error {
 	usePolicySettings := types.UsePolicySettings{
 		RulesJSON:         assets.UsePolicyRulesJSON,
 		VerdictSchemaJSON: assets.UsePolicyVerdictSchemaJSON,
-		HelperModel:       HelperModelName(application.LoginModel),
+		HelperModel:       application.readHelperModel,
 		WorkingDirectory:  workingDirectory,
 		PhaseService:      application.PhaseService,
 	}
@@ -1036,6 +1063,7 @@ func addUsePolicyService(application *App) error {
 }
 
 // HelperModelName returns FORGE_HELPER_MODEL when it is set, else the model `forge login` saved, else the default.
+// Every helper call reads it again, so a login during a session counts from the next call on.
 // With bad core settings it returns the default model: the core stand-in already fails the first call with that
 // setting's error (D05).
 func HelperModelName(loginModel string) string {
@@ -1098,7 +1126,7 @@ func addSetupCheckService(application *App) {
 	application.SetupCheckService = shared.NewSetupCheckService(types.SetupCheckDependencies{
 		LoginService:   application.LoginService,
 		PythonFinder:   application.PythonFinder,
-		NodeChecker:    compiletarget.NewNodeVersionChecker(application.NodeRunner),
+		NodeChecker:    compiletarget.NewNodeVersionChecker(application.CheckNodeRunner), // as the build starts node
 		Helper:         adapters.NewSetupHelperEnvironment(coreConfig, sidecarConfig, typeScriptSDKVersion, pythonSDKVersion, application.Logger),
 		ProcessRunner:  application.ProcessRunner,
 		ProgramCommand: program.Executable(),
@@ -1205,10 +1233,10 @@ func addResearchHelpers(application *App, builtRepositories RepositorySet, proje
 		RecipeRepository: builtRepositories.recipeRepository, EarlierWorkflowRepository: builtRepositories.earlierWorkflowRepository,
 		SharedCache: sharedResearchCache,
 	}, types.FocusedResearcherSettings{WorkingDirectory: projectDirectory,
-		HelperModel: HelperModelName(application.LoginModel)}, application.Logger, application.CurrentTime)
+		HelperModel: application.readHelperModel}, application.Logger, application.CurrentTime)
 	application.QuoteVerifierService = research.NewQuoteVerifierService(builtRepositories.researchRepository,
 		builtRepositories.pageCacheRepository, webFetcher, textExtractor, application.JudgeAdapter,
-		application.EventLogService, types.QuoteVerifierSettings{HelperModel: HelperModelName(application.LoginModel), Redactor: redactor},
+		application.EventLogService, types.QuoteVerifierSettings{HelperModel: application.readHelperModel, Redactor: redactor},
 		application.Logger, application.CurrentTime, application.promptContext())
 }
 
@@ -1238,6 +1266,8 @@ func addCompileService(application *App) error {
 	}
 	application.NodeConfig = nodeConfig
 	application.NodeRunner = processadapters.NewNodeRunner(nodeConfig.Command, application.ProcessRunner, application.CurrentTime)
+	application.CheckNodeRunner = processadapters.NewCheckNodeRunner(nodeConfig.Command, application.ProcessRunner,
+		application.CurrentTime, nodeConfig.CheckEnvironment)
 	pythonConfig := application.PythonConfig // loaded in addPythonServices
 	compileTargets, err := newCompileTargets(application)
 	if err != nil {
@@ -1245,7 +1275,7 @@ func addCompileService(application *App) error {
 	}
 	compileService, err := compiletarget.NewCompileService(application.SpecService, application.IntentService,
 		compileTargets, application.ProjectFileStore, openLocalFileStore,
-		application.NodeRunner, types.PythonCheckSettings{ProcessRunner: application.ProcessRunner, Command: pythonConfig.Command,
+		application.CheckNodeRunner, types.PythonCheckSettings{ProcessRunner: application.ProcessRunner, Command: pythonConfig.Command,
 			Environment: pythonConfig.CheckEnvironment, EnvironmentChecker: application.ProductEnvironmentService},
 		config.NodeCheckTimeout, application.Logger)
 	if err != nil {
@@ -1381,25 +1411,30 @@ func newDesignDependencies(application *App, builtRepositories RepositorySet,
 	}
 }
 
-// addNodeTestServices builds test generation (S39), the one shared test-file runner, L1 (S42) and L2 (S43).
+// addNodeTestServices builds test generation (S39), L1 (S42) and L2 (S43).
 func addNodeTestServices(application *App) error {
 	testGenerationService, err := build.NewTestGenerationServiceWithExamples(assets.NodeTestTemplateFiles,
 		types.CheckExampleSettings{
 			CoreAdapter:      application.CoreAdapter,
-			Model:            HelperModelName(application.LoginModel),
-			Runner:           build.NewTypeScriptCheckExampleRunner(application.NodeRunner, application.AbsoluteProjectDirectory),
+			Model:            application.readHelperModel,
+			Runner:           build.NewTypeScriptCheckExampleRunner(application.CheckNodeRunner, application.AbsoluteProjectDirectory),
 			WorkingDirectory: application.AbsoluteProjectDirectory,
 		}, application.Logger)
 	if err != nil {
 		return sharederrors.NewErrBuildingApplication(nodeTestTemplatesPart, err)
 	}
 	application.TestGenerationService = testGenerationService
-	nodeTestFileRunner := build.NewNodeTestFileRunner(application.NodeRunner, application.ProjectFileStore,
+	stepTestFileRunner := build.NewNodeTestFileRunner(application.CheckNodeRunner, application.ProjectFileStore,
+		build.DefaultNodeTestFileRunnerSettings())
+	pythonStepTestRunner := processadapters.NewCheckNodeRunner(application.PythonConfig.Command, application.ProcessRunner,
+		application.CurrentTime, application.PythonConfig.CheckEnvironment)
+	application.L1RunnerService = build.NewL1RunnerServiceWithPython(application.SpecService, stepTestFileRunner,
+		pythonStepTestRunner, application.ProductEnvironmentService, build.DefaultL1RunnerSettings(), application.Logger)
+	// An edge test may call the model like a model eval does, so it keeps Forge's whole environment.
+	edgeTestFileRunner := build.NewNodeTestFileRunner(application.NodeRunner, application.ProjectFileStore,
 		build.DefaultNodeTestFileRunnerSettings())
 	pythonRunner := processadapters.NewNodeRunner(application.PythonConfig.Command, application.ProcessRunner, application.CurrentTime)
-	application.L1RunnerService = build.NewL1RunnerServiceWithPython(application.SpecService, nodeTestFileRunner,
-		pythonRunner, application.ProductEnvironmentService, build.DefaultL1RunnerSettings(), application.Logger)
-	application.EdgeTestService = build.NewEdgeTestServiceWithPython(application.SpecService, nodeTestFileRunner,
+	application.EdgeTestService = build.NewEdgeTestServiceWithPython(application.SpecService, edgeTestFileRunner,
 		pythonRunner, application.ProductEnvironmentService, application.ProjectFileStore,
 		build.DefaultEdgeTestSettings(), application.Logger)
 	return nil
@@ -1437,7 +1472,7 @@ func addSimulationService(application *App, builtRepositories RepositorySet, pro
 		application.IntentService, application.Logger)
 	proofService := simulate.NewProofService(types.ProofDependencies{
 		SpecService: application.SpecService, IntentService: application.IntentService,
-		NodeRunner: application.NodeRunner, ProductEnvironmentChecker: application.ProductEnvironmentService,
+		NodeRunner: application.CheckNodeRunner, ProductEnvironmentChecker: application.ProductEnvironmentService,
 		ProjectFileStore: application.ProjectFileStore,
 		N8nContainer:     n8nContainer,
 	}, types.ProofSettings{ProjectDirectory: projectDirectory}, application.Logger, application.CurrentTime)
@@ -1487,7 +1522,7 @@ func addBuildService(application *App, builtRepositories RepositorySet, projectD
 		SecretEnvFileService:      application.SecretEnvFileService,
 		ProductEnvironmentService: application.ProductEnvironmentService,
 		PythonRunner:              pythonRunner,
-		NodeRunner:                application.NodeRunner,
+		NodeRunner:                application.CheckNodeRunner,
 		SpecRepairService:         application.DesignService,
 		RepairPrompter:            shared.NoPersonPrompter{},
 		ConfigService:             application.ConfigService,
@@ -1932,6 +1967,7 @@ func newBenchRunnerDependencies(application *App, builtRepositories RepositorySe
 		OpenTaskDirectory:      OpenBenchTaskRepository,
 		LoginService:           application.LoginService,
 		OpenTaskCredentials:    openTaskCredentials,
+		OpenModelPrices:        openModelPrices,
 		Logger:                 application.Logger, Clock: application.CurrentTime, RandomSource: rand.Reader,
 	}
 }
@@ -1941,11 +1977,17 @@ func openTaskCredentials(absoluteForgeDirectory string) types.CredentialsReposit
 	return sharedrepositories.NewCredentialsRepository(storage.NewLocalFileStore(absoluteForgeDirectory))
 }
 
+// openModelPrices opens the price list in a global Forge folder on disk: the person's own one, or the one of a bench task.
+func openModelPrices(globalForgeDirectory string) types.ModelPriceRepository {
+	return sharedrepositories.NewModelPriceRepository(storage.NewLocalFileStore(globalForgeDirectory))
+}
+
 // newBenchRunnerSettings returns the fixed settings of the bench runner.
 func newBenchRunnerSettings(projectDirectory string, forgeDirectory string) types.BenchRunnerSettings {
 	return types.BenchRunnerSettings{
 		ProjectDirectory: projectDirectory, ForgeDirectory: forgeDirectory,
 		ForgeBinaryPath: forgeExecutablePath(), BaseEnvironment: os.Environ(),
+		GlobalForgeDirectory: config.LoadMemoryConfig().GlobalForgeDirectory,
 	}
 }
 

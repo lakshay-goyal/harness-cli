@@ -1,15 +1,18 @@
 package designdtos
 
-// DesignResultDTO is what `forge design` prints: the flow story, framework note, checks line, variants, recommendation and pick.
+// DesignResultDTO is what `forge design` prints and the agent's run_design tool returns: the pick, the recommendation,
+// the flow story, framework note, checks line and variants. The pick comes first, because a long tool result is cut at
+// the end.
 type DesignResultDTO struct {
+	Picked        string              `json:"picked"`
+	Recommended   string              `json:"recommended"`
+	SpecPath      string              `json:"spec_path"` // ".forge/spec.yaml" when picked, else ""
 	DesignRunID   string              `json:"design_run_id"`
 	FlowStory     string              `json:"flow_story"`
 	FrameworkNote string              `json:"framework_note"`
 	ChecksLine    string              `json:"checks_line"`
+	Warnings      []string            `json:"warnings,omitempty"` // for example an agent step that needs test cases
 	Variants      []VariantSummaryDTO `json:"variants"`
-	Recommended   string              `json:"recommended"`
-	Picked        string              `json:"picked"`
-	SpecPath      string              `json:"spec_path"` // ".forge/spec.yaml" when picked, else ""
 }
 
 // VariantSummaryDTO is one row of the variant table.

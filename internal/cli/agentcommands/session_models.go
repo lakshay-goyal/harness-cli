@@ -24,6 +24,11 @@ func (model *SessionModel) ModelJobs() map[string]string {
 	return jobs
 }
 
+// ModelNotice returns what OpenRouter's model list says about a model that may not work, or "".
+func (model *SessionModel) ModelNotice(modelID string) string {
+	return model.Dependencies.LoginService.ModelNotice(modelID)
+}
+
 // SetModelJob sets one models block job; a blank model resets that job to default.
 func (model *SessionModel) SetModelJob(job string, value string) error {
 	if model.Dependencies.ConfigService == nil {

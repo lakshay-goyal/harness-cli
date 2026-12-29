@@ -4,12 +4,14 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"regexp"
 	"strings"
 	"time"
 
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/models/agentmodels"
 	"harness_cli/internal/requests"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -22,8 +24,21 @@ const (
 	RecentEpisodesInSession = 6
 	// MaxSavedEpisodes is how many episodes episodes.jsonl keeps; older ones are dropped.
 	MaxSavedEpisodes = 300
-	// MaxEpisodeTextLength bounds the prompt and outcome saved in one episode.
+	// MaxEpisodeTextLength bounds the prompt and outcome saved in the episode of one turn.
 	MaxEpisodeTextLength = 240
+	// maxSessionEndLength bounds the saved text of a session end: what was done and what is still open.
+	maxSessionEndLength = 800
+	// maxSummaryLength bounds the saved text of a compaction summary.
+	maxSummaryLength = 2000
+	// maxShownSummaryLength is how much of a compaction summary a new session starts with.
+	maxShownSummaryLength = 800
+	// maxHandWrittenLineLength bounds one line the person wrote by hand, like the description of an entry.
+	maxHandWrittenLineLength = 300
+	// maxHandWrittenLength bounds all hand-written lines of one file together. The four files then fill at most two
+	// thirds of the memory block, so a long file never pushes out the memory that is loaded after it.
+	maxHandWrittenLength = 4000
+	// handWrittenLeftOutFormat ends the lines of a file that holds more than that; %d is how many were left out.
+	handWrittenLeftOutFormat = "(not loaded: %d more lines of this file; shorten the file so that every line is loaded)"
 	// maxProjectIndexLength bounds how much of FORGE.md the session starts with.
 	maxProjectIndexLength = 6000
 	// maxMemoryContextLength bounds the whole memory block of the system prompt.
@@ -33,6 +48,9 @@ const (
 	// SecretLeftOutNotice replaces episode text that looked like it held a secret.
 	SecretLeftOutNotice = "(left out: it looked like it held a secret)"
 )
+
+// markdownComment matches an HTML comment in a notes file, also over several lines.
+var markdownComment = regexp.MustCompile(`(?s)<!--.*?-->`)
 
 // memorySectionOrder is the order sections are shown and loaded in, with their titles.
 var memorySectionOrder = []types.MemorySection{
@@ -171,17 +189,31 @@ func RenderMemoryNotes(overview types.MemoryOverview) string {
 	return text.String()
 }
 
-// RecordEpisode saves one episode and keeps only the newest maxSavedEpisodes.
+// RecordEpisode saves one episode and keeps only the newest MaxSavedEpisodes. Secrets are left out before the text
+// is cut, because a key that the cut splits is too short for the scanner to find.
 func (service *memoryService) RecordEpisode(episode agentmodels.Episode) {
 	episode.Time = service.dependencies.CurrentTime().UTC()
-	episode.Prompt = service.withoutSecrets(ShortenToOneLine(episode.Prompt, MaxEpisodeTextLength))
-	episode.Outcome = service.withoutSecrets(ShortenToOneLine(episode.Outcome, MaxEpisodeTextLength))
+	maxLength := maxEpisodeLengthOfKind(episode.Kind)
+	episode.Prompt = ShortenToOneLine(service.withoutSecrets(episode.Prompt), maxLength)
+	episode.Outcome = ShortenToOneLine(service.withoutSecrets(episode.Outcome), maxLength)
 	repository := service.dependencies.ProjectMemoryRepository
 	if err := repository.AppendEpisode(episode); err != nil {
 		service.dependencies.Logger.Warn("could not save the episode", "error", err)
 		return
 	}
 	service.trimEpisodes(repository)
+}
+
+// maxEpisodeLengthOfKind is how many characters an episode of this kind keeps.
+func maxEpisodeLengthOfKind(kind string) int {
+	switch kind {
+	case agentmodels.EpisodeKindSessionEnd:
+		return maxSessionEndLength
+	case agentmodels.EpisodeKindSummary:
+		return maxSummaryLength
+	default:
+		return MaxEpisodeTextLength
+	}
 }
 
 // withoutSecrets returns the text, or a note in its place when the secret scanner finds a secret in it, so a key
@@ -210,7 +242,8 @@ func (service *memoryService) logged(err error) error {
 	return err
 }
 
-// readSection reads the notes of one section, or marks it unreadable.
+// readSection reads the notes of one section, or marks it unreadable. The lines the person wrote by hand come after
+// the entries, as notes without a name.
 func (service *memoryService) readSection(section types.MemorySection) types.MemorySection {
 	repository, err := service.repositoryOfScope(string(section.Scope))
 	if err != nil {
@@ -226,10 +259,46 @@ func (service *memoryService) readSection(section types.MemorySection) types.Mem
 	for _, entry := range notes.Entries {
 		section.Notes = append(section.Notes, types.MemoryNote{Name: entry.Name, Description: entry.Description})
 	}
+	for _, line := range service.handWrittenLines(notes.OtherLines) {
+		section.Notes = append(section.Notes, types.MemoryNote{Description: line})
+	}
 	return section
 }
 
-// renderSectionNotes writes the notes of one section as bullets, or says why there are none.
+// handWrittenLines returns the lines of a notes file that are not entries, each without its bullet and cut to
+// maxHandWrittenLineLength. Headings, HTML comments and lines that look like they hold a secret are left out. A long
+// file gives only its first lines, up to maxHandWrittenLength, and a last line that says how many were left out.
+func (service *memoryService) handWrittenLines(otherLines []string) []string {
+	text := markdownComment.ReplaceAllString(strings.Join(otherLines, "\n"), "")
+	text = shared.RedactText(text, service.dependencies.SecretScanner)
+	lines := []string{}
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "#") || strings.HasPrefix(line, "<!--") || strings.Contains(line, shared.RedactionMarker) {
+			continue
+		}
+		line = strings.TrimPrefix(strings.TrimPrefix(line, "- "), "* ")
+		if line != "" {
+			lines = append(lines, ShortenToOneLine(line, maxHandWrittenLineLength))
+		}
+	}
+	return firstHandWrittenLines(lines)
+}
+
+// firstHandWrittenLines keeps the first lines that fit in maxHandWrittenLength and says how many it left out.
+func firstHandWrittenLines(lines []string) []string {
+	usedLength := 0
+	for index, line := range lines {
+		usedLength += len(line)
+		if usedLength > maxHandWrittenLength {
+			return append(lines[:index], fmt.Sprintf(handWrittenLeftOutFormat, len(lines)-index))
+		}
+	}
+	return lines
+}
+
+// renderSectionNotes writes the notes of one section as bullets, or says why there are none. A note without a name
+// is a line the person wrote by hand.
 func renderSectionNotes(section types.MemorySection) string {
 	if section.Unreadable && section.Scope == agentmodels.MemoryScopeGlobal {
 		return "- (global memory is off or could not be read)\n"
@@ -242,6 +311,10 @@ func renderSectionNotes(section types.MemorySection) string {
 	}
 	var text strings.Builder
 	for _, note := range section.Notes {
+		if note.Name == "" {
+			text.WriteString("- " + note.Description + "\n")
+			continue
+		}
 		text.WriteString("- **" + note.Name + "**: " + note.Description + "\n")
 	}
 	return text.String()
@@ -272,7 +345,7 @@ func (service *memoryService) projectIndexSection() string {
 	return "\n## Project index (FORGE.md: where each phase wrote its files)\n<project_index>\n" + indexText + "\n</project_index>\n"
 }
 
-// trimEpisodes rewrites the log with only the newest maxSavedEpisodes episodes. A failure is only logged.
+// trimEpisodes rewrites the log with only the newest MaxSavedEpisodes episodes. A failure is only logged.
 func (service *memoryService) trimEpisodes(repository types.MemoryRepository) {
 	episodes, err := repository.FindEpisodes()
 	if err != nil {
@@ -313,7 +386,7 @@ func removeMemoryEntry(notes *agentmodels.MemoryNotes, name string) bool {
 func formatEpisode(episode agentmodels.Episode) string {
 	when := episode.Time.Format("2006-01-02 15:04")
 	if episode.Kind == agentmodels.EpisodeKindSummary {
-		return fmt.Sprintf("- %s summary of a long conversation: %s", when, episode.Outcome)
+		return fmt.Sprintf("- %s summary of a long conversation: %s", when, ShortenToOneLine(episode.Outcome, maxShownSummaryLength))
 	}
 	if episode.Kind == agentmodels.EpisodeKindSessionEnd {
 		return fmt.Sprintf("- %s session ended: %s", when, episode.Outcome)

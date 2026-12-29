@@ -400,7 +400,7 @@ func (service *usePolicyService) buildClassifierRequest(runID string, ruleSet *s
 		ProfileName:      policyClassifierProfileName,
 		SystemPrompt:     buildClassifierSystemPrompt(ruleSet),
 		Prompt:           service.classifierPromptWithCard(goal),
-		Model:            service.settings.HelperModel,
+		Model:            CurrentHelperModel(service.settings.HelperModel),
 		AllowedTools:     []string{},
 		WriteAllowlist:   []string{},
 		TokenBudget:      policyClassifierTokenBudget,

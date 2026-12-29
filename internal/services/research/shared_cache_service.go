@@ -12,6 +12,7 @@ import (
 	"harness_cli/internal/models/researchmodels"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/researchrepositories"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -92,7 +93,7 @@ func SharedCacheQuestionHash(question string, intent *intakemodels.IntentContrac
 // genericProjectValues are generic labels and configuration words that are not identifying project data.
 var genericProjectValues = map[string]bool{
 	genericValueEmail: true, "slack": true, "telegram": true, "sms": true, "push": true, tagWebhook: true, "none": true,
-	"forge status": true, "stdout": true, "stderr": true, "this_computer": true, "n8n_self_hosted": true,
+	shared.DefaultFailureNotify: true, shared.OldDefaultFailureNotify: true, "stdout": true, "stderr": true, "this_computer": true, "n8n_self_hosted": true,
 	"n8n_cloud": true, "typescript": true, "python": true, "n8n": true, "crewai": true, "langgraph": true,
 	"agent-sdk": true, "agent sdk": true, tagGroupSource: true, "destination": true, "digest": true, genericValueFeed: true,
 	"recipient": true, "recipients": true, "inputs": true, "outputs": true, "input": true, tagGroupOutput: true,
@@ -212,10 +213,12 @@ func sharedCacheTextHasProjectValue(text string, intent *intakemodels.IntentCont
 
 // SharedCacheEntryFresh reports whether a cached answer is at most 30 days old for the given day.
 func SharedCacheEntryFresh(entry *researchmodels.SharedResearchAnswer, now time.Time) bool {
-	if entry == nil || strings.TrimSpace(entry.Date) == "" {
-		return false
-	}
-	savedAt, err := parseCacheDate(entry.Date)
+	return entry != nil && cachedDateIsFresh(entry.Date, now)
+}
+
+// cachedDateIsFresh reports whether an answer of the given day may still be reused. A missing or unreadable day may not.
+func cachedDateIsFresh(dateText string, now time.Time) bool {
+	savedAt, err := parseCacheDate(dateText)
 	if err != nil {
 		return false
 	}
@@ -270,9 +273,15 @@ func lookupSharedCachedAnswer(repository types.SharedResearchCacheRepository, fr
 	if err != nil || !validSharedCacheEntry(entry, framework, version, now) {
 		return researchmodels.ResearchAnswer{}, false
 	}
+	// The date was checked with the entry. The claim keeps it, so an old answer never looks like one of today.
+	entryDate, err := parseCacheDate(entry.Date)
+	if err != nil {
+		return researchmodels.ResearchAnswer{}, false
+	}
 	answer := researchmodels.ResearchAnswer{
 		Question: question, Framework: framework, Status: researchmodels.ResearchAnswerAnswered,
 		Answer: entry.Answer, Quote: entry.Quote, Place: researchmodels.LookupPlaceCache,
+		Retrieved: entryDate.Format(sharedCacheDateLayout),
 	}
 	if strings.HasPrefix(strings.ToLower(strings.TrimSpace(entry.Source)), tokenHTTP) {
 		answer.URL = entry.Source

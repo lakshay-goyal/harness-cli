@@ -19,6 +19,7 @@ import (
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 	"harness_cli/internal/types"
@@ -746,7 +747,7 @@ func TestBuildNodeDefinitionWritesCanonicalJSON(t *testing.T) {
 		t.Errorf("expected a run_id part and a whole-output part, got %s", definition)
 	}
 	draftDefinition := typeScriptTargetDefinitionOf(t, outputStore, "draft")
-	for _, expectedPart := range []string{`"inputs":{"row":{"node":"next_post"}}`, `"model":"tier:fast"`, `"prompt_file":"prompts/draft.md"`, `"output_schema":"DraftPost"`, `"effects":"none"`, `"replay":"unsafe"`} {
+	for _, expectedPart := range []string{`"inputs":{"row":{"node":"next_post"}}`, `"model":"claude-haiku-5-5"`, `"prompt_file":"prompts/draft.md"`, `"output_schema":"DraftPost"`, `"effects":"none"`, `"replay":"unsafe"`} {
 		if !strings.Contains(draftDefinition, expectedPart) {
 			t.Errorf("expected %s in the draft definition %s", expectedPart, draftDefinition)
 		}
@@ -1078,7 +1079,8 @@ func TestTypeScriptTargetStopsWhenStubExistenceCannotBeChecked(t *testing.T) {
 }
 
 // S53 decision F: workflow.ts carries the failure notify target the generated run_workflow notifies on a failed run:
-// the spec's on_error.notify, else the intent's failure_policy.notify, else "" (trimmed, always a JSON string).
+// the spec's on_error.notify, else the intent's failure_policy.notify, else "" (trimmed, always a JSON string). A design
+// that names the contract's failure_policy instead of a target means the contract's notice.
 func TestTypeScriptTargetRendersTheFailureNotifyTarget(t *testing.T) {
 	testCases := []struct {
 		name           string
@@ -1089,6 +1091,14 @@ func TestTypeScriptTargetRendersTheFailureNotifyTarget(t *testing.T) {
 		{name: "spec on_error wins", specOnError: &designmodels.SpecErrorPolicy{Notify: " slack:#ops "}, intentNotify: "email:me", expectedTarget: `"slack:#ops"`},
 		{name: "intent failure_policy when on_error is blank", specOnError: &designmodels.SpecErrorPolicy{Notify: "  "}, intentNotify: "email:me", expectedTarget: `"email:me"`},
 		{name: "intent failure_policy without on_error", specOnError: nil, intentNotify: "email", expectedTarget: `"email"`},
+		{name: "the default notice is the failure log", specOnError: nil, intentNotify: shared.DefaultFailureNotify, expectedTarget: `"log:"`},
+		{name: "the default notice of an older contract is the failure log", specOnError: nil, intentNotify: "forge status", expectedTarget: `"log:"`},
+		{name: "spec on_error wins over the default notice", specOnError: &designmodels.SpecErrorPolicy{Notify: "slack:#ops"}, intentNotify: shared.DefaultFailureNotify, expectedTarget: `"slack:#ops"`},
+		{name: "the default notice copied into the design", specOnError: &designmodels.SpecErrorPolicy{Notify: shared.DefaultFailureNotify}, intentNotify: "email", expectedTarget: `"log:"`},
+		{name: "a reference to the contract is the contract's notice", specOnError: &designmodels.SpecErrorPolicy{Notify: " intent.failure_policy "}, intentNotify: "slack:#ops", expectedTarget: `"slack:#ops"`},
+		{name: "a reference to the contract's notify field", specOnError: &designmodels.SpecErrorPolicy{Notify: "intent.failure_policy.notify"}, intentNotify: "slack:#ops", expectedTarget: `"slack:#ops"`},
+		{name: "a reference to the default notice is the failure log", specOnError: &designmodels.SpecErrorPolicy{Notify: "intent.failure_policy"}, intentNotify: shared.DefaultFailureNotify, expectedTarget: `"log:"`},
+		{name: "a reference to a contract without a notice", specOnError: &designmodels.SpecErrorPolicy{Notify: "intent.failure_policy"}, intentNotify: "", expectedTarget: `""`},
 		{name: "neither", specOnError: nil, intentNotify: "", expectedTarget: `""`},
 		{name: "quotes are escaped", specOnError: &designmodels.SpecErrorPolicy{Notify: `slack:"#ops"`}, intentNotify: "", expectedTarget: `"slack:\"#ops\""`},
 	}

@@ -39,7 +39,9 @@
       "output_schema",
       "human",
       "timeout_ms",
-      "model"
+      "model",
+      "block",
+      "settings"
     ],
     "binding": [
       "node",

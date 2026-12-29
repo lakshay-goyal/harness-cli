@@ -184,7 +184,8 @@ func findN8nWorkflowProblems(fileName string, workflow buildmodels.N8nWorkflow) 
 	return problems
 }
 
-// findN8nSecretProblems scans every product file for literal secret-like values and reports only the file name.
+// findN8nSecretProblems scans every product file for literal secret-like values. It reports the first one of each file
+// with its rule and line, never the value.
 func findN8nSecretProblems(product n8nProduct) []string {
 	problems := []string{}
 	scanner := shared.NewSecretScanner()
@@ -198,40 +199,66 @@ func findN8nSecretProblems(product n8nProduct) []string {
 		{"forge_workflow.json", product.labelJSON},
 	}
 	for _, file := range files {
-		if len(scanner.FindLiteralSecrets(string(file.data))) > 0 || jsonHoldsSecretLikeValue(file.data) {
-			problems = append(problems, file.name+" holds a secret-like value")
+		if problem := productFileSecretProblem(file.name, string(file.data), scanner); problem != "" {
+			problems = append(problems, problem)
 		}
 	}
 	return problems
 }
 
-// jsonHoldsSecretLikeValue walks every string in a JSON document for a credential-looking literal.
-func jsonHoldsSecretLikeValue(data []byte) bool {
-	var value any
-	if err := json.Unmarshal(data, &value); err != nil {
-		return definitions.IsSecretValue(string(data))
+// knownKeyTextRule is the rule name shown for a text that starts like a known key, such as "sk-", and that no scanner
+// rule knows.
+const knownKeyTextRule = "known_key_text"
+
+// findKnownKeyInJSON returns the position just after the first string value in a JSON text that looks like a known
+// credential. Broken JSON is checked line by line.
+func findKnownKeyInJSON(text string) (int, bool) {
+	if !json.Valid([]byte(text)) {
+		return findKnownKeyInLines(text)
 	}
-	return valueHoldsSecretLikeString(value)
+	return findKnownKeyInNextValue(json.NewDecoder(strings.NewReader(text)))
 }
 
-func valueHoldsSecretLikeString(value any) bool {
-	switch typed := value.(type) {
-	case string:
-		return definitions.IsSecretValue(typed)
-	case map[string]any:
-		for _, child := range typed {
-			if valueHoldsSecretLikeString(child) {
-				return true
+// findKnownKeyInNextValue reads one JSON value, with everything in it, and stops at the first string that looks like a
+// known credential. Object names are not checked.
+func findKnownKeyInNextValue(decoder *json.Decoder) (int, bool) {
+	token, err := decoder.Token()
+	if err != nil {
+		return 0, false
+	}
+	if text, isText := token.(string); isText {
+		return int(decoder.InputOffset()), definitions.IsSecretValue(text)
+	}
+	opening, isOpening := token.(json.Delim)
+	if !isOpening {
+		return 0, false // a number, true, false or null
+	}
+	for decoder.More() {
+		if opening == '{' {
+			if _, err := decoder.Token(); err != nil { // the object name
+				return 0, false
 			}
 		}
-	case []any:
-		for _, child := range typed {
-			if valueHoldsSecretLikeString(child) {
-				return true
-			}
+		if offset, found := findKnownKeyInNextValue(decoder); found {
+			return offset, true
 		}
 	}
-	return false
+	if _, err := decoder.Token(); err != nil { // the closing bracket
+		return 0, false
+	}
+	return 0, false
+}
+
+// findKnownKeyInLines returns the start of the first line of a plain text that looks like a known credential.
+func findKnownKeyInLines(text string) (int, bool) {
+	lineStart := 0
+	for _, line := range strings.SplitAfter(text, "\n") {
+		if definitions.IsSecretValue(line) {
+			return lineStart, true
+		}
+		lineStart += len(line)
+	}
+	return 0, false
 }
 
 // CheckN8nProduct runs the three levels of the n8n product check. A missing docker or pinned image makes level 2

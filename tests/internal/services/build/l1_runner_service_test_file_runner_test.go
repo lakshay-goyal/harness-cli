@@ -3,13 +3,19 @@ package build_test
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 	"unicode/utf8"
 
+	"harness_cli/internal/adapters/processadapters"
+	"harness_cli/internal/assets"
 	build "harness_cli/internal/services/build"
 	"harness_cli/internal/types"
 
@@ -303,6 +309,75 @@ func TestRunTestFileTreatsAFileLevelCaseAsCrashOrNoTests(t *testing.T) {
 	}
 }
 
+// crashRunner builds a runner for tests/nodes/shape.test.ts: the --test run prints the recorded crash report and the
+// plain run prints stderr.
+func crashRunner(t *testing.T, stderr string) (*build.NodeTestFileRunner, *crashNodeRunner) {
+	t.Helper()
+
+	fileStore := storage.NewMemoryFileStore()
+	if err := fileStore.WriteFile("tests/nodes/shape.test.ts", []byte("// test")); err != nil {
+		t.Fatalf("could not write the test file: %v", err)
+	}
+	fakeRunner := &crashNodeRunner{report: recordedNodeText(t, "crash.xml"), stderr: stderr}
+	return build.NewNodeTestFileRunner(fakeRunner, fileStore, types.NodeTestFileRunnerSettings{}), fakeRunner
+}
+
+// crashNodeRunner answers a --test run with the crash report and a plain run with the error text node prints.
+type crashNodeRunner struct {
+	report   string
+	stderr   string
+	requests []types.NodeRunRequest
+}
+
+// Run returns the report for --test and the error text otherwise.
+func (runner *crashNodeRunner) Run(ctx context.Context, request types.NodeRunRequest) (types.NodeRunResult, error) {
+	runner.requests = append(runner.requests, request)
+	if request.Arguments[0] == "--test" {
+		return types.NodeRunResult{ExitCode: 1, Stdout: []byte(runner.report)}, nil
+	}
+	return types.NodeRunResult{ExitCode: 1, Stderr: []byte(runner.stderr)}, nil
+}
+
+// CheckVersion returns a fixed version.
+func (runner *crashNodeRunner) CheckVersion(ctx context.Context) (string, error) {
+	return "v26.8.1", nil
+}
+
+// PQ-1: node names a crashed file by its path. The runner runs the file once without --test to learn the real error.
+// A crash in the step's own body is a fail the builder can repair; a missing package or Forge file stays error_infra.
+func TestRunTestFileTellsAnOwnCrashFromAMissingPackage(t *testing.T) {
+	testCases := []struct {
+		name           string
+		stderrFile     string
+		expectedStatus sharedmodels.CheckStatus
+		expectedText   string
+	}{
+		{name: "syntax error in the body", stderrFile: "syntax_error_stderr.txt", expectedStatus: sharedmodels.CheckStatusFail, expectedText: "Expected ',', got '{'"},
+		{name: "body without its export", stderrFile: "missing_export_stderr.txt", expectedStatus: sharedmodels.CheckStatusFail, expectedText: "does not provide an export named 'body'"},
+		{name: "body imports a file of its own that is not there", stderrFile: "missing_own_file_stderr.txt", expectedStatus: sharedmodels.CheckStatusFail, expectedText: "helper.ts"},
+		{name: "missing npm package", stderrFile: "missing_package_stderr.txt", expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedText: "Cannot find package 'zod'"},
+		{name: "missing Forge runtime file", stderrFile: "missing_runtime_file_stderr.txt", expectedStatus: sharedmodels.CheckStatusErrorInfra, expectedText: "src/runtime/retry.ts"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			nodeTestFileRunner, fakeRunner := crashRunner(t, recordedNodeText(t, testCase.stderrFile))
+
+			result, err := nodeTestFileRunner.RunTestFile(context.Background(), "tests/nodes/shape.test.ts")
+
+			if err != nil || result.Status != testCase.expectedStatus {
+				t.Fatalf("expected status %s, got %+v %v", testCase.expectedStatus, result, err)
+			}
+			firstLine, _, _ := strings.Cut(result.Failures[0].Message, "\n")
+			if !strings.Contains(firstLine, testCase.expectedText) {
+				t.Errorf("expected the real error in the first line, got %q", result.Failures[0].Message)
+			}
+			if len(fakeRunner.requests) != 2 || !reflect.DeepEqual(fakeRunner.requests[1].Arguments, []string{"tests/nodes/shape.test.ts"}) {
+				t.Errorf("expected one plain run after the crash, got %+v", fakeRunner.requests)
+			}
+		})
+	}
+}
+
 // T13 (R20, E15): cases combine into the status, the failures and the metrics.
 func TestRunTestFileCombinesCasesIntoStatusFailuresAndMetrics(t *testing.T) {
 	passCases := strings.Repeat(`<testcase name="ok"/>`, 5)
@@ -396,5 +471,88 @@ func TestRunTestFileReturnsTheContextErrorWhenCancelledDuringASuccessfulRun(t *t
 
 	if !errors.Is(err, context.Canceled) || !reflect.DeepEqual(result, verifymodels.NodeResult{}) {
 		t.Errorf("result = %+v, err = %v", result, err)
+	}
+}
+
+// SA-2: a product with a guard file runs its tests with the guard loaded first, also when a crashed file runs again.
+func TestRunTestFileLoadsTheOfflineGuardBeforeTheTest(t *testing.T) {
+	fileStore := storage.NewMemoryFileStore()
+	for _, path := range []string{l1TestFilePath, build.OfflineGuardPath} {
+		if err := fileStore.WriteFile(path, []byte("// file")); err != nil {
+			t.Fatalf("could not write %s: %v", path, err)
+		}
+	}
+	crashReport := `<testsuites><testcase name="` + l1TestFilePath + `" classname="test"><failure message="test failed">test failed</failure></testcase></testsuites>`
+	fakeRunner := &fakeL1NodeRunner{recordRuns: true, resultsByPath: map[string]types.NodeRunResult{l1TestFilePath: {ExitCode: 1, Stdout: []byte(crashReport)}}}
+	nodeTestFileRunner := build.NewNodeTestFileRunner(fakeRunner, fileStore, types.NodeTestFileRunnerSettings{})
+
+	if _, err := nodeTestFileRunner.RunTestFile(context.Background(), l1TestFilePath); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	if len(fakeRunner.runRequests) != 2 {
+		t.Fatalf("Run called %d times, want 2", len(fakeRunner.runRequests))
+	}
+	for _, request := range fakeRunner.runRequests {
+		if !reflect.DeepEqual(request.Arguments[:2], []string{"--import", "./" + build.OfflineGuardPath}) {
+			t.Errorf("the guard is not loaded first: %v", request.Arguments)
+		}
+	}
+}
+
+// offlineShapeBody is a step that sends to a website by itself; %s is the address.
+const offlineShapeBody = `export async function body() {
+  await fetch("%s", { method: "POST", body: "hello" });
+  return { items: [], count: 0 };
+}
+`
+
+// SA-2: with real node, a step that calls a website itself sends nothing in its own test and in an edge test, and the
+// failure says what the step must use instead.
+func TestAStepThatCallsAWebsiteSendsNothingInItsTestsWithRealNode(t *testing.T) {
+	var requestCount atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { requestCount.Add(1) }))
+	defer server.Close()
+	project := testGenerationFilledRealProject(t, testGenerationAllKindsSpec())
+	project.writeFile(t, "src/nodes/shape/body.ts", fmt.Sprintf(offlineShapeBody, server.URL))
+	project.writeFile(t, "tests/edges/edge_harness.ts", string(assets.EdgeHarnessTS))
+	project.writeFile(t, "tests/edges/shape.test.ts", `import { test } from "node:test";
+import { evalNodeWithMain } from "./edge_harness.ts";
+
+test("shape runs", async () => {
+  const outcome = await evalNodeWithMain(process.cwd())("shape", { items: ["a"] });
+  if ("error" in outcome) throw new Error(outcome.error);
+});
+`)
+	nodeRunner := processadapters.NewNodeRunner(project.nodeCommand, processadapters.NewProcessRunner(), time.Now)
+	testFileRunner := build.NewNodeTestFileRunner(nodeRunner, storage.NewLocalFileStore(project.folder), build.DefaultNodeTestFileRunnerSettings())
+
+	for _, testFile := range []string{"tests/nodes/shape.test.ts", "tests/edges/shape.test.ts"} {
+		result, err := testFileRunner.RunTestFile(context.Background(), testFile)
+		if err != nil {
+			t.Fatalf("could not run %s: %v", testFile, err)
+		}
+		messages := strings.Join(l1FailureMessages(result), "\n")
+		if result.Status != sharedmodels.CheckStatusFail || !strings.Contains(messages, "context.connectors") || !strings.Contains(messages, "performWrite") {
+			t.Errorf("expected %s to fail with the guard's advice, got %s %q", testFile, result.Status, messages)
+		}
+	}
+	if requestCount.Load() != 0 {
+		t.Errorf("expected no request, got %d", requestCount.Load())
+	}
+}
+
+// The result says why a test skipped itself; node's own text for a skip without a reason is left out.
+func TestRunTestFileKeepsTheReasonOfASkippedTest(t *testing.T) {
+	reasons := map[string]string{"no output was checked": "no output was checked", "true": ""}
+	for message, wantReason := range reasons {
+		report := `<testsuites><testcase name="ok"/><testcase name="later"><skipped type="skipped" message="` + message + `"/></testcase></testsuites>`
+		nodeTestFileRunner, _ := l1RunnerWithFile(t, report, 0, types.NodeTestFileRunnerSettings{})
+
+		fileResult, _ := nodeTestFileRunner.RunTestFile(context.Background(), l1TestFilePath)
+
+		if fileResult.SkipReason != wantReason || fileResult.Status != sharedmodels.CheckStatusPass {
+			t.Errorf("message %q: got reason %q and status %q", message, fileResult.SkipReason, fileResult.Status)
+		}
 	}
 }

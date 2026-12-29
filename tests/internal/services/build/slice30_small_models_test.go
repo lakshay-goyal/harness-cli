@@ -39,14 +39,14 @@ func TestSlice30BuilderPromptPerFrameworkHasContextBlocksAndOneLanguage(t *testi
 		languageLine  string
 		forbidden     string
 		importsNeedle string
-		contextBlock  string
+		importsBlock  string // the block that names what the body may import
 	}{
-		{framework: "typescript", languageLine: "Write only TypeScript", forbidden: "Python", importsNeedle: "runLlmNode"},
-		{framework: "agent-sdk", languageLine: "Write only TypeScript", forbidden: "Python", importsNeedle: "runLlmNode"},
-		{framework: "python", languageLine: "Write only Python", forbidden: "TypeScript", importsNeedle: "context.node_id", contextBlock: "python_context_api"},
-		{framework: "langgraph", languageLine: "Write only Python", forbidden: "TypeScript", importsNeedle: "context.node_id", contextBlock: "python_context_api"},
-		{framework: "crewai", languageLine: "Write only Python", forbidden: "TypeScript", importsNeedle: "context.node_id", contextBlock: "python_context_api"},
-		{framework: "n8n", languageLine: "n8n", forbidden: "Write only TypeScript", importsNeedle: "code.custom"},
+		{framework: "typescript", languageLine: "Write only TypeScript", forbidden: "Python", importsNeedle: "runLlmNode", importsBlock: "allowed_imports"},
+		{framework: "agent-sdk", languageLine: "Write only TypeScript", forbidden: "Python", importsNeedle: "runLlmNode", importsBlock: "allowed_imports"},
+		{framework: "python", languageLine: "Write only Python", forbidden: "TypeScript", importsNeedle: "context.node_id", importsBlock: "python_context_api"},
+		{framework: "langgraph", languageLine: "Write only Python", forbidden: "TypeScript", importsNeedle: "context.node_id", importsBlock: "python_context_api"},
+		{framework: "crewai", languageLine: "Write only Python", forbidden: "TypeScript", importsNeedle: "context.node_id", importsBlock: "python_context_api"},
+		{framework: "n8n", languageLine: "n8n", forbidden: "Write only TypeScript", importsNeedle: "code.custom", importsBlock: "allowed_imports"},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.framework, func(t *testing.T) {
@@ -66,7 +66,7 @@ func TestSlice30BuilderPromptPerFrameworkHasContextBlocksAndOneLanguage(t *testi
 			if strings.Contains(prompt, testCase.forbidden) {
 				t.Errorf("prompt must not name %q", testCase.forbidden)
 			}
-			for _, blockName := range []string{"input_example", "output_example", "allowed_imports", "tests"} {
+			for _, blockName := range []string{"input_example", "output_example", testCase.importsBlock, "tests"} {
 				text, present := buildPromptBlock(prompt, blockName)
 				if !present || strings.TrimSpace(text) == "" {
 					t.Errorf("expected non-empty block %q", blockName)
@@ -77,20 +77,14 @@ func TestSlice30BuilderPromptPerFrameworkHasContextBlocksAndOneLanguage(t *testi
 					}
 				}
 			}
-			importsText, _ := buildPromptBlock(prompt, "allowed_imports")
+			importsText, _ := buildPromptBlock(prompt, testCase.importsBlock)
 			if !strings.Contains(importsText, testCase.importsNeedle) {
-				t.Errorf("expected %q in allowed_imports, got %q", testCase.importsNeedle, importsText)
+				t.Errorf("expected %q in %s, got %q", testCase.importsNeedle, testCase.importsBlock, importsText)
 			}
-			if testCase.contextBlock != "" {
-				contextText, present := buildPromptBlock(prompt, testCase.contextBlock)
-				if !present || !strings.Contains(contextText, "context.node_id") {
-					t.Errorf("expected the Python context API block")
-				}
-			}
-			importsIndex := strings.Index(prompt, `name="allowed_imports"`)
+			importsIndex := strings.Index(prompt, `name="`+testCase.importsBlock+`"`)
 			exampleIndex := strings.Index(prompt, `name="input_example"`)
 			if importsIndex < 0 || exampleIndex < 0 || importsIndex > exampleIndex {
-				t.Errorf("expected stable allowed_imports before the changing input_example")
+				t.Errorf("expected the stable %s before the changing input_example", testCase.importsBlock)
 			}
 		})
 	}
@@ -144,6 +138,27 @@ func (chooser *slice30Chooser) ChooseCause(ctx context.Context, request build.Ca
 	return chooser.cause, nil
 }
 
+// failedCheck is the cause input of one failed check of a step.
+func failedCheck(assertion string, message string) build.FailureInput {
+	return build.FailureInput{NodeID: "draft", Failures: []sharedmodels.CheckFailure{{Assertion: assertion, Message: message, NodeID: "draft"}}}
+}
+
+// PQ-1: the evidence a user sees is the first line with a letter, never a bracket of a value difference, and the
+// cause chooser reads the whole message.
+func TestDiagnoseFailureShowsReadableEvidenceAndSendsTheWholeMessage(t *testing.T) {
+	chooser := &slice30Chooser{cause: build.CauseCode}
+	message := "---\nthe gate hummed in a new key\n  }\n  the last line"
+
+	diagnosis := build.DiagnoseFailure(context.Background(), failedCheck("hum", message), chooser)
+
+	if diagnosis.Evidence != "the gate hummed in a new key" {
+		t.Errorf("expected the first readable line, got %q", diagnosis.Evidence)
+	}
+	if len(chooser.requests) != 1 || !strings.Contains(chooser.requests[0].Evidence, message) {
+		t.Errorf("expected the whole message for the chooser, got %+v", chooser.requests)
+	}
+}
+
 // T2 (S07-033-042, 080): every row of the cause table has evidence and the right cause.
 func TestSlice30DiagnoseFailureCoversEveryCauseRow(t *testing.T) {
 	schema := designmodels.JSONSchemaSubset{
@@ -172,6 +187,19 @@ func TestSlice30DiagnoseFailureCoversEveryCauseRow(t *testing.T) {
 		{name: "process could not start", input: build.FailureInput{NodeID: "draft", Text: "process could not start: spawn node ENOENT"}, wantCause: build.CauseEnvironment, wantFix: "retry once"},
 		{name: "timeout", input: build.FailureInput{NodeID: "draft", Text: "test timed out after 30s"}, wantCause: build.CauseEnvironment, wantFix: "retry once"},
 		{name: "network", input: build.FailureInput{NodeID: "draft", Text: "request failed: ECONNREFUSED network error"}, wantCause: build.CauseEnvironment, wantFix: "retry once"},
+		{name: "wrong value in a TypeScript case", input: failedCheck("case: two_rows", "the output of tests/fixtures/shape/cases/two_rows.json must equal its \"expected\"\n+ actual - expected\n\n  {\n+   note: 'the app is not installed'\n  }"), wantCause: build.CauseCode, wantFix: "repair"},
+		{name: "known-bad input not caught", input: failedCheck("mutants: every known-bad input is caught > mutant: empty is caught", "known-bad input tests/fixtures/guard/mutants/empty.json was not caught: the check passed it"), wantCause: build.CauseCode, wantFix: "repair"},
+		{name: "known-good input rejected", input: failedCheck("known good: one passes", "the check rejected known-good input tests/fixtures/guard/cases/one.json: check_failed"), wantCause: build.CauseCode, wantFix: "repair"},
+		{name: "step threw its own error", input: failedCheck("case: two_rows", "the network name is blank"), wantCause: build.CauseCode, wantFix: "repair"},
+		{name: "random inputs broke the output schema", input: failedCheck("property: deterministic, pure, schema-valid", "property run 3 of 50 (seed 7) failed: the output does not match the output schema: count is missing"), wantCause: build.CauseCode, wantFix: "repair"},
+		{name: "a case that timed out", input: failedCheck("case: two_rows", "test timed out after 30000ms"), wantCause: build.CauseEnvironment, wantFix: "retry once"},
+		{name: "check without known-bad inputs", input: failedCheck("mutants: every known-bad input is caught", "check node guard declares no known-bad inputs (verify.mutants); a guard that catches nothing fails verification"), wantCause: build.CauseUnknown},
+		{name: "wrong value in a Python case", input: failedCheck("python shared cases", `node shape case two_rows: expected {"count":2}, got {"count":3}`), wantCause: build.CauseCode, wantFix: "repair"},
+		{name: "Python step threw its own error", input: failedCheck("python shared cases", "node shape case two_rows: RuntimeError: no rows"), wantCause: build.CauseCode, wantFix: "repair"},
+		{name: "Python known-bad input not caught", input: failedCheck("python shared cases", "node guard mutant empty: known-bad input was not caught"), wantCause: build.CauseCode, wantFix: "repair"},
+		{name: "Python body cannot be loaded", input: failedCheck("python shared cases", "nodes/shape_body.py cannot be loaded: '(' was never closed (shape_body.py, line 3)"), wantCause: build.CauseCode, wantFix: "repair"},
+		{name: "Python body needs a missing package", input: failedCheck("python shared cases", "nodes/shape_body.py cannot be loaded: No module named 'pandas'"), wantCause: build.CauseEnvironment, wantFix: "install"},
+		{name: "Python case without inputs", input: failedCheck("python shared cases", "node shape case two_rows: inputs must be a JSON object"), wantCause: build.CauseTest, wantFix: "regenerate"},
 		{name: "unknown without chooser", input: build.FailureInput{NodeID: "draft", Text: "the gate hummed in a new key"}, wantCause: build.CauseUnknown},
 		{name: "unknown with chooser", input: build.FailureInput{NodeID: "draft", Text: "the gate hummed in a new key"}, chooser: &slice30Chooser{cause: build.CauseCode}, wantCause: build.CauseCode},
 	}

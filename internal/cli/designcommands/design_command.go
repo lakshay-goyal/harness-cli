@@ -161,7 +161,14 @@ func isTerminalPrompter(prompter types.Prompter) bool {
 	return isTerminal
 }
 
-// printDesignResultText prints the flow story, framework note, checks line, variant table, recommendation and pick line.
+// printDesignWarnings prints what the person must know before the build, one line each.
+func printDesignWarnings(output io.Writer, warnings []string) {
+	for _, warning := range warnings {
+		fmt.Fprintln(output, "Note: "+warning)
+	}
+}
+
+// printDesignResultText prints the flow story, framework note, checks line, warnings, variant table, recommendation and pick line.
 func printDesignResultText(output io.Writer, resultDTO designdtos.DesignResultDTO, questionWasShown bool) {
 	fmt.Fprintf(output, "design · %d variants · run %s\n", len(resultDTO.Variants), resultDTO.DesignRunID)
 	if resultDTO.FlowStory != "" {
@@ -173,6 +180,7 @@ func printDesignResultText(output io.Writer, resultDTO designdtos.DesignResultDT
 	if resultDTO.ChecksLine != "" {
 		fmt.Fprintln(output, resultDTO.ChecksLine)
 	}
+	printDesignWarnings(output, resultDTO.Warnings)
 	for _, summary := range resultDTO.Variants {
 		// The pick question already showed the schema note, so the table shows it only when no question was shown to a person.
 		schemaNote := summary.SchemaNote

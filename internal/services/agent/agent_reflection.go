@@ -25,6 +25,9 @@ const (
 	reflectionTranscriptPercent = 50
 	// ReflectionTranscriptCutNotice starts a transcript whose oldest part was left out.
 	ReflectionTranscriptCutNotice = "(the oldest part of the conversation was left out)\n\n"
+	// reflectionTask and reflectionRequest are what the task card of a reflection call says.
+	reflectionTask    = "form: reflect on the session and propose only memory changes"
+	reflectionRequest = "Review the memory and the conversation below this card."
 	// reflectionActionRemember and reflectionActionForget are the actions of a memory operation.
 	reflectionActionRemember = "remember"
 	reflectionActionForget   = "forget"
@@ -67,6 +70,9 @@ func (service *AgentServiceImpl) ReflectOnSession(ctx context.Context, session *
 		return types.ReflectionOutcome{Skipped: true}, nil
 	}
 	prompter = service.configuredPrompter(prompter)
+	service.reportIdleTime()
+	defer service.startIdleTime()
+	defer service.saveChat(session) // the reflection changes the usage, and a chat that goes on must not reflect twice
 	// 2. Ask the model what to remember and forget.
 	answer, err := service.requestReflection(ctx, session)
 	if err != nil {
@@ -84,7 +90,7 @@ func (service *AgentServiceImpl) ReflectOnSession(ctx context.Context, session *
 	outcome.Declined = len(proposed) - len(approved)
 	// 5. Save the approved changes.
 	for _, operation := range approved {
-		service.applyReflectionOperation(operation, &outcome)
+		service.applyReflectionOperation(session, operation, &outcome)
 	}
 	// 6. Save the summary as an episode and remember that this session was reflected on.
 	if outcome.Summary != "" {
@@ -99,7 +105,7 @@ func (service *AgentServiceImpl) ReflectOnSession(ctx context.Context, session *
 // requestReflection sends the memory and the conversation to the model and reads its JSON answer.
 func (service *AgentServiceImpl) requestReflection(ctx context.Context, session *types.Session) (reflectionAnswer, error) {
 	reflectionInput := service.ReflectionInput(session)
-	if card := service.taskCardFor("form: reflect on the session and propose only memory changes", reflectionInput); card != "" {
+	if card := service.taskCardFor(reflectionTask, reflectionRequest); card != "" {
 		reflectionInput = shared.PrependTaskCard(card, reflectionInput)
 	}
 	request := types.ChatRequest{
@@ -134,9 +140,11 @@ func (service *AgentServiceImpl) ReflectionInput(session *types.Session) string 
 		conversation = conversation[1:]
 	}
 	transcript := renderTranscript(conversation)
-	maxTranscriptLength := service.dependencies.ContextWindowTokens * charactersPerToken * reflectionTranscriptPercent / 100
+	maxTranscriptLength := service.contextWindowFor(session.Model) * charactersPerToken * reflectionTranscriptPercent / 100
 	if len(transcript) > maxTranscriptLength {
-		transcript = ReflectionTranscriptCutNotice + strings.ToValidUTF8(transcript[len(transcript)-maxTranscriptLength:], "")
+		// The cut can fall inside a line of a file, so the first line is indented again: it is never the person's.
+		keptPart := strings.ToValidUTF8(transcript[len(transcript)-maxTranscriptLength:], "")
+		transcript = ReflectionTranscriptCutNotice + transcriptIndent + "…" + keptPart
 	}
 	return "# Memory now\n" + memoryNow + "\n# The conversation\n\n" + transcript
 }
@@ -275,14 +283,17 @@ func (service *AgentServiceImpl) reflectionQuestionError(ctx context.Context, er
 	return err
 }
 
-// applyReflectionOperation saves one approved change and counts it in the outcome; a change that still fails (the
-// file is full, the entry is gone) is listed with its reason and never stops the others.
-func (service *AgentServiceImpl) applyReflectionOperation(operation reflectionOperation, outcome *types.ReflectionOutcome) {
+// applyReflectionOperation saves one approved change, tells the running conversation about it (after /memory reflect
+// it goes on) and counts it in the outcome; a change that still fails (the file is full, the entry is gone) is listed
+// with its reason and never stops the others.
+func (service *AgentServiceImpl) applyReflectionOperation(session *types.Session, operation reflectionOperation, outcome *types.ReflectionOutcome) {
 	if operation.Action == reflectionActionForget {
 		if err := service.dependencies.Memory.Forget(forgetRequestOf(operation)); err != nil {
 			outcome.Refused = append(outcome.Refused, reflectionOperationLabel(operation)+": "+err.Error())
 			return
 		}
+		AddMemoryChangeNote(session, fmt.Sprintf("The memory review deleted the %s %s %q. Do not follow it any more.",
+			operation.Scope, operation.Kind, operation.Name))
 		outcome.Forgotten++
 		return
 	}
@@ -291,6 +302,8 @@ func (service *AgentServiceImpl) applyReflectionOperation(operation reflectionOp
 		outcome.Refused = append(outcome.Refused, reflectionOperationLabel(operation)+": "+err.Error())
 		return
 	}
+	AddMemoryChangeNote(session, fmt.Sprintf("The memory review saved the %s %s %q: %s.",
+		operation.Scope, operation.Kind, operation.Name, operation.Description))
 	if replaced {
 		outcome.Updated++
 		return

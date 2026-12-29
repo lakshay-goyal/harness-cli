@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"regexp"
 	"strings"
+	"unicode"
 
 	"harness_cli/internal/models/buildmodels"
 	"harness_cli/internal/models/designmodels"
@@ -25,6 +27,9 @@ const (
 	MaxRepairsPerStep  = 2
 	MaxRepairsPerBuild = 6
 )
+
+// fixBodyWithBuilder is the fix of a code cause.
+const fixBodyWithBuilder = "repair the node body code with the builder"
 
 // FailureCauses is the closed list of causes a small model may choose from.
 var FailureCauses = []string{CauseCode, CauseTest, CauseSpec, CauseTemplate, CauseEnvironment, CauseUnknown}
@@ -55,9 +60,9 @@ type CauseChoiceRequest = types.CauseChoiceRequest
 // CauseChooser is the one small model call for an unknown failure cause. It must choose from request.Causes.
 type CauseChooser = types.CauseChooser
 
-// DiagnoseFailure returns the cause, node, shortest deciding line and fix for one failure.
+// DiagnoseFailure returns the cause, node, first readable line and fix for one failure.
 func DiagnoseFailure(ctx context.Context, input FailureInput, chooser CauseChooser) FailureDiagnosis {
-	evidence := shortestEvidenceLine(input)
+	evidence := firstReadableLine(input)
 	text := loweredFailureText(input)
 	if !input.ExampleMissing && input.ExampleRaw != nil && input.ExampleSchema != nil && !exampleMatchesSchema(input.ExampleRaw, *input.ExampleSchema) {
 		input.ExampleMissing = true
@@ -73,7 +78,7 @@ func matchedRuleCause(input FailureInput, text string) (string, string, bool) {
 	if cause, fix, matched := inputRuleCause(input, text); matched {
 		return cause, fix, true
 	}
-	return textRuleCause(text)
+	return textRuleCause(input, text)
 }
 
 // inputRuleCause matches rules that depend on the collected input evidence.
@@ -96,15 +101,19 @@ func inputRuleCause(input FailureInput, text string) (string, string, bool) {
 	return "", "", false
 }
 
-// textRuleCause matches rules that depend only on the lowered failure text.
-func textRuleCause(text string) (string, string, bool) {
+// textRuleCause matches rules that depend on the failure text. Forge's own test kits come first: their inputs are
+// known to be valid here, and the values they print may hold any word, "not installed" included.
+func textRuleCause(input FailureInput, text string) (string, string, bool) {
+	if isWrongAnswerText(text) {
+		return CauseCode, fixBodyWithBuilder, true
+	}
 	// Explicit missing package or wrong version text is environment even when Python prints a traceback;
 	// mixed code+package text still returns false from the environment rule and falls through to code below.
 	if isEnvironmentPackageOrVersionText(text) {
 		return CauseEnvironment, "stop and install what is missing (see the setup check); never change the code", true
 	}
-	if isCodeText(text) {
-		return CauseCode, "repair the node body code with the builder", true
+	if isCodeText(text) || isUnloadablePythonBodyText(text) || isFailedKitCase(input) {
+		return CauseCode, fixBodyWithBuilder, true
 	}
 	if isEnvironmentTransientText(text) {
 		return CauseEnvironment, "retry once, then stop; the process could not start, timed out or had a network error", true
@@ -119,15 +128,16 @@ func chooseUnknownCause(ctx context.Context, input FailureInput, evidence string
 	if chooser == nil {
 		return diagnosis
 	}
-	cause, err := chooser.ChooseCause(ctx, CauseChoiceRequest{NodeID: input.NodeID, Evidence: evidence,
-		Causes: append([]string{}, FailureCauses...), RecordUsage: input.RecordUsage})
+	cause, err := chooser.ChooseCause(ctx, CauseChoiceRequest{NodeID: input.NodeID,
+		Evidence: cutFailureMessage(originalFailureText(input)),
+		Causes:   append([]string{}, FailureCauses...), RecordUsage: input.RecordUsage})
 	if err != nil || !isKnownFailureCause(cause) {
 		return diagnosis
 	}
 	diagnosis.Cause = cause
 	switch cause {
 	case CauseCode:
-		diagnosis.Fix = "repair the node body code with the builder"
+		diagnosis.Fix = fixBodyWithBuilder
 	case CauseTest:
 		diagnosis.Fix = "regenerate or fix the test data"
 	case CauseSpec:
@@ -170,38 +180,23 @@ func RepairAllowed(nodeRepairs int, totalRepairs int) bool {
 	return nodeRepairs < MaxRepairsPerStep && totalRepairs < MaxRepairsPerBuild
 }
 
-// shortestEvidenceLine picks the shortest non-blank line from the failure text, preferring failure messages.
-func shortestEvidenceLine(input FailureInput) string {
-	lines := []string{}
+// firstReadableLine is the first line of the failure that holds a letter: the messages first, then the text, then the
+// names of the failed checks. A lone bracket of a value difference is never shown to the user.
+func firstReadableLine(input FailureInput) string {
+	texts := []string{}
 	for _, failure := range input.Failures {
-		lines = append(lines, nonBlankLines(failure.Message)...)
+		texts = append(texts, failure.Message)
 	}
-	lines = append(lines, nonBlankLines(input.Text)...)
+	texts = append(texts, input.Text)
 	for _, failure := range input.Failures {
-		lines = append(lines, nonBlankLines(failure.Assertion)...)
+		texts = append(texts, failure.Assertion)
 	}
-	chosen := ""
-	for _, line := range lines {
-		trimmed := strings.TrimSpace(line)
-		if trimmed == "" {
-			continue
-		}
-		if chosen == "" || len(trimmed) < len(chosen) {
-			chosen = trimmed
+	for _, line := range strings.Split(strings.Join(texts, "\n"), "\n") {
+		if strings.IndexFunc(line, unicode.IsLetter) >= 0 {
+			return strings.TrimSpace(line)
 		}
 	}
-	return chosen
-}
-
-// nonBlankLines splits text into trimmed non-blank lines.
-func nonBlankLines(text string) []string {
-	lines := []string{}
-	for _, line := range strings.Split(text, "\n") {
-		if strings.TrimSpace(line) != "" {
-			lines = append(lines, line)
-		}
-	}
-	return lines
+	return ""
 }
 
 // loweredFailureText combines every failure message and text in lower case.
@@ -227,7 +222,7 @@ func isExampleText(text string) bool {
 	if strings.Contains(text, "example missing") || strings.Contains(text, "missing example") {
 		return true
 	}
-	if strings.Contains(text, "inputs: null") {
+	if strings.Contains(text, "inputs: null") || strings.Contains(text, "inputs must be a json object") {
 		return true
 	}
 	if strings.Contains(text, "fixture ") && (strings.Contains(text, " is missing") || strings.Contains(text, " is not valid json")) {
@@ -290,6 +285,62 @@ func isCodeText(text string) bool {
 		"missing_input", "undefined is not", "traceback"}
 	for _, needle := range needles {
 		if strings.Contains(text, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+// pythonWrongValuePattern is the line forge_runtime/node_cases.py prints for a wrong value of one shared case.
+var pythonWrongValuePattern = regexp.MustCompile(`(?m)^node [a-z0-9_]+ case .+: expected .+, got `)
+
+// pythonFailedCasePattern starts every line forge_runtime/node_cases.py prints for a failed shared case.
+var pythonFailedCasePattern = regexp.MustCompile(`(?m)^node [a-z0-9_]+ (case|mutant) .+: `)
+
+// isWrongAnswerText reports the fixed texts of Forge's own test kits (tests/nodes/support/*.ts and
+// forge_runtime/node_cases.py) for a step that ran on valid inputs and gave the wrong answer, and the runner's text
+// for a body that stopped its test file.
+func isWrongAnswerText(text string) bool {
+	fixedTexts := []string{`must equal its "expected"`, "asserts failed on the output of ", "the check rejected known-good input ",
+		": known-good input was rejected", "was not caught: the check passed it", ": known-bad input was not caught",
+		ownBodyCrashText}
+	for _, fixedText := range fixedTexts {
+		if strings.Contains(text, fixedText) {
+			return true
+		}
+	}
+	return pythonWrongValuePattern.MatchString(text)
+}
+
+// isUnloadablePythonBodyText reports a Python body that does not load: a syntax error or a missing function. A
+// missing package has its own rule before this one.
+func isUnloadablePythonBodyText(text string) bool {
+	return strings.Contains(text, "_body.py cannot be loaded: ") || strings.Contains(text, "_body.py must define ")
+}
+
+// kitCaseNames start the names of the test-kit cases that run a step's own code.
+var kitCaseNames = []string{"case: ", "known good: ", "mutant: ", "property: "}
+
+// isFailedKitCase reports a failed case of Forge's own test kits: the step's code threw an error of its own.
+func isFailedKitCase(input FailureInput) bool {
+	for _, failure := range input.Failures {
+		message := strings.ToLower(failure.Message)
+		if strings.HasPrefix(message, NodeTestInfraMarker) || strings.HasPrefix(message, "test timed out") {
+			continue
+		}
+		if pythonFailedCasePattern.MatchString(message) || isKitCaseName(failure.Assertion) {
+			return true
+		}
+	}
+	return false
+}
+
+// isKitCaseName reports whether a test name, without its suite names, is one of the kit's cases.
+func isKitCaseName(assertion string) bool {
+	nameParts := strings.Split(assertion, NodeTestNameSeparator)
+	caseName := nameParts[len(nameParts)-1]
+	for _, kitCaseName := range kitCaseNames {
+		if strings.HasPrefix(caseName, kitCaseName) {
 			return true
 		}
 	}

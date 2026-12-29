@@ -182,3 +182,61 @@ func TestFindLastSequenceSkipsUnchangedLogsAndReadsTheGrownOne(t *testing.T) {
 		t.Fatalf("after one log grew there were %d reads, want 3", store.lastLineReads)
 	}
 }
+
+// wholeReadCountingLocalStore counts the whole reads of every event log while keeping the local store's FileSize.
+type wholeReadCountingLocalStore struct {
+	*storage.LocalFileStore
+	wholeReads map[string]int
+}
+
+func (store *wholeReadCountingLocalStore) ReadFile(relativePath string) ([]byte, error) {
+	if strings.HasSuffix(relativePath, "events.jsonl") {
+		store.wholeReads[relativePath]++
+	}
+	return store.LocalFileStore.ReadFile(relativePath)
+}
+
+// GO-1 (feature 013): a log whose last line has no number is read whole once and remembered, and no other log is read
+// whole. A log that grows is read again.
+func TestFindLastSequenceReadsALogWithoutALastNumberWholeOnlyOnce(t *testing.T) {
+	const numberedStart = `{"at":"2026-11-28T09:00:00Z","run_id":"run-1","type":"assistant_text","data":{},"schema_version":2,"seq":`
+	const oldLine = `{"at":"2026-11-28T09:00:00Z","run_id":"run-1","type":"assistant_text","data":{},"schema_version":1}` + "\n"
+	const oddRunID = "run-20261128T090000-aaaaaa"
+	const goodRunID = "run-20261128T090000-bbbbbb"
+	testCases := []struct {
+		name         string
+		oddLog       string
+		wantSequence int64
+	}{
+		{name: "old log without numbers", oddLog: oldLine + oldLine, wantSequence: 3},
+		{name: "half-written last line", oddLog: numberedStart + "8}\n" + numberedStart, wantSequence: 8},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			store := &wholeReadCountingLocalStore{LocalFileStore: storage.NewLocalFileStore(t.TempDir()), wholeReads: map[string]int{}}
+			oddLogPath, goodLogPath := "runs/"+oddRunID+"/events.jsonl", "runs/"+goodRunID+"/events.jsonl"
+			for logPath, content := range map[string]string{oddLogPath: testCase.oddLog, goodLogPath: numberedStart + "3}\n"} {
+				if err := store.WriteFile(logPath, []byte(content)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			repository := sharedrepositories.NewEventRepository(store, goodRunID)
+
+			for call := 1; call <= 11; call++ {
+				if sequence, err := repository.FindLastSequence(); err != nil || sequence != testCase.wantSequence {
+					t.Fatalf("call %d: FindLastSequence = %d (%v), want %d", call, sequence, err, testCase.wantSequence)
+				}
+			}
+
+			if store.wholeReads[oddLogPath] != 1 || store.wholeReads[goodLogPath] != 0 {
+				t.Errorf("whole reads = %v, want one read of %s only", store.wholeReads, oddLogPath)
+			}
+			if err := store.AppendFile(oddLogPath, []byte("\n"+numberedStart+"12}\n")); err != nil {
+				t.Fatal(err)
+			}
+			if sequence, err := repository.FindLastSequence(); err != nil || sequence != 12 {
+				t.Errorf("after the log grew FindLastSequence = %d (%v), want 12", sequence, err)
+			}
+		})
+	}
+}

@@ -3,6 +3,8 @@ package commands
 import (
 	"sort"
 	"strings"
+
+	"harness_cli/internal/requests"
 )
 
 // modelsHost is the optional screen capability /models uses. The session screen implements it.
@@ -62,7 +64,11 @@ func setModelJob(host Host, models modelsHost, fields []string) Result {
 	}
 	model := ""
 	if len(fields) == 2 {
-		model = strings.TrimSpace(fields[1])
+		model = fields[1]
+		if err := (requests.ChangeModelRequest{Model: model}).Validate(); err != nil {
+			host.PrintError(err.Error())
+			return Result{}
+		}
 	}
 	if err := models.SetModelJob(job, model); err != nil {
 		host.PrintError(err.Error())
@@ -87,6 +93,7 @@ func printModelJobChange(host Host, job string, model string) {
 		return
 	}
 	host.PrintNotice("Model job " + job + " set to " + model)
+	printModelNotice(host, model)
 }
 
 // SortedModelJobs is a helper for deterministic display in tests and screens.

@@ -26,7 +26,7 @@ other environment variable; the SDK reads its own credentials.
 
 ```bash
 cd sidecars/typescript
-node --test "test/**/*.test.ts"   # no npm package needed: the SDK is replaced by a fake
+node --test "test/**/*.test.ts"   # the SDK is a fake; three custom tool tests are skipped without `npm ci` (zod)
 npm run typecheck                 # needs `npm ci` (TypeScript 5.9.3)
 make test-sidecars                # from the repo root
 ```

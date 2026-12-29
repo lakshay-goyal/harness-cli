@@ -97,10 +97,46 @@ type AgentService interface {
 	CompactSession(ctx context.Context, session *Session, request requests.CompactConversationRequest) (CompactionOutcome, error)
 }
 
+// ChatService saves the conversations of a project and goes on with a saved one. One Forge process at a time has a chat
+// open. It is not safe for concurrent use: while a turn runs, only the turn calls it.
+type ChatService interface {
+	// SaveChat saves the conversation without its secrets and keeps it open. A failure is only logged, because it must not
+	// stop the turn. A conversation without a prompt is not saved.
+	SaveChat(session *Session)
+	// ListChats returns the saved chats that can be gone on with, the newest first, at most ten and without the open one.
+	ListChats() ([]ChatSummary, error)
+	// ContinueChat opens a saved chat and returns its session; a blank chatID means the newest chat. freshSession is a new
+	// session: its system prompt holds the memory of today. keepFreshModel keeps its model too, instead of the saved one.
+	ContinueChat(chatID string, freshSession *Session, keepFreshModel bool) (*Session, error)
+	// CloseChat lets another window open the chat. It reports whether a saved chat was open, which the person can go on with.
+	CloseChat() bool
+	// SavedChatIDs returns the id of every saved chat, also of one that cannot be read.
+	SavedChatIDs() []string
+}
+
+// ChatSummary is one saved chat in the list of /resume.
+type ChatSummary struct {
+	ID           string
+	Title        string // the first prompt, on one line
+	ChangedAt    time.Time
+	MessageCount int
+}
+
+// ChatDependencies are the chat files and what the service needs to hide secrets in them.
+type ChatDependencies struct {
+	ChatRepository       ChatRepository
+	SecretEnvFileService SecretEnvFileService   // the values of .env; nil hides none
+	SavedAPIKey          OpenRouterAPIKeySource // the saved OpenRouter key; nil hides none
+	SecretScanner        SecretScanner
+	Logger               *slog.Logger
+	CurrentTime          func() time.Time
+}
+
 // ToolboxSettings are fixed for the process.
 type ToolboxSettings struct {
 	ProjectDirectory string // absolute; read_project_file never leaves it
-	// MaxGrepFilesSearched bounds how many files one grep_project call reads; 0 means maxGrepFilesSearched.
+	// MaxGrepFilesSearched bounds how many files one grep_project call reads; 0 means maxGrepFilesSearched. The walk of the
+	// file tools stops at ten files or folders for each file a search may open.
 	MaxGrepFilesSearched int
 }
 
@@ -140,7 +176,10 @@ type MemorySection struct {
 
 // Session is one conversation with the agent. It is not safe for concurrent use: one turn runs at a time.
 type Session struct {
-	ID              string // the start time; episodes of this session carry it
+	ID              string // the start time; episodes and the chat file of this session carry it
+	StartedAt       time.Time
+	Title           string // the first prompt of the person
+	LastPrompt      string // the newest prompt of the person, without the task card the model gets with it
 	Model           string
 	ReasoningEffort string
 	// ReasoningEffortSetByUser is true after /effort chose the effort; difficulty changes then leave it alone.
@@ -175,6 +214,20 @@ type SessionUsage struct {
 	// CodexCalls and CodexTokens count the Codex calls of the phases the session ran. They have no price.
 	CodexCalls  int
 	CodexTokens int
+	// PhaseCosts are the agent runs of the phases the session ran, one entry per phase in the order they first ran. They
+	// are in no other field, so the numbers above are the chat alone.
+	PhaseCosts []PhaseCost
+}
+
+// PhaseCost adds up what the agent runs of one phase used and cost.
+type PhaseCost struct {
+	Phase             string // "" for runs outside a phase
+	InputTokens       int
+	OutputTokens      int
+	CostUSD           float64 // the sum of the known costs
+	UnknownCostTokens int
+	HasUnknownCost    bool // some run has an unknown cost, even when none of its tokens were counted
+	CostIsEstimate    bool // some part of CostUSD comes from a price list
 }
 
 // ToolCall is one tool call the agent makes, as the observer sees it.
@@ -188,6 +241,13 @@ type ToolCall struct {
 type ToolResult struct {
 	Text    string
 	IsError bool
+	// ExitCode is the exit code of the error behind the result, and 0 for a success. A verify that ended blocked is
+	// a normal result for the model (IsError is false), but it has the exit code of a blocked check.
+	ExitCode int
+	// ErrorCode is the short machine-readable code of that error, such as "simulation_failed"; "" when it has none.
+	ErrorCode string
+	// NeedsAnswer is true when the tool stopped at a question that nobody can answer in this run.
+	NeedsAnswer bool
 }
 
 // MemoryDependencies are the memory folders and the helpers the memory service needs.
@@ -224,7 +284,10 @@ type AgentDependencies struct {
 	Logger     *slog.Logger
 	// Memory loads the memory block of every new session and saves an episode after every turn; nil means none.
 	Memory MemoryService
-	// ContextWindowTokens is the model's context window; 0 means defaultContextWindowTokens.
+	// Chats saves the conversation while a turn runs, so a kill loses no prompt; nil saves nothing.
+	Chats ChatService
+	// ContextWindowTokens is the largest context window the person allows; a model with a smaller window uses its own.
+	// 0 means defaultContextWindowTokens.
 	ContextWindowTokens int
 	// CurrentTime is the clock of session ids; nil means time.Now.
 	CurrentTime func() time.Time

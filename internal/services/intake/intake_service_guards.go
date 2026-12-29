@@ -30,10 +30,12 @@ import (
 	"harness_cli/internal/types"
 )
 
-// The reasons checkSlotValue gives (spec S29 §4.6).
+// The reasons checkSlotValue gives (spec S29 §4.6), and the reason an answer with a key is refused.
 const (
 	intakeBudgetReason   = "budget must be a number of US dollars greater than 0, such as 20"
 	intakeTimezoneReason = "must be an IANA time zone such as Europe/Berlin"
+	// intakeAnswerHoldsKeyReason follows "That answer" in the repeated question and "it" in an error.
+	intakeAnswerHoldsKeyReason = "holds a password or key, and Forge never saves one. Answer without it: after the build you type each key in the .env file."
 )
 
 // Shared slot specificity words and simple slot answers.
@@ -279,7 +281,8 @@ func (service *intakeService) guardSignedIntentNotDeployed(state *sharedmodels.P
 	return intakeerrors.NewErrIntentReopenBlockedByDeploy(location, fmt.Sprintf("workflow %s is deployed (status %s)", deployment.EntryID, deployment.Status))
 }
 
-// startIntakePhase starts the intake phase, or resumes it when an earlier run left it running.
+// startIntakePhase starts the intake phase, or resumes it when an earlier run left it running. While another Forge
+// window works in the project it is refused, so every write of the intake comes after it (SE-3).
 func (service *intakeService) startIntakePhase() error {
 	return service.dependencies.PhaseService.StartPhase(sharedmodels.PhaseIntake)
 }
@@ -303,9 +306,9 @@ func (service *intakeService) checkUsePolicy(ctx context.Context, goal string, b
 	return sharedmodels.PolicyVerdict{}, err
 }
 
-// matchAndPinRecipe finds the recipe for the goal, loads it and pins its version in forge.lock.
+// matchRecipe finds the recipe for the goal and loads it. It writes nothing.
 // It returns nil when no recipe fits; the base slots are then used alone.
-func (service *intakeService) matchAndPinRecipe(ctx context.Context, goal string) (*intakemodels.Recipe, error) {
+func (service *intakeService) matchRecipe(ctx context.Context, goal string) (*intakemodels.Recipe, error) {
 	if err := isIntakeCancelled(ctx); err != nil {
 		return nil, err
 	}
@@ -314,14 +317,23 @@ func (service *intakeService) matchAndPinRecipe(ctx context.Context, goal string
 	if err != nil || summary == nil {
 		return nil, err
 	}
-	recipe, err := recipeService.GetRecipe(summary.ID)
-	if err != nil {
-		return nil, err
+	return recipeService.GetRecipe(summary.ID)
+}
+
+// pinRecipe saves the version of the matched recipe in forge.lock. Without a recipe there is nothing to pin.
+func (service *intakeService) pinRecipe(recipe *intakemodels.Recipe) error {
+	if recipe == nil {
+		return nil
 	}
-	if err := recipeService.PinRecipe(summary.ID, summary.Version); err != nil {
-		return nil, err
+	return service.dependencies.RecipeService.PinRecipe(recipe.ID, recipe.Version)
+}
+
+// guardRecipeCanBePinned refuses a recipe that forge.lock pins at another version, before anything is written.
+func (service *intakeService) guardRecipeCanBePinned(recipe *intakemodels.Recipe) error {
+	if recipe == nil {
+		return nil
 	}
-	return recipe, nil
+	return service.dependencies.RecipeService.GuardRecipeCanBePinned(recipe.ID, recipe.Version)
 }
 
 // isIntakeCancelled returns ErrIntakeCancelled when the context is done, else nil.
@@ -332,9 +344,13 @@ func isIntakeCancelled(ctx context.Context) error {
 	return nil
 }
 
-// checkSlotValue runs the extra value rules of the budget and time zone slots (spec S29 §4.6).
+// checkSlotValue refuses a password or key in any slot, and runs the extra value rules of the budget and time zone
+// slots (spec S29 §4.6). An answers file and an older saved answer come here too, not only a typed answer.
 // It returns "" when the values are fine, else the reason shown to the user.
 func (service *intakeService) checkSlotValue(slotID string, values []string) string {
+	if shared.HoldsCredential("", values) {
+		return "it " + intakeAnswerHoldsKeyReason
+	}
 	for _, value := range values {
 		if slotID == "budget" {
 			if _, isValid := parseIntakeBudget(value); !isValid {
@@ -820,13 +836,6 @@ func (service *intakeService) guardUsePolicyStillAllows(ctx context.Context, int
 	return usePolicyService.CheckIntentAutonomy(intent)
 }
 
-// credentialRequestWords are the words that make an interviewer question a request for a secret. Forge never asks
-// for one during intake: the build lists the credentials in .env and the user fills them in (feature 006).
-var credentialRequestWords = []string{
-	"password", "passcode", "api key", "api-key", "apikey", "access key", "secret", "token", "credential",
-	"private key", "client id", "client secret", "login details", "sign-in details",
-}
-
 // isSavedAnswerForThisGoal reports whether a saved answer may fill its slot without asking: any slot for the same
 // goal, and every slot except the safety slots for a changed goal.
 func isSavedAnswerForThisGoal(savedAnswer intakemodels.SavedAnswer, goal string) bool {
@@ -837,15 +846,9 @@ func isSavedAnswerForThisGoal(savedAnswer intakemodels.SavedAnswer, goal string)
 }
 
 // AsksForCredential reports whether the text mentions a credential, ignoring case. Such a reworded question is
-// dropped and the slot's own wording is asked instead, and the agent never saves the answer to such a question.
+// dropped and the slot's own wording is asked instead.
 func AsksForCredential(text string) bool {
-	lowerText := strings.ToLower(text)
-	for _, word := range credentialRequestWords {
-		if strings.Contains(lowerText, word) {
-			return true
-		}
-	}
-	return false
+	return shared.AsksForCredential(text)
 }
 
 // guardAnswerChangesHaveKnownSlots checks that every changed slot is one the interview asks and returns the new

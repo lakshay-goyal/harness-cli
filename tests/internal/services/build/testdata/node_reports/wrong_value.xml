@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<testsuites>
+	<testcase name="case: two_rows" time="0.007591" classname="test" file="/project/tests/nodes/support/transform_tests.ts" failure="the output of tests/fixtures/shape/cases/two_rows.json must equal its &amp;quot;expected&amp;quot;&#10;+ actual - expected&#10;&#10;  {&#10;+   count: 3,&#10;-   count: 2,&#10;    items: [&#10;      'b',&#10;      'a'&#10;    ]&#10;  }&#10;">
+		<failure type="testCodeFailure" message="the output of tests/fixtures/shape/cases/two_rows.json must equal its &amp;quot;expected&amp;quot;&#10;+ actual - expected&#10;&#10;  {&#10;+   count: 3,&#10;-   count: 2,&#10;    items: [&#10;      'b',&#10;      'a'&#10;    ]&#10;  }">
+[Error [ERR_TEST_FAILURE]: the output of tests/fixtures/shape/cases/two_rows.json must equal its "expected"
++ actual - expected
+
+  {
++   count: 3,
+-   count: 2,
+    items: [
+      'b',
+      'a'
+    ]
+  }
+] {
+  code: 'ERR_TEST_FAILURE',
+  failureType: 'testCodeFailure',
+  cause: AssertionError [ERR_ASSERTION]: the output of tests/fixtures/shape/cases/two_rows.json must equal its "expected"
+  + actual - expected
+  
+    {
+  +   count: 3,
+  -   count: 2,
+      items: [
+        'b',
+        'a'
+      ]
+    }
+  
+      at TestContext.&lt;anonymous> (file:///project/tests/nodes/support/transform_tests.ts:36:16)
+      at async Test.run (node:internal/test_runner/test:1409:7)
+      at async startSubtestAfterBootstrap (node:internal/test_runner/harness:387:3) {
+    generatedMessage: false,
+    code: 'ERR_ASSERTION',
+    actual: { items: [Array], count: 3 },
+    expected: { items: [Array], count: 2 },
+    operator: 'deepStrictEqual',
+    diff: 'simple'
+  }
+}
+		</failure>
+	</testcase>
+	<testcase name="property: deterministic, pure, schema-valid" time="0.005440" classname="test" file="/project/tests/nodes/support/transform_tests.ts"/>
+	<!-- tests 2 -->
+	<!-- suites 0 -->
+	<!-- pass 1 -->
+	<!-- fail 1 -->
+	<!-- cancelled 0 -->
+	<!-- skipped 0 -->
+	<!-- todo 0 -->
+	<!-- duration_ms 265.333125 -->
+</testsuites>

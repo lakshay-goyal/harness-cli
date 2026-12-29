@@ -499,6 +499,34 @@ test("toSimulationWorkflow reports the failed step with its code and text", asyn
   assert.notEqual(thrownFailure.message, "");
 });
 
+// A simulation writes failure messages into its run folder, so the adapter hides the same values as the failure log: the
+// variables the workflow names, a variable whose name says it is a secret, and the saved OpenRouter key.
+test("toSimulationWorkflow hides the secret values of the workflow", () => {
+  const projectDirectory = runWorkflowNewFolder();
+  const stateDirectory = join(projectDirectory, ".forge");
+  const savedKey = "sk-or-" + "v1-saved-test-key";
+  mkdirSync(stateDirectory, { recursive: true });
+  writeFileSync(join(stateDirectory, "credentials.json"), JSON.stringify({ schema_version: 1, openrouter_api_key: savedKey }));
+  const workflow: WorkflowModule = { ...runWorkflowSimulatedPosting(), secrets: ["FORGE_TEST_SHEET_ADDRESS"] };
+  const earlierForgeDirectory = process.env.FORGE_DIR;
+  process.env.FORGE_DIR = ".forge";
+  process.env.FORGE_TEST_SHEET_ADDRESS = "private-sheet-1";
+  process.env.FORGE_TEST_API_KEY = "made-up-value-2";
+  try {
+    const simulationWorkflow = toSimulationWorkflow(workflow, "x-scheduled-posts", projectDirectory);
+    const safeText = simulationWorkflow.hideSecrets?.(`private-sheet-1, made-up-value-2 and ${savedKey} at row 7`);
+
+    assert.equal(safeText, "[hidden], [hidden] and [hidden] at row 7");
+  } finally {
+    delete process.env.FORGE_TEST_SHEET_ADDRESS;
+    delete process.env.FORGE_TEST_API_KEY;
+    delete process.env.FORGE_DIR;
+    if (earlierForgeDirectory !== undefined) {
+      process.env.FORGE_DIR = earlierForgeDirectory;
+    }
+  }
+});
+
 // Feature 012, D34 a: the adapter names every step before it runs, so an injected fault can be tied to its step.
 test("toSimulationWorkflow reports every step that starts", async () => {
   const started: string[] = [];

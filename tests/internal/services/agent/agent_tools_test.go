@@ -141,8 +141,9 @@ func TestReadProjectFileCutsALargeFileAndNeverNamesHostPaths(t *testing.T) {
 	big := readFile(toolbox, "big.txt")
 	missing := readFile(toolbox, "missing.txt")
 
-	if big.IsError || !strings.HasSuffix(big.Text, agent.ToolResultCutNotice) {
-		t.Fatalf("big file result ends %q, want the cut notice", big.Text[len(big.Text)-40:])
+	// The one line is longer than a result may be, so reading on by lines would not help: the result says so itself.
+	if big.IsError || len(big.Text) > agent.MaxToolResultLength || !strings.HasSuffix(big.Text, "line 1 has 66036 characters and only its first 11000 are shown; search it with grep_project") {
+		t.Fatalf("big file result ends %q, want the note about the long line", big.Text[len(big.Text)-120:])
 	}
 	if !missing.IsError || strings.Contains(missing.Text, projectDirectory) {
 		t.Fatalf("missing file result = %q, want a refusal without the host path", missing.Text)

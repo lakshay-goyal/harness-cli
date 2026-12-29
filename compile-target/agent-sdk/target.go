@@ -335,6 +335,10 @@ func BuildAgentDefinition(spec *designmodels.WorkflowSpec, intent *intakemodels.
 // BuildAgentNodeDefinition builds the parts of the definition that belong to the agent node alone (R05 to R08, R10).
 // The eval runner uses it too, because an eval runs the node outside its workflow.
 func BuildAgentNodeDefinition(spec *designmodels.WorkflowSpec, node designmodels.SpecNode, specHash string) (types.AgentDefinition, error) {
+	node, err := definitions.NodeWithModelIDs(node)
+	if err != nil {
+		return types.AgentDefinition{}, err
+	}
 	toolSet, err := MapAgentTools(node)
 	if err != nil {
 		return types.AgentDefinition{}, err

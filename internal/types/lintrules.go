@@ -20,8 +20,10 @@ type LintInput struct {
 	TestIndex               map[string][]string // SC id → test ids; empty before build
 }
 
-// MonthlyCostProjector projects a spec's monthly run cost. services.CostService satisfies it.
+// MonthlyCostProjector projects a spec's monthly run cost and knows which models have a price. services.CostService
+// satisfies it.
 type MonthlyCostProjector interface {
+	ModelPriceLookup
 	ProjectMonthlyCost(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) (sharedmodels.CostProjection, error)
 }
 

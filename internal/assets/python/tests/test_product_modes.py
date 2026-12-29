@@ -560,3 +560,18 @@ def test_test_node_action_write_resolves_idempotency_key_from_context_outputs(tm
     assert result.returncode == 0, result.stderr
     line = json.loads(result.stdout.strip().splitlines()[-1])
     assert line == {"test": "ok", "cases": 1, "mutants": 0}
+
+
+def test_proof_prints_why_a_step_failed_without_the_secret(tmp_path):
+    project = tmp_path / "project"
+    copy_runnable_project(project, "python")
+    body = 'def body(inputs, context):\n    raise ValueError("no headlines for secret-value-123")\n'
+    write_project(project, "python", [node("start", "trigger"), node("shape", "transform", inputs={"seed": {"node": "start"}})],
+                  [["start", "shape"]], bodies={"shape": body})
+    case_path = tmp_path / "case.json"
+    case_path.write_text(json.dumps({"schema_version": 1, "id": "sample"}), encoding="utf-8")
+
+    result = run_main(project, "--proof", str(case_path), extra_environment={"DEMO_API_KEY": "secret-value-123"})
+
+    assert "step shape failed: ValueError: no headlines for" in result.stderr, result.stderr
+    assert "secret-value-123" not in result.stderr

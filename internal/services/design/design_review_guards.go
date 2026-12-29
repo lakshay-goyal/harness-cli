@@ -152,7 +152,7 @@ func (service *DesignServiceImpl) repairBlockFinding(ctx context.Context, run de
 	if len(blocks) == 0 {
 		return linted, review, nil
 	}
-	prompt, err := buildReviewRepairPrompt(letter, run.framework, blocks, linted.accepted.proposal.Spec)
+	prompt, err := buildReviewRepairPrompt(letter, run, blocks, linted.accepted.proposal.Spec)
 	if err != nil {
 		return linted, review, err
 	}
@@ -193,12 +193,17 @@ func (service *DesignServiceImpl) repairBlockFinding(ctx context.Context, run de
 	return saved, newReview, nil
 }
 
-// buildReviewRepairPrompt writes the small repair prompt: only the failed block findings, no whole design.
-func buildReviewRepairPrompt(letter string, framework string, findings []designmodels.SpecReviewFinding, currentSpec *designmodels.WorkflowSpec) (string, error) {
+// buildReviewRepairPrompt writes the small repair prompt: the signed request, the current design and the failed block
+// findings.
+func buildReviewRepairPrompt(letter string, run designRun, findings []designmodels.SpecReviewFinding, currentSpec *designmodels.WorkflowSpec) (string, error) {
 	var prompt strings.Builder
-	prompt.WriteString(shared.ProductLine(framework) + "\n")
+	prompt.WriteString(shared.ProductLine(run.framework) + "\n")
 	prompt.WriteString("variant: " + letter + " · review repair\n")
 	prompt.WriteString("Fix only these reviewer block findings and return a small patch {\"changes\":[...]} through the output schema.\n")
+	prompt.WriteString(writeNoFilePromptLine + "\n")
+	if err := writeDataBlock(&prompt, "intent", run.inputs.Intent); err != nil {
+		return "", designerrors.NewErrDesignInternal("prompt", err)
+	}
 	if err := writeDataBlock(&prompt, "current_spec", currentSpec); err != nil {
 		return "", designerrors.NewErrDesignInternal("prompt", err)
 	}

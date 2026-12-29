@@ -8,6 +8,7 @@ tests/nodes/guard.test.ts
 tests/nodes/next_post.test.ts
 tests/nodes/publish.test.ts
 tests/nodes/record.test.ts
+tests/nodes/support/action_block_tests.ts
 tests/nodes/support/action_tests.ts
 tests/nodes/support/check_tests.ts
 tests/nodes/support/control_tests.ts

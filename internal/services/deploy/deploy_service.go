@@ -412,7 +412,7 @@ func (service *deployService) guardDeployCanStart(ctx context.Context, target st
 	if err := service.guardNotDeployed(); err != nil {
 		return err
 	}
-	if err := service.guardVerifyAndSimulationPassed(); err != nil {
+	if err := GuardVerifyAndSimulationPassed(service.phaseService); err != nil {
 		return err
 	}
 	// The deploy service of `forge update` gets the explicit unchecked service (intake.NewUncheckedFrameworkService):

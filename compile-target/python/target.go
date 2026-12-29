@@ -131,8 +131,13 @@ func (target *pythonFamilyTarget) Compile(spec *designmodels.WorkflowSpec, inten
 	if err := definitions.FirstRefusal(target.findUnsupported(spec, intent)); err != nil {
 		return buildmodels.CompileResult{}, err
 	}
-	// 2. Hash the spec and put the nodes in run order, exactly as the TypeScript target does.
+	// 2. Hash the spec, take the copy of it whose model names are real model ids, and put its nodes in run order,
+	//    exactly as the TypeScript target does.
 	specHash, err := target.hashSpec(spec)
+	if err != nil {
+		return buildmodels.CompileResult{}, err
+	}
+	spec, err = definitions.SpecForProduct(spec, target.framework)
 	if err != nil {
 		return buildmodels.CompileResult{}, err
 	}

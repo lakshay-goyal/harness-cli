@@ -411,6 +411,27 @@ func TestEvaluateAgentNodeWithSourceErrorOrNoTrajectoriesFailsClosed(t *testing.
 		}
 	})
 
+	// PQ-4: the person reads which file to fill and what a line of it holds.
+	t.Run("no trajectories names the case file and what to add", func(t *testing.T) {
+		ownFileSpec, _ := trajectoryTestSpecWithAgentNode()
+		ownFileSpec.Nodes[0].Verify.Evals = "tests/researcher.jsonl"
+		for wantPath, testSpec := range map[string]*designmodels.WorkflowSpec{"evals/researcher/cases.jsonl": spec, "tests/researcher.jsonl": ownFileSpec} {
+			harness := newTrajectoryHarness(t, testSpec, nil, trajectoryAnswerAll)
+
+			result, err := harness.service.EvaluateAgentNode(context.Background(), "researcher")
+
+			if err != nil || len(result.Failures) != 1 {
+				t.Fatalf("expected one failure and no error, got %+v and %v", result, err)
+			}
+			message := result.Failures[0].Message
+			for _, want := range []string{wantPath, "one line per test case", `"id"`, `"input"`, "verify again"} {
+				if !strings.Contains(message, want) {
+					t.Errorf("expected %q in %q", want, message)
+				}
+			}
+		}
+	})
+
 	t.Run("NewNoTrajectorySource", func(t *testing.T) {
 		harness := newTrajectoryHarness(t, spec, nil, trajectoryAnswerAll)
 		logger := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))

@@ -3,10 +3,12 @@ package agentcommands
 import (
 	"fmt"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/models/sharedmodels"
@@ -15,6 +17,9 @@ import (
 
 // SuggestionTooLongReason is shown when Enter would submit a suggestion the box cut off.
 const SuggestionTooLongReason = "The suggestion is longer than the box. Press Tab to see all of it, or type your answer."
+
+// openedWhileTypingReason is shown on a question that opened in the middle of typing, until its first accepted key.
+const openedWhileTypingReason = "This question opened while you were typing, so it ignores keys for its first second."
 
 // Placeholders of the text box under the choices of a question that also takes a typed answer.
 const (
@@ -30,25 +35,50 @@ type questionPanel struct {
 	cursor   int
 	checked  map[int]bool // multi-choice ticks
 	FreeText textinput.Model
-	Reason   string // why the last answer was refused
+	Reason   string // why the last answer was refused, or why keys were ignored
+	// ignoresKeysUntil is set when the question opened while the person was typing; zero takes keys at once.
+	ignoresKeysUntil time.Time
+	// isPrintedAbove is true when the whole question is in the scrollback, because the panel did not fit the terminal.
+	isPrintedAbove bool
 }
 
 // newQuestionPanel builds the panel with the cursor on the recommended or default choice.
 func newQuestionPanel(question sharedmodels.Question, reply chan types.QuestionReply, width int) *questionPanel {
+	question = cleanQuestion(question)
 	panel := &questionPanel{question: question, reply: reply, options: questionChoices(question), checked: map[int]bool{}}
 	panel.FreeText = textinput.New()
 	panel.FreeText.Prompt = GlyphPrompt + " "
-	panel.FreeText.Placeholder = panel.suggestion()
+	panel.FreeText.Placeholder = screenLine(panel.suggestion())
 	if panel.isConfirm() {
 		panel.FreeText.Placeholder = confirmBoxPlaceholder
 	}
 	if panel.allowsTypedOther() {
 		panel.FreeText.Placeholder = typeYourOwnPlaceholder
 	}
-	panel.FreeText.Width = safeWidth(width - 8)
+	panel.setWidth(width)
 	panel.FreeText.Focus()
 	panel.cursor = panel.startingCursor()
 	return panel
+}
+
+// cleanQuestion removes what could redraw the terminal or change how the question reads from every text the panel
+// shows. An option keeps its value, because the value is the answer; its label is what the panel shows.
+func cleanQuestion(question sharedmodels.Question) sharedmodels.Question {
+	question.Text = SanitizeScreenText(question.Text)
+	question.Why = SanitizeScreenText(question.Why)
+	options := []sharedmodels.QuestionOption{}
+	for _, option := range question.Options {
+		option.Label = screenLine(prompteradapters.OptionLabel(option))
+		option.Description = screenLine(option.Description)
+		options = append(options, option)
+	}
+	question.Options = options
+	return question
+}
+
+// setWidth fits the text box to the terminal's width.
+func (panel *questionPanel) setWidth(width int) {
+	panel.FreeText.Width = safeWidth(width - 8)
 }
 
 // suggestion is the answer shown greyed out in the text box: the recommended answer, else the default.
@@ -66,7 +96,7 @@ func (panel *questionPanel) acceptSuggestion() bool {
 	if suggestion == "" {
 		return false
 	}
-	panel.FreeText.SetValue(suggestion)
+	panel.FreeText.SetValue(SanitizeScreenText(suggestion))
 	panel.FreeText.CursorEnd()
 	return true
 }
@@ -74,7 +104,10 @@ func (panel *questionPanel) acceptSuggestion() bool {
 // questionChoices returns the options to pick from: the question's own, or yes and no for a confirm question.
 func questionChoices(question sharedmodels.Question) []sharedmodels.QuestionOption {
 	if question.Kind == sharedmodels.QuestionKindConfirm {
-		return []sharedmodels.QuestionOption{{Value: sharedmodels.ConfirmAnswerYes}, {Value: sharedmodels.ConfirmAnswerNo}}
+		return []sharedmodels.QuestionOption{
+			{Value: sharedmodels.ConfirmAnswerYes, Label: sharedmodels.ConfirmAnswerYes},
+			{Value: sharedmodels.ConfirmAnswerNo, Label: sharedmodels.ConfirmAnswerNo},
+		}
 	}
 	return question.Options
 }
@@ -113,6 +146,9 @@ func (panel *questionPanel) hasBoxUnderChoices() bool {
 
 // handleKey moves the cursor, ticks a choice or types, and returns the reply once the answer is valid.
 func (panel *questionPanel) handleKey(key tea.KeyMsg) (*types.QuestionReply, tea.Cmd) {
+	if panel.Reason == openedWhileTypingReason {
+		panel.Reason = ""
+	}
 	if key.String() == "enter" {
 		return panel.submit(), nil
 	}
@@ -121,7 +157,7 @@ func (panel *questionPanel) handleKey(key tea.KeyMsg) (*types.QuestionReply, tea
 	}
 	if panel.isFreeText() {
 		var command tea.Cmd
-		panel.FreeText, command = panel.FreeText.Update(key)
+		panel.FreeText, command = updateLineBox(panel.FreeText, key)
 		return nil, command
 	}
 	if panel.hasBoxUnderChoices() {
@@ -154,7 +190,7 @@ func (panel *questionPanel) handleChoiceOrTypedKey(key tea.KeyMsg) (*types.Quest
 		}
 	}
 	var command tea.Cmd
-	panel.FreeText, command = panel.FreeText.Update(key)
+	panel.FreeText, command = updateLineBox(panel.FreeText, key)
 	return nil, command
 }
 
@@ -265,52 +301,185 @@ func (panel *questionPanel) optionAtTypedNumber() (string, bool) {
 	return prompteradapters.OptionAtTypedPosition(panel.question, panel.FreeText.Value())
 }
 
-// view draws the panel: the question, why it is asked, the choices or the text box, and the keys to use.
-func (panel *questionPanel) view(styles sessionStyles, width int) string {
-	lines := []string{styles.bold.Render(panel.question.Text)}
-	if panel.question.Why != "" {
-		lines = append(lines, styles.dim.Width(safeWidth(width-6)).Render(panel.question.Why))
+const (
+	// panelFrameRows are the rows of the panel that are always there: its top and bottom border and the key hint.
+	panelFrameRows = 3
+	// minChoiceRows are the rows the choices of a short panel get before the note and the empty rows get any.
+	minChoiceRows = 3
+)
+
+// view draws the panel: the question, why it is asked, the choices or the text box, and the keys to use. When the whole
+// question is in the scrollback it draws a short panel that fits in the rows of the terminal.
+func (panel *questionPanel) view(styles sessionStyles, width int, rows int) string {
+	textWidth := panelTextWidth(width)
+	content := panel.fullContent(styles, textWidth)
+	if panel.isPrintedAbove {
+		content = panel.shortContent(styles, textWidth, rows-panelFrameRows)
 	}
-	lines = append(lines, "")
-	lines = append(lines, panel.choiceLines(styles)...)
-	if panel.Reason != "" {
-		lines = append(lines, "", styles.errorText.Render(panel.Reason))
-	}
-	box := styles.panel.Width(safeWidth(width - 2)).Render(strings.Join(lines, "\n"))
+	box := styles.panel.Width(safeWidth(width - 2)).Render(content)
 	return box + "\n" + styles.faint.Render("  "+panel.KeyHint())
 }
 
-// choiceLines draws the numbered options with the cursor, or the text box for a free-text question.
-func (panel *questionPanel) choiceLines(styles sessionStyles) []string {
+// fullContent draws the whole question, the choices, the text box and the reason with empty rows between them.
+func (panel *questionPanel) fullContent(styles sessionStyles, textWidth int) string {
+	parts := []string{panel.header(styles, textWidth), strings.Join(panel.choiceBlocks(styles, textWidth), "\n")}
+	parts = append(parts, panel.footerBlocks(styles, textWidth)...)
+	return strings.Join(parts, "\n\n")
+}
+
+// shortContent draws the panel in the given rows: the first line of the question, the choices around the cursor, the
+// text box and the reason. The note and the empty rows between them are drawn only while the choices keep enough rows.
+func (panel *questionPanel) shortContent(styles sessionStyles, textWidth int, rows int) string {
+	firstLine, _, _ := strings.Cut(strings.TrimSpace(panel.question.Text), "\n")
+	header := styles.bold.Width(textWidth).Render(truncateText(firstLine, textWidth))
+	footerBlocks := panel.footerBlocks(styles, textWidth)
+	choices := panel.choiceBlocks(styles, textWidth)
+	choiceRows := rows - lipgloss.Height(header)
+	for _, block := range footerBlocks {
+		choiceRows -= lipgloss.Height(block)
+	}
+	spareRows := choiceRows - min(lipgloss.Height(strings.Join(choices, "\n")), minChoiceRows)
+
+	if spareRows >= 1 {
+		header += "\n" + styles.dim.Render("(the full question is above)")
+		spareRows--
+		choiceRows--
+	}
+	footerGap := "\n"
+	if spareRows >= len(footerBlocks) {
+		footerGap = "\n\n"
+		spareRows -= len(footerBlocks)
+		choiceRows -= len(footerBlocks)
+	}
+	if spareRows >= 1 {
+		header += "\n"
+		choiceRows--
+	}
+	if !panel.isFreeText() {
+		choices = panel.choicesAroundCursor(styles, choices, choiceRows)
+	}
+	content := header + "\n" + strings.Join(choices, "\n")
+	for _, block := range footerBlocks {
+		content += footerGap + block
+	}
+	return content
+}
+
+// panelTextWidth is the width of the text inside the panel's border and padding.
+func panelTextWidth(width int) int {
+	return safeWidth(width-2) - 2
+}
+
+// header is the question and why it is asked.
+func (panel *questionPanel) header(styles sessionStyles, textWidth int) string {
+	header := styles.bold.Width(textWidth).Render(panel.question.Text)
+	if panel.question.Why != "" {
+		header += "\n" + styles.dim.Width(textWidth).Render(panel.question.Why)
+	}
+	return header
+}
+
+// footerBlocks are the text box under the choices and the reason line, when the panel has them.
+func (panel *questionPanel) footerBlocks(styles sessionStyles, textWidth int) []string {
+	blocks := []string{}
+	if panel.hasBoxUnderChoices() {
+		blocks = append(blocks, panel.FreeText.View())
+	}
+	if panel.Reason != "" {
+		blocks = append(blocks, styles.errorText.Width(textWidth).Render(SanitizeScreenText(panel.Reason)))
+	}
+	return blocks
+}
+
+// fullText is the whole question for the scrollback: the text, why it is asked and every option.
+func (panel *questionPanel) fullText(styles sessionStyles, width int) string {
+	textWidth := panelTextWidth(width)
+	lines := []string{panel.header(styles, textWidth)}
+	for index, option := range panel.question.Options {
+		line := fmt.Sprintf("%d. %s", index+1, option.Label)
+		if option.Description != "" {
+			line += " — " + option.Description
+		}
+		lines = append(lines, styles.text.Width(textWidth).Render(line))
+	}
+	return indentLines(strings.Join(lines, "\n"), "  ")
+}
+
+// choiceBlocks draws the numbered options with the cursor, one block of wrapped rows per option, or the text box for a
+// free-text question.
+func (panel *questionPanel) choiceBlocks(styles sessionStyles, textWidth int) []string {
 	if panel.isFreeText() {
 		return []string{panel.FreeText.View()}
 	}
-	lines := []string{}
+	blocks := []string{}
 	for index, option := range panel.options {
 		marker := "  "
 		if index == panel.cursor {
 			marker = GlyphPrompt + " "
 		}
-		label := fmt.Sprintf("%d. %s", index+1, prompteradapters.OptionLabel(option))
+		label := fmt.Sprintf("%d. %s", index+1, option.Label)
 		if panel.question.Kind == sharedmodels.QuestionKindMultiChoice {
 			label = checkBox(panel.checked[index]) + " " + label
 		}
 		if option.Value == panel.question.Recommended {
 			label += styles.dim.Render("  (recommended)")
 		}
-		line := marker + label
+		block := marker + label
 		if index == panel.cursor {
-			line = styles.selected.Render(marker) + styles.selected.Render(label)
+			block = styles.selected.Render(marker) + styles.selected.Render(label)
 		}
-		lines = append(lines, line)
 		if option.Description != "" {
-			lines = append(lines, "     "+styles.dim.Render(option.Description))
+			block += "\n     " + styles.dim.Render(option.Description)
+		}
+		blocks = append(blocks, styles.text.Width(textWidth).Render(block))
+	}
+	return blocks
+}
+
+// choicesAroundCursor keeps the option with the cursor and as many options around it as fit in the rows. When some are
+// hidden, the last row says how many, unless the option with the cursor needs that row.
+func (panel *questionPanel) choicesAroundCursor(styles sessionStyles, blocks []string, rows int) []string {
+	if lipgloss.Height(strings.Join(blocks, "\n")) <= rows {
+		return blocks
+	}
+	rowsLeft := max(rows, 1)
+	hasRowForHidden := len(blocks) > 1 && rowsLeft > 1
+	if hasRowForHidden {
+		rowsLeft--
+	}
+	shown := panel.choicesThatFit(blocks, rowsLeft)
+	if !hasRowForHidden {
+		return shown
+	}
+	hidden := len(blocks) - len(shown)
+	return append(shown, styles.faint.Render(fmt.Sprintf("  … %d more · ↑/↓ to see them", hidden)))
+}
+
+// choicesThatFit adds the options below and above the one with the cursor, in turns, until the rows are used up. An
+// option that is higher than the rows is cut.
+func (panel *questionPanel) choicesThatFit(blocks []string, rowsLeft int) []string {
+	cursorRows := strings.Split(blocks[panel.cursor], "\n")
+	shown := []string{strings.Join(cursorRows[:min(len(cursorRows), rowsLeft)], "\n")}
+	rowsLeft -= lipgloss.Height(shown[0])
+	above, below := panel.cursor-1, panel.cursor+1
+	for {
+		hasAdded := false
+		if below < len(blocks) && lipgloss.Height(blocks[below]) <= rowsLeft {
+			shown = append(shown, blocks[below])
+			rowsLeft -= lipgloss.Height(blocks[below])
+			below++
+			hasAdded = true
+		}
+		if above >= 0 && lipgloss.Height(blocks[above]) <= rowsLeft {
+			shown = append([]string{blocks[above]}, shown...)
+			rowsLeft -= lipgloss.Height(blocks[above])
+			above--
+			hasAdded = true
+		}
+		if !hasAdded {
+			return shown
 		}
 	}
-	if panel.hasBoxUnderChoices() {
-		lines = append(lines, "", panel.FreeText.View())
-	}
-	return lines
 }
 
 // KeyHint tells the user which keys answer this kind of question.
@@ -335,7 +504,7 @@ func (panel *questionPanel) KeyHint() string {
 
 // summary is the line kept in the scrollback once the question is answered.
 func (panel *questionPanel) summary(answer sharedmodels.Answer) string {
-	return truncateText(panel.question.Text, 80) + " → " + strings.Join(answer.Values, ", ")
+	return truncateText(panel.question.Text, 80) + " → " + screenLine(strings.Join(answer.Values, ", "))
 }
 
 // checkBox draws a ticked or empty box.

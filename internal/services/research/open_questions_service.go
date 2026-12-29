@@ -13,6 +13,8 @@ import (
 	"harness_cli/compile-target/definitions"
 	"harness_cli/internal/adapters/coreadapters"
 	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/apperrors/researcherrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/assets"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
@@ -477,11 +479,12 @@ func (service *focusedResearcherService) lookupSourcesForQuestions(framework str
 	if assets.FrameworkPageIsStale(framework, service.currentTime().UTC()) {
 		page = ""
 	}
+	version, now := CacheVersionForTarget(framework, intent.Target), service.currentTime().UTC()
 	cached := map[string]researchmodels.ResearchAnswer{}
 	if service.dependencies.AnswerRepository != nil {
 		if saved, err := service.dependencies.AnswerRepository.FindAnswers(); err == nil {
 			for _, answer := range saved {
-				if !isReplayableAnswer(answer) {
+				if !isReplayableAnswer(answer, version, now) {
 					continue
 				}
 				cached[lookupCacheKey(answer.Framework, answer.QuestionID, answer.Question)] = answer
@@ -491,29 +494,65 @@ func (service *focusedResearcherService) lookupSourcesForQuestions(framework str
 	return LookupSources{Blocks: service.dependencies.LookupBlocks,
 		FrameworkPages: map[string]string{framework: page}, Cache: cached,
 		SharedCache: service.dependencies.SharedCache, SharedCacheFramework: framework,
-		SharedCacheVersion: CacheVersionForTarget(framework, intent.Target), SharedCacheIntent: intent,
-		SharedCacheNow: service.currentTime().UTC()}
+		SharedCacheVersion: version, SharedCacheIntent: intent, SharedCacheNow: now}
 }
 
-// askQuestionModel makes the one small model call that may add up to two open questions.
+// askQuestionModel asks a small model for up to two more open questions. The call is optional: when it fails, the
+// reason is logged and research goes on with the questions Go made.
 func (service *focusedResearcherService) askQuestionModel(ctx context.Context, intent *intakemodels.IntentContract,
 	framework string) []researchmodels.ResearchQuestion {
 	if service.dependencies.CoreAdapter == nil {
 		return nil
 	}
+	questions, err := service.callQuestionModel(ctx, intent, framework)
+	if err != nil {
+		if service.logger != nil {
+			service.logger.Warn("the call for more open questions failed; research goes on without it", "error", err)
+		}
+		return nil
+	}
+	return questions
+}
+
+// callQuestionModel makes the one small model call and returns its valid questions, or why it did not work.
+func (service *focusedResearcherService) callQuestionModel(ctx context.Context, intent *intakemodels.IntentContract,
+	framework string) ([]researchmodels.ResearchQuestion, error) {
 	researcher, err := service.loadFocusedResearcher()
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	intentBlock, err := buildIntentDataBlock(intent)
 	if err != nil {
-		return nil
+		return nil, researcherrors.NewErrResearchInternal("intent_data", err)
 	}
-	prompt := buildOpenQuestionPrompt(intent, framework, intentBlock)
 	runID, err := NewResearchRunID(service.currentTime().UTC())
 	if err != nil {
-		return nil
+		return nil, researcherrors.NewErrResearchInternal("run_id", err)
 	}
+	request := service.buildQuestionListRequest(runID, buildOpenQuestionPrompt(intent, framework, intentBlock), researcher)
+	callContext, cancelCall := context.WithTimeout(ctx, service.focusedCallTimeout())
+	defer cancelCall()
+	pulseContext := shared.WithThinkingProgressInterval(shared.WithThinkingProgress(callContext, service.currentTime,
+		func(time.Duration) { service.emitQuestionListPulse(runID) }), service.pulseInterval())
+	result, err := shared.RunModelCall(pulseContext, service.dependencies.CoreAdapter, request,
+		types.ModelRoleResearchFacet, shared.ThinkingTaskForm, service.dependencies.EventSink,
+		service.currentTime, service.dependencies.PhaseService, service.logger)
+	if err != nil {
+		return nil, err
+	}
+	if result.StopReason != coreadapters.StopReasonCompleted {
+		return nil, sharederrors.NewErrCoreUpstream("the question list call stopped at " + result.StopReason)
+	}
+	output, ok := decodeOpenQuestionOutput(result.StructuredOutputJSON)
+	if !ok {
+		return nil, sharederrors.NewErrCoreUpstream("the question list call gave no valid list of questions")
+	}
+	return filterModelQuestions(output.Questions, framework, intent), nil
+}
+
+// buildQuestionListRequest builds the small call without tools that lists open questions.
+func (service *focusedResearcherService) buildQuestionListRequest(runID string, prompt string,
+	researcher types.ResearcherRunSettings) types.AgentRunRequest {
 	request := types.AgentRunRequest{
 		RunID: runID, ProfileName: "researcher", SystemPrompt: researcher.SystemPrompt, Prompt: prompt,
 		Model: service.questionModel(), WriteAllowlist: []string{},
@@ -525,26 +564,12 @@ func (service *focusedResearcherService) askQuestionModel(ctx context.Context, i
 	shared.ApplyTaskPolicy(&request, shared.TaskPolicyOptions{
 		Task: shared.TaskQuestions, Role: "researcher", Profile: *researcher.Profile,
 	})
-	callContext, cancelCall := context.WithTimeout(ctx, service.focusedCallTimeout())
-	defer cancelCall()
-	pulseContext := shared.WithThinkingProgressInterval(shared.WithThinkingProgress(callContext, service.currentTime,
-		func(time.Duration) { service.emitQuestionListPulse(runID) }), service.pulseInterval())
-	result, callErr := shared.RunModelCall(pulseContext, service.dependencies.CoreAdapter, request,
-		types.ModelRoleResearchFacet, shared.ThinkingTaskForm, service.dependencies.EventSink,
-		service.currentTime, service.dependencies.PhaseService, service.logger)
-	if callErr != nil || result.StopReason != coreadapters.StopReasonCompleted {
-		return nil
-	}
-	output, ok := decodeOpenQuestionOutput(result.StructuredOutputJSON)
-	if !ok {
-		return nil
-	}
-	return filterModelQuestions(output.Questions, framework, intent)
+	return request
 }
 
 // questionModel returns the configured helper/small model for the open-question call.
 func (service *focusedResearcherService) questionModel() string {
-	if model := strings.TrimSpace(service.settings.HelperModel); model != "" {
+	if model := shared.CurrentHelperModel(service.settings.HelperModel); model != "" {
 		return model
 	}
 	return defaultQuestionHelperModel

@@ -66,14 +66,14 @@ type PageCacheRepository interface {
 
 // ResearchAnswerRepository saves and loads the focused researcher's answer JSON lines and unanswered list.
 type ResearchAnswerRepository interface {
-	// FindAnswers reads research/answers.jsonl; a missing file returns an empty list.
+	// FindAnswers reads research/answers.jsonl of this run or the newest earlier one; a missing file returns an empty list.
 	FindAnswers() ([]researchmodels.ResearchAnswer, error)
 	// AppendAnswer appends one answer immediately, so a stop never loses finished answers.
 	AppendAnswer(answer researchmodels.ResearchAnswer) error
-	// FindUnanswered reads research/unanswered.json; a missing file returns an empty list.
+	// FindUnanswered reads research/unanswered.json of this run or the newest earlier one; a missing file returns an empty list.
 	FindUnanswered() ([]researchmodels.ResearchAnswer, error)
 	// SaveUnanswered replaces research/unanswered.json with the unknown items for design.
 	SaveUnanswered(answers []researchmodels.ResearchAnswer) error
-	// ClearAnswers deletes answers.jsonl and unanswered.json so the next run starts from scratch.
+	// ClearAnswers deletes answers.jsonl and unanswered.json of every run so the next run starts from scratch.
 	ClearAnswers() error
 }

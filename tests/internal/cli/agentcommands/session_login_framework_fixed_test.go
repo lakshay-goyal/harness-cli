@@ -94,6 +94,9 @@ func TestLaterLoginBoxDoesNotAskTheFrameworkAndPrintsTheMessage(t *testing.T) {
 // FrameworkSettledAtSigning is false: this fake has no contract.
 func (service *fakeLoginService) FrameworkSettledAtSigning() bool { return false }
 
+// ModelNotice is blank: this fake knows no model list.
+func (service *fakeLoginService) ModelNotice(string) string { return "" }
+
 // FrameworkSettledAtSigning is false: this fake has no contract.
 func (service *fixedFrameworkLoginService) FrameworkSettledAtSigning() bool { return false }
 

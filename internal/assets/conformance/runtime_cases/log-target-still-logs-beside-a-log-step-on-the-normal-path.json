@@ -1,0 +1,105 @@
+{
+  "schema_version": 1,
+  "id": "log-target-still-logs-beside-a-log-step-on-the-normal-path",
+  "about": "A log.write step on the normal path is not the failure log: the failed run still gets its own line, once.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "notify_target": "log:",
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "note_start",
+        "kind": "action",
+        "effects": "write",
+        "block": "log.write",
+        "settings": {
+          "message": "the news email starts",
+          "level": "error"
+        }
+      },
+      {
+        "id": "fetch",
+        "kind": "action",
+        "effects": "read",
+        "connector": "news",
+        "operation": "list"
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "note_start"
+      ],
+      [
+        "note_start",
+        "fetch"
+      ]
+    ]
+  },
+  "answers": {
+    "connectors": {
+      "news.list": [
+        {
+          "fails": {
+            "status": 400
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "fails without a route",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "fetch",
+        "error_code": "connector_error",
+        "ran": [
+          "trigger",
+          "note_start",
+          "fetch"
+        ],
+        "files": {
+          "logs/failures.log": {
+            "lines": 2,
+            "contains": [
+              "note_start log.write",
+              "fetch connector_error"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "the same run again",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "fetch",
+        "error_code": "connector_error",
+        "ran": [
+          "fetch"
+        ],
+        "files": {
+          "logs/failures.log": {
+            "lines": 2,
+            "contains": [
+              "note_start log.write",
+              "fetch connector_error"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

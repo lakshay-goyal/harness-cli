@@ -348,13 +348,20 @@ func (service *simulationService) runProofSheet(ctx context.Context, run *verify
 	}
 	attachProofSheetToSimulation(run, sheet)
 	service.recordProductCheckAssertion(run, sheet)
+	applyProofSheetStatus(run, sheet)
+	return nil
+}
+
+// applyProofSheetStatus changes the layer when the proof sheet failed, did not run fully or left a step untested.
+func applyProofSheetStatus(run *verifymodels.SimulationRun, sheet *verifymodels.ProofSheet) {
 	switch {
 	case sheet.Failed():
 		applyProofSheetFailure(run, sheet)
 	case sheet.HasUnrun():
 		applyProofSheetUnrun(run, sheet)
+	case len(sheet.UntestedSteps) > 0:
+		applyUntestedSteps(run, sheet)
 	}
-	return nil
 }
 
 // recordProofRunFailure turns a proof service error into a cancelled run error or an error_infra layer.
@@ -435,6 +442,14 @@ func applyProofSheetUnrun(run *verifymodels.SimulationRun, sheet *verifymodels.P
 		run.Layer.Status = sharedmodels.CheckStatusUnknown
 	}
 	insertSimulationNoteAfterSettings(run, "proof sheet is not done: "+firstUnrunProofDetail(sheet))
+}
+
+// applyUntestedSteps makes a passing layer a warning when a step stopped on made-up web data in the proof runs.
+func applyUntestedSteps(run *verifymodels.SimulationRun, sheet *verifymodels.ProofSheet) {
+	if run.Layer.Status == sharedmodels.CheckStatusPass || run.Layer.Status == "" {
+		run.Layer.Status = sharedmodels.CheckStatusWarn
+	}
+	insertSimulationNoteAfterSettings(run, untestedStepsNote(sheet.UntestedSteps))
 }
 
 // proofCountsText is "6 passed, 1 failed, 1 not done" of a proof sheet's rows.

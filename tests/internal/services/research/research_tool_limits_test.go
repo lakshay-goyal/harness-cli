@@ -23,6 +23,9 @@ type searchingFacetCore struct {
 	allowedWeb    int
 	requests      []types.AgentRunRequest
 	failLastTurns map[string]bool
+	// lastTurnOutputs and lastTurnErrors replace the normal answer of a facet's last turn.
+	lastTurnOutputs map[string]string
+	lastTurnErrors  map[string]error
 }
 
 func (core *searchingFacetCore) Run(_ context.Context, request types.AgentRunRequest, sink types.EventSink) (types.AgentRunResult, error) {
@@ -70,6 +73,13 @@ func (core *searchingFacetCore) answerLastTurn(request types.AgentRunRequest, si
 	}
 	if core.failLastTurns[facet] {
 		return types.AgentRunResult{SessionID: request.ResumeSessionID, StopReason: coreadapters.StopReasonError, FinalText: ""}, nil
+	}
+	if err := core.lastTurnErrors[facet]; err != nil {
+		return types.AgentRunResult{SessionID: request.ResumeSessionID, StopReason: coreadapters.StopReasonError}, err
+	}
+	if output := core.lastTurnOutputs[facet]; output != "" {
+		return types.AgentRunResult{SessionID: request.ResumeSessionID, StopReason: coreadapters.StopReasonCompleted,
+			StructuredOutputJSON: json.RawMessage(output)}, nil
 	}
 	output := `{"facet":"` + facet + `","claims":[{"fact":"final claim for ` + facet + `","meaning":"final meaning for ` + facet + `","level":"must","applies_to":["draft"],"sources":[{"url":"https://example.com/doc","quote":"quote","primary":true}]}]}`
 	emitNotices(request.RunID, nil, sink)
@@ -177,6 +187,10 @@ func TestResearchLastTurnFailureKeepsEarlierTopicsAndMakesOneUnknown(t *testing.
 	if record := researchFacetRecord(t, progress, researchmodels.ClaimFacetPlatform); record.ClaimCount != 0 || record.FailureCode != "" ||
 		(record.Status != researchmodels.FacetStatusStaged && record.Status != researchmodels.FacetStatusAppended) {
 		t.Errorf("expected the failed facet kept as unknown with no claims, got %+v", record)
+	}
+	// 013 SR-2: the reason of the empty result is in the log.
+	if logText := fixture.logBuffer.String(); !strings.Contains(logText, "gave no answer") || !strings.Contains(logText, "stopped at error") {
+		t.Errorf("expected the reason of the missing answer in the log, got %s", logText)
 	}
 }
 

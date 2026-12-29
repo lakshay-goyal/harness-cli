@@ -9,6 +9,7 @@ import (
 	"harness_cli/internal/types"
 
 	"harness_cli/internal/apperrors/intakeerrors"
+	"harness_cli/internal/apperrors/sharederrors"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/requests"
 	"harness_cli/internal/testutil"
@@ -187,6 +188,19 @@ func TestStartProjectSaysTheContractWasReopenedWhenTheIntakeFailsAfterReopeningI
 		if !strings.Contains(result.Text, want) {
 			t.Errorf("result = %s, want it to contain %q", result.Text, want)
 		}
+	}
+}
+
+// Feature 013: a reopened contract hides the code of the question nobody answered, so the result says it in its own field.
+func TestStartProjectSaysAReopenedContractNeedsAnAnswer(t *testing.T) {
+	toolbox, intakeService := newStartProjectToolbox(t, true)
+	intakeService.runError = sharederrors.NewErrPromptInputClosed("schedule")
+	intakeService.failAfterReopen = true
+
+	result := toolbox.Run(context.Background(), startProjectCall(`{"goal":"post to X every day","change_answers":[{"slot":"inputs","answer":"Hacker News"}]}`), &refusingPrompter{})
+
+	if !result.IsError || !result.NeedsAnswer || result.ErrorCode != "intent_reopen_unfinished" {
+		t.Errorf("result = %+v, want an unfinished reopen that needs an answer", result)
 	}
 }
 

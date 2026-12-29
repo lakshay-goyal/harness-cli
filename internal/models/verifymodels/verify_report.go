@@ -75,6 +75,8 @@ type NodeResult struct {
 	Status   sharedmodels.CheckStatus    `json:"status"`
 	Metrics  map[string]string           `json:"metrics,omitempty"`
 	Failures []sharedmodels.CheckFailure `json:"failures,omitempty"`
+	// SkipReason is why a test of the step skipped itself.
+	SkipReason string `json:"skip_reason,omitempty"`
 }
 
 // EdgeResult is the L2 result of one edge between two nodes.

@@ -56,6 +56,7 @@ const now = (): Date => clock.now();
 const connectorClientModule = await loadModule("src/runtime/connector_client.ts");
 const runNodeModule = await loadModule("src/forge/run_node.ts");
 const runWorkflowModule = await loadModule("src/forge/run_workflow.ts");
+const blocksModule = await loadModule("src/forge/blocks.ts");
 const connectorsModule = await loadModule("src/forge/connectors.ts");
 const idempotencyModule = await loadModule("src/runtime/idempotency_store.ts");
 const tracingModule = await loadModule("src/runtime/tracing.ts");
@@ -109,7 +110,7 @@ function retryPolicy(retries: number): any {
 // definitionOf turns a case node into the node definition the runtime reads.
 function definitionOf(node: any): any {
   const definition: any = { id: node.id, kind: node.kind, effects: node.effects ?? "none", inputs: node.inputs ?? {}, replay: node.replay ?? "safe", retry: retryPolicy(node.retries ?? 0) };
-  for (const field of ["connector", "operation", "idempotency_key", "on_fail", "output_schema", "human", "timeout_ms", "model"]) {
+  for (const field of ["connector", "operation", "idempotency_key", "on_fail", "output_schema", "human", "timeout_ms", "model", "block", "settings"]) {
     if (node[field] !== undefined) {
       definition[field] = node[field];
     }
@@ -128,8 +129,12 @@ function stepBody(nodeId: string): (inputs: unknown) => Promise<unknown> {
   };
 }
 
-// runFunctionOf returns the run function of a node: the real run…Node function of its kind, with a fake body.
+// runFunctionOf returns the run function of a node: the real block of a block node, else the real run…Node function
+// of its kind, with a fake body.
 function runFunctionOf(definition: any): any {
+  if (definition.block !== undefined) {
+    return (context: any, inputs: any) => blocksModule.runBlockNode(definition, context, inputs);
+  }
   const body = stepBody(definition.id);
   const buildPrompt = (promptText: string): string => promptText;
   const byKind: Record<string, any> = {

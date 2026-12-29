@@ -10,6 +10,7 @@ import sys
 
 from . import trigger_window
 from .errors import ForgeRuntimeError, WorkflowError, ZoneError, error_code_of
+from .failure_log import hide_secrets, secret_values_of
 from .files import RUN_ID_PATTERN, append_json_line, compact_json, format_time, new_run_id
 from .fixture_runtime import (
     CONNECTOR_FIXTURE_FILE,
@@ -30,6 +31,7 @@ WINDOW_PATTERN = re.compile(r"^([1-9][0-9]{0,3})(h|d)$")
 SEED_PATTERN = re.compile(r"^[0-9]{1,10}$")
 MAX_WINDOW_DAYS = 90
 MAX_FIRES = 10000
+MAX_FAILURE_TEXT_CHARACTERS = 300
 VALUE_FLAGS = ("--window", "--start", "--run-id", "--faults", "--seed", "--project")
 COMPLETED_EXIT = 0
 ABORTED_EXIT = 1
@@ -217,6 +219,9 @@ def run_simulation(options, orchestrator):
     connector_client = load_connector(fixtures_directory)
     llm_client = fixture_llm_from_file(os.path.join(fixtures_directory, LLM_FIXTURE_FILE))
     options["run_product_directory"] = product_directory
+    options["read_once"] = ReadMemory().read_once
+    forge_directory = os.path.abspath(os.path.join(project_directory, os.environ.get("FORGE_DIR") or ".forge"))
+    options["secret_values"] = secret_values_of(workflow.secrets, os.environ, forge_directory)
     succeeded, failures, waiting = run_fires(
         workflow, bodies, orchestrator, options, fires, clock, transcript, run_directory, ledger_path,
         idempotency_path, connector_client, llm_client,
@@ -260,7 +265,8 @@ def run_fires(workflow, bodies, orchestrator, options, fires, clock, transcript,
             waiting += 1
         failures.append({
             "fire": index, "fire_run_id": fire_run_id, "scheduled_at": format_time(scheduled_at),
-            "reason": "workflow_failed", "message": f"{summary.get('failed_node', 'workflow')}: {summary.get('error_code') or summary.get('status')}",
+            "reason": "workflow_failed",
+            "message": f"{summary.get('failed_node', 'workflow')}: {summary.get('error_code') or summary.get('failure_text') or summary.get('status')}",
             "node_id": summary.get("failed_node"), "error_code": summary.get("error_code"),
             "fault_injected": False,
         })
@@ -273,6 +279,11 @@ def run_fires(workflow, bodies, orchestrator, options, fires, clock, transcript,
 
 def run_one_fire(workflow, bodies, orchestrator, options, fire_run_id, fire_index, clock, run_directory, ledger_path, idempotency_path, connector_client, llm_client):
     connectors = SimulationConnectors(connector_client)
+    failure_texts = []
+
+    def report_node_failure(_node_id, error):
+        failure_texts.append(hide_secrets(f"{type(error).__name__}: {error}", options["secret_values"]))
+
     run_options = RunOptions(
         run_id=fire_run_id, clock=clock, state_directory=run_directory, project_directory=options["run_product_directory"],
         version=workflow.version, llm=llm_client, connectors=connectors,
@@ -280,13 +291,40 @@ def run_one_fire(workflow, bodies, orchestrator, options, fire_run_id, fire_inde
         idempotency_store=IdempotencyStore(idempotency_path, clock), seed_base=str(options["seed"]),
         trace_file=os.path.join(run_directory, "trace.jsonl"), framework=orchestrator.FRAMEWORK, bodies=bodies,
         environment=os.environ, mode="simulate", decide_approval=lambda _question: "approved",
+        read_once=options["read_once"],
+        report_node_failure=report_node_failure,
     )
     try:
-        return orchestrator.run(workflow, run_options)
+        summary = orchestrator.run(workflow, run_options)
+        if failure_texts:
+            # An error without a code, such as a mistake in a step body, is only explained by its text.
+            summary["failure_text"] = failure_texts[0][:MAX_FAILURE_TEXT_CHARACTERS]
+        return summary
     except ForgeRuntimeError as error:
         return {"status": "failed", "failed_node": getattr(error, "node_id", None), "error_code": error_code_of(error), "error": str(error)}
     except Exception as error:  # noqa: BLE001 - a fire failure is recorded in the summary
         return {"status": "failed", "error_code": "uncaught_error", "error": str(error)}
+
+
+class ReadMemory:
+    """The answers of one simulation: every virtual run shares them, so a website is called once per address, not once
+    per run. A failed read is remembered too, so a site that is down is not called again. These
+    reads are the only network use of a simulation."""
+
+    def __init__(self):
+        self.answers = {}
+        self.failures = {}
+
+    def read_once(self, key, read):
+        if key in self.failures:
+            raise self.failures[key]
+        if key not in self.answers:
+            try:
+                self.answers[key] = read()
+            except WorkflowError as failure:
+                self.failures[key] = failure
+                raise
+        return self.answers[key]
 
 
 class SimulationConnectors:

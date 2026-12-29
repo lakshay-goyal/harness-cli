@@ -226,7 +226,7 @@ func TestN8nBlockSettingsVersionsConnectionsAndDifferences(t *testing.T) {
 		t.Errorf("chainLlm = %+v", summarize)
 	}
 	model := n8nTestNode(t, output.Workflow, "summarize model")
-	if model.Type != "@n8n/n8n-nodes-langchain.lmChatOpenRouter" || model.TypeVersion != 1 || model.Parameters["model"] != "tier:fast" {
+	if model.Type != "@n8n/n8n-nodes-langchain.lmChatOpenRouter" || model.TypeVersion != 1 || model.Parameters["model"] != openRouterModelForTest {
 		t.Errorf("lmChatOpenRouter = %+v", model)
 	}
 	if model.Credentials["openRouterApi"].Name == "" {

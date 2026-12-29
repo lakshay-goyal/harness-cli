@@ -83,6 +83,11 @@ func newCheckExampleTestService(t *testing.T, settings types.CheckExampleSetting
 	return service
 }
 
+// fixedCheckModel answers every read of the model with the same model.
+func fixedCheckModel(model string) func() string {
+	return func() string { return model }
+}
+
 // checkExampleInputSpec returns a spec whose source transform outputs the schema Object, and whose check node
 // consumes it. The check node has the given verify block.
 func checkExampleInputSpec(verify designmodels.NodeVerify) *designmodels.WorkflowSpec {
@@ -296,7 +301,7 @@ func TestCheckExampleModelCallAddsOnlyValidExtraMutants(t *testing.T) {
 }`)}
 	store := storage.NewMemoryFileStore()
 
-	paths, err := newCheckExampleTestService(t, types.CheckExampleSettings{CoreAdapter: core, Model: "test-model", WorkingDirectory: "/tmp/project"}, nil).
+	paths, err := newCheckExampleTestService(t, types.CheckExampleSettings{CoreAdapter: core, Model: fixedCheckModel("test-model"), WorkingDirectory: "/tmp/project"}, nil).
 		GenerateNodeTests(spec, store)
 
 	if err != nil {
@@ -329,6 +334,26 @@ func TestCheckExampleModelCallAddsOnlyValidExtraMutants(t *testing.T) {
 	}
 }
 
+// CF-3: the model is read at each call, so a login during a session reaches the next check examples.
+func TestCheckExamplesReadTheModelAtEachCall(t *testing.T) {
+	spec := checkExampleInputSpec(designmodels.NodeVerify{})
+	core := &checkExampleFakeCore{answer: json.RawMessage(`{"bad_examples": []}`)}
+	currentModel := "first/model"
+	service := newCheckExampleTestService(t, types.CheckExampleSettings{CoreAdapter: core,
+		Model: func() string { return currentModel }}, nil)
+
+	_, firstError := service.GenerateNodeTests(spec, storage.NewMemoryFileStore())
+	currentModel = "second/model"
+	_, secondError := service.GenerateNodeTests(spec, storage.NewMemoryFileStore())
+
+	if firstError != nil || secondError != nil || len(core.requests) != 2 {
+		t.Fatalf("expected two calls without an error, got %d calls, %v and %v", len(core.requests), firstError, secondError)
+	}
+	if core.requests[0].Model != "first/model" || core.requests[1].Model != "second/model" {
+		t.Errorf("expected the model of each moment, got %q and %q", core.requests[0].Model, core.requests[1].Model)
+	}
+}
+
 // T4: a model that returns only good examples or a body cannot replace the Go-made bad example.
 func TestCheckExampleModelCannotReplaceGoBadExample(t *testing.T) {
 	core := &checkExampleFakeCore{answer: json.RawMessage(`{
@@ -340,7 +365,7 @@ func TestCheckExampleModelCannotReplaceGoBadExample(t *testing.T) {
 	store := storage.NewMemoryFileStore()
 	spec := checkExampleInputSpec(designmodels.NodeVerify{})
 
-	paths, err := newCheckExampleTestService(t, types.CheckExampleSettings{CoreAdapter: core, Model: "test-model"}, nil).GenerateNodeTests(spec, store)
+	paths, err := newCheckExampleTestService(t, types.CheckExampleSettings{CoreAdapter: core, Model: fixedCheckModel("test-model")}, nil).GenerateNodeTests(spec, store)
 
 	if err != nil {
 		t.Fatalf("expected generated fixtures, got %v", err)
@@ -692,7 +717,7 @@ func TestFreshCompileFirstBuildDerivesGoodExampleFromRealRuntime(t *testing.T) {
 	runner := build.NewTypeScriptCheckExampleRunner(processadapters.NewNodeRunner(nodeCommand, processadapters.NewProcessRunner(), time.Now), projectFolder)
 	modelCore := &checkExampleFakeCore{answer: json.RawMessage(`{"bad_examples":[{"name":"model_bad","inputs":{"shape":{"value":"changed","count":2}}}]}`)}
 	testGenerationService, err := build.NewTestGenerationServiceWithExamples(assets.NodeTestTemplateFiles,
-		types.CheckExampleSettings{Runner: runner, CoreAdapter: modelCore, Model: "check-model", WorkingDirectory: projectFolder}, testutil.DiscardLogger())
+		types.CheckExampleSettings{Runner: runner, CoreAdapter: modelCore, Model: fixedCheckModel("check-model"), WorkingDirectory: projectFolder}, testutil.DiscardLogger())
 	if err != nil {
 		t.Fatalf("could not build test generation: %v", err)
 	}
@@ -835,7 +860,7 @@ func TestCheckExampleModelProposalRejectsInvalidFormats(t *testing.T) {
 	  {"name":"good_extra","inputs":{"item":{"email":"b@c.co","link":"https://example.com/b"}}}
 	]}`)}
 	store := storage.NewMemoryFileStore()
-	paths, err := newCheckExampleTestService(t, types.CheckExampleSettings{CoreAdapter: core, Model: "m"}, nil).GenerateNodeTests(spec, store)
+	paths, err := newCheckExampleTestService(t, types.CheckExampleSettings{CoreAdapter: core, Model: fixedCheckModel("m")}, nil).GenerateNodeTests(spec, store)
 	if err != nil {
 		t.Fatalf("expected generated fixtures, got %v", err)
 	}

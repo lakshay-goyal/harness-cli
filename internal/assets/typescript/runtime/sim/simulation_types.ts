@@ -17,6 +17,7 @@ export interface SimulationWorkflow {
   version: string; // S34 generates "spec-<12 hex>"; readers must not parse it as semver
   trigger: SimulationTrigger;
   runOnce(context: SimulationRunContext): Promise<FireOutcome>;
+  hideSecrets?(text: string): string; // hides the workflow's secret values, before a failure message is written
 }
 
 /** What one run of the workflow returned. */

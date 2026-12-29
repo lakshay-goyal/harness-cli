@@ -5,6 +5,8 @@ import (
 	"sort"
 
 	"harness_cli/internal/models/designmodels"
+	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -36,7 +38,17 @@ type specText struct {
 	Path   string
 	NodeID string
 	Text   string
+	// IsSetting is true for a "name: value" text of a block setting, which may hold code or a binding.
+	IsSetting bool
+	// IsCode is true for the source code of a code.custom block.
+	IsCode bool
 }
+
+// The block whose setting "source" is code.
+const (
+	customCodeBlock         = "code.custom"
+	customCodeSourceSetting = "source"
+)
 
 // Check reports every secrets entry that is not an environment name, then every text field that holds a
 // literal secret. Messages hold only the path and the scanner's rule id, never the found text (D08).
@@ -55,14 +67,38 @@ func (rule literalSecretsRule) Check(input types.LintInput) []designmodels.LintF
 	findings := checkSecretNames(spec.Secrets)
 	// 3. No text field may hold a literal secret: one finding per path, naming the first match's rule (R10).
 	for _, text := range collectSpecTexts(spec) {
-		matches := rule.finder.FindLiteralSecrets(text.Text)
-		if len(matches) == 0 {
+		scannerRule := rule.findSecretRule(text)
+		if scannerRule == "" {
 			continue
 		}
-		message := fmt.Sprintf("%s holds a literal secret (rule %s); replace it with a secret reference such as $NAME", text.Path, DisplayName(matches[0].Rule))
-		findings = append(findings, newLiteralSecretsError(rule.secretFreeNodeID(text.NodeID), text.Path, message))
+		path := shared.RedactText(text.Path, rule.finder) // a setting name can be the secret itself
+		message := fmt.Sprintf("%s holds a literal secret (rule %s); replace it with a secret reference such as $NAME", path, DisplayName(scannerRule))
+		findings = append(findings, newLiteralSecretsError(rule.secretFreeNodeID(text.NodeID), path, message))
 	}
 	return findings
+}
+
+// findSecretRule returns the id of the scanner rule of the first literal secret in the text, or "" when there is none.
+func (rule literalSecretsRule) findSecretRule(text specText) string {
+	for _, match := range rule.finder.FindLiteralSecrets(text.Text) {
+		if match.Rule != sharedmodels.SecretRuleCredentialAssignment || !holdsCodeOrBinding(text, match) {
+			return match.Rule
+		}
+		if knownKeyRule := shared.FindKnownKeyRule(text.Text[match.Start:match.End], rule.finder); knownKeyRule != "" {
+			return knownKeyRule
+		}
+	}
+	return ""
+}
+
+// holdsCodeOrBinding reports whether the found value is a binding such as {{read.out.token}} or a piece of code such as
+// readToken(inputs) or inputs.fetch.token. The value itself is then not written in the spec. The product check has the
+// same rule for the code of a step (shared.ReadsValueInCode), so code that passes here passes there too.
+func holdsCodeOrBinding(text specText, match sharedmodels.SecretMatch) bool {
+	if text.IsCode {
+		return shared.ReadsValueInCode(text.Text, match)
+	}
+	return text.IsSetting && shared.HoldsBracket(text.Text[match.Start:match.End])
 }
 
 // secretFreeNodeID returns the node id to put in a finding, or "" when the id itself holds a literal
@@ -142,6 +178,10 @@ func collectNodeTexts(index int, node designmodels.SpecNode) []specText {
 	nodeID := node.ID
 
 	texts := appendSpecText(nil, nodeID, prefix+".id", node.ID)
+	texts = append(texts, collectBlockSettingTexts(prefix+".settings", node)...)
+	texts = appendSpecText(texts, nodeID, prefix+".role", node.Role)
+	texts = appendSpecText(texts, nodeID, prefix+".goal", node.Goal)
+	texts = appendSpecText(texts, nodeID, prefix+".backstory", node.Backstory)
 	texts = appendSpecText(texts, nodeID, prefix+".uses", node.Uses)
 	texts = appendSpecText(texts, nodeID, prefix+".model", node.Model)
 	texts = appendSpecText(texts, nodeID, prefix+".prompt", node.Prompt)
@@ -164,6 +204,48 @@ func collectNodeTexts(index int, node designmodels.SpecNode) []specText {
 	texts = appendSpecTextList(texts, nodeID, prefix+".data_egress", node.DataEgress)
 	texts = appendSpecTextList(texts, nodeID, prefix+".covers", node.Covers)
 	return append(texts, collectVerifyTexts(nodeID, prefix+".verify", node.Verify)...)
+}
+
+// collectBlockSettingTexts returns every value of the node's block settings, with sorted names.
+func collectBlockSettingTexts(prefix string, node designmodels.SpecNode) []specText {
+	var texts []specText
+	for _, name := range sortedSettingNames(node.Settings) {
+		settingTexts := collectSettingTexts(node.ID, prefix+"."+DisplayName(name), name, node.Settings[name])
+		for index := range settingTexts {
+			settingTexts[index].IsCode = node.Block == customCodeBlock && name == customCodeSourceSetting
+		}
+		texts = append(texts, settingTexts...)
+	}
+	return texts
+}
+
+// collectSettingTexts returns every value inside one block setting as a "name: value" text, so that a key such as
+// "X-Api-Key: 0123…" is seen as a credential. Names are sorted, and a list item has the name of its list.
+func collectSettingTexts(nodeID string, path string, name string, value any) []specText {
+	var texts []specText
+	switch typed := value.(type) {
+	case map[string]any:
+		for _, childName := range sortedSettingNames(typed) {
+			texts = append(texts, collectSettingTexts(nodeID, path+"."+DisplayName(childName), childName, typed[childName])...)
+		}
+	case []any:
+		for index, item := range typed {
+			texts = append(texts, collectSettingTexts(nodeID, fmt.Sprintf("%s[%d]", path, index), name, item)...)
+		}
+	default:
+		texts = append(texts, specText{Path: path, NodeID: nodeID, Text: fmt.Sprintf("%s: %v", name, value), IsSetting: true})
+	}
+	return texts
+}
+
+// sortedSettingNames returns the names of a settings map in byte order, so findings never depend on map order.
+func sortedSettingNames(settings map[string]any) []string {
+	names := make([]string, 0, len(settings))
+	for name := range settings {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // collectVerifyTexts returns every text field of a node's verify block, in the §4.4 order.

@@ -199,6 +199,7 @@ func TestEmitAcceptsEveryNewEventTypeWithItsPayload(t *testing.T) {
 		{eventadapters.EventTypeWaitingForUser, types.WaitingForUserData{QuestionID: "q1", State: eventadapters.WaitingStateStarted}},
 		{eventadapters.EventTypeFrameworkCheck, types.FrameworkCheckData{Stage: "build", Expected: "3 nodes", Found: "3 nodes", Source: "docs", Result: "ok"}},
 		{eventadapters.EventTypeToolLimit, types.ToolLimitData{Role: "researcher", Tool: "WebFetch", Count: 40}},
+		{eventadapters.EventTypeChatTool, types.ChatToolData{SessionID: "s", Turn: 2, ToolUseID: "call_1", Tool: "run_build", Arguments: json.RawMessage(`{"a":1}`), ResultLength: 40, DurationMS: 7}},
 	}
 	for _, testCase := range payloads {
 		t.Run(testCase.eventType, func(t *testing.T) {

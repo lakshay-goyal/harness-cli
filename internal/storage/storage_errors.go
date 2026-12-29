@@ -15,6 +15,9 @@ var ErrNotDirectory = errors.New("storage: path is a file, not a folder")
 // ErrLockTimeout is returned by WithLock when another process held the lock for all of LockWaitLimit.
 var ErrLockTimeout = errors.New("storage: another process holds the lock")
 
+// ErrLockHeld is returned by TryLockFile when someone else holds the lock now.
+var ErrLockHeld = errors.New("storage: someone else holds the lock now")
+
 // ErrIsDirectory is returned when DeleteFile is given the path of a folder instead of a file.
 var ErrIsDirectory = errors.New("storage: path is a folder, not a file")
 

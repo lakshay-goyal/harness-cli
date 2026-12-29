@@ -21,13 +21,13 @@ func TestDataHandlingErrorsHaveExitCodesCodesAndMessages(t *testing.T) {
 		expectedMessage string
 	}{
 		{"undeclared", designerrors.NewErrDataHandlingUndeclared("c", []string{"send", "notify"}), sharederrors.ExitCodeCheckFailed, "data_handling_undeclared",
-			`variant "c" cannot be picked: node(s) send data off the machine without declaring where (send, notify); add data_egress to the spec`},
+			`variant "c" cannot be picked: node(s) send data off the machine without declaring where (send, notify); ask Forge in the chat to design again and name where that data goes (run_design)`},
 		{"not recorded", designerrors.NewErrDataHandlingNotRecorded(), sharederrors.ExitCodeNotFound, "data_handling_not_recorded",
-			"no data-handling record for the picked spec; run forge design pick first"},
+			"no data-handling record for the picked spec; ask Forge in the chat to run the design again (run_design)"},
 		{"stale", designerrors.NewErrDataHandlingStale("aaa", "bbb"), sharederrors.ExitCodeConflict, "data_handling_stale",
-			"the data-handling record does not match spec.yaml; run forge design pick again"},
+			"the data-handling record does not match spec.yaml; ask Forge in the chat to run the design again (run_design)"},
 		{"corrupt", designerrors.NewErrDataHandlingFileCorrupt("data_handling.json", "unsupported schema_version 2", nil), sharederrors.ExitCodeInvalidInput, "data_handling_file_corrupt",
-			"data_handling.json cannot be used: unsupported schema_version 2; run forge design pick again"},
+			"data_handling.json cannot be used: unsupported schema_version 2; ask Forge in the chat to run the design again (run_design)"},
 		{"load failed", designerrors.NewErrLoadingDataHandling(diskError), sharederrors.ExitCodeInternalError, "data_handling_load_failed",
 			"cannot read data_handling.json: disk full"},
 		{"save failed", designerrors.NewErrSavingDataHandling(diskError), sharederrors.ExitCodeInternalError, "data_handling_save_failed",

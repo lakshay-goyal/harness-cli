@@ -19,7 +19,8 @@ const (
 	PromptTokenLimitResearch = 15000
 
 	promptCharactersPerToken = 4
-	// PromptAnswerLimitTokens is the answer size above which a model answer is split (S07 step 7).
+	// PromptAnswerLimitTokens is the size above which a plain model answer is split (S07 step 7). A structured answer
+	// over it stays whole and is only logged.
 	PromptAnswerLimitTokens = 1500
 )
 
@@ -63,16 +64,13 @@ func PromptTokenLimitFor(job string) int {
 	return PromptTokenLimitDesign
 }
 
-// AnswerNeedsSplit reports whether an answer is over about 1500 tokens and should be split.
+// AnswerNeedsSplit reports whether an answer is over about 1500 tokens. Only a plain-text answer is then split.
 func AnswerNeedsSplit(text string) bool {
 	return EstimatePromptTokens(text) > PromptAnswerLimitTokens
 }
 
-// AnswerLimitPromptLine is prepended when a structured answer is too large and the one smaller retry is made.
-const AnswerLimitPromptLine = "LONG ANSWER: return only the shortest complete answer that passes the schema, under about 1500 tokens."
-
 // SplitAnswer splits a too-long plain-text answer at line or word boundaries into parts. It never cuts a line
-// that holds JSON (a structured answer is retried or rejected, never split), keeps every character, and returns
+// that holds JSON (a structured answer stays whole), keeps every character, and returns
 // the text as one part when it already fits.
 func SplitAnswer(text string) []string {
 	if !AnswerNeedsSplit(text) {

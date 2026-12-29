@@ -96,18 +96,21 @@ func (adapter *thinkingFallbackJudge) retryRefusedOff(ctx context.Context, callR
 }
 
 // retrySmallerJudgeTask retries a judge call once with a smaller task, under its own run id, after a thinking time limit.
+// The attempt that reached the limit was paid for too, so its usage is added to the retry's, also when the retry fails.
 func retrySmallerJudgeTask(ctx context.Context, inner types.JudgeAdapter, callRequest types.JudgeRequest, task string,
 	number int, result types.JudgeResult, judgeError error) (types.JudgeResult, error) {
 	var limitError *sharederrors.ErrThinkingLimitReached
 	if !errors.As(judgeError, &limitError) || limitError.ThoughtTooLong {
 		return result, judgeError
 	}
+	firstUsage := result.Usage
 	smaller := callRequest
 	smaller.EventRunID = FirstEventRunIdentifier(callRequest.EventRunID, callRequest.RunID)
 	smaller.RunID = RetryRunIdentifier(callRequest.RunID, smallerTaskRetryRunSuffix)
 	smaller.TaskCard = SmallerTaskPromptLine + "\n" + smaller.TaskCard
 	result, judgeError = runJudgeAttemptWithLimit(ctx, inner, smaller, task,
 		effectiveThinkingTimeLimit(ctx, number, levelOf(callRequest.ThinkingLevel)))
+	result.Usage = addRunUsage(firstUsage, result.Usage)
 	if errors.As(judgeError, &limitError) && !limitError.ThoughtTooLong {
 		judgeError = limitError
 	}

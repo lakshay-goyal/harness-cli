@@ -122,6 +122,12 @@ func WithThinkingTimeLimitOverrideForLevel(ctx context.Context, level ThinkingLe
 	return context.WithValue(ctx, thinkingTimeLimitByLevelKey{}, next)
 }
 
+// hasTimeLimitOverride reports whether the context carries a test or bench limit. Such a limit is used as it is, also
+// for a call with an output schema.
+func hasTimeLimitOverride(ctx context.Context) bool {
+	return ctx.Value(thinkingTimeLimitKey{}) != nil || ctx.Value(thinkingTimeLimitByLevelKey{}) != nil
+}
+
 // effectiveThinkingTimeLimit reads the per-level or single limit override, or the fixed table.
 func effectiveThinkingTimeLimit(ctx context.Context, number int, level ThinkingLevel) time.Duration {
 	if limits, found := ctx.Value(thinkingTimeLimitByLevelKey{}).(map[ThinkingLevel]time.Duration); found {
@@ -383,7 +389,9 @@ func runCoreAttemptWithLimit(ctx context.Context, coreAdapter types.CoreAdapter,
 	if limit <= 0 {
 		return coreAdapter.Run(ctx, request, sink)
 	}
-	limit = StructuredOutputTimeLimit(request, limit)
+	if !hasTimeLimitOverride(ctx) {
+		limit = StructuredOutputTimeLimit(request, limit)
+	}
 	callContext, cancelCall := context.WithCancel(ctx)
 	defer cancelCall()
 	watchdog := startThinkingWatchdog(cancelCall, limit)

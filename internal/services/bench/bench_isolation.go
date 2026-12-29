@@ -60,6 +60,7 @@ func PlanBenchWorkspace(projectDirectory string, outputDirectory string, runID s
 		WorkspaceFolder:    workspaceFolder,
 		ForgeFolder:        filepath.Join(workspaceFolder, benchrepositories.BenchForgeFolderName),
 		TemporaryFolder:    filepath.Join(taskFolder, benchrepositories.BenchTemporaryFolderName),
+		ForgeHomeFolder:    filepath.Join(taskFolder, benchrepositories.BenchForgeHomeFolderName),
 		PersonaPath:        filepath.Join(taskFolder, benchrepositories.BenchPersonaFileName),
 	}
 }
@@ -88,6 +89,8 @@ func BuildBenchEnvironment(baseEnvironment []string, projectDirectory string, wo
 	childValues[benchProjectDirectoryVariable] = workspace.WorkspaceFolder
 	childValues[benchDeployerVariable] = benchFakeDeployer
 	childValues[benchTemporaryFolderVariable] = workspace.TemporaryFolder
+	// Its own Forge home: a shared one would let a task reuse the research answers another task paid for.
+	childValues[config.ForgeHomeEnvName] = workspace.ForgeHomeFolder
 	childValues[config.InternalCommandsEnvName] = config.InternalCommandsEnvValue
 
 	// 4. Return "NAME=value" entries sorted by name.

@@ -1,13 +1,16 @@
 package agentcommands_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	agentcommands "harness_cli/internal/cli/agentcommands"
 	"harness_cli/internal/types"
 
 	tea "github.com/charmbracelet/bubbletea"
+	"github.com/charmbracelet/lipgloss"
 
 	"harness_cli/internal/models/sharedmodels"
 )
@@ -318,6 +321,277 @@ func TestTypedOtherPanelReadsATypedNumberAsTheValueWhenOptionsAreNumbers(t *test
 			answered := <-reply
 			if strings.Join(answered.Answer.Values, ",") != testCase.want {
 				t.Fatalf("answer = %+v, want %q", answered, testCase.want)
+			}
+		})
+	}
+}
+
+// newClockScreen builds the session screen on a clock the test moves by changing the returned time.
+func newClockScreen() (*agentcommands.SessionModel, *time.Time) {
+	now := time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC)
+	model := agentcommands.NewSessionModel(types.SessionDependencies{
+		AgentService: &fakeAgentService{}, LoginService: &fakeLoginService{savedKey: "k"}, Model: "claude-opus-5-5",
+		NewTurnContext: newTurnContextForTest(), CurrentTime: func() time.Time { return now },
+	}, &agentcommands.MessageSender{})
+	model.PendingOutput = nil
+	return model, &now
+}
+
+// openSigningQuestion shows the yes/no question that signs the contract and recommends yes.
+func openSigningQuestion(model *agentcommands.SessionModel) chan types.QuestionReply {
+	reply := make(chan types.QuestionReply, 1)
+	question := sharedmodels.Question{ID: "agent.sign_intent", Kind: sharedmodels.QuestionKindConfirm, Text: "Sign it?",
+		Recommended: sharedmodels.ConfirmAnswerYes, Default: sharedmodels.ConfirmAnswerNo}
+	model.Route(types.QuestionMessage{Question: question, Reply: reply})
+	return reply
+}
+
+func TestEnterTypedForTheDraftDoesNotAnswerANewQuestion(t *testing.T) {
+	model, now := newClockScreen()
+	typeText(model, "go")
+	pasteText(model, "one more thing")
+	*now = now.Add(300 * time.Millisecond)
+	reply := openSigningQuestion(model)
+
+	*now = now.Add(300 * time.Millisecond)
+	model.Route(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if len(reply) != 0 || model.Question == nil || model.Input.Value() != "one more thing" {
+		t.Fatalf("replies = %d, input = %q; want the question open and the draft kept", len(reply), model.Input.Value())
+	}
+	if view := model.View(); !strings.Contains(view, "opened while you were typing") {
+		t.Fatalf("view = %q, want the reason why the key was ignored", view)
+	}
+	*now = now.Add(2 * time.Second)
+	model.Route(tea.KeyMsg{Type: tea.KeyEnter})
+	if answered := <-reply; answered.Err != nil || strings.Join(answered.Answer.Values, ",") != sharedmodels.ConfirmAnswerYes {
+		t.Fatalf("answer = %+v, want yes from the second Enter", answered)
+	}
+}
+
+func TestAQuestionAnswersAtOnceWhenNobodyWasTyping(t *testing.T) {
+	testCases := []struct {
+		name  string
+		typed string
+	}{
+		{name: "nothing typed during the turn", typed: ""},
+		{name: "the last key was more than a second ago", typed: "a draft"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			model, now := newClockScreen()
+			typeText(model, "go")
+			if testCase.typed != "" {
+				pasteText(model, testCase.typed)
+				*now = now.Add(1100 * time.Millisecond)
+			}
+			reply := openSigningQuestion(model)
+
+			model.Route(tea.KeyMsg{Type: tea.KeyEnter})
+
+			if len(reply) != 1 || strings.Contains(printed(model), "opened while you were typing") {
+				t.Fatalf("replies = %d, printed = %q; want the answer at once", len(reply), printed(model))
+			}
+		})
+	}
+}
+
+func TestEscAndControlCWorkWhileAQuestionIgnoresKeys(t *testing.T) {
+	for _, keyType := range []tea.KeyType{tea.KeyEsc, tea.KeyCtrlC} {
+		model, _ := newClockScreen()
+		typeText(model, "go")
+		pasteText(model, "a draft")
+		reply := openSigningQuestion(model)
+
+		model.Route(tea.KeyMsg{Type: keyType})
+
+		if len(reply) != 1 || (<-reply).Err == nil || model.Question != nil {
+			t.Fatalf("key %v did not close the question", keyType)
+		}
+	}
+}
+
+// openQuestionOnSmallTerminal shows a question while a tool runs, on a terminal of 100 by 24.
+func openQuestionOnSmallTerminal(question sharedmodels.Question) (*agentcommands.SessionModel, chan types.QuestionReply) {
+	model, _ := newTestScreen(&fakeAgentService{}, &fakeLoginService{savedKey: "k"})
+	model.Route(tea.WindowSizeMsg{Width: 100, Height: 24})
+	typeText(model, "go")
+	model.PendingOutput = nil
+	model.Route(types.ToolStartedMessage{Call: types.ToolCall{ID: "c1", Name: "run_research", Arguments: "{}"}})
+	reply := make(chan types.QuestionReply, 1)
+	model.Route(types.QuestionMessage{Question: question, Reply: reply})
+	return model, reply
+}
+
+// checkViewFits fails when the screen draws more rows than the terminal has.
+func checkViewFits(t *testing.T, model *agentcommands.SessionModel, terminalRows int) {
+	t.Helper()
+	if rows := lipgloss.Height(model.View()); rows > terminalRows {
+		t.Fatalf("the view has %d rows, the terminal %d:\n%s", rows, terminalRows, model.View())
+	}
+}
+
+func TestALongQuestionIsPrintedAboveAndThePanelFits(t *testing.T) {
+	gaps := []string{"Research left 8 open gaps."}
+	for number := 1; number <= 8; number++ {
+		gaps = append(gaps, fmt.Sprintf("%d. gap-%d %s", number, number, strings.Repeat("what the source does not say ", 6)))
+	}
+	model, reply := openQuestionOnSmallTerminal(sharedmodels.Question{ID: "gaps", Kind: sharedmodels.QuestionKindSingleChoice,
+		Text: strings.Join(gaps, "\n"), Why: "The answer changes what Forge builds.", AllowOther: true, Recommended: "accept",
+		Options: []sharedmodels.QuestionOption{{Value: "accept", Description: "take every recommendation"}, {Value: "stop"}}})
+
+	checkViewFits(t, model, 24)
+	view := model.View()
+	for _, wanted := range []string{"Research left 8 open gaps.", "the full question is above", "1. accept", "2. stop", "or type your own answer"} {
+		if !strings.Contains(view, wanted) {
+			t.Errorf("view = %q, want %q", view, wanted)
+		}
+	}
+	for _, wanted := range []string{"gap-1", "gap-8", "The answer changes what Forge builds."} {
+		if strings.Count(printed(model), wanted) != 1 {
+			t.Errorf("printed = %q, want %q in it once", printed(model), wanted)
+		}
+	}
+	for _, line := range strings.Split(printed(model), "\n") {
+		if lipgloss.Width(line) > 100 {
+			t.Errorf("printed line %q is wider than the terminal", line)
+		}
+	}
+	model.Route(tea.KeyMsg{Type: tea.KeyEnter})
+	if answered := <-reply; strings.Join(answered.Answer.Values, ",") != "accept" {
+		t.Fatalf("answer = %+v, want the option under the cursor", answered)
+	}
+}
+
+func TestAShortQuestionIsNotPrintedAbove(t *testing.T) {
+	model, _ := openQuestionOnSmallTerminal(sharedmodels.Question{ID: "inbox", Text: "Which inbox?", Kind: sharedmodels.QuestionKindSingleChoice,
+		Options: []sharedmodels.QuestionOption{{Value: "work"}, {Value: "home"}}})
+
+	if view := model.View(); strings.Contains(view, "is above") || !strings.Contains(view, "Run research") || strings.Contains(printed(model), "Which inbox?") {
+		t.Fatalf("view = %q, printed = %q; want the whole question under the running tool only", view, printed(model))
+	}
+}
+
+func TestTheRowWithTheCursorIsAlwaysShownWithThirtyOptions(t *testing.T) {
+	question := sharedmodels.Question{ID: "many", Text: "Which one?", Kind: sharedmodels.QuestionKindMultiChoice}
+	for number := 1; number <= 30; number++ {
+		option := sharedmodels.QuestionOption{Value: fmt.Sprintf("option-%d.", number)}
+		if number%3 == 0 {
+			option.Description = strings.Repeat("a description that wraps ", 6)
+		}
+		question.Options = append(question.Options, option)
+	}
+	model, _ := openQuestionOnSmallTerminal(question)
+
+	for number := 1; number <= 30; number++ {
+		checkViewFits(t, model, 24)
+		if view := model.View(); !strings.Contains(view, fmt.Sprintf("%s [ ] %d. option-%d.", agentcommands.GlyphPrompt, number, number)) || !strings.Contains(view, " more") {
+			t.Fatalf("view = %q, want the cursor on option %d and how many are hidden", view, number)
+		}
+		model.Route(tea.KeyMsg{Type: tea.KeyDown})
+	}
+	if !strings.Contains(printed(model), "30. option-30.") {
+		t.Fatalf("printed = %q, want every option in the scrollback", printed(model))
+	}
+}
+
+func TestAQuestionStillFitsAfterTheTerminalShrinksOrTheAnswerIsRefused(t *testing.T) {
+	question := sharedmodels.Question{ID: "name", Kind: sharedmodels.QuestionKindFreeText, Text: strings.Repeat("a few words more ", 20), Why: "Because."}
+	model, _ := openQuestionOnSmallTerminal(question)
+	if strings.Contains(model.View(), "is above") {
+		t.Fatalf("view = %q, want the whole question at 24 rows", model.View())
+	}
+
+	model.Route(tea.WindowSizeMsg{Width: 60, Height: 12})
+	model.Route(tea.KeyMsg{Type: tea.KeyEnter})
+
+	checkViewFits(t, model, 12)
+	if view := model.View(); !strings.Contains(view, "needs an answer") || !strings.Contains(view, "is above") {
+		t.Fatalf("view = %q, want the short question and the reason of the refusal", view)
+	}
+}
+
+func TestQuestionPanelDropsEscapeCodes(t *testing.T) {
+	const codes = "\x1b]52;c;aGFjaw==\x07\x1b[2J\u202e"
+	rawValue := "send" + codes + " it"
+	question := sharedmodels.Question{ID: "evil", Kind: sharedmodels.QuestionKindSingleChoice, AllowOther: true,
+		Text: "Really" + codes + " do it?", Why: "Because" + codes + " yes", Recommended: rawValue,
+		Options: []sharedmodels.QuestionOption{
+			{Value: rawValue, Description: "described" + codes},
+			{Value: "b", Label: "labelled" + codes + "\n3. fake option"},
+		}}
+	model, _ := newTestScreen(&fakeAgentService{}, &fakeLoginService{savedKey: "k"})
+	reply := make(chan types.QuestionReply, 1)
+
+	model.Route(types.QuestionMessage{Question: question, Reply: reply})
+	view := model.View()
+	model.Route(tea.KeyMsg{Type: tea.KeyEnter})
+
+	for _, screen := range []string{view, printed(model)} {
+		if strings.Contains(screen, "\x1b]52") || strings.Contains(screen, "\x1b[2J") || strings.ContainsAny(screen, "\x07\u202e") {
+			t.Errorf("screen = %q, want no escape codes", screen)
+		}
+	}
+	for _, wanted := range []string{"Really", "do it?", "Because", "1. send", "described", "2. labelled", "(recommended)"} {
+		if !strings.Contains(view, wanted) {
+			t.Errorf("view = %q, want %q", view, wanted)
+		}
+	}
+	if strings.Contains(view, "\n│ 3. fake") || !strings.Contains(view, "2. labelled]52;c;aGFjaw==[2J 3. fake option") {
+		t.Errorf("view = %q, want a label with a line break on one row", view)
+	}
+	if answered := <-reply; answered.Answer.Values[0] != rawValue {
+		t.Errorf("answer = %q, want the option's own value %q", answered.Answer.Values[0], rawValue)
+	}
+	if question.Options[0].Label != "" {
+		t.Errorf("the caller's option got the label %q", question.Options[0].Label)
+	}
+}
+
+func TestASuggestionIsShownAndCopiedWithoutEscapeCodes(t *testing.T) {
+	model, reply := openFreeTextQuestion(t, "send\x1b[2J\u202e it", "")
+
+	placeholderView := model.View()
+	model.Route(tea.KeyMsg{Type: tea.KeyTab})
+	model.Route(tea.KeyMsg{Type: tea.KeyEnter})
+
+	if strings.Contains(placeholderView, "\x1b[2J") || strings.Contains(placeholderView, "\u202e") {
+		t.Errorf("view = %q, want no escape codes in the placeholder", placeholderView)
+	}
+	if answered := <-reply; answered.Answer.Values[0] != "send[2J it" {
+		t.Errorf("answer = %q, want exactly what the box showed", answered.Answer.Values[0])
+	}
+}
+
+func TestALongQuestionFitsALowTerminal(t *testing.T) {
+	longText := strings.Repeat("a few words more ", 60)
+	confirm := sharedmodels.Question{ID: "sign", Kind: sharedmodels.QuestionKindConfirm, Text: longText}
+	freeText := sharedmodels.Question{ID: "name", Kind: sharedmodels.QuestionKindFreeText, Text: longText}
+	testCases := []struct {
+		name     string
+		question sharedmodels.Question
+		rows     int
+		wanted   []string
+	}{
+		{name: "confirm on 8 rows", question: confirm, rows: 8, wanted: []string{"a few words more", "1. yes", "2. no", "or type use 4"}},
+		{name: "confirm on 10 rows", question: confirm, rows: 10, wanted: []string{"is above", "1. yes", "2. no", "or type use 4"}},
+		{name: "free text on 6 rows", question: freeText, rows: 6, wanted: []string{"a few words more", "enter to submit"}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			model, _ := openQuestionOnSmallTerminal(testCase.question)
+
+			model.Route(tea.WindowSizeMsg{Width: 100, Height: testCase.rows})
+
+			checkViewFits(t, model, testCase.rows)
+			view := model.View()
+			for _, wanted := range testCase.wanted {
+				if !strings.Contains(view, wanted) {
+					t.Errorf("view = %q, want %q", view, wanted)
+				}
+			}
+			if strings.Contains(view, " more · ") {
+				t.Errorf("view = %q, want no hint about hidden options", view)
 			}
 		})
 	}

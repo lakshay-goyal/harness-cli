@@ -434,7 +434,9 @@ interface MainRun {
 // Starts main.ts once. problem is set when it could not start, did not finish, or exited with a code other than 0.
 function runMain(projectDirectory: string, nodeId: string, caseFile: string, timeoutMs: number): Promise<MainRun> {
   const mainArguments = ["src/main.ts", "--eval-node", nodeId, "--case", caseFile];
-  const options = { cwd: projectDirectory, timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES, encoding: "utf8" as const };
+  // FORGE_EDGE_TEST keeps the step's own code away from the network (src/forge/offline_guard.ts).
+  const env = { ...process.env, FORGE_EDGE_TEST: "1" };
+  const options = { cwd: projectDirectory, env, timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES, encoding: "utf8" as const };
   return new Promise((resolve) => {
     execFile(process.execPath, mainArguments, options, (error, stdout) => {
       if (error === null) {

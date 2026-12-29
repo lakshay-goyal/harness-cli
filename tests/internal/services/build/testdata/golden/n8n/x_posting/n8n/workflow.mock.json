@@ -61,7 +61,7 @@
         450
       ],
       "parameters": {
-        "model": "tier:fast"
+        "model": "claude-haiku-5-5"
       },
       "credentials": {
         "anthropicApi": {

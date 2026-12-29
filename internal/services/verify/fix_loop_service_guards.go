@@ -407,11 +407,11 @@ func fixSplitLines(text string) []string {
 	return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
 }
 
-// fixBodyWithoutMarker removes every leading builder marker line for this node and spec hash. The body on disk
+// fixBodyWithoutMarker removes every leading builder marker line for this node and its hash (build.NodeSpecHash). The body on disk
 // carries the marker WriteNodeBody adds, and a builder may echo the body it was shown with that marker; without the
 // markers both hash the same as the answer that produced them, so a repeated fix is caught (R14).
-func fixBodyWithoutMarker(body string, nodeID string, specHash string) string {
-	markerLine := build.BuilderMarkerLine(nodeID, specHash) + "\n"
+func fixBodyWithoutMarker(body string, nodeID string, nodeHash string) string {
+	markerLine := build.BuilderMarkerLine(nodeID, nodeHash) + "\n"
 	for strings.HasPrefix(body, markerLine) {
 		body = strings.TrimPrefix(body, markerLine)
 	}

@@ -96,6 +96,8 @@ export type AgentRunResult = {
   stop_reason: StopReason;
   // How many turns the agent took; 0 when the SDK's number is unusable. Left out for a run that ended without a result.
   num_turns?: number;
+  // "answer_format" when the model used up the SDK's tries for an answer in the asked JSON form; left out otherwise.
+  error_reason?: "answer_format";
 };
 
 // ForgeEvent is one event of a run, sent to Forge inside an agent.event notification.

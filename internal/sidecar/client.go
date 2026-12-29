@@ -29,6 +29,9 @@ const (
 	defaultShutdownGrace    = 2 * time.Second
 	DefaultMaxLineBytes     = 8 * 1024 * 1024
 	MaxStderrLineBytes      = 4 * 1024
+	// What a crash error keeps of the sidecar's stderr: this many lines, each cut to this many characters.
+	MaxLastStderrLines     = 20
+	maxLastStderrLineRunes = 200
 )
 
 // Reasons and field names used in the errors of this file.
@@ -98,7 +101,7 @@ func startProcess(startContext context.Context, spec types.ProcessSpec, handlers
 	command.Dir = spec.WorkingDirectory
 	command.Env = append(os.Environ(), spec.Env...)
 	command.WaitDelay = spec.ShutdownGrace // bounds how long Wait waits for the stderr pipe (spec D05)
-	stderr := newStderrWriter(spec.Logger, spec.Language)
+	stderr := newStderrWriter(spec.Logger, spec.Language, secretValuesOf(spec.Env))
 	command.Stderr = stderr
 	prepareProcessGroup(command)
 
@@ -149,21 +152,13 @@ func (client *sidecarClient) handshakeError(callError error) error {
 	reason := "sidecar.hello failed: " + callError.Error()
 	switch {
 	case errors.As(callError, &crashedError):
-		reason = "it exited before answering sidecar.hello (" + describeExitStatus(crashedError.ExitStatus) + ")"
+		reason = "it exited before answering sidecar.hello (" + crashedError.HowItEnded() + ")"
 	case errors.As(callError, &timedOutError):
 		reason = "it did not answer sidecar.hello within " + client.spec.HandshakeTimeout.String()
 	case errors.As(callError, &tooLargeError):
 		reason = "the sidecar.hello request is longer than the line limit"
 	}
 	return sharederrors.NewErrSidecarUnavailable(client.spec.Language, reason, callError)
-}
-
-// describeExitStatus turns an exit status into words; -1 means a signal killed the process.
-func describeExitStatus(exitStatus int) string {
-	if exitStatus < 0 {
-		return "killed by a signal"
-	}
-	return "exit status " + strconv.Itoa(exitStatus)
 }
 
 // decodeHelloResult reads the hello answer. It must be a JSON object whose fields have the right JSON types;
@@ -349,6 +344,12 @@ func (client *sidecarClient) Hello() types.HelloResult {
 		helloCopy.Unavailable = &unavailableCopy
 	}
 	return helloCopy
+}
+
+// Broken reports whether the sidecar ended or broke the message stream, so that no later call can work. A call that
+// failed for another reason (an error answer, a time limit, one bad result) does not make the client broken.
+func (client *sidecarClient) Broken() bool {
+	return client.calls.hasFailed()
 }
 
 // Close sends sidecar.shutdown, closes stdin, waits up to ShutdownGrace and then kills the process group

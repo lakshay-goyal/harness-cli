@@ -165,7 +165,8 @@ func TestRunSummaryWritesExactSchemaAndFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	expectedTop := []string{"schema_version", "run_id", "target", "complexity", "framework_checks", "result",
-		"minutes_working", "minutes_waiting", "cost_usd", "cost_source", "tokens", "questions", "web_calls",
+		"minutes_working", "minutes_waiting", "cost_usd", "cost_source", "unknown_cost_tokens", "codex_calls", "codex_tokens",
+		"tokens", "questions", "web_calls",
 		"calls_by_tool", "repeats_avoided", "refused_calls", "answers_by_place",
 		"facts_used", "facts_kept", "denied_calls", "repairs", "proof"}
 	if len(fields) != len(expectedTop) {

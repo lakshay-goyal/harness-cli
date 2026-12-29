@@ -87,9 +87,9 @@ type GapSettings struct {
 	CallTimeout      time.Duration // 0 means defaultGapCallTimeout
 }
 
-// QuoteVerifierSettings holds the judge model, from CoreConfig.HelperModel (S07).
+// QuoteVerifierSettings holds the judge model and the limits of the quote check.
 type QuoteVerifierSettings struct {
-	HelperModel        string
+	HelperModel        func() string // the small model, read at each call so a login during a session counts
 	CheckTimeout       time.Duration // wall-clock limit of the whole check step; 0 means 3 minutes
 	JudgePulseInterval time.Duration // interval of progress pulses while a judge call waits; 0 means 10 seconds
 	Redactor           EventRedactor // removes secrets from page text before it is cached; nil keeps text as is
@@ -124,7 +124,9 @@ type ResearchFacetService interface {
 
 // FocusedResearcherService answers at most five research questions from a Go-filled search plan, one at a time.
 type FocusedResearcherService interface {
-	// RunQuestions answers or marks unknown every question, saves each answer immediately and returns them.
+	// RunQuestions asks the must-have questions first, saves each answer immediately and returns them in the order of
+	// the questions. A question whose researcher reached a limit is unknown. A researcher that could not run ends it
+	// with that error; the answers saved before stay.
 	RunQuestions(ctx context.Context, intent *intakemodels.IntentContract, questions []researchmodels.ResearchQuestion) ([]researchmodels.ResearchAnswer, error)
 	// RunResearch builds up to 5 questions from the intent, runs them sequentially and saves answered quotes as claims.
 	RunResearch(ctx context.Context, intent *intakemodels.IntentContract) ([]researchmodels.Claim, error)
@@ -156,10 +158,12 @@ type FocusedResearcherSettings struct {
 	WorkingDirectory       string
 	CallTimeout            time.Duration // 0 means 2 minutes per question
 	TotalTimeout           time.Duration // 0 means 2 minutes for all questions
+	QuestionReserve        time.Duration // time one question leaves for each later web question; 0 means 15 seconds
+	MinimumQuestionTime    time.Duration // the least time one web question gets while the total lasts; 0 means 30 seconds
 	TokenBudget            int           // 0 means the researcher profile's TokenBudget
 	CustomToolsUnavailable bool          // true records the WebSearch fallback when the SDK lacks custom tools
 	PulseInterval          time.Duration // how often a progress event is sent while a model call waits; 0 means 10 seconds
-	HelperModel            string        // small helper model for the open-question call; empty means claude-haiku-5-5
+	HelperModel            func() string // small model of the open-question call, read at each call; nil or blank means claude-haiku-5-5
 }
 
 // ResearchFacetDependencies groups what the service uses (all required).

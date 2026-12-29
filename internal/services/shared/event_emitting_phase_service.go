@@ -114,8 +114,11 @@ func (service *eventEmittingPhaseService) EndKeptPhase(ctx context.Context) {
 	service.emitFinished(*lastEnd)
 }
 
-// EndRun sends the missing phase_finished of every phase that the ended command or tool call started and left open.
+// EndRun sends the missing phase_finished of every phase that the ended command or tool call started and left open. After
+// that another Forge process may work on the phases of this project.
 func (service *eventEmittingPhaseService) EndRun(ctx context.Context, runError error) {
+	defer service.releasePhaseLock()
+
 	// 1. End the phases of a candidate project the same way.
 	for _, candidate := range service.candidates {
 		candidate.EndRun(ctx, runError)
@@ -139,9 +142,27 @@ func (service *eventEmittingPhaseService) EndRun(ctx context.Context, runError e
 	}
 }
 
-// AddCandidate makes the next EndRun also end the phases of a candidate project.
+// AddCandidate makes the next EndRun also end the phases of a candidate project. The candidate belongs to this run, and
+// an update opens the same candidate more than once, so it works without a lock of its own.
 func (service *eventEmittingPhaseService) AddCandidate(candidate types.PhaseRunReporter) {
 	service.candidates = append(service.candidates, candidate)
+	if holder, holdsLock := candidate.(phaseLockHolder); holdsLock {
+		holder.workAsCandidate()
+	}
+}
+
+// releasePhaseLock goes straight to the wrapped service, which holds the lock.
+func (service *eventEmittingPhaseService) releasePhaseLock() {
+	if holder, holdsLock := service.PhaseService.(phaseLockHolder); holdsLock {
+		holder.releasePhaseLock()
+	}
+}
+
+// workAsCandidate goes straight to the wrapped service, which holds the lock.
+func (service *eventEmittingPhaseService) workAsCandidate() {
+	if holder, holdsLock := service.PhaseService.(phaseLockHolder); holdsLock {
+		holder.workAsCandidate()
+	}
 }
 
 // resultOfOpenPhase returns how a phase ended that nobody completed or blocked, and why. The result is blank when the

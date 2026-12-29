@@ -524,6 +524,40 @@ func TestSafeReadingBlocksRefuseUnsafeURLsAndEmitLimitsForN8n(t *testing.T) {
 	}
 }
 
+// SA-1: http.read only reads, so a method that sends and a body are refused by the settings check and every writer.
+func TestHTTPReadRefusesPostAndBody(t *testing.T) {
+	catalogue, err := definitions.DefaultBlockCatalogue()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sending := map[string]map[string]any{
+		"POST":   {"url": "https://example.com/hook", "method": "POST"},
+		"DELETE": {"url": "https://example.com/hook", "method": "DELETE"},
+		"body":   {"url": "https://example.com/hook", "body": "hello"},
+	}
+	for name, settings := range sending {
+		if problems := catalogue.ValidateSettings("http.read", settings); len(problems) == 0 {
+			t.Errorf("the settings check accepted http.read with %s", name)
+		}
+		for _, framework := range []string{"typescript", "python", "n8n"} {
+			runtime := blocks.RuntimeForFramework(framework)
+			writer, err := blocks.NewWriter(runtime)
+			if err != nil {
+				t.Fatal(err)
+			}
+			step := blocks.BlockStep{
+				Spec:      &designmodels.WorkflowSpec{Version: 1, ID: "demo"},
+				Node:      designmodels.SpecNode{ID: "read", Kind: designmodels.NodeKindAction, Block: "http.read", Settings: settings},
+				Framework: framework,
+			}
+			var invalid *builderrors.ErrBlockSettingsInvalid
+			if err := writer.Write(step, blocks.NewProductOutput(runtime)); !errors.As(err, &invalid) {
+				t.Errorf("the %s writer accepted http.read with %s: %v", framework, name, err)
+			}
+		}
+	}
+}
+
 // M6/m3: n8n field and key expressions are JSON-encoded and validated; mixed conditions are refused, contains maps.
 func TestN8nConditionAndFieldKeyRules(t *testing.T) {
 	catalogue, err := definitions.DefaultBlockCatalogue()

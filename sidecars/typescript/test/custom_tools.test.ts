@@ -9,6 +9,10 @@ import { HostHarness, agentRunParams, gateAnswer } from "./fakes/host_harness.ts
 import { FakeAgentSdk, installFakeCustomTools, initMessage, successResultMessage } from "./fakes/fake_sdk.ts";
 import type { FakeSdkStep } from "./fakes/fake_sdk.ts";
 import { fixedClock } from "./fakes/fake_clock.ts";
+import { skipWithoutPackage } from "./fakes/npm_packages.ts";
+
+// skipWithoutZod skips the tests that register a custom tool: the host describes such a tool with the zod package.
+const skipWithoutZod = skipWithoutPackage("zod");
 
 // customToolsRunHarness runs one agent.run with a fake SDK and a recording askForge.
 function customToolsRunHarness(script: FakeSdkStep[], customTools: boolean) {
@@ -38,7 +42,7 @@ function customToolsRunHarness(script: FakeSdkStep[], customTools: boolean) {
 }
 
 // Fix major 10: custom tools are registered as in-process MCP tools and call Forge with the right payload.
-test("configureCustomTools registers read_page and calls Forge tool.call for the handler", { timeout: 5000 }, async () => {
+test("configureCustomTools registers read_page and calls Forge tool.call for the handler", { timeout: 5000, skip: skipWithoutZod }, async () => {
   const harness = customToolsRunHarness([
     { kind: "mcp_tool", toolName: "read_page", input: { url: "https://docs.crewai.com/tokens", question: "tokens" } },
     { kind: "message", message: successResultMessage("sess-1", "Done", 1, 1, 0.0001) },
@@ -95,7 +99,7 @@ test("sidecar hello reports custom_tools when the SDK supports it", { timeout: 5
 });
 
 // Fix major 4: tool.call may wait longer than the 5s gate timeout without hanging.
-test("host tool.call waits past the gate timeout for Forge's answer", { timeout: 5000 }, async () => {
+test("host tool.call waits past the gate timeout for Forge's answer", { timeout: 5000, skip: skipWithoutZod }, async () => {
   const sdk = new FakeAgentSdk([[
     { kind: "mcp_tool", toolName: "read_page", input: { url: "https://docs.crewai.com/tokens", question: "tokens" } },
     { kind: "message", message: successResultMessage("sess-1", "Done", 1, 1, 0.0001) },

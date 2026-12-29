@@ -305,6 +305,19 @@ func TestExportFrameworkFails(t *testing.T) {
 			check: func(err error) bool { var target *builderrors.ErrBuilderOutputInvalid; return errors.As(err, &target) },
 		},
 		{
+			name: "unknown twice never becomes an empty body", framework: "python",
+			arrange: func(t *testing.T, fixture *exportServiceFixture) {
+				t.Helper()
+
+				unknownAnswer := json.RawMessage(`{"unknown":"the body uses a node package"}`)
+				fixture.coreAdapter.answersByNode["draft"] = []json.RawMessage{unknownAnswer, unknownAnswer}
+			},
+			check: func(err error) bool {
+				var target *builderrors.ErrBuilderOutputInvalid
+				return errors.As(err, &target) && strings.Contains(err.Error(), "the body uses a node package")
+			},
+		},
+		{
 			name: "builder fails", framework: "python",
 			arrange: func(t *testing.T, fixture *exportServiceFixture) {
 				t.Helper()

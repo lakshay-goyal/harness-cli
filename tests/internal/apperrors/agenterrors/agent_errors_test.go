@@ -2,6 +2,7 @@ package agenterrors_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	agenterrors "harness_cli/internal/apperrors/agenterrors"
@@ -106,5 +107,16 @@ func TestIntentReopenUnfinishedNamesTheCopyAndKeepsTheCause(t *testing.T) {
 	}
 	if !errors.Is(err, cause) {
 		t.Error("errors.Is does not reach the cause")
+	}
+}
+
+// Feature 013: when the change stopped at a question nobody can answer, the error asks for the answer first.
+func TestIntentReopenUnfinishedAsksForTheMissingAnswerFirst(t *testing.T) {
+	for _, cause := range []error{sharederrors.NewErrPromptInputClosed("schedule"), sharederrors.NewErrAnswerMissing("schedule", "trigger", "answers.json")} {
+		err := agenterrors.NewErrIntentReopenUnfinished("abc.yaml", cause)
+
+		if !strings.Contains(err.Error(), "a person must answer the open question first") {
+			t.Errorf("Error() = %q, want it to ask for the answer first", err.Error())
+		}
 	}
 }

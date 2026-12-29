@@ -9,6 +9,7 @@ import { dirname, isAbsolute, join, posix } from "node:path";
 
 import { formatInTimeZone, nextFireTimes, parseSchedule } from "./cron.ts";
 import type { Schedule } from "./cron.ts";
+import { runForgeCall } from "./forge_calls.ts";
 
 export class BlockError extends Error {
   readonly code: string;
@@ -37,8 +38,11 @@ export interface BlockContext {
   connectors?: { get(name: string): Promise<any> | any };
   decideApproval?: (question: { nodeId: string; summary: string }) => Promise<string> | string;
   surroundings?: { trigger?: any; firedAt?: Date };
-  fetchText?: (url: string, options: { timeoutSeconds: number; maxBytes: number; method?: string; headers?: Record<string, string>; body?: string }) => Promise<any>;
+  fetchText?: (url: string, options: { timeoutSeconds: number; maxBytes: number; method?: string; headers?: Record<string, string> }) => Promise<any>;
   resolveHost?: (hostname: string) => Promise<string[]> | string[];
+  // readOnce is set only in a simulation: it does the read of one key once and then answers from memory, so a week of
+  // virtual runs calls a website once. A failed read is remembered too.
+  readOnce?: <T>(key: string, read: () => Promise<T>) => Promise<T>;
   writeEmail?: (payload: Record<string, unknown>) => Promise<unknown> | unknown;
   askApproval?: (settings: Record<string, unknown>, inputs: Record<string, unknown>) => Promise<unknown> | unknown;
   environment?: Record<string, string | undefined>;
@@ -258,6 +262,9 @@ function mappedIPv4FromIPv6(host: string): string | undefined {
   return undefined;
 }
 
+// privateIPv6Pattern matches private (fc, fd), link-local (fe8 to feb) and multicast (ff) IPv6 addresses.
+const privateIPv6Pattern = /^(f[cd]|fe[89ab]|ff)/;
+
 export function isLocalHostname(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, "").replace(/\.+$/, "");
   if (host === "" || host === "localhost" || host === "ip6-localhost" || host === "ip6-loopback" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".localdomain")) {
@@ -267,8 +274,9 @@ export function isLocalHostname(hostname: string): boolean {
   if (mapped !== undefined) {
     return isLocalIPv4(mapped);
   }
-  if (host === "::1" || host === "::" || host.startsWith("::ffff:") || host.startsWith("fe80:") || host.startsWith("fc") || host.startsWith("fd")) {
-    return true;
+  // The first letters say something only for an IPv6 address: fda.gov is an ordinary public name.
+  if (isIP(host) === 6) {
+    return host === "::1" || host === "::" || host.startsWith("::ffff:") || privateIPv6Pattern.test(host);
   }
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
     return isLocalIPv4(host);
@@ -352,9 +360,9 @@ function responseHeader(headers: unknown, wanted: string): string | undefined {
   return undefined;
 }
 
-async function fetchOneHop(url: URL, method: string, headers: Record<string, string>, body: string | undefined, timeoutSeconds: number, maxBytes: number, context: BlockContext, nodeId: string): Promise<{ status: number; headers: Record<string, string>; body: string }> {
+async function fetchOneHop(url: URL, headers: Record<string, string>, timeoutSeconds: number, maxBytes: number, context: BlockContext, nodeId: string): Promise<{ status: number; headers: Record<string, string>; body: string }> {
   if (context.fetchText !== undefined) {
-    const operation = Promise.resolve().then(() => context.fetchText!(url.toString(), { timeoutSeconds, maxBytes, method, headers, body }));
+    const operation = Promise.resolve().then(() => context.fetchText!(url.toString(), { timeoutSeconds, maxBytes, method: "GET", headers }));
     const response = await withTimeout(operation, timeoutSeconds, nodeId);
     const responseBody = typeof response?.body === "string" ? response.body : String(response?.body ?? "");
     const rawHeaders = isObject(response?.headers) ? response.headers : {};
@@ -367,7 +375,7 @@ async function fetchOneHop(url: URL, method: string, headers: Record<string, str
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutSeconds * 1000);
   try {
-    const fetched = await fetch(url.toString(), { method, headers, body, redirect: "manual", signal: controller.signal });
+    const fetched = await fetch(url.toString(), { method: "GET", headers, redirect: "manual", signal: controller.signal });
     const responseHeaders: Record<string, string> = {};
     fetched.headers.forEach((value, key) => { responseHeaders[key.toLowerCase()] = value; });
     const chunks: Uint8Array[] = [];
@@ -395,18 +403,37 @@ async function fetchOneHop(url: URL, method: string, headers: Record<string, str
   }
 }
 
-async function safeFetch(urlText: string, settings: Record<string, unknown>, context: BlockContext, nodeId: string, method: string, headers: Record<string, string>, body: string | undefined): Promise<{ status: number; headers: Record<string, string>; body: string }> {
+// safeFetch reads one URL safely. In a simulation the answer comes from memory when an earlier run already read it.
+async function safeFetch(urlText: string, settings: Record<string, unknown>, context: BlockContext, nodeId: string, headers: Record<string, string>): Promise<{ status: number; headers: Record<string, string>; body: string }> {
+  const read = () => runForgeCall(() => fetchFollowingRedirects(urlText, settings, context, nodeId, headers));
+  if (context.readOnce === undefined) {
+    return read();
+  }
+  // The key holds everything that can change the answer.
+  const key = JSON.stringify([urlText, headers, settings.timeout_seconds ?? null, settings.max_bytes ?? null]);
+  try {
+    const answer = await context.readOnce(key, read);
+    // Hand out a copy: a later step may change its input.
+    return { status: answer.status, headers: { ...answer.headers }, body: answer.body };
+  } catch (error) {
+    // The remembered failure may belong to another step that read the same address, so name this one.
+    if (error instanceof BlockError) {
+      throw new BlockError(error.code, nodeId, error.message);
+    }
+    throw error;
+  }
+}
+
+async function fetchFollowingRedirects(urlText: string, settings: Record<string, unknown>, context: BlockContext, nodeId: string, headers: Record<string, string>): Promise<{ status: number; headers: Record<string, string>; body: string }> {
   guardSafeURL(urlText, nodeId);
   const timeoutSeconds = numberSetting(settings, "timeout_seconds", defaultTimeoutSeconds);
   const maxBytes = numberSetting(settings, "max_bytes", defaultMaxBytes);
   let currentURL = new URL(urlText);
-  let currentMethod = method;
-  let currentBody = body;
   for (let redirects = 0; redirects <= 5; redirects++) {
     await guardResolvedURL(currentURL, context, nodeId);
     let response: { status: number; headers: Record<string, string>; body: string };
     try {
-      response = await fetchOneHop(currentURL, currentMethod, headers, currentBody, timeoutSeconds, maxBytes, context, nodeId);
+      response = await fetchOneHop(currentURL, headers, timeoutSeconds, maxBytes, context, nodeId);
     } catch (error) {
       if (error instanceof BlockError) {
         throw error;
@@ -420,10 +447,6 @@ async function safeFetch(urlText: string, settings: Record<string, unknown>, con
           throw new BlockError("fetch_failed", nodeId, "too many redirects");
         }
         currentURL = new URL(location, currentURL);
-        if (response.status === 303 || ((response.status === 301 || response.status === 302) && currentMethod === "POST")) {
-          currentMethod = "GET";
-          currentBody = undefined;
-        }
         continue;
       }
     }
@@ -444,14 +467,17 @@ async function safeFetch(urlText: string, settings: Record<string, unknown>, con
 
 async function runHttpRead(settings: Record<string, unknown>, context: BlockContext, nodeId: string): Promise<unknown> {
   const urlText = String(settings.url ?? "");
-  const method = typeof settings.method === "string" ? settings.method.toUpperCase() : "GET";
+  // The block's effect is "read", so no approval protects it: any method that could send data is refused here.
+  const method = String(settings.method || "GET");
+  if (method !== "GET") {
+    throw new BlockError("invalid_settings", nodeId, `http.read only reads, so method must be GET, not ${method}`);
+  }
   const rawHeaders = isObject(settings.headers) ? settings.headers : {};
   const headers: Record<string, string> = {};
   for (const key of Object.keys(rawHeaders).sort()) {
     headers[String(key)] = String(rawHeaders[key]);
   }
-  const body = typeof settings.body === "string" ? settings.body : undefined;
-  return safeFetch(urlText, settings, context, nodeId, method, headers, body);
+  return safeFetch(urlText, settings, context, nodeId, headers);
 }
 
 // The whole http.read_each step may take at most 120 seconds and read at most 10 MB, whatever max_items says.
@@ -473,7 +499,7 @@ async function runHttpReadEach(settings: Record<string, unknown>, inputs: Record
       throw new BlockError("read_limit", nodeId, `reading the list took longer than ${readEachTotalSeconds} seconds`);
     }
     const urlText = fillURLTemplate(String(settings.url ?? ""), item, nodeId);
-    const response = await safeFetch(urlText, settings, context, nodeId, "GET", {}, undefined);
+    const response = await safeFetch(urlText, settings, context, nodeId, {});
     totalBytes += Buffer.byteLength(response.body, "utf8");
     if (totalBytes > readEachTotalBytes) {
       throw new BlockError("read_limit", nodeId, `the answers are larger than ${readEachTotalBytes} bytes in total`);
@@ -512,7 +538,7 @@ function readEachAnswer(response: { status: number; body: string }, urlText: str
 
 async function runFeedRead(settings: Record<string, unknown>, context: BlockContext, nodeId: string): Promise<unknown> {
   const urlText = String(settings.url ?? "");
-  const response = await safeFetch(urlText, settings, context, nodeId, "GET", {}, undefined);
+  const response = await safeFetch(urlText, settings, context, nodeId, {});
   const items = parseFeedXML(response.body);
   const maxItems = numberSetting(settings, "max_items", defaultMaxItems);
   return { items: items.slice(0, Math.max(0, Math.floor(maxItems))) };

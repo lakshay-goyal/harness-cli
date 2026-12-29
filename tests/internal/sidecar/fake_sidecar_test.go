@@ -42,6 +42,8 @@ const (
 	fakeTranscriptEnvName    = "FORGE_FAKE_SIDECAR_TRANSCRIPT"
 	fakeReportFileEnvName    = "FORGE_FAKE_SIDECAR_REPORT_FILE"
 	fakeProgressFileEnvName  = "FORGE_FAKE_SIDECAR_PROGRESS_FILE"
+	fakeStartStderrEnvName   = "FORGE_FAKE_SIDECAR_START_STDERR"
+	fakeQuietChildEnvName    = "FORGE_FAKE_SIDECAR_QUIET_CHILD"
 	fakeHelperTestRunPattern = "-test.run=^TestHelperProcess$"
 	// raceExitWithoutSleepSetting stops a race-built fake from sleeping 1 s before it exits (D13: Env wins).
 	raceExitWithoutSleepSetting = "GORACE=atexit_sleep_ms=0"
@@ -81,11 +83,18 @@ const (
 	fakeWriteFailedExitCode = 3
 )
 
+// What the fake says and does for agent.run.
+const (
+	fakeCrashPrompt    = "crash now"
+	fakeCrashReason    = "Reached heap limit"
+	fakeAgentRunResult = `{"session_id":"sess-1","final_text":"done","structured_output_json":{"score":2},"usage":{"model":"m","input_tokens":1,"output_tokens":1,"cache_read_tokens":0,"cache_write_tokens":0,"cost_usd":0},"stop_reason":"completed"}`
+)
+
 // fakeCapabilities lists every test method the scripted fake answers. Hello announces them.
 var fakeCapabilities = []string{
 	"test.echo", "test.raw_line", "test.slow_echo", "test.hang", "test.crash", "test.notify", "test.ask",
 	"test.reply_with", "test.write_stdout_then_reply", "test.huge_line", "test.line_of_size", "test.stderr",
-	"test.received", "test.cwd", "test.env",
+	"test.received", "test.cwd", "test.env", "test.close_stdout",
 }
 
 // TestHelperProcess is not a real test: it is the body of the fake sidecar.
@@ -151,6 +160,7 @@ func runScriptedFake() int {
 
 	switch os.Getenv(fakeBeforeHelloEnvName) {
 	case fakeExitOneBeforeHello:
+		writeFakeStderr(os.Getenv(fakeStartStderrEnvName))
 		return 1
 	case fakeExitZeroBeforeHello:
 		return 0
@@ -206,6 +216,10 @@ func (fake *scriptedFake) answer(message fakeMessage, line []byte) (bool, int) {
 		// Never answered: the call stays pending.
 	case "test.crash":
 		return true, crashFake(params)
+	case "test.close_stdout":
+		closeFakeStdoutAndHang()
+	case "agent.run":
+		return fake.answerAgentRun(message)
 	case "test.notify":
 		notifyFake(message, params)
 	case "test.ask":
@@ -291,10 +305,29 @@ func crashFake(params fakeParams) int {
 	if params.PartialLine != "" {
 		writeFakeStdout(params.PartialLine)
 	}
+	writeFakeStderr(params.Text)
 	if params.KillBySignal {
 		killOwnProcess()
 	}
 	return params.ExitCode
+}
+
+// closeFakeStdoutAndHang plays a host that is broken but still alive: nothing can come out of it any more.
+func closeFakeStdoutAndHang() {
+	if err := os.Stdout.Close(); err != nil {
+		os.Exit(fakeWriteFailedExitCode)
+	}
+	time.Sleep(fakeSleepForever)
+}
+
+// answerAgentRun completes a run, or ends the process when the prompt asks for a crash.
+func (fake *scriptedFake) answerAgentRun(message fakeMessage) (bool, int) {
+	if strings.Contains(string(message.Params), fakeCrashPrompt) {
+		writeFakeStderr(fakeCrashReason + "\n")
+		return true, 7
+	}
+	writeFakeResult(message.ID, fakeAgentRunResult)
+	return false, 0
 }
 
 // killOwnProcess kills the fake itself, so its exit status is "killed by a signal".
@@ -417,7 +450,8 @@ func writeFakePIDFile(pidFilePath string, pid int) {
 	}
 }
 
-// startFakeChildIfAsked starts a sleeper child that shares the fake's stdout, like an SDK child process does.
+// startFakeChildIfAsked starts a sleeper child that shares the fake's stdout, like an SDK child process does. With
+// fakeQuietChildEnvName set the child has no pipe of the fake.
 func startFakeChildIfAsked() {
 	childPIDFilePath := os.Getenv(fakeChildPIDFileEnvName)
 	if childPIDFilePath == "" {
@@ -429,7 +463,9 @@ func startFakeChildIfAsked() {
 	}
 	child := exec.CommandContext(context.Background(), executablePath, fakeHelperTestRunPattern)
 	child.Env = append(os.Environ(), fakeRoleEnvName+"="+fakeRoleSleeper)
-	child.Stdout = os.Stdout
+	if os.Getenv(fakeQuietChildEnvName) == "" {
+		child.Stdout = os.Stdout
+	}
 	if err := child.Start(); err != nil {
 		os.Exit(fakeWriteFailedExitCode)
 	}

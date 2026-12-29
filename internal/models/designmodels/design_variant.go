@@ -95,6 +95,7 @@ type DesignOutcome struct {
 	Picked       string          `json:"picked"`      // "" when nothing was picked
 	Framework    string          `json:"framework,omitempty"`
 	ApprovalRule string          `json:"approval_rule,omitempty"`
+	Warnings     []string        `json:"warnings,omitempty"` // what the person must know before the build, in plain words
 }
 
 // VariantDiff compares two saved variants.

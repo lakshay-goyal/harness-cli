@@ -121,6 +121,9 @@ type agentRunParams struct {
 	ThinkingTokenLimit int             `json:"thinking_token_limit,omitempty"`
 }
 
+// errorReasonAnswerFormat is the error_reason of a model that used up the SDK's tries for an answer in the asked JSON form.
+const errorReasonAnswerFormat = "answer_format"
+
 // agentRunWireResult is the result of agent.run, and the partial result a host puts in error.data.
 type agentRunWireResult struct {
 	SessionID            string          `json:"session_id"`
@@ -129,6 +132,7 @@ type agentRunWireResult struct {
 	Usage                types.Usage     `json:"usage"`
 	StopReason           string          `json:"stop_reason"`
 	NumTurns             int             `json:"num_turns"`
+	ErrorReason          string          `json:"error_reason"`
 }
 
 // errorWithData is the method S09's remote errors have, which returns the response's error.data.
@@ -194,6 +198,9 @@ func (adapter *sidecarCoreAdapter) Run(ctx context.Context, request types.AgentR
 	}
 	// 3. Start the sidecar on first use, or reuse the running one.
 	client, err := adapter.ensureClient(ctx)
+	if err != nil && ctx.Err() != nil {
+		return types.AgentRunResult{StopReason: StopReasonAborted}, err
+	}
 	if err != nil {
 		return types.AgentRunResult{}, err
 	}
@@ -280,6 +287,11 @@ func (adapter *sidecarCoreAdapter) Close(ctx context.Context) error {
 		return nil
 	}
 	adapter.closed = true
+	return adapter.forgetClient(ctx)
+}
+
+// forgetClient closes the current client, if any, and keeps none. The caller holds startMutex.
+func (adapter *sidecarCoreAdapter) forgetClient(ctx context.Context) error {
 	if adapter.client == nil {
 		return nil
 	}
@@ -288,7 +300,21 @@ func (adapter *sidecarCoreAdapter) Close(ctx context.Context) error {
 	return client.Close(ctx)
 }
 
+// brokenReporter is the method of the real sidecar client that says that no later call can work.
+type brokenReporter interface {
+	Broken() bool
+}
+
+// isBroken reports whether the client's process is gone or its message stream cannot be trusted any more.
+// One failed call is not enough: other runs may still use the same process.
+func isBroken(client types.Client) bool {
+	reporter, canTell := client.(brokenReporter)
+	return canTell && reporter.Broken()
+}
+
 // ensureClient returns the running sidecar, starting it with the adapter's own handlers when none runs (R02, R03).
+// A sidecar that crashed or broke the protocol is replaced by a new process. That happens only here, so a run that
+// failed is never repeated, and a late error of the old client can never touch the new one.
 // A failed start keeps nothing, so the next call tries again.
 func (adapter *sidecarCoreAdapter) ensureClient(ctx context.Context) (types.Client, error) {
 	adapter.startMutex.Lock()
@@ -297,8 +323,15 @@ func (adapter *sidecarCoreAdapter) ensureClient(ctx context.Context) (types.Clie
 	if adapter.closed {
 		return nil, sharederrors.NewErrSidecarClosed(adapter.starter.Language())
 	}
-	if adapter.client != nil {
+	// The caller may have been cancelled while it waited for the mutex, for example during the slow start of another run.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if adapter.client != nil && !isBroken(adapter.client) {
 		return adapter.client, nil
+	}
+	if err := adapter.forgetClient(ctx); err != nil {
+		return nil, err
 	}
 	// The process serves every later run too, so it must not stop when this caller's context ends.
 	// The handshake is still bounded by the starter's own handshake timeout.
@@ -581,10 +614,23 @@ func placeholderSessionID(request types.AgentRunRequest) string {
 // Any other error is returned unchanged.
 func coreErrorFrom(callError error) error {
 	var upstreamError *sharederrors.ErrSidecarUpstream
-	if errors.As(callError, &upstreamError) {
-		return sharederrors.NewErrCoreUpstream(upstreamError.Message)
+	if !errors.As(callError, &upstreamError) {
+		return callError
 	}
-	return callError
+	if answerFormatFailed(upstreamError.Data) {
+		return sharederrors.NewErrCoreAnswerFormat(upstreamError.Message)
+	}
+	return sharederrors.NewErrCoreUpstream(upstreamError.Message)
+}
+
+// answerFormatFailed reports whether the host says that only the form of the answer was wrong. Data that is missing or
+// cannot be read says nothing, so the failure stays an ordinary one.
+func answerFormatFailed(errorData json.RawMessage) bool {
+	var wireResult agentRunWireResult
+	if err := json.Unmarshal(errorData, &wireResult); err != nil {
+		return false
+	}
+	return wireResult.ErrorReason == errorReasonAnswerFormat
 }
 
 // sendAbort tells the host to stop the run. It uses a fresh context, because the caller's may be cancelled,

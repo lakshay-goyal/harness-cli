@@ -218,3 +218,24 @@ func TestRunIntakeAssumedConfigScheduleAssumptionMatchesNormalizedTrigger(t *tes
 		t.Errorf("schedule assumption = %+v, want normalized every 1 hours and assumed", schedule)
 	}
 }
+
+func TestRunIntakeNeverSavesAKeyTypedAsAnInterviewAnswer(t *testing.T) {
+	const key = "xoxb-1234567890-abcdefghijkl"
+	harness := newTestIntakeService(t, intakeTestOptions{withConfig: true})
+	harness.prompter.answers["accounts"] = []string{"send with " + key, "Gmail"}
+
+	_, err := harness.runIntake(intakeTestRequest())
+
+	requireNoError(t, err, "RunIntake")
+	// The answer with the key is refused, so the question comes back once.
+	if harness.prompter.askCount("accounts") != 2 {
+		t.Fatalf("accounts asked %d times, want twice", harness.prompter.askCount("accounts"))
+	}
+	savedText := string(harness.fileBytes(t, "config.json"))
+	if strings.Contains(savedText, key) {
+		t.Errorf("config.json holds the key:\n%s", savedText)
+	}
+	if !strings.Contains(savedText, "daily 09:00") {
+		t.Errorf("config.json = %s, want the other answers saved", savedText)
+	}
+}

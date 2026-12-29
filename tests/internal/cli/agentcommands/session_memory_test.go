@@ -105,6 +105,19 @@ func TestMemoryForgetDeletesTheEntry(t *testing.T) {
 	}
 }
 
+func TestMemoryForgetTellsTheRunningConversationOnce(t *testing.T) {
+	model, _, _ := newMemoryTestScreen(&fakeAgentService{})
+	typeText(model, "/memory remember global procedure short-answers: keep answers short")
+	messagesBefore := len(model.Session.Messages)
+
+	typeText(model, "/memory forget global procedure short-answers")
+
+	messages := model.Session.Messages
+	if len(messages) != messagesBefore+1 || !strings.Contains(messages[len(messages)-1].Content, "deleted the global procedure") {
+		t.Fatalf("messages = %+v; want one note about the deleted entry at the end", messages)
+	}
+}
+
 func TestMemoryCommandRefusesBadInput(t *testing.T) {
 	testCases := []struct {
 		name string

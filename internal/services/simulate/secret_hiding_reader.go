@@ -15,8 +15,9 @@ type secretHidingReader struct {
 	secretEnvFileService types.SecretEnvFileService
 }
 
-// NewSecretHidingReader returns a reader for the steps that copy simulation text into a model prompt or a label. The
-// harness files themselves keep what the workflow wrote, because Forge judges that.
+// NewSecretHidingReader returns a reader for the steps that copy simulation text into a model prompt or a label. Failure
+// messages arrive with the workflow's secrets hidden already; the ledger and the other texts of the harness files keep
+// what the workflow wrote, because Forge judges that.
 func NewSecretHidingReader(reader types.SimulationOutputReader, secretEnvFileService types.SecretEnvFileService) types.SimulationOutputReader {
 	return &secretHidingReader{SimulationOutputReader: reader, secretEnvFileService: secretEnvFileService}
 }

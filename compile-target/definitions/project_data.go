@@ -64,17 +64,42 @@ func secretsOrEmpty(secrets []string) []string {
 	return secrets
 }
 
-// failureNotifyTarget is where the generated workflow reports a failed run: the spec's on_error.notify, else the
-// intent's failure_policy.notify, else "" (S53 decision F; S44 looks for this notice in the ledger).
+// failureNotifyTarget is where the generated workflow reports a failed run (S53 decision F; S44 looks for this notice in
+// the ledger). The default notice is words, so it becomes the built-in log target: otherwise no failed run would be logged.
+// A design may also have its own log.write step on a failure route; the runtimes then leave their own line out.
 func failureNotifyTarget(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) string {
-	if spec.OnError != nil && strings.TrimSpace(spec.OnError.Notify) != "" {
-		return strings.TrimSpace(spec.OnError.Notify)
+	notice := FailureNotice(spec, intent)
+	if shared.IsDefaultFailureNotice(notice) {
+		return logNotifyTarget
+	}
+	return notice
+}
+
+// contractFailurePolicy and contractFailureNotify are the on_error.notify texts that mean "the notice of the contract".
+const (
+	contractFailurePolicy = "intent.failure_policy"
+	contractFailureNotify = "intent.failure_policy.notify"
+)
+
+// FailureNotice is the spec's on_error.notify, else the intent's failure_policy.notify, else "". A spec that refers to
+// the contract instead of naming a notice gets the contract's notice.
+func FailureNotice(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) string {
+	designNotice := ""
+	if spec.OnError != nil {
+		designNotice = strings.TrimSpace(spec.OnError.Notify)
+	}
+	refersToContract := designNotice == contractFailurePolicy || designNotice == contractFailureNotify
+	if designNotice != "" && !refersToContract {
+		return designNotice
 	}
 	if intent != nil {
 		return strings.TrimSpace(intent.FailurePolicy.Notify)
 	}
 	return ""
 }
+
+// logNotifyTarget is the built-in target of a product: one line per failed run in logs/failures.log.
+const logNotifyTarget = "log:"
 
 // notifyConnectorEnd ends the connector name of a notify target such as "slack:#ops".
 const notifyConnectorEnd = ":"
@@ -83,7 +108,7 @@ const notifyConnectorEnd = ":"
 // reported through a connector. The built-in "log:" target is not a connector.
 func UsesConnectors(spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) bool {
 	target := failureNotifyTarget(spec, intent)
-	if strings.HasPrefix(target, "log:") {
+	if strings.HasPrefix(target, logNotifyTarget) {
 		target = ""
 	}
 	return NodesUseConnectors(spec) || strings.Contains(target, notifyConnectorEnd)

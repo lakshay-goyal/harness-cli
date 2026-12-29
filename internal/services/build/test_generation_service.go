@@ -308,7 +308,7 @@ func (service *testGenerationService) checkExampleOptions() checkExampleOptions 
 	return checkExampleOptions{
 		runner:           service.checkExamples.Runner,
 		core:             service.checkExamples.CoreAdapter,
-		model:            service.checkExamples.Model,
+		model:            shared.CurrentHelperModel(service.checkExamples.Model),
 		workingDirectory: service.checkExamples.WorkingDirectory,
 	}
 }
@@ -675,6 +675,9 @@ func assertLiteralJSON(literal string) (json.RawMessage, bool) {
 	return nil, false
 }
 
+// unknownSchemaJSON stands for an input whose shape nothing in the design names.
+const unknownSchemaJSON = "null"
+
 // BoundInputSchemas returns, for every input of a node, the JSON of the schema its binding points to: the upstream
 // node's out.schema for node.out, or one property of it for node.out.field; JSON null when either is unknown (R15).
 func BoundInputSchemas(node designmodels.SpecNode, spec *designmodels.WorkflowSpec) map[string]json.RawMessage {
@@ -685,9 +688,37 @@ func BoundInputSchemas(node designmodels.SpecNode, spec *designmodels.WorkflowSp
 	return inputSchemas
 }
 
+// fillInputSchemasFromBlocks gives an input the design says nothing about the shape its block gives, so a step test does
+// not feed a random text to a step that reads the list of another block.
+func fillInputSchemasFromBlocks(inputSchemas map[string]json.RawMessage, node designmodels.SpecNode, spec *designmodels.WorkflowSpec) {
+	catalogue, err := definitions.DefaultBlockCatalogue()
+	if err != nil {
+		return // the compile already reports a broken catalogue
+	}
+	for inputName, bindingText := range node.In {
+		match := definitions.BindingPattern.FindStringSubmatch(strings.TrimSpace(bindingText))
+		if match == nil || string(inputSchemas[inputName]) != unknownSchemaJSON {
+			continue
+		}
+		source, _ := findSpecNode(spec, match[1])
+		block, isBlock := catalogue.Definition(source.Block)
+		if !isBlock {
+			continue
+		}
+		var shape any = block.Out
+		if match[2] != "" {
+			fields, _ := block.Out["properties"].(map[string]any)
+			shape = fields[match[2]] // stays unknown (null) when the block has no such field
+		}
+		if encoded, err := json.Marshal(shape); err == nil {
+			inputSchemas[inputName] = encoded
+		}
+	}
+}
+
 // boundSchemaJSON returns the schema JSON of one binding, or JSON null.
 func boundSchemaJSON(bindingText string, spec *designmodels.WorkflowSpec) json.RawMessage {
-	unknownSchema := json.RawMessage("null")
+	unknownSchema := json.RawMessage(unknownSchemaJSON)
 	match := definitions.BindingPattern.FindStringSubmatch(strings.TrimSpace(bindingText))
 	if match == nil {
 		return unknownSchema
@@ -753,6 +784,7 @@ func (generator transformTestGenerator) BuildPlan(node designmodels.SpecNode, sp
 	caseFixtures, caseStubs := resolveFixtureEntries(node.ID, fixtureCasesFolder, node.Verify.Fixtures, caseFixtureStub)
 	plan.Fixtures = caseFixtures
 	plan.InputSchemas = BoundInputSchemas(node, spec)
+	fillInputSchemasFromBlocks(plan.InputSchemas, node, spec)
 	plan.PropertyRuns = propertyRunCount
 	return plan, caseStubs
 }

@@ -105,6 +105,7 @@ func findN8nUnsupported(spec *designmodels.WorkflowSpec) []designmodels.SpecVali
 		if node.Block == "" {
 			problems = append(problems, findN8nNodeProblems(node, nodePath)...)
 		}
+		problems = append(problems, definitions.ProblemsOf(definitions.UnknownModelNameParts(node, nodePath))...)
 		problems = append(problems, findN8nOnFailProblems(spec, node, nodePath)...)
 	}
 	problems = append(problems, findN8nCycleProblems(spec)...)

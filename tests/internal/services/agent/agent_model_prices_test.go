@@ -23,6 +23,8 @@ func (prices *fakeSessionModelPrices) FindModelPrice(string) (types.ModelListPri
 	return types.ModelListPrice{}, false
 }
 
+func (prices *fakeSessionModelPrices) ModelNotice(string) string { return "" }
+
 func (prices *fakeSessionModelPrices) RefreshModelPrices(context.Context) error { return nil }
 
 func (prices *fakeSessionModelPrices) RefreshModelPricesIfStale(context.Context) error {

@@ -55,7 +55,7 @@ func (strategy *pythonBuildStrategy) Build(ctx context.Context, publicRun *types
 	}
 	run.productPythonProgram = pythonProgram
 	// 2. Compile blocks directly for Python into exports/python (templates, runtime and body/prompt stubs).
-	compileResult, err := service.compileService.Compile(ctx, framework, buildCompileDefaultFolder)
+	compileResult, err := service.compileWithoutBrokenBodies(ctx, run, framework, writer)
 	if err != nil {
 		return buildmodels.BuildResult{}, buildCancelledWhenContextEnded(ctx, err)
 	}
@@ -65,15 +65,14 @@ func (strategy *pythonBuildStrategy) Build(ctx context.Context, publicRun *types
 		return result, err
 	}
 	// 3. Run the whole workflow once with sample data before the builder writes any body (S06 part 3).
-	if err := service.runWholeWorkflowSample(ctx, run, framework, "preflight", allNodeIDs(run.spec)); err != nil {
+	if err := service.runWholeWorkflowSample(ctx, run, framework, preflightStage, allNodeIDs(run.spec)); err != nil {
 		return result, err
 	}
 	// 4. Let the builder write every remaining part directly in Python. Python products run their shared cases
 	//    through main.py; no TypeScript test files are generated in the project root.
 	finished := map[string]bool{}
 	if err := service.buildEveryPythonNode(ctx, run, &result, framework, writer, func(node designmodels.SpecNode) error {
-		finished[node.ID] = true
-		return service.runWholeWorkflowSample(ctx, run, framework, "after-"+node.ID, stubNodesNotFinished(run.spec, finished))
+		return service.runSampleAfterStep(ctx, run, &result, framework, finished, node)
 	}); err != nil {
 		return result, err
 	}
@@ -114,7 +113,7 @@ func (service *buildService) preparePythonBuild(ctx context.Context, run *buildR
 }
 
 // buildEveryPythonNode builds and tests each body node in spec order and stops at the first failure. afterNode runs
-// after each finished step.
+// the whole workflow after each finished step; a body that stops the workflow is repaired.
 func (service *buildService) buildEveryPythonNode(ctx context.Context, run *buildRun, result *buildmodels.BuildResult, framework string, writer *pythonBodyWriter, afterNode func(designmodels.SpecNode) error) error {
 	for index, node := range run.spec.Nodes {
 		if ctx.Err() != nil {
@@ -127,7 +126,8 @@ func (service *buildService) buildEveryPythonNode(ctx context.Context, run *buil
 			return err
 		}
 		if afterNode != nil {
-			if sampleError := afterNode(node); sampleError != nil {
+			repairer := &pythonStepRepairer{service: service, run: run, result: result, writer: writer, framework: framework}
+			if sampleError := service.runWorkflowAfterNode(ctx, run, node, &result.Nodes[index], result, afterNode, repairer); sampleError != nil {
 				result.FailedNodeID = node.ID
 				return sampleError
 			}
@@ -153,7 +153,7 @@ func (service *buildService) buildOnePythonNode(ctx context.Context, run *buildR
 
 // buildMarkedPythonNode tests a marked body, reuses it when it passes, else rebuilds it with its failures.
 func (service *buildService) buildMarkedPythonNode(ctx context.Context, run *buildRun, writer *pythonBodyWriter, framework string, node designmodels.SpecNode, nodeHash string, currentBody string, record *buildmodels.NodeBuildRecord, result *buildmodels.BuildResult) error {
-	failures, testError := service.runPythonNodeCases(ctx, framework, run.productPythonProgram, node, record)
+	failures, testError := service.runPythonNodeCases(ctx, writer, run.productPythonProgram, node, record)
 	if testError != nil {
 		return testError
 	}
@@ -200,7 +200,7 @@ func (service *buildService) diagnosePythonProblem(ctx context.Context, run *bui
 	return service.applyVerifiedProblem(ctx, run, node, record, result, verified[0], repair)
 }
 
-// writePythonBodyFromBuilder asks the builder for one Python body and retries once with the answer problem.
+// writePythonBodyFromBuilder asks the builder for one Python body and writes the valid answer.
 func (service *buildService) writePythonBodyFromBuilder(ctx context.Context, run *buildRun, writer *pythonBodyWriter, framework string, node designmodels.SpecNode, nodeHash string, currentBody string, earlierFailures []sharedmodels.CheckFailure, record *buildmodels.NodeBuildRecord) error {
 	currentPrompt, err := writer.CurrentPrompt(node.ID)
 	if err != nil {
@@ -211,30 +211,47 @@ func (service *buildService) writePythonBodyFromBuilder(ctx context.Context, run
 		return err
 	}
 	promptInput := types.NodePromptInput{Node: node, Spec: run.spec, Intent: run.intent, CurrentBody: currentBody, CurrentPrompt: currentPrompt, EarlierFailures: earlierFailures, Repair: len(earlierFailures) > 0}
-	problem := ""
+	output, err := service.askPythonBuilderForBody(ctx, run, framework, promptInput, allowedPaths, record)
+	if err != nil {
+		return err
+	}
+	record.Problems = output.Problems
+	writtenPaths, err := writer.WriteNodeBody(node, output, nodeHash)
+	if err != nil {
+		service.logger.Error("writing a Python node body failed", "node_id", node.ID, "error", err)
+		return err
+	}
+	record.Files = writtenPaths
+	return nil
+}
+
+// askPythonBuilderForBody runs the builder, and once more with the problem quoted when the first answer breaks a rule
+// or gives an unknown reason. A second unknown stops with that reason, as askBuilderForBody does for TypeScript.
+func (service *buildService) askPythonBuilderForBody(ctx context.Context, run *buildRun, framework string, promptInput types.NodePromptInput, allowedPaths []string, record *buildmodels.NodeBuildRecord) (buildmodels.PythonBodyOutput, error) {
+	node := promptInput.Node
 	for attempt := 1; attempt <= 2; attempt++ {
-		output, answerProblem, callErr := service.runPythonBuilderOnce(ctx, run, framework, promptInput, allowedPaths, record)
-		if callErr != nil {
-			return callErr
+		output, answerProblem, err := service.runPythonBuilderOnce(ctx, run, framework, promptInput, allowedPaths, record)
+		if err != nil {
+			return buildmodels.PythonBodyOutput{}, err
+		}
+		if output.Unknown != "" && attempt == 2 {
+			service.logger.Error("the Python builder gave unknown twice", "node_id", node.ID, "reason", output.Unknown)
+			return buildmodels.PythonBodyOutput{}, builderrors.NewErrBuilderUnknown(node.ID, output.Unknown)
+		}
+		if output.Unknown != "" {
+			promptInput.AnswerProblem = "unknown: " + output.Unknown + "; write one function with a real body"
+			continue
 		}
 		if answerProblem == "" {
 			output, answerProblem = slice30CheckPythonHiding(output, node, attempt, record)
 		}
 		if answerProblem == "" {
-			record.Problems = output.Problems
-			writtenPaths, writeErr := writer.WriteNodeBody(node, output, nodeHash)
-			if writeErr != nil {
-				service.logger.Error("writing a Python node body failed", "node_id", node.ID, "error", writeErr)
-				return writeErr
-			}
-			record.Files = writtenPaths
-			return nil
+			return output, nil
 		}
-		problem = answerProblem
-		promptInput.AnswerProblem = problem
+		promptInput.AnswerProblem = answerProblem
 	}
-	service.logger.Error("the Python builder's answer is invalid twice", "node_id", node.ID, "reason", problem)
-	return builderrors.NewErrBuilderOutputInvalid(node.ID, problem)
+	service.logger.Error("the Python builder's answer is invalid twice", "node_id", node.ID, "reason", promptInput.AnswerProblem)
+	return buildmodels.PythonBodyOutput{}, builderrors.NewErrBuilderOutputInvalid(node.ID, promptInput.AnswerProblem)
 }
 
 // slice30CheckPythonHiding sends a Python hiding error back once with its line, then reports it in the record.
@@ -257,9 +274,9 @@ func (service *buildService) runPythonBuilderOnce(ctx context.Context, run *buil
 		return buildmodels.PythonBodyOutput{}, "", err
 	}
 	request := service.builderRequest(run, runID, buildPythonNodePromptWithLogger(framework, input, service.logger), allowedPaths, input.Repair, input.Node.ID)
-	request.SystemPrompt = pythonBuilderSystemPrompt(run.systemPrompt)
 	request.OutputSchemaJSON = assets.PythonBodySchemaJSON
-	runResult, runError := service.coreAdapter.Run(ctx, request, service.eventSink)
+	runResult, runError := shared.RunModelCall(ctx, service.coreAdapter, request, types.ModelRoleBuildNode,
+		shared.ThinkingTaskSmallFunction, service.eventSink, service.currentTime, service.phaseService, service.logger)
 	record.BuilderRuns++
 	record.CostUSD += runResult.Usage.CostUSD
 	record.UnknownCostTokens += shared.UnknownCostTokensOf(runResult.Usage)
@@ -274,22 +291,11 @@ func (service *buildService) runPythonBuilderOnce(ctx context.Context, run *buil
 	return output, "", nil
 }
 
-// pythonBuilderSystemPrompt adjusts the builder profile text to the Python product's files and language.
-func pythonBuilderSystemPrompt(systemPrompt string) string {
-	adjusted := strings.ReplaceAll(systemPrompt,
-		"- Each body lives in `src/nodes/<node>/body.ts` and follows the node's typed inputs and outputs.",
-		"- Each body lives in `nodes/<node>_body.py` in the framework export folder and follows the node's typed inputs and outputs.")
-	adjusted = strings.ReplaceAll(adjusted,
-		"- You may write only `src/nodes/*/body.ts` and files under `prompts/`.",
-		"- You may write only `nodes/*_body.py` and files under `prompts/` inside the framework export folder.")
-	return adjusted
-}
-
 // testPythonNode runs the node's shared cases and repairs a failure by its diagnosed cause (S07 step 3).
 func (service *buildService) testPythonNode(ctx context.Context, run *buildRun, writer *pythonBodyWriter, framework string, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord, result *buildmodels.BuildResult) error {
 	lastSignature := ""
 	for {
-		failures, err := service.runPythonNodeCases(ctx, framework, run.productPythonProgram, node, record)
+		failures, err := service.runPythonNodeCases(ctx, writer, run.productPythonProgram, node, record)
 		if err != nil {
 			return err
 		}
@@ -331,7 +337,7 @@ func (service *buildService) applyPythonDiagnosis(ctx context.Context, run *buil
 	case CauseTest:
 		return service.applyPythonTestDiagnosis(run, node, framework, diagnosis)
 	case CauseSpec:
-		return service.applyPythonSpecDiagnosis(ctx, run, node, diagnosis)
+		return service.changeDesign(ctx, run, node, diagnosis)
 	case CauseTemplate:
 		return builderrors.NewErrBuildForgeBug(node.ID, diagnosis.Evidence)
 	case CauseEnvironment:
@@ -349,21 +355,6 @@ func (service *buildService) applyPythonTestDiagnosis(run *buildRun, node design
 		return err
 	}
 	if err := service.writePythonSharedCases(run, framework); err != nil {
-		return err
-	}
-	service.emitRepair(run, node.ID, diagnosis, 0)
-	return nil
-}
-
-// applyPythonSpecDiagnosis repairs the spec and reloads it after a spec diagnosis.
-func (service *buildService) applyPythonSpecDiagnosis(ctx context.Context, run *buildRun, node designmodels.SpecNode, diagnosis FailureDiagnosis) error {
-	if err := service.beginRepair(run, node.ID, diagnosis); err != nil {
-		return err
-	}
-	if err := service.repairSpecForFailure(ctx, node, diagnosis); err != nil {
-		return err
-	}
-	if err := service.reloadSpecAndRegenerateTests(run, node.ID); err != nil {
 		return err
 	}
 	service.emitRepair(run, node.ID, diagnosis, 0)
@@ -412,26 +403,22 @@ func (service *buildService) stopPythonNodeFailure(node designmodels.SpecNode, f
 }
 
 // runPythonNodeCases runs one node's shared cases and returns its failures; error is only infra or cancel.
-func (service *buildService) runPythonNodeCases(ctx context.Context, framework string, pythonProgram string, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord) ([]sharedmodels.CheckFailure, error) {
+func (service *buildService) runPythonNodeCases(ctx context.Context, writer *pythonBodyWriter, pythonProgram string, node designmodels.SpecNode, record *buildmodels.NodeBuildRecord) ([]sharedmodels.CheckFailure, error) {
 	if service.pythonRunner == nil {
 		record.L1Status = sharedmodels.CheckStatusPass
 		record.Failures = nil
 		return nil, nil
 	}
-	productDirectory := filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(compiletarget.ExportDirectoryOf(framework)))
+	productDirectory := filepath.Join(service.settings.ProjectDirectory, filepath.FromSlash(compiletarget.ExportDirectoryOf(writer.framework)))
 	result, err := service.pythonRunner.Run(ctx, types.NodeRunRequest{
 		Program:     pythonProgram,
 		Directory:   productDirectory,
 		Arguments:   []string{pythonEntryFile, pythonTestNodeFlag, node.ID},
-		Environment: service.pythonBuildEnvironment(framework),
+		Environment: service.pythonBuildEnvironment(writer.framework),
 		Timeout:     pythonBuildRunTimeout,
 	})
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, builderrors.NewErrBuildCancelled(ctx.Err())
-		}
-		record.L1Status = sharedmodels.CheckStatusErrorInfra
-		return nil, builderrors.NewErrBuildInfrastructure(node.ID, "python did not start: "+err.Error())
+		return nil, service.pythonNodeRunError(ctx, writer, node.ID, record, err)
 	}
 	if result.ExitCode != 0 {
 		record.L1Status = sharedmodels.CheckStatusFail
@@ -445,6 +432,23 @@ func (service *buildService) runPythonNodeCases(ctx context.Context, framework s
 	record.L1Status = sharedmodels.CheckStatusPass
 	record.Failures = nil
 	return nil, nil
+}
+
+// pythonNodeRunError says why a step's Python tests gave no result: the build was cancelled, the tests reached their
+// time limit, or Python did not start.
+func (service *buildService) pythonNodeRunError(ctx context.Context, writer *pythonBodyWriter, nodeID string, record *buildmodels.NodeBuildRecord, runError error) error {
+	if ctx.Err() != nil {
+		return builderrors.NewErrBuildCancelled(ctx.Err())
+	}
+	record.L1Status = sharedmodels.CheckStatusErrorInfra
+	if !errors.Is(runError, context.DeadlineExceeded) {
+		return builderrors.NewErrBuildInfrastructure(nodeID, "python did not start: "+runError.Error())
+	}
+	reason, err := service.writeStepAgainAfterTimeLimit(writer, nodeID)
+	if err != nil {
+		return err
+	}
+	return builderrors.NewErrBuildInfrastructure(nodeID, reason)
 }
 
 // pythonProgramFor resolves the ready product Python through the one environment check; "" keeps the configured one.

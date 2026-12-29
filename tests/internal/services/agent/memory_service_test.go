@@ -285,3 +285,105 @@ func TestMemoryOverviewWithoutGlobalMemoryMarksItsSectionsUnreadable(t *testing.
 		t.Fatal("the rendered notes do not say global memory is off")
 	}
 }
+
+func TestHandWrittenLinesAreShownAfterTheEntries(t *testing.T) {
+	fixture := newMemoryFixture()
+	handWritten := strings.Join([]string{
+		"# My rules", "- Never send email on Sundays", "- **ok**: loaded", "- **timezone:** Asia/Kolkata", "* one question at a time",
+		"Plain sentence without a bullet", "<!-- a note", "to myself -->", "- my key is " + fakeOpenRouterKey, "- " + strings.Repeat("long ", 100) + "END",
+		"-----BEGIN PRIVATE KEY-----", "shortpiece/of+a/key", "-----END PRIVATE KEY-----",
+	}, "\n")
+	if err := fixture.projectStore.WriteFile("memory/facts.md", []byte(handWritten)); err != nil {
+		t.Fatal(err)
+	}
+
+	block := fixture.service.SessionContext()
+	notes := fixture.service.MemoryOverview().Sections[2].Notes
+
+	for _, wanted := range []string{"- **ok**: loaded\n- Never send email on Sundays\n", "\n- **timezone:** Asia/Kolkata\n", "\n- one question at a time\n", "\n- Plain sentence without a bullet\n"} {
+		if !strings.Contains(block, wanted) {
+			t.Errorf("session context lacks %q:\n%s", wanted, block)
+		}
+	}
+	for _, unwanted := range []string{"My rules", "a note", "to myself", "sk-or", "END", "shortpiece"} {
+		if strings.Contains(block, unwanted) {
+			t.Errorf("session context holds %q:\n%s", unwanted, block)
+		}
+	}
+	if len(notes) != 6 || notes[0].Name != "ok" || notes[1].Name != "" || len([]rune(notes[5].Description)) > 301 {
+		t.Errorf("notes = %+v; want the entry, then five lines without a name, each cut to 300 characters", notes)
+	}
+}
+
+func TestALongHandWrittenFileNeverPushesOutTheOtherMemory(t *testing.T) {
+	fixture := newMemoryFixture()
+	longFile := []byte(strings.Repeat("- "+strings.Repeat("x", 200)+"\n", 130))
+	for _, path := range []string{"memory/facts.md", "memory/procedures.md"} {
+		if err := fixture.globalStore.WriteFile(path, longFile); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := fixture.service.Remember(rememberRequest("project", "fact", "project-rule", "IMPORTANT")); err != nil {
+		t.Fatal(err)
+	}
+
+	block := fixture.service.SessionContext()
+
+	if !strings.Contains(block, "- **project-rule**: IMPORTANT") || !strings.Contains(block, "Recent sessions in this project") {
+		t.Fatalf("the global files pushed out the project memory; the block has %d characters", len(block))
+	}
+	if strings.Count(block, strings.Repeat("x", 200)) != 40 || strings.Count(block, "- (not loaded: 110 more lines of this file;") != 2 {
+		t.Fatalf("want the first 20 lines of each global file and a line that says 110 were left out:\n%s", block)
+	}
+}
+
+func TestRecordEpisodeCutsTheTextByTheKindOfEpisode(t *testing.T) {
+	testCases := []struct {
+		kind         string
+		wantSaved    int
+		wantInPrompt int
+	}{
+		{kind: agentmodels.EpisodeKindTurn, wantSaved: 240, wantInPrompt: 240},
+		{kind: agentmodels.EpisodeKindSessionEnd, wantSaved: 800, wantInPrompt: 800},
+		{kind: agentmodels.EpisodeKindSummary, wantSaved: 2000, wantInPrompt: 800},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.kind, func(t *testing.T) {
+			fixture := newMemoryFixture()
+
+			fixture.service.RecordEpisode(agentmodels.Episode{Kind: testCase.kind, Outcome: strings.Repeat("z", 3000)})
+
+			episodes, _ := agentrepositories.NewMemoryRepository(fixture.projectStore).FindEpisodes()
+			if len(episodes) != 1 || strings.Count(episodes[0].Outcome, "z") != testCase.wantSaved {
+				t.Fatalf("saved %d characters, want %d", strings.Count(episodes[0].Outcome, "z"), testCase.wantSaved)
+			}
+			shown := fixture.service.MemoryOverview().RecentEpisodes[0]
+			if strings.Count(shown, "z") != testCase.wantInPrompt {
+				t.Fatalf("shown %d characters, want %d", strings.Count(shown, "z"), testCase.wantInPrompt)
+			}
+		})
+	}
+}
+
+func TestRecordEpisodeSavesTheWholeSessionEndSummary(t *testing.T) {
+	fixture := newMemoryFixture()
+	summary := strings.Repeat("a", 580) + " and still open: deploy"
+
+	fixture.service.RecordEpisode(agentmodels.Episode{Kind: agentmodels.EpisodeKindSessionEnd, Outcome: summary})
+
+	shown := fixture.service.MemoryOverview().RecentEpisodes[0]
+	if !strings.HasSuffix(shown, summary) {
+		t.Fatalf("shown episode = %q, want the whole summary", shown)
+	}
+}
+
+func TestRecordEpisodeLeavesOutASecretThatTheCutWouldSplit(t *testing.T) {
+	fixture := newMemoryFixture()
+
+	fixture.service.RecordEpisode(agentmodels.Episode{Kind: agentmodels.EpisodeKindTurn, Prompt: strings.Repeat("words ", 37) + fakeOpenRouterKey})
+
+	episodes, _ := agentrepositories.NewMemoryRepository(fixture.projectStore).FindEpisodes()
+	if len(episodes) != 1 || episodes[0].Prompt != agent.SecretLeftOutNotice {
+		t.Fatalf("episodes = %+v, want only the notice", episodes)
+	}
+}

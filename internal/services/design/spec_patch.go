@@ -12,6 +12,13 @@ import (
 	"harness_cli/internal/models/designmodels"
 )
 
+// The field names an error lists when a patch uses a wrong one: of one change, and of one node.
+const (
+	PatchChangeFields = "op, node, field, value, from, to"
+	SpecNodeFields    = "id, kind, block, settings, role, goal, backstory, uses, effects, model, prompt, in, out, rules, on_fail, human, " +
+		"idempotency_key, replay, retry, rate_limit, timeout, tools, step_cap, data_egress, covers, verify"
+)
+
 // rawSpecPatch is the JSON shape of a patch before its changes are turned into plain models.
 type rawSpecPatch struct {
 	Changes []json.RawMessage `json:"changes"`
@@ -38,7 +45,7 @@ func ParseSpecPatch(data []byte) (designmodels.SpecPatch, error) {
 	for _, rawChange := range raw.Changes {
 		change, err := decodePatchChange(rawChange)
 		if err != nil {
-			return designmodels.SpecPatch{}, designerrors.NewErrSpecPatchInvalid("the patch is not valid JSON: " + err.Error())
+			return designmodels.SpecPatch{}, designerrors.NewErrSpecPatchInvalid("the patch is not valid JSON: " + err.Error() + "; a change has only these fields: " + PatchChangeFields)
 		}
 		patch.Changes = append(patch.Changes, change)
 	}
@@ -170,7 +177,7 @@ func nodeFromMap(fields map[string]any) (designmodels.SpecNode, error) {
 	decoder.DisallowUnknownFields()
 	var node designmodels.SpecNode
 	if err := decoder.Decode(&node); err != nil {
-		return designmodels.SpecNode{}, designerrors.NewErrSpecPatchInvalid("field is not a node field: " + err.Error())
+		return designmodels.SpecNode{}, designerrors.NewErrSpecPatchInvalid("field is not a node field: " + err.Error() + "; a node has these fields: " + SpecNodeFields)
 	}
 	return node, nil
 }
@@ -248,7 +255,7 @@ func applyAddNode(spec *designmodels.WorkflowSpec, change designmodels.PatchChan
 	decoder.DisallowUnknownFields()
 	var node designmodels.SpecNode
 	if err := decoder.Decode(&node); err != nil {
-		return designerrors.NewErrSpecPatchInvalid("add_node is not a node object: " + err.Error())
+		return designerrors.NewErrSpecPatchInvalid("add_node is not a node object: " + err.Error() + "; a node has these fields: " + SpecNodeFields)
 	}
 	if strings.TrimSpace(node.ID) == "" {
 		return designerrors.NewErrSpecPatchInvalid("add_node needs a node id")

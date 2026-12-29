@@ -59,6 +59,8 @@ type ProofSheet struct {
 	FrameworkSteps int        `json:"framework_steps"`
 	Rows           []ProofRow `json:"rows"`
 	Notes          []string   `json:"notes,omitempty"`
+	// UntestedSteps gave a sample output, because they stop on the web answers Forge makes up.
+	UntestedSteps []string `json:"untested_steps,omitempty"`
 	// ProductCheck carries the S02 product check levels 1 and 2 for a block product; level 3 is this proof sheet.
 	ProductCheck *ProductCheckSummary `json:"product_check,omitempty"`
 }

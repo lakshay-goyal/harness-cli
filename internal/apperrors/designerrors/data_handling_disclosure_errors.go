@@ -30,7 +30,7 @@ func NewErrDataHandlingUndeclared(letter string, nodeIDs []string) error {
 }
 
 func (e *ErrDataHandlingUndeclared) Error() string {
-	return fmt.Sprintf("variant %q cannot be picked: node(s) send data off the machine without declaring where (%s); add data_egress to the spec",
+	return fmt.Sprintf("variant %q cannot be picked: node(s) send data off the machine without declaring where (%s); ask Forge in the chat to design again and name where that data goes (run_design)",
 		e.Letter, strings.Join(e.NodeIDs, ", "))
 }
 
@@ -46,7 +46,7 @@ func NewErrDataHandlingNotRecorded() error {
 }
 
 func (e *ErrDataHandlingNotRecorded) Error() string {
-	return "no data-handling record for the picked spec; run forge design pick first"
+	return "no data-handling record for the picked spec; ask Forge in the chat to run the design again (run_design)"
 }
 
 func (e *ErrDataHandlingNotRecorded) ExitCode() int     { return sharederrors.ExitCodeNotFound }
@@ -64,7 +64,7 @@ func NewErrDataHandlingStale(recordedHash string, specHash string) error {
 }
 
 func (e *ErrDataHandlingStale) Error() string {
-	return "the data-handling record does not match spec.yaml; run forge design pick again"
+	return "the data-handling record does not match spec.yaml; ask Forge in the chat to run the design again (run_design)"
 }
 
 func (e *ErrDataHandlingStale) ExitCode() int     { return sharederrors.ExitCodeConflict }
@@ -83,7 +83,7 @@ func NewErrDataHandlingFileCorrupt(path string, reason string, err error) error 
 }
 
 func (e *ErrDataHandlingFileCorrupt) Error() string {
-	return fmt.Sprintf("%s cannot be used: %s; run forge design pick again", e.Path, e.Reason)
+	return fmt.Sprintf("%s cannot be used: %s; ask Forge in the chat to run the design again (run_design)", e.Path, e.Reason)
 }
 
 func (e *ErrDataHandlingFileCorrupt) Unwrap() error     { return e.Err }

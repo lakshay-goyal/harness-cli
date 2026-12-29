@@ -27,6 +27,9 @@ const (
 	maxNodeBodyBytes            = 65536
 	maxNodePromptBytes          = 32768
 	maxNodeNotesBytes           = 2000
+	maxUnknownReasonBytes       = 300
+	unknownNeedsReasonText      = "unknown needs a reason"
+	unknownReasonTooLongText    = "unknown reason is longer than 300 bytes"
 	builderMarkerPrefix         = "// forge:builder "
 	nodeBodyDecodeProblemPrefix = "the answer is not the node_body JSON object: "
 	nodeBodyFolderPrefix        = "src/nodes/"
@@ -147,7 +150,7 @@ func decodeNodeBodyAnswer(raw json.RawMessage) (buildmodels.NodeBodyOutput, erro
 	unknown := ""
 	if fields.Unknown != nil {
 		if strings.TrimSpace(*fields.Unknown) == "" {
-			return buildmodels.NodeBodyOutput{}, errors.New("unknown needs a reason")
+			return buildmodels.NodeBodyOutput{}, errors.New(unknownNeedsReasonText)
 		}
 		unknown = strings.TrimSpace(*fields.Unknown)
 	}
@@ -201,8 +204,8 @@ func missingNodeBodyField(fields nodeBodyAnswerFields) string {
 // nodeBodyAnswerProblem checks the §4.3 rules in table order and returns the first broken one, or "".
 func nodeBodyAnswerProblem(output buildmodels.NodeBodyOutput, node designmodels.SpecNode) string {
 	if strings.TrimSpace(output.Unknown) != "" {
-		if len(output.Unknown) > 300 {
-			return "unknown reason is longer than 300 bytes"
+		if len(output.Unknown) > maxUnknownReasonBytes {
+			return unknownReasonTooLongText
 		}
 		return ""
 	}
@@ -374,6 +377,33 @@ func (writer *NodeBodyWriter) CurrentBody(nodeID string, specHash string) (strin
 	}
 	firstLine, _, _ := strings.Cut(bodyText, "\n")
 	return bodyText, firstLine == BuilderMarkerLine(nodeID, specHash), nil
+}
+
+// RemoveMarker takes the builder's first line off a body, so the next build writes the step again. The code stays.
+func (writer *NodeBodyWriter) RemoveMarker(nodeID string) error {
+	bodyPath := writer.fullPath(NodeBodyPath(nodeID))
+	bodyText, err := writer.readNodeFile(bodyPath)
+	if err != nil {
+		return err
+	}
+	firstLine, code, _ := strings.Cut(bodyText, "\n")
+	if !strings.HasPrefix(firstLine, builderMarkerPrefix) {
+		return nil
+	}
+	return writer.writeNodeFile(bodyPath, code)
+}
+
+// RemoveBuilderBody deletes a body the builder wrote and reports whether it did. Any other body stays.
+func (writer *NodeBodyWriter) RemoveBuilderBody(nodeID string) (bool, error) {
+	bodyPath := writer.fullPath(NodeBodyPath(nodeID))
+	bodyText, err := writer.readNodeFile(bodyPath)
+	if err != nil || !strings.HasPrefix(bodyText, builderMarkerPrefix) {
+		return false, err
+	}
+	if err := writer.projectFileStore.DeleteFile(bodyPath); err != nil {
+		return false, builderrors.NewErrSavingNodeBody(bodyPath, err)
+	}
+	return true, nil
 }
 
 // CurrentPrompt returns prompts/<id>.md, or "" when missing.

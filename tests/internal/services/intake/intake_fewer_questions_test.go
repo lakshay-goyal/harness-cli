@@ -504,6 +504,21 @@ func TestWaitingSlotTakesNoPlaceInTheRound(t *testing.T) {
 	}
 }
 
+// Feature 013 (live run): the default was one sentence with a comma, and the list split it into two actions that read
+// "treat every send" and "payment and deletion as undoable only by a person".
+func TestTheDefaultIrreversibleActionIsOneWholeSentence(t *testing.T) {
+	harness := newTestIntakeService(t, intakeTestOptions{})
+
+	_, err := harness.runIntake(intakeTestRequest())
+
+	requireIntakeDraft(t, err)
+	assumption := intakeFindAssumption(t, harness.savedIntent(t), "irreversible_actions")
+	actions := harness.savedIntent(t).IrreversibleActions
+	if !assumption.Assumed || len(actions) != 1 || actions[0].Action != assumption.Value || !actions[0].Financial {
+		t.Errorf("actions = %+v from %+v, want the whole default as one action that counts as financial", actions, assumption)
+	}
+}
+
 // A file the result is saved to is a destination: the goal's "/data/report.md" is no longer refused as a recipient.
 func TestAFilePathIsASpecificDestination(t *testing.T) {
 	for _, value := range []string{"/data/report.md as a markdown list with title, link and points", "out/report.md", "a markdown file at /data/report.md"} {
@@ -686,5 +701,27 @@ func TestAWholeHourInTheEvidenceDoesNotProveAZero(t *testing.T) {
 	requireIntakeDraft(t, err)
 	if harness.prompter.askCount("forge_criteria") != 1 {
 		t.Errorf("the invented 0 was kept as the person's criterion; it must be shown as a Forge suggestion")
+	}
+}
+
+// Feature 013: "no Gmail" and "don't email me" are no reason to assume a Gmail account.
+func TestARefusedEmailAssumesNoGmailAccount(t *testing.T) {
+	testCases := map[string]bool{
+		"Every day at 9 email me the top 5 Hacker News stories":                                       true,
+		"Every day at 9 save the top 5 Hacker News stories to a file, don't email me":                 false,
+		"Every day at 9 save the top 5 Hacker News stories to a file. No Gmail, no Slack":             false,
+		"Every day at 9 save the top 5 Hacker News stories to a file. Don't email me when it is done": false,
+		"Every day at 9 save the top 5 Hacker News stories to a file. No need to email me":            false,
+		"Every day at 9 save the top 5 Hacker News stories to a file. Don't use my Gmail":             false,
+		"Every day at 9 save the top 5 Hacker News stories to a file. No Gmail if possible":           false,
+	}
+	for goal, wantGmail := range testCases {
+		harness := newTestIntakeService(t, intakeTestOptions{})
+		_, err := harness.runIntake(requests.IntakeRequest{Goal: goal})
+		requireIntakeDraft(t, err)
+		assumption, found := intake.FindAssumption(harness.savedIntent(t), "accounts")
+		if hasGmail := found && assumption.Value == "Gmail"; hasGmail != wantGmail {
+			t.Errorf("goal %q: accounts = %+v, want Gmail assumed = %v", goal, assumption, wantGmail)
+		}
 	}
 }

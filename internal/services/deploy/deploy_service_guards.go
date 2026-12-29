@@ -19,6 +19,7 @@ import (
 	"harness_cli/internal/models/verifymodels"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/shared"
+	"harness_cli/internal/types"
 )
 
 // Reasons given when a deploy guard refuses.
@@ -54,10 +55,10 @@ func (service *deployService) guardNotDeployed() error {
 	return deployerrors.NewErrAlreadyDeployed(existing.EntryID, existing.Status)
 }
 
-// guardVerifyAndSimulationPassed needs phases verify and simulate passed and the latest decision of each gate approved
-// (verify is checked first, S51 D03).
-func (service *deployService) guardVerifyAndSimulationPassed() error {
-	state, err := service.phaseService.CurrentState()
+// GuardVerifyAndSimulationPassed needs phases verify and simulate passed and the latest decision of each gate approved
+// (verify is checked first, S51 D03). `forge update --reinstall` asks it too, before it takes a deployment out.
+func GuardVerifyAndSimulationPassed(phaseService types.PhaseService) error {
+	state, err := phaseService.CurrentState()
 	if err != nil {
 		return err
 	}

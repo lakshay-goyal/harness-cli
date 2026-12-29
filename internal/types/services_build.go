@@ -84,6 +84,7 @@ type NodeTestCase struct {
 	Name           string // suite names and test name joined with " > "
 	AtRoot         bool   // directly under <testsuites>
 	Skipped        bool
+	SkipReason     string // why the test skipped itself; "" when it does not say
 	Failed         bool
 	FailureType    string // <failure type>, for example testCodeFailure or testTimeoutFailure
 	FailureMessage string // <failure message>
@@ -96,6 +97,15 @@ type BuildRun struct {
 	Profile      *sharedmodels.AgentProfile
 	SystemPrompt string
 	Framework    string
+	Repairs      *BuildRepairs // the repairs this build already used; nil = none yet
+}
+
+// BuildRepairs is what one build used of its repair limits. The build that starts again after a design change goes on
+// with the same counts, so a design change that does not help cannot repeat without end.
+type BuildRepairs struct {
+	ByNode             map[string]int  // repairs done for each step
+	EnvironmentRetried map[string]bool // steps whose passing environment failure was already retried
+	StrongerForNode    map[string]bool // steps that may use the stronger model
 }
 
 // BuildStrategy makes the product of one framework.
@@ -254,7 +264,7 @@ type ExampleRunRequest struct {
 // CheckExampleSettings configures generated check examples: an optional small model call and runtime.
 type CheckExampleSettings struct {
 	CoreAdapter      CoreAdapter
-	Model            string
+	Model            func() string // the small model, read at each call so a login during a session counts
 	Runner           CheckExampleRunner
 	WorkingDirectory string
 }

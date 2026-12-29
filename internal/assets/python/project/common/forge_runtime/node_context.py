@@ -43,7 +43,11 @@ class RunOptions:
     stub_outputs: object = None
     fetch_text: object = None
     resolve_host: object = None
+    # read_once(key, read) is set only in a simulation: reads of the same address happen once for all virtual runs.
+    read_once: object = None
     framework_metrics: dict = None
+    # report_node_failure(node_id, error) hears why a step failed; the proof run prints it.
+    report_node_failure: object = None
 
 
 @dataclasses.dataclass
@@ -72,6 +76,7 @@ class NodeContext:
     decide_approval: object = None
     fetch_text: object = None
     resolve_host: object = None
+    read_once: object = None
     live_files: bool = False
 
 
@@ -101,5 +106,6 @@ def create_node_context(options, node_id, outputs, surroundings=None):
         decide_approval=options.decide_approval,
         fetch_text=getattr(options, "fetch_text", None),
         resolve_host=getattr(options, "resolve_host", None),
+        read_once=getattr(options, "read_once", None),
         live_files=getattr(options, "live_files", False) is True,
     )

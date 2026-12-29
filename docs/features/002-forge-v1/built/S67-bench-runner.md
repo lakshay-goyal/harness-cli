@@ -53,11 +53,14 @@ Results: .forge-bench/runs/run-20261128T090000-0a1b2c/run.json
   the filter, so a broken task fails the run even when filtered out.
 - Child: argv of R14 (goal after `--`), working folder `<task>/workspace`, timeout `--task-timeout`, 16 MiB output cap,
   no stdin, never a shell. Environment: only the §4.3 allowlist (relative path variables made absolute), then
-  `FORGE_DIR`, `FORGE_PROJECT_DIR`, `FORGE_DEPLOYER=fake`, `TMPDIR`; sorted by name, never nil.
+  `FORGE_DIR`, `FORGE_PROJECT_DIR`, `FORGE_DEPLOYER=fake`, `TMPDIR`, `FORGE_HOME=<task>/forge-home` and
+  `FORGE_INTERNAL_COMMANDS=1`; sorted by name, never nil.
+- Forge home: each task has its own, so two tasks or two compared builds share no research answers and no global
+  memory. Only the person's price list (`cache/model_prices.json`) is copied into it, so costs stay known; nothing else is.
 - Classification follows the §4.4 table; exit code is -1 when the child did not exit by itself or never started.
   Event lines are counted on the raw stdout, then `ANTHROPIC_API_KEY` / `OPENAI_API_KEY` values of 8+ bytes are
   replaced with `[redacted]` (longest first) before `stdout.jsonl` and `stderr.log` are saved.
-- A persona/marker write failure is `error_infra`/`workspace_failed` and the child never starts. A failing save of
+- A persona, marker or price list write failure is `error_infra`/`workspace_failed` and the child never starts. A failing save of
   `stdout.jsonl`, `task.json` or the final `run.json` is logged, the final `run.json` is still tried, and the first
   failure (in task order) is returned as `ErrSavingBenchRun` (exit 1), which beats exit 9 and 10.
 - Final status: `cancelled` (run context cancelled or any task cancelled; exit 10) › `incomplete` (any

@@ -20,6 +20,7 @@ import urllib.request
 from .errors import MalformedResponseError, WorkflowError
 from .files import format_time, parse_time
 from .llm_client import LlmRequest
+from .offline_guard import run_forge_call
 from .trigger_window import build_trigger_output
 
 DEFAULT_MAX_ITEMS = 50
@@ -252,12 +253,12 @@ def _redirect_location(headers):
     return None
 
 
-def _fetch_one_hop(url_text, method, headers, body, timeout_seconds, max_bytes, context, node_id):
+def _fetch_one_hop(url_text, headers, timeout_seconds, max_bytes, context, node_id):
     fetch_text = getattr(context, "fetch_text", None)
     if fetch_text is not None:
         try:
             response = _call_with_timeout(
-                lambda: fetch_text(url_text, {"timeout_seconds": timeout_seconds, "max_bytes": max_bytes, "method": method, "headers": headers, "body": body}),
+                lambda: fetch_text(url_text, {"timeout_seconds": timeout_seconds, "max_bytes": max_bytes, "method": "GET", "headers": headers}),
                 timeout_seconds,
                 node_id,
             )
@@ -276,7 +277,7 @@ def _fetch_one_hop(url_text, method, headers, body, timeout_seconds, max_bytes, 
             "headers": _response_headers(raw_headers),
             "body": body_text,
         }
-    request = urllib.request.Request(url_text, data=(body.encode("utf-8") if body is not None else None), headers=headers, method=method)
+    request = urllib.request.Request(url_text, headers=headers, method="GET")
     opener = urllib.request.build_opener(_NoRedirect())
     try:
         with opener.open(request, timeout=timeout_seconds) as opened:
@@ -303,25 +304,40 @@ def _fetch_one_hop(url_text, method, headers, body, timeout_seconds, max_bytes, 
     return {"status": status, "headers": _response_headers(raw_headers), "body": data.decode("utf-8", errors="replace")}
 
 
-def _safe_fetch(url_text, settings, context, node_id, method, headers, body):
+def _safe_fetch(url_text, settings, context, node_id, headers):
+    """Reads one URL safely. In a simulation the answer comes from memory when an earlier run already read it."""
+
+    def read():
+        return run_forge_call(lambda: _fetch_following_redirects(url_text, settings, context, node_id, headers))
+
+    read_once = getattr(context, "read_once", None)
+    if read_once is None:
+        return read()
+    # The key holds everything that can change the answer.
+    key = json.dumps([url_text, headers, settings.get("timeout_seconds"), settings.get("max_bytes")])
+    try:
+        answer = read_once(key, read)
+    except WorkflowError as cause:
+        # The remembered failure may belong to another step that read the same address, so name this one.
+        raise _error(cause.code, node_id, str(cause)) from cause
+    # Hand out a copy: a later step may change its input.
+    return {"status": answer["status"], "headers": dict(answer["headers"]), "body": answer["body"]}
+
+
+def _fetch_following_redirects(url_text, settings, context, node_id, headers):
     guard_safe_url(url_text, node_id)
     timeout_seconds = _number_setting(settings, "timeout_seconds", DEFAULT_TIMEOUT_SECONDS)
     max_bytes = int(_number_setting(settings, "max_bytes", DEFAULT_MAX_BYTES))
     current_url = url_text
-    current_method = method
-    current_body = body
     for redirects in range(6):
         _guard_resolved_url(current_url, context, node_id)
-        response = _fetch_one_hop(current_url, current_method, headers, current_body, timeout_seconds, max_bytes, context, node_id)
+        response = _fetch_one_hop(current_url, headers, timeout_seconds, max_bytes, context, node_id)
         if response["status"] in (301, 302, 303, 307, 308):
             location = _redirect_location(response["headers"])
             if location:
                 if redirects == 5:
                     raise _error("fetch_failed", node_id, "too many redirects")
                 current_url = urllib.parse.urljoin(current_url, location)
-                if response["status"] == 303 or (response["status"] in (301, 302) and current_method == "POST"):
-                    current_method = "GET"
-                    current_body = None
                 continue
         if len(response["body"].encode("utf-8")) > max_bytes:
             raise _error("response_too_large", node_id, f"response from {current_url} is larger than {max_bytes} bytes")
@@ -337,11 +353,13 @@ def _safe_fetch(url_text, settings, context, node_id, method, headers, body):
 
 def _run_http_read(settings, context, node_id):
     url_text = str(settings.get("url", ""))
-    method = str(settings.get("method", "GET")).upper()
+    # The block's effect is "read", so no approval protects it: any method that could send data is refused here.
+    method = str(settings.get("method") or "GET")
+    if method != "GET":
+        raise _error("invalid_settings", node_id, f"http.read only reads, so method must be GET, not {method}")
     raw_headers = settings.get("headers") if isinstance(settings.get("headers"), dict) else {}
     headers = {str(key): str(raw_headers[key]) for key in sorted(raw_headers.keys())}
-    body = settings.get("body") if isinstance(settings.get("body"), str) else None
-    return _safe_fetch(url_text, settings, context, node_id, method, headers, body)
+    return _safe_fetch(url_text, settings, context, node_id, headers)
 
 
 # The whole http.read_each step may take at most 120 seconds and read at most 10 MB, whatever max_items says.
@@ -366,7 +384,7 @@ def _run_http_read_each(settings, inputs, context, node_id):
         if (moment - started_at).total_seconds() > READ_EACH_TOTAL_SECONDS:
             raise _error("read_limit", node_id, f"reading the list took longer than {READ_EACH_TOTAL_SECONDS} seconds")
         url_text = _fill_url_template(str(settings.get("url", "")), item, node_id)
-        response = _safe_fetch(url_text, settings, context, node_id, "GET", {}, None)
+        response = _safe_fetch(url_text, settings, context, node_id, {})
         total_bytes += len(response["body"].encode("utf-8"))
         if total_bytes > READ_EACH_TOTAL_BYTES:
             raise _error("read_limit", node_id, f"the answers are larger than {READ_EACH_TOTAL_BYTES} bytes in total")
@@ -399,7 +417,7 @@ def _read_each_answer(response, url_text, reads_json, node_id):
 
 
 def _run_feed_read(settings, context, node_id):
-    response = _safe_fetch(str(settings.get("url", "")), settings, context, node_id, "GET", {}, None)
+    response = _safe_fetch(str(settings.get("url", "")), settings, context, node_id, {})
     items = _parse_feed_xml(response["body"])
     max_items = int(_number_setting(settings, "max_items", DEFAULT_MAX_ITEMS))
     return {"items": items[: max(0, max_items)]}

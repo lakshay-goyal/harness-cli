@@ -65,6 +65,8 @@ func (service *AgentServiceImpl) CompactSession(ctx context.Context, session *ty
 	if !hasMessagesToCompact(session.Messages) {
 		return types.CompactionOutcome{Skipped: true}, nil
 	}
+	service.reportIdleTime()
+	defer service.startIdleTime()
 	outcome := types.CompactionOutcome{TokensBefore: charactersOfMessages(session.Messages) / charactersPerToken}
 	// 2. Run the lossless steps (and clear what could not be moved).
 	service.CompactToolResults(session, &outcome)
@@ -74,7 +76,7 @@ func (service *AgentServiceImpl) CompactSession(ctx context.Context, session *ty
 		return outcome, nil
 	}
 	// 3. Summarize the older messages, keeping the newest ones and the latest request word for word.
-	cutIndex := FindSummaryCutIndex(session.Messages, service.dependencies.ContextWindowTokens*manualKeptTailPercent/100)
+	cutIndex := FindSummaryCutIndex(session.Messages, service.contextWindowFor(session.Model)*manualKeptTailPercent/100)
 	if cutIndex <= 1 {
 		return outcome, nil
 	}
@@ -82,8 +84,9 @@ func (service *AgentServiceImpl) CompactSession(ctx context.Context, session *ty
 	if err != nil {
 		return outcome, service.compactionError(ctx, err)
 	}
-	service.replaceWithSummary(session, cutIndex, summary)
-	// 4. Report what changed.
+	// 4. Put the summary in their place; the big tool results in them are moved to files first.
+	outcome.Offloaded += service.replaceWithSummary(session, cutIndex, summary)
+	// 5. Report what changed.
 	outcome.SummarizedMessages = cutIndex - 1
 	outcome.TokensAfter = charactersOfMessages(session.Messages) / charactersPerToken
 	service.dependencies.Logger.Info("compacted the conversation", "tokens_before", outcome.TokensBefore, "tokens_after", outcome.TokensAfter,
@@ -97,7 +100,7 @@ func (service *AgentServiceImpl) guardFocusHoldsNoSecret(focus string) error {
 	if service.dependencies.SecretScanner == nil || len(service.dependencies.SecretScanner.FindLiteralSecrets(focus)) == 0 {
 		return nil
 	}
-	err := sharederrors.NewErrInvalidInput("focus", "it looks like it holds a secret; secrets belong in .env, never in chat")
+	err := sharederrors.NewErrInvalidInput("focus", secretInTextReason)
 	service.dependencies.Logger.Warn("refused a compaction focus that looks like a secret")
 	return err
 }
@@ -128,6 +131,7 @@ func (service *AgentServiceImpl) CompactToolResults(session *types.Session, outc
 	outcome.Cleared += ClearOldToolResults(session)
 	if outcome.Deduplicated+outcome.Offloaded+outcome.Cleared > 0 || outcome.CharactersTidied > 0 {
 		session.LastPromptTokens = 0 // the provider's count is stale now; estimate from characters until the next call
+		service.saveChat(session)
 	}
 }
 

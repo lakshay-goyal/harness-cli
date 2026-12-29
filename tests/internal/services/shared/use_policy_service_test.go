@@ -98,7 +98,7 @@ func policyTestSettings() types.UsePolicySettings {
 	return types.UsePolicySettings{
 		RulesJSON:         assets.UsePolicyRulesJSON,
 		VerdictSchemaJSON: assets.UsePolicyVerdictSchemaJSON,
-		HelperModel:       policyTestHelperModel,
+		HelperModel:       func() string { return policyTestHelperModel },
 		WorkingDirectory:  policyTestWorkingDirectory,
 	}
 }
@@ -1248,5 +1248,25 @@ func TestClassifyRequestRetriesOffSavesFallbackAndLogsOnce(t *testing.T) {
 	}
 	if count := strings.Count(logBuffer.String(), "thinking level fallback saved"); count != 1 {
 		t.Errorf("fallback log count after second call = %d, want 1", count)
+	}
+}
+
+// CF-3: the helper model is read at each call, so a login between two calls reaches the second one.
+func TestClassifyRequestReadsTheHelperModelAtEachCall(t *testing.T) {
+	coreAdapter := newFakePolicyCoreAdapter(`{"decision":"allow","category":"none","regulated_domain":"none","reasons":[]}`)
+	helperModel := "first/model"
+	settings := policyTestSettings()
+	settings.HelperModel = func() string { return helperModel }
+	service := shared.NewUsePolicyService(coreAdapter, &testutil.RecordingEventSink{}, settings, testutil.DiscardLogger(), testutil.FixedClock())
+
+	_, firstError := service.ClassifyRequest(context.Background(), "email me a news digest every morning")
+	helperModel = "second/model"
+	_, secondError := service.ClassifyRequest(context.Background(), "email me a news digest every morning")
+
+	if firstError != nil || secondError != nil || len(coreAdapter.requests) != 2 {
+		t.Fatalf("expected two calls without an error, got %d calls, %v and %v", len(coreAdapter.requests), firstError, secondError)
+	}
+	if coreAdapter.requests[0].Model != "first/model" || coreAdapter.requests[1].Model != "second/model" {
+		t.Errorf("expected the model of each moment, got %q and %q", coreAdapter.requests[0].Model, coreAdapter.requests[1].Model)
 	}
 }

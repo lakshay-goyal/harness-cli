@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -2098,5 +2099,23 @@ func TestRunVerificationN8nSkipsNodeAndEdgeTestRunnersAndReportsNotChecked(t *te
 	}
 	if fixture.log.count("Simulate") != 1 {
 		t.Errorf("expected n8n verify to reach the n8n simulation/proof check, log %v", fixture.log.entries)
+	}
+}
+
+// The L1 layer says which step skipped a test and why, so the report does not hide it behind a pass.
+func TestRunVerificationNotesWhyAStepSkippedATest(t *testing.T) {
+	fixture := newVerifyLadderServiceFixture(t)
+	result := fixture.nodeTestService.resultsByID["fetch"]
+	result.SkipReason = "no output was checked"
+	fixture.nodeTestService.resultsByID["fetch"] = result
+
+	outcome, err := fixture.runWithReport(t, requests.VerifyRequest{NodeID: "fetch"})
+
+	if err != nil {
+		t.Fatalf("expected a pass, got %v", err)
+	}
+	notes := outcome.Report.Layers[verifymodels.LayerL1].Notes
+	if !slices.Contains(notes, "step fetch: no output was checked") {
+		t.Errorf("expected a note about the skipped test, got %q", notes)
 	}
 }

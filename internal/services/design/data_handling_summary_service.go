@@ -12,6 +12,7 @@ import (
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/services/intake"
 	"harness_cli/internal/services/lintrules"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -240,7 +241,7 @@ func buildDataFlow(node designmodels.SpecNode) (designmodels.DataFlow, bool) {
 		NodeKind: node.Kind,
 		Category: category,
 		Reason:   reason,
-		Model:    node.Model,
+		Model:    shared.ModelIDOfStep(node),
 		Uses:     node.Uses,
 		Fields:   bindingFields(node.In),
 		Hosts:    hosts,

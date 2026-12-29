@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "id": "log-target-adds-no-line-when-a-check-shares-the-routed-log-step",
+  "about": "A failed step and a check route to the same log.write step. When the step fails, that line is the only one.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "notify_target": "log:",
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "fetch",
+        "kind": "action",
+        "effects": "read",
+        "connector": "news",
+        "operation": "list",
+        "on_fail": "route(log_failure)"
+      },
+      {
+        "id": "guard",
+        "kind": "check",
+        "on_fail": "route(log_failure)"
+      },
+      {
+        "id": "after",
+        "kind": "transform"
+      },
+      {
+        "id": "log_failure",
+        "kind": "action",
+        "effects": "write",
+        "block": "log.write",
+        "settings": {
+          "message": "the news email failed",
+          "level": "error"
+        }
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "fetch"
+      ],
+      [
+        "fetch",
+        "guard"
+      ],
+      [
+        "fetch",
+        "log_failure"
+      ],
+      [
+        "guard",
+        "after"
+      ],
+      [
+        "guard",
+        "log_failure"
+      ]
+    ]
+  },
+  "answers": {
+    "connectors": {
+      "news.list": [
+        {
+          "fails": {
+            "status": 400
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "fails and is logged by the step",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "fetch",
+        "error_code": "connector_error",
+        "ran": [
+          "trigger",
+          "fetch",
+          "log_failure"
+        ],
+        "files": {
+          "logs/failures.log": {
+            "lines": 1,
+            "contains": [
+              "run-20261128T090000-3fa9c1",
+              "log_failure log.write",
+              "the news email failed"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "the same run again",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "fetch",
+        "error_code": "connector_error",
+        "ran": [],
+        "files": {
+          "logs/failures.log": {
+            "lines": 1,
+            "contains": [
+              "log_failure log.write"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -40,7 +40,7 @@ func (strategy *agentSDKBuildStrategy) Build(ctx context.Context, publicRun *typ
 		return buildmodels.BuildResult{}, err
 	}
 	// 2. Compile directly into exports/agent-sdk: the shared Node engine plus the Agent SDK step runner overlay.
-	compileResult, err := service.compileService.Compile(ctx, framework, buildCompileDefaultFolder)
+	compileResult, err := service.compileWithoutBrokenBodies(ctx, run, framework, writer)
 	if err != nil {
 		return buildmodels.BuildResult{}, buildCancelledWhenContextEnded(ctx, err)
 	}
@@ -53,7 +53,7 @@ func (strategy *agentSDKBuildStrategy) Build(ctx context.Context, publicRun *typ
 	}
 	builtNotRun := compileResult.BuiltNotRun
 	// 4. Run the whole workflow once with sample data before the builder writes any body (S06 part 3).
-	if err := service.runWholeWorkflowSample(ctx, run, framework, "preflight", allNodeIDs(run.spec)); err != nil {
+	if err := service.runWholeWorkflowSample(ctx, run, framework, preflightStage, allNodeIDs(run.spec)); err != nil {
 		return result, err
 	}
 	// 5. Generate tests, then write each non-block body with the builder and test each part. Block steps already
@@ -63,8 +63,7 @@ func (strategy *agentSDKBuildStrategy) Build(ctx context.Context, publicRun *typ
 		return result, err
 	}
 	result.TestFiles = testFiles
-	finished := map[string]bool{}
-	if err := service.buildEveryNodeWithWriter(ctx, run, &result, writer, strategy.afterNode(ctx, run, framework, builtNotRun, finished)); err != nil {
+	if err := service.buildEveryNodeWithWriter(ctx, run, &result, writer, strategy.afterNode(ctx, run, &result, framework, builtNotRun)); err != nil {
 		return result, err
 	}
 	// 6. Compile again for the load check with the bodies the builder wrote.
@@ -87,13 +86,13 @@ func (strategy *agentSDKBuildStrategy) Build(ctx context.Context, publicRun *typ
 }
 
 // afterNode marks a finished node and runs the whole workflow again with that step real.
-func (strategy *agentSDKBuildStrategy) afterNode(ctx context.Context, run *buildRun, framework string, builtNotRun bool, finished map[string]bool) func(designmodels.SpecNode) error {
+func (strategy *agentSDKBuildStrategy) afterNode(ctx context.Context, run *buildRun, result *buildmodels.BuildResult, framework string, builtNotRun bool) func(designmodels.SpecNode) error {
+	finished := map[string]bool{}
 	return func(node designmodels.SpecNode) error {
-		finished[node.ID] = true
 		if builtNotRun {
 			return nil
 		}
-		return strategy.service.runWholeWorkflowSample(ctx, run, framework, "after-"+node.ID, stubNodesNotFinished(run.spec, finished))
+		return strategy.service.runSampleAfterStep(ctx, run, result, framework, finished, node)
 	}
 }
 
@@ -149,7 +148,8 @@ func (service *buildService) buildEveryNodeWithWriter(ctx context.Context, run *
 	return service.buildEveryNode(ctx, run, result, afterNode)
 }
 
-// buildNodeWithWriter builds one node, templated or with a builder body, then runs the afterNode hook.
+// buildNodeWithWriter builds one node, templated or with a builder body, then runs the whole workflow with it
+// (afterNode) and repairs a body that stops the workflow.
 func (service *buildService) buildNodeWithWriter(ctx context.Context, run *buildRun, result *buildmodels.BuildResult, record *buildmodels.NodeBuildRecord, node designmodels.SpecNode, afterNode func(designmodels.SpecNode) error) error {
 	if node.Block != "" {
 		record.Action = buildmodels.NodeBuildTemplated
@@ -159,5 +159,6 @@ func (service *buildService) buildNodeWithWriter(ctx context.Context, run *build
 	if afterNode == nil {
 		return nil
 	}
-	return afterNode(node)
+	repairer := &typeScriptStepRepairer{service: service, run: run, result: result}
+	return service.runWorkflowAfterNode(ctx, run, node, record, result, afterNode, repairer)
 }

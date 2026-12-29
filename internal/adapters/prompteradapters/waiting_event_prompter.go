@@ -25,6 +25,14 @@ func NewWaitingEventPrompter(inner types.Prompter, sink types.EventSink, runID f
 // AsksPerson says what the inner prompter says: the wait is only measured, a person still answers.
 func (prompter *waitingEventPrompter) AsksPerson() bool { return AsksPerson(prompter.inner) }
 
+// AnswerFilePath says what the inner prompter says.
+func (prompter *waitingEventPrompter) AnswerFilePath() string { return AnswerFilePath(prompter.inner) }
+
+// AnswerForSlot says what the inner prompter says. Nobody waits, so there is no event.
+func (prompter *waitingEventPrompter) AnswerForSlot(slotID string) ([]string, bool) {
+	return AnswerForSlot(prompter.inner, slotID)
+}
+
 // Ask asks the inner prompter and returns its answer or error unchanged.
 func (prompter *waitingEventPrompter) Ask(question sharedmodels.Question) (sharedmodels.Answer, error) {
 	// 1. Say that Forge waits for the user now.

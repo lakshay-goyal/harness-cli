@@ -63,8 +63,8 @@ func newFastQuoteRig(fileStore types.FileStore, judge types.JudgeAdapter, settin
 		events:    &fastQuoteEventSink{},
 		logOutput: &bytes.Buffer{},
 	}
-	if settings.HelperModel == "" {
-		settings.HelperModel = quoteVerifierHelperModel
+	if settings.HelperModel == nil {
+		settings.HelperModel = fixedHelperModel(quoteVerifierHelperModel)
 	}
 	logger := slog.New(slog.NewJSONHandler(rig.logOutput, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	rig.service = research.NewQuoteVerifierService(
@@ -619,7 +619,7 @@ func TestSlice13QuoteWorkersEmitProgressAndJudgeEventsWithDifferentTimes(t *test
 		webadapters.NewTextExtractor(nil),
 		judge,
 		eventLog,
-		types.QuoteVerifierSettings{HelperModel: quoteVerifierHelperModel, JudgePulseInterval: 5 * time.Millisecond},
+		types.QuoteVerifierSettings{HelperModel: fixedHelperModel(quoteVerifierHelperModel), JudgePulseInterval: 5 * time.Millisecond},
 		testutil.DiscardLogger(),
 		clock,
 	)

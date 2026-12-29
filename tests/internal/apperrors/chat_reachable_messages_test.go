@@ -16,6 +16,8 @@ import (
 	"harness_cli/internal/apperrors/verifyerrors"
 	"harness_cli/internal/models/sharedmodels"
 	"harness_cli/internal/repositories/buildrepositories"
+	"harness_cli/internal/services/adopt"
+	"harness_cli/internal/services/shared"
 )
 
 // internalCommandPattern finds "forge <subcommand>" for a command a person cannot run: since D1697 only bare forge,
@@ -95,6 +97,17 @@ func chatReachableMessages() []chatReachableMessage {
 		{name: "spec names another target", text: sharederrors.NewErrSpecTargetMismatch(otherTarget, signedTarget).Error(), expectedRoute: "(run_design)"},
 		{name: "framework evidence mismatch", text: sharederrors.NewErrFrameworkEvidenceMismatch(problems).Error(), expectedRoute: "(run_build)"},
 		{name: "framework not proven", text: sharederrors.NewErrFrameworkNotProven(problems).Error(), expectedRoute: "(run_design, run_build, run_simulation or run_verify)"},
+		{name: "data handling undeclared", text: designerrors.NewErrDataHandlingUndeclared("a", []string{"send"}).Error(), expectedRoute: "(run_design)"},
+		{name: "data handling not recorded", text: designerrors.NewErrDataHandlingNotRecorded().Error(), expectedRoute: "(run_design)"},
+		{name: "data handling stale", text: designerrors.NewErrDataHandlingStale("0123456789", "9f2c4a7e00").Error(), expectedRoute: "(run_design)"},
+		{name: "data handling file corrupt", text: designerrors.NewErrDataHandlingFileCorrupt("data_handling.json", "not JSON", nil).Error(), expectedRoute: "(run_design)"},
+		{name: "nothing deployed", text: deployerrors.NewErrDeploymentNotFound(".forge/deployment.json").Error(), expectedRoute: "not available from the chat yet"},
+		{name: "already deployed", text: deployerrors.NewErrAlreadyDeployed("x-posts", "live").Error(), expectedRoute: "not available from the chat yet"},
+		{name: "compiled workflow not found", text: deployerrors.NewErrCompiledWorkflowNotFound("/work").Error(), expectedRoute: "(run_build)"},
+		{name: "framework export not found", text: deployerrors.NewErrFrameworkExportNotFound("crewai", "exports/crewai/main.py").Error(), expectedRoute: "(run_build)"},
+		{name: "deployed spec changed", text: deployerrors.NewErrDeployedSpecChanged("0123456789", "9f2c4a7e00").Error(), expectedRoute: "not available from the chat yet"},
+		{name: "default failure notice", text: shared.DefaultFailureNotify, expectedRoute: "the workflow's own run records"},
+		{name: "default failure notice of an adopted workflow", text: adopt.AdoptDefaultFailureNotify, expectedRoute: "the workflow's own run records"},
 		{name: ".env.example header", text: buildrepositories.EnvExampleHeader, expectedRoute: "(check_secrets)"},
 		{name: ".env header", text: buildrepositories.EnvFileHeader, expectedRoute: "(check_secrets)"},
 	}
@@ -131,6 +144,9 @@ func TestChatRoutePatternsCatchTheOldTexts(t *testing.T) {
 		`must gap G1 was rejected without an override; the build stays blocked (run "forge gaps decide" to change it)`,
 		"Set the target in .forge/spec.yaml back, or run the design again",
 		"Put the target back in .forge/intent.yaml, or run forge and sign again",
+		"forge status",
+		"no data-handling record for the picked spec; run forge design pick first",
+		"spec.yaml changed since deploy (01234567… → 9f2c4a7e…); the live version is immutable: use forge update or deploy again",
 	}
 
 	for _, oldText := range oldTexts {

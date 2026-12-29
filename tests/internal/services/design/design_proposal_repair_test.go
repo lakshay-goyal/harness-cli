@@ -101,11 +101,12 @@ func TestRepairHintsSayHowToFixEachKindOfProblemOnce(t *testing.T) {
 		"spec: nodes[2].settings.ids_source: is not a setting of this block",
 		"spec: nodes[4].settings.prompt: may only contain a binding like {{ compose.out.subject }}",
 		"title must be 1 to 80 characters",
+		"spec: nodes[3].settings.method: must be one of the listed values",
 	}
 
 	hints := design.RepairHints(problems)
 
-	if len(hints) != 2 || !strings.Contains(hints[0], "file.write") || !strings.Contains(hints[1], "text.format") {
+	if len(hints) != 3 || !strings.Contains(hints[0], "file.write") || !strings.Contains(hints[1], "text.format") || !strings.Contains(hints[2], "connector") {
 		t.Errorf("hints = %q, want one hint per kind of problem, none for a problem without one", hints)
 	}
 }

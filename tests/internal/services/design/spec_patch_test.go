@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -517,4 +518,54 @@ func TestParseSpecPatchRefusesUnknownFields(t *testing.T) {
 	if record.Attempts != 1 {
 		t.Errorf("expected unknown-field patch to be refused, got attempts %d", record.Attempts)
 	}
+}
+
+// TD-5: a wrong field name in a change is answered with the names that work.
+func TestParseSpecPatchNamesTheValidChangeFields(t *testing.T) {
+	_, err := design.ParseSpecPatch([]byte(`{"changes":[{"op":"set","node_id":"draft","field":"model","value":"x"}]}`))
+
+	if err == nil || !strings.Contains(err.Error(), "node_id") || !strings.Contains(err.Error(), design.PatchChangeFields) {
+		t.Errorf("err = %v, want the wrong name and the fields %s", err, design.PatchChangeFields)
+	}
+}
+
+// A wrong field inside a node is answered with the fields a node has, for set and for add_node.
+func TestApplySpecPatchNamesTheValidNodeFields(t *testing.T) {
+	testCases := []struct {
+		name   string
+		change designmodels.PatchChange
+	}{
+		{name: "set", change: designmodels.PatchChange{Op: "set", Node: "draft", Field: "config.path", Value: "/a"}},
+		{name: "add_node", change: designmodels.PatchChange{Op: "add_node", Value: map[string]any{"id": "extra", "kind": "transform", "config": "x"}}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			_, err := design.ApplySpecPatch(testutil.LintLinearSpec(), designmodels.SpecPatch{Changes: []designmodels.PatchChange{testCase.change}})
+
+			if err == nil || !strings.Contains(err.Error(), `"config"`) || !strings.Contains(err.Error(), design.SpecNodeFields) {
+				t.Errorf("err = %v, want the wrong name and the node's fields", err)
+			}
+		})
+	}
+}
+
+// The lists in the errors must stay the real JSON names of the two structs.
+func TestThePatchFieldListsMatchTheModels(t *testing.T) {
+	if got := jsonFieldNames(designmodels.PatchChange{}); got != design.PatchChangeFields {
+		t.Errorf("PatchChangeFields = %q, but the model has %q", design.PatchChangeFields, got)
+	}
+	if got := jsonFieldNames(designmodels.SpecNode{}); got != design.SpecNodeFields {
+		t.Errorf("SpecNodeFields = %q, but the model has %q", design.SpecNodeFields, got)
+	}
+}
+
+// jsonFieldNames lists the JSON names of a struct's fields in order, joined with commas.
+func jsonFieldNames(model any) string {
+	names := []string{}
+	modelType := reflect.TypeOf(model)
+	for index := 0; index < modelType.NumField(); index++ {
+		name, _, _ := strings.Cut(modelType.Field(index).Tag.Get("json"), ",")
+		names = append(names, name)
+	}
+	return strings.Join(names, ", ")
 }

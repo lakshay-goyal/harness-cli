@@ -31,7 +31,7 @@ func NewCoreJudgeAdapter(core types.CoreAdapter, judgeProfile sharedmodels.Agent
 }
 
 // Judge asks the core for one verdict. A refused off level comes back as ErrThinkingLevelRefused for the service
-// wrapper that retries and saves the fallback.
+// wrapper that retries and saves the fallback. A run that failed was still paid for, so its usage comes with the error.
 func (adapter *coreJudgeAdapter) Judge(ctx context.Context, request types.JudgeRequest) (types.JudgeResult, error) {
 	// 1. Check the request before anything is created.
 	if err := guardJudgeRequest(request); err != nil {
@@ -52,16 +52,16 @@ func (adapter *coreJudgeAdapter) Judge(ctx context.Context, request types.JudgeR
 	// 3. Run the core once at the request's level, with no tools and no resumed session.
 	runResult, err := adapter.core.Run(ctx, adapter.buildRunRequest(request, prompt, folder), shared.WrapSinkForAssistantText(ctx, adapter.sink))
 	if err != nil {
-		return types.JudgeResult{}, judgeRunError(request, err)
+		return types.JudgeResult{Usage: runResult.Usage}, judgeRunError(request, err)
 	}
 
 	// 4. An empty answer cut by the output limit is a thinking error, not a format error.
 	if isEmptyAnswerCutByOutputLimit(runResult) {
-		return types.JudgeResult{}, sharederrors.NewErrThoughtTooLong(request.Role)
+		return types.JudgeResult{Usage: runResult.Usage}, sharederrors.NewErrThoughtTooLong(request.Role)
 	}
 	// 5. Accept only a completed run that holds a JSON object.
 	if err := guardCoreVerdict(runResult); err != nil {
-		return types.JudgeResult{}, err
+		return types.JudgeResult{Usage: runResult.Usage}, err
 	}
 	return types.JudgeResult{
 		VerdictJSON: runResult.StructuredOutputJSON,

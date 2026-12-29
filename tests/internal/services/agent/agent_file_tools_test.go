@@ -15,8 +15,12 @@ import (
 
 	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/models/buildmodels"
+	"harness_cli/internal/storage"
 	"harness_cli/internal/testutil"
 )
+
+// tooDeepNote ends a listing of the search toolbox's project, whose folder deep/ goes below the default depth.
+const tooDeepNote = "\n… folders deeper than 3 levels were not listed; raise max_depth (at most 8) or pass a deeper folder as path"
 
 // newSearchToolbox builds a toolbox rooted in a temporary project with code, secrets, ignored folders and a
 // binary file in it. Every file mentions "digest", so a search shows which files were looked at.
@@ -265,7 +269,7 @@ func TestListProjectFilesStopsAtMaxDepth(t *testing.T) {
 	shallow, shallowErr := callFileTool(t, toolbox.ListProjectFiles, `{"path":"deep"}`)
 	deep, deepErr := callFileTool(t, toolbox.ListProjectFiles, `{"path":"deep","max_depth":8}`)
 
-	if shallowErr != nil || shallow != "deep/a/\ndeep/a/b/\ndeep/a/b/c/" {
+	if shallowErr != nil || shallow != "deep/a/\ndeep/a/b/\ndeep/a/b/c/"+tooDeepNote {
 		t.Fatalf("default depth output = %q, error = %v", shallow, shallowErr)
 	}
 	if deepErr != nil || !strings.Contains(deep, "deep/a/b/c/d/file.txt") {
@@ -279,10 +283,10 @@ func TestListProjectFilesFiltersByPattern(t *testing.T) {
 	goFiles, goErr := callFileTool(t, toolbox.ListProjectFiles, `{"pattern":"*.go"}`)
 	rustFiles, rustErr := callFileTool(t, toolbox.ListProjectFiles, `{"pattern":"*.rs"}`)
 
-	if goErr != nil || goFiles != "src/main.go" {
+	if goErr != nil || goFiles != "src/main.go"+tooDeepNote {
 		t.Fatalf("*.go output = %q, error = %v", goFiles, goErr)
 	}
-	if rustErr != nil || rustFiles != "no files match" {
+	if rustErr != nil || rustFiles != "no files match"+tooDeepNote {
 		t.Fatalf("*.rs output = %q, error = %v", rustFiles, rustErr)
 	}
 }
@@ -473,5 +477,405 @@ func TestFileToolsKeepAConnectorNameThatLooksLikeTheStartOfAnEnvValue(t *testing
 
 	if err != nil || !strings.Contains(text, `"connector":"github"`) {
 		t.Errorf("expected the connector github to stay, got %q (%v)", text, err)
+	}
+}
+
+// bigTextFile is text of about the given size, in lines of 100 characters, with lastLine at its end.
+func bigTextFile(size int, lastLine string) string {
+	line := strings.Repeat("x", 99) + "\n"
+	return strings.Repeat(line, size/len(line)) + lastLine + "\n"
+}
+
+// newPlainToolbox builds a toolbox over a temporary project with exactly these files.
+func newPlainToolbox(t *testing.T, files map[string]string, secretValues ...string) *agent.Toolbox {
+	t.Helper()
+	projectDirectory := t.TempDir()
+	writeProjectFiles(t, projectDirectory, files)
+	return agent.NewToolbox(types.ToolboxDependencies{SecretEnvFileService: &fileToolsFakeSecretService{secretValues: secretValues}, Logger: testutil.DiscardLogger()},
+		types.ToolboxSettings{ProjectDirectory: projectDirectory})
+}
+
+// FT-1: a search never says "no matches" about a file it did not open.
+func TestGrepProjectSearchesABigFileNamedInPath(t *testing.T) {
+	toolbox := newPlainToolbox(t, map[string]string{"run.log": bigTextFile(1_200_000, "ERROR here")})
+
+	output, err := callFileTool(t, toolbox.GrepProject, `{"pattern":"ERROR","path":"run.log"}`)
+
+	if err != nil || output != "run.log:12001: ERROR here" {
+		t.Fatalf("output = %q, error = %v, want the match on the last line", output, err)
+	}
+}
+
+// runFileTool runs a tool the way the session does, with the cap on one result.
+func runFileTool(t *testing.T, toolbox *agent.Toolbox, toolName string, arguments string) string {
+	t.Helper()
+	result := toolbox.Run(context.Background(), types.ToolCall{Name: toolName, Arguments: arguments}, nil)
+	if result.IsError || len(result.Text) > agent.MaxToolResultLength {
+		t.Fatalf("result has %d bytes, is error = %v: %.200q", len(result.Text), result.IsError, result.Text)
+	}
+	return result.Text
+}
+
+// The notes stand at the end of the result, where the cap on one tool result would cut them off.
+func TestGrepProjectKeepsItsNotesWhenTheMatchesFillTheResult(t *testing.T) {
+	longFolder := strings.Repeat("long-folder-name/", 12)
+	bigText := bigTextFile(1_200_000, "needle")
+	toolbox := newPlainToolbox(t, map[string]string{
+		"src/services/generated/client_bindings.js": strings.Repeat("needle "+strings.Repeat("ä", 400)+"\n", 80),
+		longFolder + "a.log":                        bigText,
+		longFolder + "b.log":                        bigText,
+		longFolder + "c.log":                        bigText,
+		"run.log":                                   bigText,
+	})
+
+	output := runFileTool(t, toolbox, "grep_project", `{"pattern":"needle"}`)
+
+	shownMatches := strings.Count(output, "client_bindings.js:")
+	if shownMatches == 0 || shownMatches >= 50 {
+		t.Fatalf("%d matches are shown, want fewer than the 50 that were asked for", shownMatches)
+	}
+	wantEnd := fmt.Sprintf("…\n… results were cut at %d matches; narrow the search with path, glob or a more specific pattern"+
+		"\n… 4 files over 1 MiB were not searched: %[2]sa.log, %[2]sb.log, %[2]sc.log and 1 more; pass one as path to search it", shownMatches, longFolder)
+	if !strings.HasSuffix(output, wantEnd) {
+		t.Errorf("output ends %q, want %q", output[max(0, len(output)-len(wantEnd)):], wantEnd)
+	}
+}
+
+func TestListProjectFilesKeepsItsNotesWhenThePathsFillTheResult(t *testing.T) {
+	folder := strings.Repeat("long-folder-name/", 2) + strings.Repeat("f", 80) + "/"
+	files := map[string]string{folder + "deeper/file.txt": "x"}
+	for index := range 150 {
+		files[fmt.Sprintf("%sfile-%03d.txt", folder, index)] = "x"
+	}
+	toolbox := newPlainToolbox(t, files)
+
+	output := runFileTool(t, toolbox, "list_project_files", `{"path":"long-folder-name/long-folder-name","max_depth":2}`)
+
+	shownEntries := strings.Count(output, folder)
+	allEntries := 152 // the folder, deeper/ and the 150 files
+	wantEnd := fmt.Sprintf(".txt\n… %d more entries were left out; narrow path or pattern, or lower max_depth"+
+		"\n… folders deeper than 2 levels were not listed; raise max_depth (at most 8) or pass a deeper folder as path", allEntries-shownEntries)
+	if shownEntries == 0 || shownEntries >= allEntries || !strings.HasSuffix(output, wantEnd) {
+		t.Errorf("%d entries are shown and the output ends %q, want %q", shownEntries, output[max(0, len(output)-len(wantEnd)):], wantEnd)
+	}
+}
+
+func TestGrepProjectNamesFilesTooBigToSearch(t *testing.T) {
+	bigText := bigTextFile(1_200_000, "ERROR here")
+	toolbox := newPlainToolbox(t, map[string]string{"a.jsonl": bigText, "b.jsonl": bigText, "c.jsonl": bigText, "d.jsonl": bigText,
+		"picture.bin": "\x00" + bigText, "small.txt": "fine\n"})
+
+	all, allErr := callFileTool(t, toolbox.GrepProject, `{"pattern":"ERROR"}`)
+	one, oneErr := callFileTool(t, toolbox.GrepProject, `{"pattern":"ERROR","glob":"a.*"}`)
+
+	wantAll := "no matches\n… 4 files over 1 MiB were not searched: a.jsonl, b.jsonl, c.jsonl and 1 more; pass one as path to search it"
+	if allErr != nil || all != wantAll {
+		t.Errorf("output = %q, error = %v, want %q", all, allErr, wantAll)
+	}
+	wantOne := "no matches\n… 1 file over 1 MiB was not searched: a.jsonl; pass it as path to search it"
+	if oneErr != nil || one != wantOne {
+		t.Errorf("output = %q, error = %v, want %q", one, oneErr, wantOne)
+	}
+}
+
+func TestGrepProjectHidesEnvValuesInABigForgeRecord(t *testing.T) {
+	toolbox := newPlainToolbox(t, map[string]string{".forge/sim/ledger.jsonl": bigTextFile(1_200_000, `{"payload":"posted hunter22"}`)}, "hunter22")
+
+	found, foundErr := callFileTool(t, toolbox.GrepProject, `{"pattern":"posted","path":".forge/sim/ledger.jsonl"}`)
+	guessed, guessedErr := callFileTool(t, toolbox.GrepProject, `{"pattern":"hunter","path":".forge/sim/ledger.jsonl"}`)
+
+	if foundErr != nil || found != `.forge/sim/ledger.jsonl:12001: {"payload":"posted [REDACTED]"}` {
+		t.Errorf("output = %q, error = %v, want the value hidden", found, foundErr)
+	}
+	if guessedErr != nil || guessed != "no matches" {
+		t.Errorf("search for the value = %q, error = %v, want no matches", guessed, guessedErr)
+	}
+}
+
+func TestFileToolsSayWhenAFileIsLongerThanTheyRead(t *testing.T) {
+	toolbox := newPlainToolbox(t, map[string]string{"huge.log": strings.Repeat(strings.Repeat("x", 1023)+"\n", 32<<10) + "ERROR here\n"})
+
+	searched, searchErr := callFileTool(t, toolbox.GrepProject, `{"pattern":"ERROR","path":"huge.log"}`)
+	window, windowErr := callFileTool(t, toolbox.ReadProjectFile, `{"path":"huge.log","offset":32768,"limit":5}`)
+	_, pastErr := callFileTool(t, toolbox.ReadProjectFile, `{"path":"huge.log","offset":32769}`)
+
+	if searchErr != nil || searched != "no matches\n… only the first 32 MiB of huge.log were searched" {
+		t.Errorf("grep output = %q, error = %v, want the cut announced", searched, searchErr)
+	}
+	wantHeader := "lines 32768-32768 of 32768 (the file goes on: only its first 32 MiB can be read, and those have 32768 lines)\n"
+	if windowErr != nil || !strings.HasPrefix(window, wantHeader) {
+		t.Errorf("read output starts %.150q, error = %v, want %q", window, windowErr, wantHeader)
+	}
+	if pastErr == nil || !strings.Contains(pastErr.Error(), "the first 32 MiB have 32768 lines") {
+		t.Errorf("error = %v, want the lines of the first 32 MiB", pastErr)
+	}
+}
+
+func TestReadProjectFileReadsTheEndOfABigFile(t *testing.T) {
+	toolbox := newPlainToolbox(t, map[string]string{"big.log": bigTextFile(5_000_000, "the end")})
+
+	output, err := callFileTool(t, toolbox.ReadProjectFile, `{"path":"big.log","offset":50001}`)
+
+	if err != nil || output != "lines 50001-50001 of 50001\nthe end" {
+		t.Fatalf("output = %q, error = %v, want the last line and the true total", output, err)
+	}
+}
+
+// contextFiles is a number of moved tool results that all hold the word needle.
+func contextFiles(count int) map[string]string {
+	files := map[string]string{}
+	for index := 0; index < count; index++ {
+		files[fmt.Sprintf(".forge/context/result-%03d.txt", index)] = "needle in an old copy\n"
+	}
+	return files
+}
+
+// FT-2: Forge's own records never push the person's files out of the results.
+func TestGrepProjectShowsProjectFilesBeforeForgeRecords(t *testing.T) {
+	files := contextFiles(60)
+	files["src/nodes/fetch.ts"] = "needle in the code\n"
+	files[".forge/events.jsonl"] = strings.Repeat("needle in an event\n", 60)
+	toolbox := newPlainToolbox(t, files)
+
+	output, err := callFileTool(t, toolbox.GrepProject, `{"pattern":"needle"}`)
+
+	if err != nil || !strings.HasPrefix(output, "src/nodes/fetch.ts:1: needle in the code\n.forge/events.jsonl:1:") {
+		t.Fatalf("output starts %.200q, error = %v, want the code first", output, err)
+	}
+	if strings.Contains(output, ".forge/context/") {
+		t.Errorf("output shows moved results, want them left out:\n%s", output)
+	}
+}
+
+func TestFileToolsLookIntoTheContextFolderOnlyWhenAsked(t *testing.T) {
+	toolbox := newPlainToolbox(t, contextFiles(2))
+
+	folderSearch, folderErr := callFileTool(t, toolbox.GrepProject, `{"pattern":"needle","path":".forge/context"}`)
+	fileSearch, fileErr := callFileTool(t, toolbox.GrepProject, `{"pattern":"needle","path":".forge/context/result-001.txt"}`)
+	forgeSearch, forgeErr := callFileTool(t, toolbox.GrepProject, `{"pattern":"needle","path":".forge"}`)
+	folderList, folderListErr := callFileTool(t, toolbox.ListProjectFiles, `{"path":".forge/context"}`)
+	forgeList, forgeListErr := callFileTool(t, toolbox.ListProjectFiles, `{}`)
+
+	if folderErr != nil || strings.Count(folderSearch, "needle") != 2 {
+		t.Errorf("search of the folder = %q, error = %v, want both files", folderSearch, folderErr)
+	}
+	if fileErr != nil || fileSearch != ".forge/context/result-001.txt:1: needle in an old copy" {
+		t.Errorf("search of the file = %q, error = %v", fileSearch, fileErr)
+	}
+	if forgeErr != nil || forgeSearch != "no matches" {
+		t.Errorf("search of .forge = %q, error = %v, want the moved results left out", forgeSearch, forgeErr)
+	}
+	if folderListErr != nil || folderList != ".forge/context/result-000.txt\n.forge/context/result-001.txt" {
+		t.Errorf("list of the folder = %q, error = %v", folderList, folderListErr)
+	}
+	if forgeListErr != nil || forgeList != ".forge/\n.forge/context/" {
+		t.Errorf("list of the project = %q, error = %v, want the folder without its files", forgeList, forgeListErr)
+	}
+}
+
+func TestListProjectFilesShowsTopFoldersFirst(t *testing.T) {
+	files := map[string]string{"src/main.go": "x", "readme.md": "x", ".forge/spec.yaml": "x"}
+	for index := 0; index < 250; index++ {
+		files[fmt.Sprintf("data/file-%03d.csv", index)] = "x"
+	}
+	toolbox := newPlainToolbox(t, files)
+
+	output, err := callFileTool(t, toolbox.ListProjectFiles, `{}`)
+	small, smallErr := callFileTool(t, toolbox.ListProjectFiles, `{"pattern":"*[!v]"}`)
+
+	if err != nil || !strings.HasPrefix(output, "data/\nreadme.md\nsrc/\ndata/file-000.csv\n") {
+		t.Errorf("listing starts %.100q, error = %v, want the top folders first", output, err)
+	}
+	if !strings.HasSuffix(output, "\n… 56 more entries were left out; narrow path or pattern, or lower max_depth") {
+		t.Errorf("listing ends %q, want how many were left out", output[len(output)-100:])
+	}
+	if smallErr != nil || small != "data/\nreadme.md\nsrc/\nsrc/main.go\n.forge/\n.forge/spec.yaml" {
+		t.Errorf("listing = %q, error = %v, want .forge last", small, smallErr)
+	}
+}
+
+// One walk looks at ten files and folders for every file a search may read, so a huge folder ends too.
+func TestFileToolsStopWalkingAHugeFolderAndSaySo(t *testing.T) {
+	projectDirectory := t.TempDir()
+	files := map[string]string{}
+	for index := 0; index < 40; index++ {
+		files[fmt.Sprintf("many/file-%02d.txt", index)] = "x"
+	}
+	writeProjectFiles(t, projectDirectory, files)
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{Logger: testutil.DiscardLogger()}, types.ToolboxSettings{ProjectDirectory: projectDirectory, MaxGrepFilesSearched: 3})
+
+	listed, listErr := callFileTool(t, toolbox.ListProjectFiles, `{"pattern":"*.go"}`)
+	searched, searchErr := callFileTool(t, toolbox.GrepProject, `{"pattern":"needle","glob":"*.go"}`)
+
+	note := "\n… only the first 30 files and folders were looked at; pass a smaller folder as path"
+	if listErr != nil || listed != "no files match"+note {
+		t.Errorf("list output = %q, error = %v, want the walk limit announced", listed, listErr)
+	}
+	if searchErr != nil || searched != "no matches"+note {
+		t.Errorf("grep output = %q, error = %v, want the walk limit announced", searched, searchErr)
+	}
+}
+
+// FT-6: a file that turns out to be binary was opened too, so it counts.
+func TestGrepProjectCountsBinaryFilesTowardTheFileCap(t *testing.T) {
+	projectDirectory := t.TempDir()
+	writeProjectFiles(t, projectDirectory, map[string]string{"a.bin": "\x00", "b.bin": "\x00", "c.txt": "needle"})
+	toolbox := agent.NewToolbox(types.ToolboxDependencies{Logger: testutil.DiscardLogger()}, types.ToolboxSettings{ProjectDirectory: projectDirectory, MaxGrepFilesSearched: 2})
+
+	output, err := callFileTool(t, toolbox.GrepProject, `{"pattern":"needle"}`)
+
+	if err != nil || !strings.Contains(output, "only the first 2 files were searched") {
+		t.Fatalf("output = %q, error = %v, want the file cap reached", output, err)
+	}
+}
+
+// TO-4: the match is what the model asked for, wherever it is in the line.
+func TestGrepProjectShowsTheMatchInsideALongLine(t *testing.T) {
+	filler := strings.Repeat("ä", 5000)
+	toolbox := newPlainToolbox(t, map[string]string{
+		"middle.json": filler + "needle" + filler,
+		"start.json":  "needle" + filler,
+		"end.json":    filler + "needle",
+		"wide.json":   strings.Repeat("w", 5000),
+	})
+	testCases := []struct {
+		name      string
+		arguments string
+		wantStart string
+		wantEnd   string
+	}{
+		{name: "in the middle", arguments: `{"pattern":"needle","path":"middle.json"}`, wantStart: "middle.json:1: …ä", wantEnd: "ä…"},
+		{name: "at the start", arguments: `{"pattern":"needle","path":"start.json"}`, wantStart: "start.json:1: needleä", wantEnd: "ä…"},
+		{name: "at the end", arguments: `{"pattern":"needle","path":"end.json"}`, wantStart: "end.json:1: …ä", wantEnd: "äneedle"},
+		{name: "a match longer than the limit", arguments: `{"pattern":"w+","path":"wide.json"}`, wantStart: "wide.json:1: www", wantEnd: "w…"},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			output, err := callFileTool(t, toolbox.GrepProject, testCase.arguments)
+
+			if err != nil || !strings.HasPrefix(output, testCase.wantStart) || !strings.HasSuffix(output, testCase.wantEnd) {
+				t.Fatalf("output = %q, error = %v, want %q … %q", output, err, testCase.wantStart, testCase.wantEnd)
+			}
+			if strings.Contains(testCase.arguments, "needle") && !strings.Contains(output, "needle") {
+				t.Errorf("output = %q, want the match in it", output)
+			}
+			_, shownLine, _ := strings.Cut(output, ":1: ")
+			if characters := len([]rune(strings.Trim(shownLine, "…"))); characters != agent.MaxGrepLineCharacters {
+				t.Errorf("the shown part has %d characters, want %d", characters, agent.MaxGrepLineCharacters)
+			}
+		})
+	}
+}
+
+func TestReadProjectFileSaysWhenOneLineIsTooLong(t *testing.T) {
+	longLine := strings.Repeat("ä", 38000)
+	toolbox := newPlainToolbox(t, map[string]string{"two.jsonl": longLine + "\nsecond\n", "one.json": longLine})
+
+	two, twoErr := callFileTool(t, toolbox.ReadProjectFile, `{"path":"two.jsonl"}`)
+	one, oneErr := callFileTool(t, toolbox.ReadProjectFile, `{"path":"one.json","offset":1,"limit":1}`)
+
+	note := "\n… line 1 has 38000 characters and only its first 5500 are shown; search it with grep_project"
+	shown := strings.Repeat("ä", 5500)
+	if want := "lines 1-1 of 2 (use offset and limit to read more)\n" + shown + note + ", or use offset=2 to read on"; twoErr != nil || two != want {
+		t.Errorf("two lines: output starts %.80q and ends %q, error = %v", two, two[max(0, len(two)-150):], twoErr)
+	}
+	if want := "lines 1-1 of 1\n" + shown + note; oneErr != nil || one != want {
+		t.Errorf("one line: output starts %.80q and ends %q, error = %v", one, one[max(0, len(one)-150):], oneErr)
+	}
+	exact, exactErr := callFileTool(t, newPlainToolbox(t, map[string]string{"exact.txt": strings.Repeat("x", 11000) + "\n"}).ReadProjectFile, `{"path":"exact.txt"}`)
+	if want := "lines 1-1 of 1\n" + strings.Repeat("x", 11000); exactErr != nil || exact != want {
+		t.Errorf("a line that just fits ends %q, error = %v, want it whole", exact[max(0, len(exact)-120):], exactErr)
+	}
+	if len(two) > agent.MaxToolResultLength {
+		t.Errorf("the result has %d bytes, so the toolbox would cut it again", len(two))
+	}
+}
+
+// The value is hidden in the whole line before the line is cut, so no piece of it stays at the edge.
+func TestFileToolsHideAnEnvValueAcrossTheCutOfALongLine(t *testing.T) {
+	secretValue := "Zq7hunter22secret"
+	readToolbox := newPlainToolbox(t, map[string]string{".forge/sim/ledger.jsonl": strings.Repeat("a", 10995) + secretValue + strings.Repeat("b", 5000) + "\n"}, secretValue)
+	grepToolbox := newPlainToolbox(t, map[string]string{".forge/sim/ledger.jsonl": strings.Repeat("a", 500) + "needle" + strings.Repeat("b", 92) + secretValue + strings.Repeat("c", 500) + "\n"}, secretValue)
+
+	read, readErr := callFileTool(t, readToolbox.ReadProjectFile, `{"path":".forge/sim/ledger.jsonl"}`)
+	searched, searchErr := callFileTool(t, grepToolbox.GrepProject, `{"pattern":"needle"}`)
+
+	for toolName, output := range map[string]string{"read": read, "grep": searched} {
+		if strings.Contains(output, "Zq") || !strings.Contains(output, "[RED") {
+			t.Errorf("%s output = …%q, want the value hidden across the cut", toolName, output[max(0, len(output)-250):])
+		}
+	}
+	if readErr != nil || searchErr != nil {
+		t.Errorf("errors = %v and %v", readErr, searchErr)
+	}
+}
+
+// TO-5: a picture or a database is refused, not returned as garbage.
+func TestFileToolsRefuseABinaryFile(t *testing.T) {
+	toolbox, _ := newSearchToolbox(t)
+	testCases := []struct {
+		name      string
+		handler   types.ToolHandler
+		arguments string
+	}{
+		{name: "read the file", handler: toolbox.ReadProjectFile, arguments: `{"path":"image.bin"}`},
+		{name: "read a window", handler: toolbox.ReadProjectFile, arguments: `{"path":"image.bin","offset":1}`},
+		{name: "search the named file", handler: toolbox.GrepProject, arguments: `{"pattern":"digest","path":"image.bin"}`},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			_, err := callFileTool(t, testCase.handler, testCase.arguments)
+
+			var refused *agenterrors.ErrProjectFileRefused
+			if !errors.As(err, &refused) || refused.Reason != "it is a binary file" {
+				t.Fatalf("error = %v, want the refusal of a binary file", err)
+			}
+		})
+	}
+}
+
+func TestFileToolsStopWhenTheTurnIsCancelled(t *testing.T) {
+	toolbox, _ := newSearchToolbox(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	_, grepErr := toolbox.GrepProject(ctx, json.RawMessage(`{"pattern":"digest"}`), nil)
+	_, namedErr := toolbox.GrepProject(ctx, json.RawMessage(`{"pattern":"digest","path":"src/util.ts"}`), nil)
+	_, listErr := toolbox.ListProjectFiles(ctx, json.RawMessage(`{}`), nil)
+
+	for name, err := range map[string]error{"grep": grepErr, "grep of one file": namedErr, "list": listErr} {
+		var cancelled *agenterrors.ErrAgentTurnCancelled
+		if !errors.As(err, &cancelled) {
+			t.Errorf("%s error = %v, want ErrAgentTurnCancelled", name, err)
+		}
+	}
+}
+
+// The model reads the rules in the descriptions, so they must name them.
+func TestFileToolDescriptionsNameTheContextFolderAndThePatternRules(t *testing.T) {
+	toolbox, _ := newSearchToolbox(t)
+	for _, definition := range toolbox.Definitions() {
+		toolName := definition.Function.Name
+		if toolName != "grep_project" && toolName != "list_project_files" {
+			continue
+		}
+		for _, wanted := range []string{".forge/context", "**/*.ts", "relative to the searched folder"} {
+			if !strings.Contains(definition.Function.Description, wanted) {
+				t.Errorf("the description of %s lacks %q", toolName, wanted)
+			}
+		}
+	}
+}
+
+// A search leaves .forge/context out by itself, so a moved result must tell the model to pass its path.
+func TestAMovedResultSaysThatASearchNeedsItsPath(t *testing.T) {
+	service := newCompactionAgent(t, &testutil.FakeChatClient{}, storage.NewMemoryFileStore())
+	session := sessionWithToolResults(bigResult("alpha"))
+
+	moved := service.OffloadOldToolResults(session)
+
+	pointer := session.Messages[3].Content
+	if moved != 1 || !strings.Contains(pointer, ".txt. grep_project searches this file only when you pass this path. ") {
+		t.Fatalf("moved = %d, pointer = %q, want it to ask for the path", moved, pointer)
 	}
 }

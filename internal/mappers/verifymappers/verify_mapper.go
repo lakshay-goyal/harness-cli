@@ -11,6 +11,9 @@ import (
 // maxVerifyProblems is how many problems the verify output lists.
 const maxVerifyProblems = 50
 
+// verifyForgeFolderPrefix is where the saved reports live, as seen from the project folder.
+const verifyForgeFolderPrefix = ".forge/"
+
 // verifyLayerOrder is the order the verify output lists layers in.
 var verifyLayerOrder = []string{verifymodels.LayerL0, verifymodels.LayerL1, verifymodels.LayerL2, verifymodels.LayerL3, verifymodels.LayerL4}
 
@@ -52,6 +55,50 @@ func ToVerifyReportDTO(report *verifymodels.VerifyReport, reportPath string, htm
 		reportDTO.Problems = reportDTO.Problems[:maxVerifyProblems]
 	}
 	return reportDTO
+}
+
+// ToVerifyToolReportDTO maps a saved report for the agent's run_verify tool: the printed DTO with paths that
+// read_project_file can open. A verify that ended before it saved a report gives nil.
+func ToVerifyToolReportDTO(report *verifymodels.VerifyReport, reportPath string, htmlReportPath string, gateRecorded bool) *verifydtos.VerifyReportDTO {
+	if report == nil {
+		return nil
+	}
+	reportDTO := ToVerifyReportDTO(report, verifyForgePath(reportPath), verifyForgePath(htmlReportPath), gateRecorded)
+	return &reportDTO
+}
+
+// ToBlockedReportDTO maps the hand-over of a repair loop that gave up. No blocked report gives nil.
+func ToBlockedReportDTO(blocked *verifymodels.BlockedReport, blockedReportPath string) *verifydtos.BlockedReportDTO {
+	if blocked == nil {
+		return nil
+	}
+	blockedDTO := &verifydtos.BlockedReportDTO{
+		StopReason: blocked.StopReason,
+		Reason:     blocked.Reason,
+		NodeID:     blocked.NodeID,
+		Layer:      blocked.Layer,
+		Assertion:  blocked.Assertion,
+		Message:    blocked.Message,
+		TriesUsed:  blocked.TriesUsed,
+		MaxTries:   blocked.MaxTries,
+		Attempts:   []verifydtos.FixAttemptDTO{},
+		ReportPath: verifyForgePath(blockedReportPath),
+	}
+	for _, attempt := range blocked.Attempts {
+		blockedDTO.Attempts = append(blockedDTO.Attempts, verifydtos.FixAttemptDTO{
+			Number: attempt.Number, NodeID: attempt.NodeID, Layer: attempt.Layer, Assertion: attempt.Assertion,
+			Outcome: attempt.Outcome, Problem: attempt.Problem, Files: append([]string{}, attempt.Diff.Files...),
+		})
+	}
+	return blockedDTO
+}
+
+// verifyForgePath puts the .forge folder in front of a saved report's path; no path stays no path.
+func verifyForgePath(path string) string {
+	if path == "" {
+		return ""
+	}
+	return verifyForgeFolderPrefix + path
 }
 
 // verifyAppendNewNotes adds the notes that are not listed yet, so a note several layers share (the fast path note)

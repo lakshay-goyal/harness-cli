@@ -25,6 +25,14 @@ type PersonPrompter interface {
 	AsksPerson() bool
 }
 
+// AnswerFileReader is a Prompter that says which answer file it answers from, "" for none, and shows the file's answer
+// for an intake slot that no question asks. A prompter that wraps another one passes both on.
+type AnswerFileReader interface {
+	Prompter
+	AnswerFilePath() string
+	AnswerForSlot(slotID string) ([]string, bool)
+}
+
 // ObservedEventLogService is the event log plus one listener that sees every event as it is written. The forge
 // agent's terminal UI listens, so the user sees the tool calls the phase services' own agents make (ADR 0009).
 type ObservedEventLogService interface {
@@ -81,7 +89,7 @@ type PhaseService interface {
 // call stops in the middle of a phase. It changes no saved phase: state.json keeps "running", so the phase can go on.
 type PhaseRunReporter interface {
 	// EndRun tells how a command or a tool call ended. A phase it started and left open is reported as cancelled or
-	// failed. A phase that waits for the user stays open.
+	// failed. A phase that waits for the user stays open. It also frees the project for other Forge windows.
 	EndRun(ctx context.Context, runError error)
 	// KeepPhaseOpen is called before a phase is tried several times. Until EndKeptPhase, a failed try saves the state as
 	// always, but the phase does not end in the events.
@@ -90,6 +98,7 @@ type PhaseRunReporter interface {
 	// and after a cancel EndRun ends the phase.
 	EndKeptPhase(ctx context.Context)
 	// AddCandidate makes the next EndRun also end the phases of a candidate project, which keeps its own event log.
+	// The candidate then works without a phase lock of its own.
 	AddCandidate(candidate PhaseRunReporter)
 }
 
@@ -107,6 +116,9 @@ type Heartbeat interface {
 	// NoteEvent notes one event: it resets the silent time and takes the label of a progress event. A wait for the
 	// user pauses the heartbeat until it ends.
 	NoteEvent(event Event)
+	// NoteActivity resets the silent time for work that sends no event, such as streamed text. It keeps the label and
+	// does not end a wait for the user.
+	NoteActivity()
 	// Stop ends the heartbeat; Start begins again later.
 	Stop()
 	// SetWaiting pauses the heartbeat while Forge waits for the user, and resumes the silent time afterwards.
@@ -130,6 +142,9 @@ type LoginService interface {
 	SavedOpenRouterAPIKey() (string, error)
 	// SavedAgentModel returns the model `forge login` saved, or sharedmodels.DefaultAgentModel when none is saved.
 	SavedAgentModel() string
+	// ModelNotice returns one sentence about a model that OpenRouter's saved list does not name, or that cannot use tools.
+	// It is blank when all is well or no list is saved. It is a notice, never a refusal.
+	ModelNotice(model string) string
 	// SavedFramework returns the framework the first login fixed, or typescript when none is saved yet.
 	SavedFramework() string
 	// FixedFramework returns the framework the first login fixed, and false when none is saved yet.
@@ -329,13 +344,17 @@ type CostService interface {
 
 // ModelPriceLookup finds the list price of a model. It is the one place every cost in US dollars comes from.
 type ModelPriceLookup interface {
-	// FindModelPrice returns the price of a Forge or OpenRouter model id, or false when no list has it.
+	// FindModelPrice returns the price of a Forge or OpenRouter model id, or false when no list has a price for it. The
+	// answer also holds the model's ContextWindowTokens and ToolSupport, which are 0 and blank when unknown.
 	FindModelPrice(model string) (ModelListPrice, bool)
 }
 
-// ModelPriceService keeps the price list of OpenRouter up to date and looks prices up in it.
+// ModelPriceService keeps the model list of OpenRouter up to date and looks prices and models up in it.
 type ModelPriceService interface {
 	ModelPriceLookup
+	// ModelNotice returns one sentence when the saved list does not name the model, or names it without tool support.
+	// It is blank when all is well or nothing is known, and it never refuses a model.
+	ModelNotice(model string) string
 	// RefreshModelPrices downloads the list now. A failure keeps the saved list and is returned.
 	RefreshModelPrices(ctx context.Context) error
 	// RefreshModelPricesIfStale downloads the list only when there is none or it is older than 7 days.
@@ -435,12 +454,12 @@ type UsePolicyService interface {
 
 // UsePolicySettings groups the embedded files and the model name the service needs.
 type UsePolicySettings struct {
-	RulesJSON         []byte       // assets.UsePolicyRulesJSON
-	VerdictSchemaJSON []byte       // assets.UsePolicyVerdictSchemaJSON
-	HelperModel       string       // FORGE_HELPER_MODEL (S07 core config), default claude-haiku-5-5
-	WorkingDirectory  string       // absolute project directory, sent as AgentRunRequest.WorkingDirectory (S17 R04)
-	Framework         string       // the fixed framework for the task card, from login/config when known
-	PhaseService      PhaseService // saves the per-model thinking fallback; nil keeps none
+	RulesJSON         []byte        // assets.UsePolicyRulesJSON
+	VerdictSchemaJSON []byte        // assets.UsePolicyVerdictSchemaJSON
+	HelperModel       func() string // the small model, read at each call so a login during a session counts
+	WorkingDirectory  string        // absolute project directory, sent as AgentRunRequest.WorkingDirectory (S17 R04)
+	Framework         string        // the fixed framework for the task card, from login/config when known
+	PhaseService      PhaseService  // saves the per-model thinking fallback; nil keeps none
 }
 
 // PolicyRuleMatch is one rule (or regulated domain) whose phrases were found in the goal.
@@ -483,7 +502,8 @@ type RunCleanupResult struct {
 
 // RunCleanupService keeps the last ten runs and clears the cache.
 type RunCleanupService interface {
-	// Clean removes work/ folders of runs older than the last ten, never a deployed run, and reports what it removed.
+	// Clean removes, from runs older than the last ten, the saved outputs/ and those work/ files that a newer run also
+	// has. It never touches a deployed run, and it reports what it removed.
 	Clean() (RunCleanupResult, error)
 	// ClearCache removes cache/, which can be deleted at any time, and reports what it removed.
 	ClearCache() (RunCleanupResult, error)

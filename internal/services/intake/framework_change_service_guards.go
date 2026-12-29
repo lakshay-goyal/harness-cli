@@ -365,7 +365,7 @@ func (service *frameworkChangeService) saveCheck(check types.FrameworkCheckData)
 	return nil
 }
 
-// FrameworkStatusLine returns the line of `forge status`: the signed framework and the one in config.json. It only
+// FrameworkStatusLine returns the framework line of the project status: the signed framework and the one in config.json. It only
 // reads; without a signed contract, or with a config.json that cannot be read, there is no line.
 func (service *frameworkChangeService) FrameworkStatusLine() string {
 	finding, err := service.finder.FindFramework()

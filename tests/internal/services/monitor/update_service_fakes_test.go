@@ -240,6 +240,7 @@ type updateFakePhaseService struct {
 	startError      error
 	recordGateError error
 	completeError   error
+	state           *sharedmodels.ProjectState // nil means verify and simulate passed, as for every deployed project
 }
 
 func (phase *updateFakePhaseService) record(call string) {
@@ -249,7 +250,17 @@ func (phase *updateFakePhaseService) record(call string) {
 }
 
 func (phase *updateFakePhaseService) CurrentState() (*sharedmodels.ProjectState, error) {
-	return &sharedmodels.ProjectState{}, nil
+	if phase.state != nil {
+		return phase.state, nil
+	}
+	passed := sharedmodels.PhaseRecord{Status: sharedmodels.PhaseStatusPassed}
+	return &sharedmodels.ProjectState{
+		Phases: map[sharedmodels.ProjectPhase]sharedmodels.PhaseRecord{sharedmodels.PhaseVerify: passed, sharedmodels.PhaseSimulate: passed},
+		Gates: []sharedmodels.GateRecord{
+			{Gate: sharedmodels.GateVerifyThresholds, Decision: sharedmodels.GateDecisionApproved},
+			{Gate: sharedmodels.GateSimulationAccepted, Decision: sharedmodels.GateDecisionApproved},
+		},
+	}, nil
 }
 
 func (phase *updateFakePhaseService) StartPhase(projectPhase sharedmodels.ProjectPhase) error {

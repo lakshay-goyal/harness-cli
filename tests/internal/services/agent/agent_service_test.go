@@ -3,10 +3,13 @@ package agent_test
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -96,7 +99,7 @@ func TestRunTurnRunsTheToolTheModelPicksAndFeedsTheResultBack(t *testing.T) {
 }
 
 func TestRunTurnSendsTheSystemPromptToolsAndReasoningEffort(t *testing.T) {
-	chatClient := &testutil.FakeChatClient{}
+	chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{{Response: testutil.AssistantText("done")}}}
 	AgentService := newTestAgent(chatClient, t.TempDir())
 	session := AgentService.NewSession("claude-opus-5-5")
 
@@ -143,6 +146,92 @@ func TestRunTurnRefusesABlankPromptWithoutCallingTheModel(t *testing.T) {
 	}
 }
 
+// 013 TE-9: some providers send no ids, and every answer then gets call_0. A real provider can refuse a repeated id, and Forge
+// finds the tool of a result by its id.
+func TestRunTurnGivesARepeatedCallIDANewOne(t *testing.T) {
+	cutAnswer := testutil.AssistantToolCall("call_0", "read_project_file", `{"path":"c`)
+	cutAnswer.FinishReason = "length"
+	twoCalls := testutil.AssistantToolCall("call_0", "read_project_file", `{"path":"b"}`)
+	twoCalls.Message.ToolCalls = append(twoCalls.Message.ToolCalls, testutil.AssistantToolCall("call_1", "read_project_file", `{"path":"c"}`).Message.ToolCalls...)
+	chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{
+		{Response: testutil.AssistantToolCall("call_0", "read_project_file", `{"path":"a"}`)},
+		{Response: twoCalls}, {Response: cutAnswer}, {Response: testutil.AssistantText("done")},
+	}}
+	service := newTestAgent(chatClient, t.TempDir())
+	session := service.NewSession("m")
+
+	err := service.RunTurn(context.Background(), session, "go", &testutil.FakeQuestionPrompter{}, &recordingObserver{})
+
+	if err != nil {
+		t.Fatalf("RunTurn() error = %v, want every repeated id replaced", err)
+	}
+	callIDs := []string{}
+	for _, message := range session.Messages {
+		for _, toolCall := range message.ToolCalls {
+			callIDs = append(callIDs, toolCall.ID)
+		}
+	}
+	if want := []string{"call_0", "call_1", "call_2", "call_3"}; !slices.Equal(callIDs, want) {
+		t.Errorf("call ids = %q, want %q", callIDs, want)
+	}
+}
+
+// 013 TE-9: a provider can link a reasoning block to its tool call by the id, so both get the same new id.
+func TestRunTurnGivesTheReasoningBlockOfARenamedCallTheSameID(t *testing.T) {
+	encryptedBlock := `{"type":"reasoning.encrypted","data":"abc","id":"tool_0_read","index":1}`
+	otherBlock := `{"type":"reasoning.text","text":"a < b","signature":"s","id":"rs_1","index":0}`
+	blocks := "[" + otherBlock + "," + encryptedBlock + "]"
+	oneCall := testutil.AssistantToolCall("tool_0_read", "read_project_file", `{"path":"a"}`)
+	oneCall.Message.ReasoningDetails = json.RawMessage(blocks)
+	twoCalls := testutil.AssistantToolCall("fresh", "read_project_file", `{"path":"b"}`)
+	twoCalls.Message.ToolCalls = append(twoCalls.Message.ToolCalls, testutil.AssistantToolCall("fresh", "read_project_file", `{"path":"c"}`).Message.ToolCalls...)
+	twoCalls.Message.ReasoningDetails = json.RawMessage(`[{"id":"fresh","index":0}]`)
+	chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{
+		{Response: oneCall}, {Response: oneCall}, {Response: twoCalls}, {Response: testutil.AssistantText("done")},
+	}}
+	service := newTestAgent(chatClient, t.TempDir())
+	session := service.NewSession("m")
+
+	err := service.RunTurn(context.Background(), session, "go", &testutil.FakeQuestionPrompter{}, &recordingObserver{})
+
+	if err != nil {
+		t.Fatalf("RunTurn() error = %v", err)
+	}
+	var answers []types.ChatMessage
+	for _, message := range session.Messages {
+		if len(message.ToolCalls) > 0 {
+			answers = append(answers, message)
+		}
+	}
+	if len(answers) != 3 {
+		t.Fatalf("got %d answers with tool calls, want 3", len(answers))
+	}
+	if got := string(answers[0].ReasoningDetails); got != blocks {
+		t.Errorf("first answer: blocks = %s, want them unchanged: %s", got, blocks)
+	}
+	if got := answers[1].ToolCalls[0].ID; got != "call_1" {
+		t.Errorf("second answer: call id = %q, want call_1", got)
+	}
+	wantBlocks := "[" + otherBlock + "," + strings.Replace(encryptedBlock, "tool_0_read", "call_1", 1) + "]"
+	if got := string(answers[1].ReasoningDetails); !sameJSON(t, got, wantBlocks) {
+		t.Errorf("second answer: blocks = %s, want only the linked id changed: %s", got, wantBlocks)
+	}
+	// The first of two calls with one id keeps it, so the block keeps it too.
+	if got := string(answers[2].ReasoningDetails); got != `[{"id":"fresh","index":0}]` {
+		t.Errorf("third answer: blocks = %s, want them unchanged", got)
+	}
+}
+
+// sameJSON tells whether two JSON texts hold the same values; the order of the fields does not count.
+func sameJSON(t *testing.T, first, second string) bool {
+	t.Helper()
+	var firstValue, secondValue any
+	if err := errors.Join(json.Unmarshal([]byte(first), &firstValue), json.Unmarshal([]byte(second), &secondValue)); err != nil {
+		t.Fatalf("reading the JSON: %v", err)
+	}
+	return reflect.DeepEqual(firstValue, secondValue)
+}
+
 func TestRunTurnStopsAtTheStepLimit(t *testing.T) {
 	loop := testutil.ScriptedChatCall{Response: testutil.AssistantToolCall("call", "read_project_file", `{"path":"x"}`)}
 	chatClient := &testutil.FakeChatClient{Fallback: &loop}
@@ -185,10 +274,10 @@ func TestRunTurnCancelledMidTurnAnswersEveryToolCallAndReportsCancelled(t *testi
 }
 
 func TestRunTurnWrapsAModelFailureInErrCallingModel(t *testing.T) {
-	// A 502 is tried again twice (transient), so a lasting one fails three times before it is the person's error.
+	// A 502 is tried again three times (transient), so a lasting one fails four times before it is the person's error.
 	badGateway := testutil.ScriptedChatCall{Err: &openrouteradapters.ChatStatusError{StatusCode: 502, Body: "bad gateway"}}
-	chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{badGateway, badGateway, badGateway}}
-	AgentService := newTestAgent(chatClient, t.TempDir())
+	chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{badGateway, badGateway, badGateway, badGateway}}
+	AgentService, _ := newAgentWithRecordedWaits(chatClient, nil)
 
 	err := AgentService.RunTurn(context.Background(), AgentService.NewSession("m"), "go", &testutil.FakeQuestionPrompter{}, &recordingObserver{})
 
@@ -626,20 +715,23 @@ func TestRunTurnStartsEachTurnWithNoToolFailures(t *testing.T) {
 func TestRunTurnAllowsAChangedRetryOnlyForToolsWhoseArgumentsCanFixTheFailure(t *testing.T) {
 	testCases := []struct {
 		toolName  string
+		changed   string
 		wantRetry bool
 	}{
-		{toolName: "run_research", wantRetry: false},
-		{toolName: "run_design", wantRetry: true},
+		{toolName: "run_research", changed: `{"from_scratch":true}`, wantRetry: false},
+		{toolName: "run_design", changed: `{"guidance":"other"}`, wantRetry: true},
 	}
 	for _, testCase := range testCases {
 		t.Run(testCase.toolName, func(t *testing.T) {
 			chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{
-				toolCallAnswer("call_1", testCase.toolName, `{"variants":"x"}`),
-				toolCallAnswer("call_2", testCase.toolName, `{"variants":"x"}`),
-				toolCallAnswer("call_3", testCase.toolName, `{"from_scratch":true,"guidance":"other"}`),
+				toolCallAnswer("call_1", testCase.toolName, `{}`),
+				toolCallAnswer("call_2", testCase.toolName, `{}`),
+				toolCallAnswer("call_3", testCase.toolName, testCase.changed),
 				{Response: testutil.AssistantText("done")},
 			}}
-			AgentService := newTestAgent(chatClient, t.TempDir())
+			// The stage itself fails here. A call refused for its arguments is another case: it never ran.
+			AgentService := agent.NewAgentService(types.AgentDependencies{ChatClient: chatClient,
+				Tools: &recordingToolRunner{failsAlways: true}, Logger: testutil.DiscardLogger()})
 			session := AgentService.NewSession("m")
 
 			if err := AgentService.RunTurn(context.Background(), session, "go", &testutil.FakeQuestionPrompter{}, &recordingObserver{}); err != nil {
@@ -650,6 +742,64 @@ func TestRunTurnAllowsAChangedRetryOnlyForToolsWhoseArgumentsCanFixTheFailure(t 
 			refused := strings.HasPrefix(results[2], "not run: "+testCase.toolName+" failed twice")
 			if refused == testCase.wantRetry {
 				t.Errorf("third result = %q, want a retry: %v (all: %q)", results[2], testCase.wantRetry, results)
+			}
+		})
+	}
+}
+
+// 013 SI-5: a key pasted into the chat is refused before it joins the conversation, and the error names the place for it.
+func TestRunTurnRefusesAPromptWithASecret(t *testing.T) {
+	prompts := map[string]string{
+		"a Slack token":         "SLACK_BOT_TOKEN=xoxb-" + "123456789012-abcdefghijkl",
+		"a key on its own":      "use " + fakeOpenRouterKey + " please",
+		"a password":            "the password: hunter2hunter2",
+		"a name and a real key": "SLACK_BOT_TOKEN=SLACK_BOT_TOKEN and DB_PASSWORD=correct-horse",
+		"a name, then its key":  "I created the token: OPENWEATHER_API_KEY = 8f3a9b2c7d6e5f4a" + "1b2c3d4e5f6a7b8c",
+		"a name with a colon":   "password: SMTP_PASSWORD: hunter2hunter2",
+		"a quoted name":         "token: `SLACK_BOT_TOKEN`: abcd1234efgh5678",
+		"a bold name":           "token: **SLACK_BOT_TOKEN**: abcd1234efgh5678",
+		"two names, then a key": "token: SLACK_BOT_TOKEN = SLACK_APP_TOKEN = abcd1234efgh5678",
+	}
+	for name, prompt := range prompts {
+		t.Run(name, func(t *testing.T) {
+			chatClient := &testutil.FakeChatClient{}
+			service := newTestAgent(chatClient, t.TempDir())
+			session := service.NewSession("m")
+
+			err := service.RunTurn(context.Background(), session, prompt, &testutil.FakeQuestionPrompter{}, &recordingObserver{})
+
+			var invalidInput *sharederrors.ErrInvalidInput
+			if !errors.As(err, &invalidInput) || !strings.Contains(err.Error(), "secrets belong in .env, never in chat") || strings.Contains(err.Error(), "xoxb") {
+				t.Fatalf("error = %v, want a refusal that names .env and not the key", err)
+			}
+			if len(chatClient.Requests) != 0 || len(session.Messages) != 1 || session.TurnCount != 0 {
+				t.Errorf("model calls = %d, messages = %d, turns = %d; want nothing sent or kept", len(chatClient.Requests), len(session.Messages), session.TurnCount)
+			}
+		})
+	}
+}
+
+// 013 SI-5: names, references and links that only look random are not keys.
+func TestRunTurnSendsAPromptThatOnlyTalksAboutSecrets(t *testing.T) {
+	prompts := map[string]string{
+		"a link to a sheet":               "read https://docs.google.com/spreadsheets/d/1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms/edit",
+		"a random-looking id":             "the sheet id is 1BxiMVs0XRA5nFMdKvBdBZjgmUUqptlbs74OgvE2upms",
+		"a variable name as the value":    "I set the token: SLACK_BOT_TOKEN.",
+		"a quoted variable name":          "password = `SMTP_PASSWORD`",
+		"a reference to a variable":       "api_key=$OPENAI_API_KEY",
+		"two variable names":              "token: `SLACK_BOT_TOKEN` = SLACK_APP_TOKEN",
+		"a name set to a reference":       "token: SLACK_BOT_TOKEN = $SLACK_APP_TOKEN",
+		"a question about a missing name": "where do I put SLACK_BOT_TOKEN?",
+	}
+	for name, prompt := range prompts {
+		t.Run(name, func(t *testing.T) {
+			chatClient := &testutil.FakeChatClient{Script: []testutil.ScriptedChatCall{{Response: testutil.AssistantText("done")}}}
+			service := newTestAgent(chatClient, t.TempDir())
+
+			err := service.RunTurn(context.Background(), service.NewSession("m"), prompt, &testutil.FakeQuestionPrompter{}, &recordingObserver{})
+
+			if err != nil || len(chatClient.Requests) != 1 {
+				t.Errorf("error = %v, model calls = %d; want the prompt sent", err, len(chatClient.Requests))
 			}
 		})
 	}

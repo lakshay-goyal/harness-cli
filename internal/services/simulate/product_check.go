@@ -281,8 +281,8 @@ func productFileProblems(store types.FileStore, folder string, framework string)
 			continue
 		}
 		text := string(content)
-		if productFileHasSecret(filePath, text, content, scanner) {
-			problems = append(problems, filePath+" holds a secret-like value")
+		if problem := productFileSecretProblem(filePath, text, scanner); problem != "" {
+			problems = append(problems, problem)
 		}
 		if marker := productPlaceholderMarker(text); marker != "" {
 			problems = append(problems, filePath+" holds a placeholder ("+marker+")")
@@ -294,24 +294,56 @@ func productFileProblems(store types.FileStore, folder string, framework string)
 	return problems
 }
 
-// productFileHasSecret scans user-facing and definition files for literal secrets. Forge's own runtime source
-// files legitimately hold variable names such as apiKey, so they are not scanned as secret literals.
-func productFileHasSecret(filePath string, text string, content []byte, scanner types.SecretScanner) bool {
-	if strings.HasSuffix(filePath, ".json") && jsonHoldsSecretLikeValue(content) {
-		return true
-	}
-	runtimeFile := productRuntimeFile(filePath)
+// productFileSecretProblem scans one file for literal secrets and describes the first one, or returns "" for none.
+func productFileSecretProblem(filePath string, text string, scanner types.SecretScanner) string {
 	for _, match := range scanner.FindLiteralSecrets(text) {
-		if runtimeFile && match.Rule == "credential_assignment" {
+		if productAssignmentAllowed(filePath, text, match, scanner) {
 			continue
 		}
 		value := text[match.Start:match.End]
-		if strings.ContainsAny(value, "()[]{}") && !strings.Contains(value, "-") && !strings.Contains(value, "_") {
+		looksLikeCode := strings.ContainsAny(value, "()[]{}") && !strings.ContainsAny(value, "-_")
+		if looksLikeCode && !shared.IsQuotedLiteral(text, match) {
 			continue
 		}
+		return secretProblem(filePath, match.Rule, text, match.Start)
+	}
+	if !strings.HasSuffix(filePath, ".json") {
+		return ""
+	}
+	if offset, found := findKnownKeyInJSON(text); found {
+		return secretProblem(filePath, knownKeyTextRule, text, offset)
+	}
+	return ""
+}
+
+// productAssignmentAllowed reports whether a match is only a name next to a word such as "token". Forge's own runtime
+// source files legitimately hold variable names such as apiKey, so the assignment rule is skipped there. The code of a
+// step may read a token by its name, as the design rule L0-05 allows (SI-4).
+func productAssignmentAllowed(filePath string, text string, match sharedmodels.SecretMatch, scanner types.SecretScanner) bool {
+	if match.Rule != sharedmodels.SecretRuleCredentialAssignment {
+		return false
+	}
+	if productRuntimeFile(filePath) {
 		return true
 	}
-	return false
+	value := text[match.Start:match.End]
+	return productStepCodeFile(filePath) && shared.ReadsValueInCode(text, match) && shared.FindKnownKeyRule(value, scanner) == ""
+}
+
+// secretProblem says which file holds a secret-like value, by which rule and on which line. It never repeats the value.
+func secretProblem(fileName string, rule string, text string, offset int) string {
+	line := strings.Count(text[:offset], "\n") + 1
+	return fmt.Sprintf("%s holds a secret-like value (rule %s, line %d)", fileName, rule, line)
+}
+
+// productStepCodeFile reports whether a file holds the code of the steps: the file of one step, or a workflow file that
+// repeats that code as a setting.
+func productStepCodeFile(filePath string) bool {
+	switch path.Base(filePath) {
+	case "node.ts", compiletarget.ForgeWorkflowFile, "workflow.json", "workflow.mock.json":
+		return true
+	}
+	return strings.HasSuffix(filePath, "_body.py")
 }
 
 // productRuntimeFile reports whether a file is Forge's generated runtime library or entry wrapper, not workflow

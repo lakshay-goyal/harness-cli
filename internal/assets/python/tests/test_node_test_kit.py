@@ -5,6 +5,10 @@ import json
 import pathlib
 import random
 
+import pytest
+from conftest import copy_runnable_project, load_orchestrator, node, write_project
+from forge_runtime.node_cases import run_shared_cases
+
 ASSETS_DIRECTORY = pathlib.Path(__file__).resolve().parent.parent
 HELPER_PATH = ASSETS_DIRECTORY / "project" / "common" / "tests" / "nodes" / "support" / "node_test_kit.py"
 SHARED_RULES_PATH = ASSETS_DIRECTORY.parent / "typescript" / "tests" / "nodes" / "support" / "tests" / "nodes" / "support" / "value_rules.json"
@@ -78,3 +82,40 @@ def test_objects_and_arrays_are_checked_recursively():
     assert len(problems) == 2
     assert any("published_at" in problem for problem in problems)
     assert any("items[1]" in problem for problem in problems)
+
+
+def failures_of_case(tmp_path, body_source, case):
+    """Runs one shared case of a transform step with this body and returns the failure lines."""
+    copy_runnable_project(tmp_path, "python")
+    nodes = [node("tick", "trigger"), node("draft", "transform", inputs={"tick": {"node": "tick"}})]
+    project = write_project(tmp_path, "python", nodes, [["tick", "draft"]], bodies={"draft": body_source})
+    cases = project / "tests" / "fixtures" / "draft" / "cases"
+    cases.mkdir(parents=True)
+    (cases / "one.json").write_text(json.dumps(case), encoding="utf-8")
+    _line, failures = run_shared_cases(str(project), load_orchestrator("python"), ["draft"])
+    return failures
+
+
+# Forge's build reads these lines to tell a code failure from a broken test (failure_cause.go), so the texts are fixed.
+@pytest.mark.parametrize(
+    "body_source, case, expected",
+    [
+        (
+            'def body(inputs, context):\n    return {"count": 3}\n',
+            {"inputs": {}, "expected": {"count": 2}},
+            'node draft case one: expected {"count":2}, got {"count":3}',
+        ),
+        (
+            'def body(inputs, context):\n    return {"count": inputs["rows"]}\n',
+            {"inputs": {}},
+            "node draft case one: KeyError: 'rows'",
+        ),
+        (
+            'def body(inputs, context):\n    return {}\n',
+            {"inputs": None},
+            "node draft case one: inputs must be a JSON object",
+        ),
+    ],
+)
+def test_a_failed_shared_case_says_what_went_wrong(tmp_path, body_source, case, expected):
+    assert failures_of_case(tmp_path, body_source, case) == [expected]

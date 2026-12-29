@@ -217,6 +217,12 @@ type ModelCallData struct {
 	CostUSD        *float64 `json:"cost_usd"`       // null when the price is unknown, never 0
 	CostSource     string   `json:"cost_source"`    // one of the CostSource constants
 	ThinkingLevel  string   `json:"thinking_level"` // off, low, medium, high or "unknown"
+	// Error is why the call failed, without secrets and cut to a few hundred characters; left out when it worked.
+	Error string `json:"error,omitempty"`
+	// FinishReason is why the model stopped (stop, tool_calls, length …); left out when nobody reported it.
+	FinishReason string `json:"finish_reason,omitempty"`
+	// GenerationID is OpenRouter's id of the call, to ask OpenRouter about it; only the chat's own calls have one.
+	GenerationID string `json:"generation_id,omitempty"`
 }
 
 // MeasuredUnknown is the JSON string a model_call field holds when nobody measured its value.
@@ -229,7 +235,8 @@ type RepairData struct {
 	CostUSD *float64 `json:"cost_usd,omitempty"` // null/omitted when no cost; never a fake zero
 }
 
-// WaitingForUserData is the payload of a waiting_for_user event. One event marks the start of the wait, one the end.
+// WaitingForUserData is the payload of a waiting_for_user event. One event marks the start of the wait, one the end. Time
+// at the chat's empty prompt has only the end, because nobody knows before then that work goes on.
 type WaitingForUserData struct {
 	QuestionID string `json:"question_id"`
 	State      string `json:"state"`               // started or ended
@@ -253,6 +260,20 @@ type ToolLimitData struct {
 	Tool   string `json:"tool"`
 	Count  int    `json:"count"`
 	Reason string `json:"reason,omitempty"`
+}
+
+// ChatToolData is the payload of a chat_tool event: one tool call of the chat agent, also one Forge refused. A good
+// result is not stored, only its length, because the conversation stays in memory (ADR 0009).
+type ChatToolData struct {
+	SessionID    string          `json:"session_id"`
+	Turn         int             `json:"turn"` // 1 for the first prompt of the session
+	ToolUseID    string          `json:"tool_use_id"`
+	Tool         string          `json:"tool"`
+	Arguments    json.RawMessage `json:"arguments"` // the JSON the model sent, or a text when it was not valid JSON
+	IsError      bool            `json:"is_error"`
+	Error        string          `json:"error,omitempty"` // without secrets, and cut to a few thousand characters
+	ResultLength int             `json:"result_length"`   // in bytes
+	DurationMS   int64           `json:"ms"`
 }
 
 // RunTimeSplit divides the time of one run into waiting for the user and working.
@@ -302,6 +323,9 @@ type Usage struct {
 	HelperCosts []ReportedCost `json:"-"`
 	// UnknownCostTokens are the tokens of this run, helper calls included, when CostSource is "unknown".
 	UnknownCostTokens int `json:"unknown_cost_tokens,omitempty"`
+	// UnknownCostTokensKnown is true when UnknownCostTokens was counted, so a 0 means that no token lacks a price. Without
+	// it (an older usage, or one nobody counted) a 0 means "not counted", and all tokens of the usage count as unknown.
+	UnknownCostTokensKnown bool `json:"unknown_cost_tokens_known,omitempty"`
 	// OverBudgetTokens is how many tokens a finished run used above its token budget.
 	OverBudgetTokens int `json:"over_budget_tokens,omitempty"`
 	// ThinkingTokensKnown is true only when the host measured the run's thinking tokens (a measured 0 is known).

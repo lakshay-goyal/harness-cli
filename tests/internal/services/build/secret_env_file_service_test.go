@@ -225,15 +225,16 @@ func TestWriteSecretEnvFilesRefusesAnEntryThatIsNotAName(t *testing.T) {
 
 func TestSecretEnvironmentAddsFilledValuesAndLetsTheShellWin(t *testing.T) {
 	fileStore := storage.NewMemoryFileStore()
-	if err := fileStore.WriteFile(buildmodels.SecretEnvFileName, []byte("GMAIL_USER=me@example.com\nSMTP_PASSWORD=from-file\nEMPTY=\nBLANK_IN_SHELL=from-file-2\n")); err != nil {
+	if err := fileStore.WriteFile(buildmodels.SecretEnvFileName, []byte("GMAIL_USER=me@example.com\nSMTP_PASSWORD=from-file\nEMPTY=\nBLANK_IN_SHELL=from-file-2\nONLY_IN_SHELL=\n")); err != nil {
 		t.Fatal(err)
 	}
-	service := newSecretEnvTestService(fileStore, secretEnvTestSpec(), []string{"PATH=/bin", "SMTP_PASSWORD=from-shell", "BLANK_IN_SHELL="})
+	service := newSecretEnvTestService(fileStore, secretEnvTestSpec(), []string{"PATH=/bin", "SMTP_PASSWORD=from-shell", "BLANK_IN_SHELL=", "ONLY_IN_SHELL=shell-only"})
 
 	secretEnvironment, err := service.SecretEnvironment()
 
-	wantVariables := []string{"PATH=/bin", "SMTP_PASSWORD=from-shell", "BLANK_IN_SHELL=", "GMAIL_USER=me@example.com", "BLANK_IN_SHELL=from-file-2"}
-	wantValues := []string{"me@example.com", "from-file-2"}
+	// Every name listed in .env is hidden with the value the run gets, also when that value comes from the shell.
+	wantVariables := []string{"PATH=/bin", "SMTP_PASSWORD=from-shell", "BLANK_IN_SHELL=", "ONLY_IN_SHELL=shell-only", "GMAIL_USER=me@example.com", "BLANK_IN_SHELL=from-file-2"}
+	wantValues := []string{"me@example.com", "from-shell", "from-file-2", "shell-only"}
 	if err != nil || !reflect.DeepEqual(secretEnvironment.Variables, wantVariables) || !reflect.DeepEqual(secretEnvironment.SecretValues, wantValues) {
 		t.Fatalf("environment = %+v, %v; want %v and values %v", secretEnvironment, err, wantVariables, wantValues)
 	}

@@ -246,6 +246,9 @@ func MergeNodeResults(node designmodels.SpecNode, runnerResult *verifymodels.Nod
 			merged.Metrics[metricName] = metricValue
 		}
 		merged.Failures = append(merged.Failures, source.Failures...)
+		if source.SkipReason != "" {
+			merged.SkipReason = source.SkipReason
+		}
 	}
 	merged.Status = shared.CombineCheckStatuses(statuses)
 	return merged

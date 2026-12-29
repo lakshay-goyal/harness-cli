@@ -775,3 +775,6 @@ func deployContains(values []string, wanted string) bool {
 
 // FrameworkSettledAtSigning is false: this fake has no contract.
 func (service *deployFakeLoginService) FrameworkSettledAtSigning() bool { return false }
+
+// ModelNotice is blank: this fake knows no model list.
+func (service *deployFakeLoginService) ModelNotice(string) string { return "" }

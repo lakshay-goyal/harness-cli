@@ -75,8 +75,13 @@ func TestStreamChatAssemblesTextReasoningToolCallsAndUsage(t *testing.T) {
 	if !strings.Contains(details, `"text":"Plan: check status."`) || !strings.Contains(details, `"signature":"sig"`) {
 		t.Fatalf("reasoning details = %s, want one merged block with its signature", details)
 	}
-	if len(streamed) != 3 || streamed[0].ReasoningText != "Plan: " || streamed[2].ContentText != "Checking." {
+	if len(streamed) != 5 || streamed[0].ReasoningText != "Plan: " || streamed[2].ContentText != "Checking." {
 		t.Fatalf("streamed = %+v", streamed)
+	}
+	// The caller must know that a tool call began, because such a call may not be made again (013 AL-2).
+	toolCallPiece := types.ChatDelta{HasToolCallPiece: true}
+	if streamed[2].HasToolCallPiece || streamed[3] != toolCallPiece || streamed[4] != toolCallPiece {
+		t.Fatalf("streamed = %+v, want the two pieces of the tool call at the end", streamed)
 	}
 	if server.lastAuthValue != "Bearer sk-or-test" || server.lastBody["model"] != "anthropic/claude-opus-5.5" || server.lastBody["stream"] != any(true) {
 		t.Fatalf("request auth = %q, body = %v", server.lastAuthValue, server.lastBody)

@@ -37,10 +37,12 @@ type pythonBodyAnswerFields struct {
 	BodyPy   *string                   `json:"body_py"`
 	PromptMD *string                   `json:"prompt_md"`
 	Notes    *string                   `json:"notes"`
+	Unknown  *string                   `json:"unknown,omitempty"`
 	Problems []buildmodels.NodeProblem `json:"problems,omitempty"`
 }
 
-// ParsePythonBodyOutput decodes the builder's port answer and checks it. The error is the problem text the retry quotes.
+// ParsePythonBodyOutput decodes the builder's Python answer and checks it. The error is the problem text the retry
+// quotes. An answer with an unknown reason holds nothing else.
 func ParsePythonBodyOutput(raw json.RawMessage, node designmodels.SpecNode) (buildmodels.PythonBodyOutput, error) {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
@@ -50,6 +52,9 @@ func ParsePythonBodyOutput(raw json.RawMessage, node designmodels.SpecNode) (bui
 	}
 	if _, err := decoder.Token(); err != io.EOF {
 		return buildmodels.PythonBodyOutput{}, errors.New(pythonBodyDecodeProblemPrefix + "there is more data after the object")
+	}
+	if fields.Unknown != nil {
+		return pythonUnknownAnswer(*fields.Unknown)
 	}
 	if fields.NodeID == nil || fields.BodyPy == nil || fields.Notes == nil {
 		return buildmodels.PythonBodyOutput{}, errors.New(pythonBodyDecodeProblemPrefix + "node_id, body_py and notes are all required")
@@ -65,6 +70,18 @@ func ParsePythonBodyOutput(raw json.RawMessage, node designmodels.SpecNode) (bui
 		return buildmodels.PythonBodyOutput{}, errors.New(problem)
 	}
 	return output, nil
+}
+
+// pythonUnknownAnswer accepts a short reason and refuses a blank or too long one, as the TypeScript answer checks do.
+func pythonUnknownAnswer(reason string) (buildmodels.PythonBodyOutput, error) {
+	trimmedReason := strings.TrimSpace(reason)
+	if trimmedReason == "" {
+		return buildmodels.PythonBodyOutput{}, errors.New(unknownNeedsReasonText)
+	}
+	if len(trimmedReason) > maxUnknownReasonBytes {
+		return buildmodels.PythonBodyOutput{}, errors.New(unknownReasonTooLongText)
+	}
+	return buildmodels.PythonBodyOutput{Unknown: trimmedReason}, nil
 }
 
 // pythonBodyAnswerProblem returns the first rule the answer breaks, or "". The field text, prompt and notes rules

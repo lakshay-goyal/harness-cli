@@ -105,5 +105,6 @@ type PythonBodyOutput struct {
 	BodyPy   string        `json:"body_py"`
 	PromptMD string        `json:"prompt_md,omitempty"`
 	Notes    string        `json:"notes"`
+	Unknown  string        `json:"unknown,omitempty"` // why the body cannot be written; every other field is then empty
 	Problems []NodeProblem `json:"problems,omitempty"`
 }

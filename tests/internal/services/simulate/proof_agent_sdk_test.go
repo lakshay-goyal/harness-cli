@@ -84,7 +84,7 @@ func runDemoProofService(t *testing.T, project string, nodeCommand string, inten
 	service := simulate.NewProofService(types.ProofDependencies{
 		SpecService:   &proofSpecFake{spec: proofDemoSpec()},
 		IntentService: &proofIntentFake{intent: intent},
-		NodeRunner:    execNodeRunner{nodeCommand: nodeCommand},
+		NodeRunner:    newProofNodeRunner(t, nodeCommand),
 	}, types.ProofSettings{ProjectDirectory: project}, testutil.DiscardLogger(), testutil.FixedClock())
 	sheet, err := service.RunProof(context.Background())
 	if err != nil {
@@ -267,7 +267,7 @@ func TestSimpleAgentSDKTriggerAndAgentProofFullRunPasses(t *testing.T) {
 	service := simulate.NewProofService(types.ProofDependencies{
 		SpecService:   &proofSpecFake{spec: spec},
 		IntentService: &proofIntentFake{intent: intent},
-		NodeRunner:    execNodeRunner{nodeCommand: nodeCommand},
+		NodeRunner:    newProofNodeRunner(t, nodeCommand),
 	}, types.ProofSettings{ProjectDirectory: project}, testutil.DiscardLogger(), testutil.FixedClock())
 
 	sheet, err := service.RunProof(context.Background())
@@ -307,7 +307,7 @@ func TestSimpleAgentSDKProofSheetMarksNonFullRunRowsNotDone(t *testing.T) {
 	service := simulate.NewProofService(types.ProofDependencies{
 		SpecService:   &proofSpecFake{spec: spec},
 		IntentService: &proofIntentFake{intent: intent},
-		NodeRunner:    execNodeRunner{nodeCommand: nodeCommand},
+		NodeRunner:    newProofNodeRunner(t, nodeCommand),
 	}, types.ProofSettings{ProjectDirectory: project}, testutil.DiscardLogger(), testutil.FixedClock())
 
 	sheet, err := service.RunProof(context.Background())

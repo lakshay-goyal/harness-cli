@@ -104,6 +104,33 @@ func (writer *pythonBodyWriter) CurrentBody(nodeID string, specHash string) (str
 	return bodyText, firstLine == pythonBuilderMarkerLine(nodeID, specHash), nil
 }
 
+// RemoveMarker takes the builder's first line off a body, so the next build writes the step again. The code stays.
+func (writer *pythonBodyWriter) RemoveMarker(nodeID string) error {
+	bodyPath := PythonNodeBodyPath(writer.framework, nodeID)
+	bodyText, err := writer.readFile(bodyPath)
+	if err != nil {
+		return err
+	}
+	firstLine, code, _ := strings.Cut(bodyText, "\n")
+	if !strings.HasPrefix(firstLine, pythonBuilderMarkerPrefix) {
+		return nil
+	}
+	return writer.writeFile(bodyPath, code)
+}
+
+// RemoveBuilderBody deletes a body the builder wrote and reports whether it did. Any other body stays.
+func (writer *pythonBodyWriter) RemoveBuilderBody(nodeID string) (bool, error) {
+	bodyPath := PythonNodeBodyPath(writer.framework, nodeID)
+	bodyText, err := writer.readFile(bodyPath)
+	if err != nil || !strings.HasPrefix(bodyText, pythonBuilderMarkerPrefix) {
+		return false, err
+	}
+	if err := writer.projectFileStore.DeleteFile(bodyPath); err != nil {
+		return false, builderrors.NewErrSavingNodeBody(bodyPath, err)
+	}
+	return true, nil
+}
+
 // CurrentPrompt returns prompts/<id>.md, or "" when missing.
 func (writer *pythonBodyWriter) CurrentPrompt(nodeID string) (string, error) {
 	return writer.readFile(PythonPromptPath(writer.framework, nodeID))

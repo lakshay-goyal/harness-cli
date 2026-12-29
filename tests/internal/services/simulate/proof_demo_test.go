@@ -13,10 +13,13 @@ import (
 	"testing"
 	"time"
 
+	agentsdk "harness_cli/compile-target/agent-sdk"
 	"harness_cli/compile-target/definitions"
 	"harness_cli/compile-target/python"
 	"harness_cli/compile-target/typescript"
+	"harness_cli/internal/adapters/processadapters"
 	"harness_cli/internal/assets"
+	"harness_cli/internal/config"
 	"harness_cli/internal/models/designmodels"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
@@ -107,6 +110,17 @@ func proofPythonCommandOrSkip(t *testing.T) string {
 	return command
 }
 
+// newProofNodeRunner runs a proof the way the app does: with a few harmless variables and none of the user's shell.
+func newProofNodeRunner(t *testing.T, nodeCommand string) types.NodeRunner {
+	t.Helper()
+
+	nodeConfig, err := config.LoadNodeConfig()
+	if err != nil {
+		t.Fatalf("could not load the node settings: %v", err)
+	}
+	return processadapters.NewCheckNodeRunner(nodeCommand, processadapters.NewProcessRunner(), time.Now, nodeConfig.CheckEnvironment)
+}
+
 // execNodeRunner runs the product process with the request's program and arguments.
 type execNodeRunner struct{ nodeCommand string }
 
@@ -161,15 +175,23 @@ func compileProofProduct(t *testing.T, framework string) string {
 
 func compileProofSpec(t *testing.T, framework string, spec *designmodels.WorkflowSpec) string {
 	t.Helper()
+	return compileProofSpecWithIntent(t, framework, spec, proofDemoIntent(framework))
+}
+
+func compileProofSpecWithIntent(t *testing.T, framework string, spec *designmodels.WorkflowSpec, intent *intakemodels.IntentContract) string {
+	t.Helper()
 	project := t.TempDir()
-	intent := proofDemoIntent(framework)
 	hash := func(*designmodels.WorkflowSpec) (string, error) { return strings.Repeat("a", 64), nil }
 	var target types.CompileTarget
 	var err error
 	outputFolder := project
-	if framework == "typescript" {
+	switch framework {
+	case "typescript":
 		target, err = typescript.NewTarget(assets.TypeScriptTemplateFiles, assets.TypeScriptRuntimeFiles, hash)
-	} else {
+	case "agent-sdk":
+		target, err = agentsdk.NewTarget(assets.AgentSDKTemplateFiles, hash)
+		outputFolder = filepath.Join(project, "exports", framework)
+	default:
 		target, err = python.NewTarget(framework, assets.PythonProjectFiles, assets.PythonNodeBodyStubTemplate, hash)
 		outputFolder = filepath.Join(project, "exports", framework)
 	}
@@ -186,16 +208,16 @@ func runDemoProof(t *testing.T, framework string) *verifymodels.ProofSheet {
 	t.Helper()
 	project := compileProofProduct(t, framework)
 	pythonProgram := ""
-	runner := execNodeRunner{}
+	nodeCommand := "node"
 	if framework == "python" || framework == "crewai" || framework == "langgraph" {
 		pythonProgram = proofPythonCommandOrSkip(t)
 	} else {
-		runner.nodeCommand = proofNodeCommandOrSkip(t)
+		nodeCommand = proofNodeCommandOrSkip(t)
 	}
 	service := simulate.NewProofService(types.ProofDependencies{
 		SpecService:   &proofSpecFake{spec: proofDemoSpec()},
 		IntentService: &proofIntentFake{intent: proofDemoIntent(framework)},
-		NodeRunner:    runner,
+		NodeRunner:    newProofNodeRunner(t, nodeCommand),
 	}, types.ProofSettings{ProjectDirectory: project, PythonProgram: pythonProgram}, testutil.DiscardLogger(), testutil.FixedClock())
 	sheet, err := service.RunProof(context.Background())
 	if err != nil {

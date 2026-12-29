@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"harness_cli/internal/models/agentmodels"
+	"harness_cli/internal/repositories/sharedrepositories"
 	"harness_cli/internal/types"
 )
 
@@ -57,8 +58,12 @@ func (repository *memoryRepository) SaveMemoryNotes(kind agentmodels.MemoryKind,
 	return repository.fileStore.WriteFile(notesFileName(kind), []byte(renderMemoryNotes(notes, notesTitle(kind))))
 }
 
-// AppendEpisode writes the episode as one JSON line.
+// AppendEpisode writes the episode as one JSON line. It adds the .gitignore line first, because the log holds what
+// the person typed; facts.md and procedures.md stay in git.
 func (repository *memoryRepository) AppendEpisode(episode agentmodels.Episode) error {
+	if err := sharedrepositories.AddForgeGitignoreLine(repository.fileStore, episodesFileName); err != nil {
+		return err
+	}
 	line, err := json.Marshal(episode)
 	if err != nil {
 		return err

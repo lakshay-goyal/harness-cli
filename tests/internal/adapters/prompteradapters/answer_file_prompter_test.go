@@ -53,7 +53,7 @@ func TestPrompterErrorsReportTheirExitAndErrorCodes(t *testing.T) {
 		{"invalid question", sharederrors.NewErrInvalidQuestion("q1", "id is blank"), 1, "invalid_question", `question "q1" is not valid: id is blank`, false},
 		{"invalid answer", sharederrors.NewErrInvalidAnswer("q1", "x", "no way"), 2, "invalid_answer", `answer "x" to question "q1" is not valid: no way`, false},
 		{"too many invalid answers", sharederrors.NewErrTooManyInvalidAnswers("q1", 4), 2, "too_many_invalid_answers", `question "q1" got 4 invalid answers; stopping`, false},
-		{"input closed", sharederrors.NewErrPromptInputClosed("q1"), 10, "prompt_input_closed", `input ended before question "q1" was answered; answer it in a terminal or pass an answer file with --answers <file>`, false},
+		{"input closed", sharederrors.NewErrPromptInputClosed("q1"), 10, "prompt_input_closed", `input ended before question "q1" was answered; answer it in the forge chat, or run forge -p with --answers <file>`, false},
 		{"reading input", sharederrors.NewErrReadingPromptInput(cause), 1, "prompt_input_read_failed", "could not read the answer: disk on fire", true},
 		{"writing prompt", sharederrors.NewErrWritingPrompt(cause), 1, "prompt_output_write_failed", "could not write the question: disk on fire", true},
 		{"answer file not found", sharederrors.NewErrAnswerFileNotFound("a.json"), 3, "answer_file_not_found", `answer file "a.json" does not exist`, false},
@@ -368,5 +368,20 @@ func TestAnswerFilePrompterRefusesATextThatIsNoOptionWithoutTypedOther(t *testin
 	var invalidAnswer *sharederrors.ErrInvalidAnswer
 	if !errors.As(err, &invalidAnswer) {
 		t.Fatalf("expected ErrInvalidAnswer, got %v", err)
+	}
+}
+
+// 013 HE-1: an answer the intake reads without a question counts as used; an unknown slot has no answer.
+func TestAnswerForSlotUsesTheKey(t *testing.T) {
+	prompter := prompterFileLoad(t, prompterFileAnswersJSON(`{"budget": "1", "owner_timezone": "Asia/Tokyo"}`))
+
+	budget, isFound := prompteradapters.AnswerForSlot(prompter, "budget")
+	_, isUnknownFound := prompteradapters.AnswerForSlot(prompter, "constraints")
+
+	if !isFound || !reflect.DeepEqual(budget, []string{"1"}) || isUnknownFound {
+		t.Errorf("budget = %q (found %v), unknown slot found %v", budget, isFound, isUnknownFound)
+	}
+	if unusedKeys := prompter.UnusedAnswerKeys(); !reflect.DeepEqual(unusedKeys, []string{"owner_timezone"}) {
+		t.Errorf("unused = %v, want only the key nobody read", unusedKeys)
 	}
 }

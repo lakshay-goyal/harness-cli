@@ -332,3 +332,16 @@ func TestSimulateCommandPrintsRunThenReturnsFailure(t *testing.T) {
 		t.Errorf("expected exit 5, empty stdout and the build hint, got %d %q %q", notBuiltResult.ExitCode, notBuiltResult.Stdout, notBuiltResult.Stderr)
 	}
 }
+
+// A note that the proof sheet and the layer both hold is printed once.
+func TestSimulateCommandPrintsANoteOfTheProofSheetOnce(t *testing.T) {
+	run := simulateCommandPassingRun(1)
+	run.Proof = &verifymodels.ProofSheet{Product: "TypeScript project", Framework: "typescript", Notes: []string{"not tested: numbers"}}
+	run.Layer.Notes = append(run.Layer.Notes, "not tested: numbers", "another note")
+
+	result := clitest.RunCommand(t, simulatecommands.NewSimulateCommand(&simulateCommandFakeService{run: run}), "")
+
+	if strings.Count(result.Stdout, "not tested: numbers") != 1 || !strings.Contains(result.Stdout, "Note: another note") {
+		t.Errorf("expected each note once, got:\n%s", result.Stdout)
+	}
+}

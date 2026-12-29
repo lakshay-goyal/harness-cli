@@ -45,6 +45,7 @@ func slice9TenService(t *testing.T) (types.BenchRunnerService, *benchRunnerFixtu
 		OpenTaskDirectory:      fixture.openTaskDirectory,
 		LoginService:           fixture.loginService,
 		OpenTaskCredentials:    fixture.taskCredentials.Open,
+		OpenModelPrices:        fixture.openedPriceFolders.Open,
 		Logger:                 slog.New(slog.NewTextHandler(fixture.logOutput, nil)),
 		Clock:                  fixture.clock.currentTime,
 		RandomSource:           fixture.randomSource,

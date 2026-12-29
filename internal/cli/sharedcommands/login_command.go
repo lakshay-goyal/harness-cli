@@ -72,9 +72,11 @@ type loginInput struct {
 	settledAtSigning bool
 }
 
-// runLogin reads the login lines, checks and saves the key, then prints the result and the setup list.
+// runLogin reads the login lines, checks and saves the key, then prints the result, a notice about the
+// model when there is one, and the setup list.
 func runLogin(command *cobra.Command, loginService types.LoginService, setupCheckService types.SetupCheckService) error {
-	lineReader := bufio.NewReader(io.LimitReader(command.InOrStdin(), loginLineLimit))
+	limitedInput := bufio.NewReader(io.LimitReader(command.InOrStdin(), loginLineLimit))
+	lineReader := NewLineReader(func() (string, error) { return limitedInput.ReadString('\n') })
 	input, err := readLoginInput(command, lineReader, loginService)
 	if err != nil {
 		return err
@@ -87,23 +89,26 @@ func runLogin(command *cobra.Command, loginService types.LoginService, setupChec
 		return err
 	}
 	printLoginResult(command.OutOrStdout(), sharedmappers.ToLoginDTO(credentials), input)
+	if notice := loginService.ModelNotice(credentials.Model); notice != "" {
+		fmt.Fprintln(command.OutOrStdout(), notice)
+	}
 	return showSetupAfterLogin(command, lineReader, setupCheckService)
 }
 
 // readLoginInput reads the key, the model and, when the project has none yet, the framework into a request.
-func readLoginInput(command *cobra.Command, lineReader *bufio.Reader, loginService types.LoginService) (loginInput, error) {
-	apiKey, err := askLoginLine(command.OutOrStdout(), lineReader, LoginPrompt)
+func readLoginInput(command *cobra.Command, lineReader *LineReader, loginService types.LoginService) (loginInput, error) {
+	apiKey, err := askLoginLine(command, lineReader, LoginPrompt)
 	if err != nil {
 		return loginInput{}, err
 	}
-	model, err := askLoginLine(command.OutOrStdout(), lineReader, fmt.Sprintf(ModelPromptFormat, sharedmodels.DefaultAgentModel))
+	model, err := askLoginLine(command, lineReader, fmt.Sprintf(ModelPromptFormat, sharedmodels.DefaultAgentModel))
 	if err != nil {
 		return loginInput{}, err
 	}
 	input := loginInput{request: requests.LoginRequest{APIKey: apiKey, Model: model}}
 	_, input.frameworkFixed = loginService.FixedFramework()
 	input.settledAtSigning = loginService.FrameworkSettledAtSigning()
-	input.request.Framework, err = askLoginFrameworkIfOpen(command.OutOrStdout(), lineReader, input.frameworkFixed || input.settledAtSigning)
+	input.request.Framework, err = askLoginFrameworkIfOpen(command, lineReader, input.frameworkFixed || input.settledAtSigning)
 	if err != nil {
 		return loginInput{}, err
 	}
@@ -127,7 +132,7 @@ func printLoginResult(output io.Writer, loginDTO shareddtos.LoginDTO, input logi
 
 // showSetupAfterLogin shows the setup list at the end of login, offers the helper repair in a terminal and keeps the
 // login saved whatever the check says.
-func showSetupAfterLogin(command *cobra.Command, lineReader *bufio.Reader, setupCheckService types.SetupCheckService) error {
+func showSetupAfterLogin(command *cobra.Command, lineReader *LineReader, setupCheckService types.SetupCheckService) error {
 	if setupCheckService == nil {
 		return nil
 	}
@@ -138,9 +143,9 @@ func showSetupAfterLogin(command *cobra.Command, lineReader *bufio.Reader, setup
 		return nil
 	}
 	fmt.Fprint(output, SetupCheckRepairPrompt)
-	answer, err := lineReader.ReadString('\n')
+	answer, err := lineReader.ReadLine(command.Context())
 	if err != nil && !errors.Is(err, io.EOF) {
-		return sharederrors.NewErrReadingPromptInput(err)
+		return WrapInputError(err)
 	}
 	if !isLoginRepairYes(answer) {
 		return nil
@@ -166,11 +171,11 @@ func isLoginRepairYes(answer string) bool {
 
 // askLoginFrameworkIfOpen asks the framework question only when the project has no framework and no contract that
 // settles it at signing (D89); otherwise it asks nothing and returns "".
-func askLoginFrameworkIfOpen(output io.Writer, lineReader *bufio.Reader, isSettled bool) (string, error) {
+func askLoginFrameworkIfOpen(command *cobra.Command, lineReader *LineReader, isSettled bool) (string, error) {
 	if isSettled {
 		return "", nil
 	}
-	return askLoginFramework(output, lineReader)
+	return askLoginFramework(command, lineReader)
 }
 
 // refuseLoginArguments rejects any argument without repeating it: a user who typed their key as an argument must
@@ -183,22 +188,22 @@ func refuseLoginArguments(command *cobra.Command, arguments []string) error {
 }
 
 // askLoginFramework says that the choice is fixed afterwards, then asks for the framework.
-func askLoginFramework(output io.Writer, lineReader *bufio.Reader) (string, error) {
+func askLoginFramework(command *cobra.Command, lineReader *LineReader) (string, error) {
 	prompt := shared.FrameworkBecomesFixedLine + "\n" +
 		fmt.Sprintf(FrameworkPromptFormat, strings.Join(intakemodels.FrameworkOptions(), ", "), intakemodels.FrameworkTypeScript)
-	framework, err := askLoginLine(output, lineReader, prompt)
+	framework, err := askLoginLine(command, lineReader, prompt)
 	return strings.ToLower(framework), err
 }
 
-// askLoginLine prints the prompt and reads one line, trimmed. Input that ends without a line ending still counts
-// as a line; no input gives "" (a blank key is refused by Validate, a blank model means the default).
-func askLoginLine(output io.Writer, lineReader *bufio.Reader, prompt string) (string, error) {
-	if _, err := fmt.Fprint(output, prompt); err != nil {
+// askLoginLine prints the prompt and reads one line, trimmed. Ctrl-C ends the wait. Input that ends without a line
+// ending still counts as a line; no input gives "" (a blank key is refused by Validate, a blank model means the default).
+func askLoginLine(command *cobra.Command, lineReader *LineReader, prompt string) (string, error) {
+	if _, err := fmt.Fprint(command.OutOrStdout(), prompt); err != nil {
 		return "", sharederrors.NewErrWritingPrompt(err)
 	}
-	line, err := lineReader.ReadString('\n')
+	line, err := lineReader.ReadLine(command.Context())
 	if err != nil && !errors.Is(err, io.EOF) {
-		return "", sharederrors.NewErrReadingPromptInput(err)
+		return "", WrapInputError(err)
 	}
 	if len(line) > maxLoginLineBytes {
 		return "", sharederrors.NewErrInvalidInput("input", "a line is longer than 4096 characters")

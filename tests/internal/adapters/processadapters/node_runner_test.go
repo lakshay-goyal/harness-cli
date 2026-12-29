@@ -189,3 +189,22 @@ func TestNodeRunnerStartsTheProgramOfTheRequest(t *testing.T) {
 		}
 	}
 }
+
+// SI-6: a check runner gives its own environment to a request that names none, and keeps the one a request names.
+func TestCheckNodeRunnerFillsInItsEnvironment(t *testing.T) {
+	processRunner := &nodeRunnerFakeProcessRunner{}
+	nodeRunner := processadapters.NewCheckNodeRunner("node", processRunner, time.Now, []string{"PATH=/bin"})
+
+	for _, environment := range [][]string{nil, {"FORGE_DIR=.forge"}} {
+		if _, err := nodeRunner.Run(context.Background(), types.NodeRunRequest{Environment: environment}); err != nil {
+			t.Fatalf("expected no error, got %v", err)
+		}
+	}
+
+	if got := processRunner.requests[0].Env; !reflect.DeepEqual(got, []string{"PATH=/bin"}) {
+		t.Errorf("expected the check environment, got %v", got)
+	}
+	if got := processRunner.requests[1].Env; !reflect.DeepEqual(got, []string{"FORGE_DIR=.forge"}) {
+		t.Errorf("expected the request's own environment, got %v", got)
+	}
+}

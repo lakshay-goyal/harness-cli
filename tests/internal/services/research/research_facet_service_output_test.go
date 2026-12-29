@@ -195,7 +195,6 @@ func TestFacetOutputRulesRejectBadOutput(t *testing.T) {
 		{name: "white-space-only fact text", mutate: func(output *facetTestOutput) { output.Claims[0].Fact = " \t\n " }, expectedReasonPath: "claims[0].fact: ", rejected: true},
 		{name: "fact of 501 runes", mutate: func(output *facetTestOutput) { output.Claims[0].Fact = strings.Repeat("é", 501) }, expectedReasonPath: "claims[0].fact: ", rejected: true},
 		{name: "unknown level", mutate: func(output *facetTestOutput) { output.Claims[0].Level = "maybe" }, expectedReasonPath: "claims[0].level: ", rejected: true},
-		{name: "bad level on the second claim", mutate: func(output *facetTestOutput) { output.Claims[1].Level = "" }, expectedReasonPath: "claims[1].level: ", rejected: true},
 		{name: "level is checked before sources", mutate: func(output *facetTestOutput) {
 			output.Claims[0].Level = "maybe"
 			output.Claims[0].Sources = []facetTestSource{}
@@ -223,6 +222,7 @@ func TestFacetOutputRulesRejectBadOutput(t *testing.T) {
 		{name: "an array instead of an object", rawOutput: `[]`, rejected: true},
 		{name: "a bare string", rawOutput: `"legal"`, rejected: true},
 		{name: "an empty object", rawOutput: `{}`, expectedReasonPath: "facet: ", rejected: true},
+		{name: "unknown with only a bad claim is still unknown", rawOutput: `{"facet":"legal","unknown":"no page says it","claims":[{"fact":"","meaning":"m","level":"must","sources":[],"applies_to":[]}]}`},
 		{name: "zero claims is valid", mutate: func(output *facetTestOutput) { output.Claims = []facetTestClaim{} }},
 		{name: "20 claims is valid", mutate: func(output *facetTestOutput) {
 			output.Claims = researchFacetTestOutput(researchmodels.ClaimFacetLegal, 20).Claims
@@ -253,6 +253,9 @@ func TestFacetOutputRulesRejectBadOutput(t *testing.T) {
 			if answer == "" {
 				output := researchFacetTestOutput(researchmodels.ClaimFacetLegal, 2)
 				testCase.mutate(&output)
+				if strings.HasPrefix(testCase.expectedReasonPath, "claims[0]") {
+					output.Claims = output.Claims[:1] // a good claim next to the bad one would be kept (013 SR-2)
+				}
 				answer = researchFacetMarshalOutput(output)
 			}
 			fixture.core.answers[researchmodels.ClaimFacetLegal] = facetFakeAnswer{structuredOutput: answer}

@@ -25,24 +25,37 @@ const terminalPrompterLineEndingBytes = 2
 
 // TerminalPrompter asks typed questions on a terminal or on piped input. Not safe for concurrent use.
 type TerminalPrompter struct {
-	lineScanner *bufio.Scanner // made once; buffer max = adapters.MaxAnswerTextBytes plus the line ending
-	output      io.Writer
-	EchoAnswers bool               // true when the input is not an interactive terminal
-	markWaiting func(waiting bool) // pauses the command heartbeat while an answer is read; nil for no heartbeat
+	readNextLine func() (string, error) // waits for one line of the input, or for the end of the command
+	output       io.Writer
+	EchoAnswers  bool               // true when the input is not an interactive terminal
+	markWaiting  func(waiting bool) // pauses the command heartbeat while an answer is read; nil for no heartbeat
 }
 
 // NewTerminalPrompter makes a prompter that reads lines from input and writes questions to output. While it waits
-// for an answer it pauses the command heartbeat carried by ctx.
+// for an answer it pauses the command heartbeat carried by ctx. When ctx ends, a waiting question ends with
+// ErrPromptCancelled.
 // Commands pass command.Context(), command.InOrStdin() and command.OutOrStdout().
 func NewTerminalPrompter(ctx context.Context, input io.Reader, output io.Writer) *TerminalPrompter {
 	lineScanner := bufio.NewScanner(input)
 	lineScanner.Buffer(make([]byte, 0, terminalPrompterInitialBufferBytes), prompteradapters.MaxAnswerTextBytes+terminalPrompterLineEndingBytes)
+	lineReader := NewLineReader(func() (string, error) { return scanNextLine(lineScanner) })
 	return &TerminalPrompter{
-		lineScanner: lineScanner,
-		output:      output,
-		EchoAnswers: !IsInteractiveInput(input),
-		markWaiting: func(waiting bool) { markCommandWaiting(ctx, waiting) },
+		readNextLine: func() (string, error) { return lineReader.ReadLine(ctx) },
+		output:       output,
+		EchoAnswers:  !IsInteractiveInput(input),
+		markWaiting:  func(waiting bool) { markCommandWaiting(ctx, waiting) },
 	}
+}
+
+// scanNextLine returns the next line without its line ending, or io.EOF at the end of the input.
+func scanNextLine(lineScanner *bufio.Scanner) (string, error) {
+	if lineScanner.Scan() {
+		return lineScanner.Text(), nil
+	}
+	if err := lineScanner.Err(); err != nil {
+		return "", err
+	}
+	return "", io.EOF
 }
 
 // AsksPerson says that a person answers here: at the terminal, or with the answers they typed into the pipe.
@@ -112,23 +125,19 @@ func (prompter *TerminalPrompter) writeText(text string) error {
 	return nil
 }
 
-// readLine reads the next line (without its line ending) from the one shared scanner.
+// readLine reads the next line (without its line ending) and turns a failure into a typed error.
 func (prompter *TerminalPrompter) readLine(question sharedmodels.Question) (string, error) {
-	if prompter.lineScanner.Scan() {
-		line := prompter.lineScanner.Text()
-		if len(line) > prompteradapters.MaxAnswerTextBytes {
-			return "", sharederrors.NewErrInvalidAnswer(question.ID, "", prompteradapters.ReasonTextIsTooLong)
-		}
-		return line, nil
-	}
-	err := prompter.lineScanner.Err()
-	if err == nil {
+	line, err := prompter.readNextLine()
+	if errors.Is(err, io.EOF) {
 		return "", sharederrors.NewErrPromptInputClosed(question.ID)
 	}
-	if errors.Is(err, bufio.ErrTooLong) {
+	if errors.Is(err, bufio.ErrTooLong) || len(line) > prompteradapters.MaxAnswerTextBytes {
 		return "", sharederrors.NewErrInvalidAnswer(question.ID, "", prompteradapters.ReasonTextIsTooLong)
 	}
-	return "", sharederrors.NewErrReadingPromptInput(err)
+	if err != nil {
+		return "", WrapInputError(err)
+	}
+	return line, nil
 }
 
 // parseTerminalLine turns one typed line into an answer, or into a reason it is not valid.

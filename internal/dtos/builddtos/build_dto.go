@@ -2,11 +2,11 @@ package builddtos
 
 // BuildDTO is what `forge build` prints: the outcome, one line per node, the file counts and the cost.
 type BuildDTO struct {
+	Status            string         `json:"status"`
+	FailedNodeID      string         `json:"failed_node_id,omitempty"`
 	Workflow          string         `json:"workflow"`
 	SpecHash          string         `json:"spec_hash"`
-	Status            string         `json:"status"`
 	Nodes             []BuildNodeDTO `json:"nodes"`
-	FailedNodeID      string         `json:"failed_node_id,omitempty"`
 	TemplatedFiles    int            `json:"templated_files"`
 	LLMFiles          int            `json:"llm_files"`
 	TestFiles         int            `json:"test_files"`
@@ -19,6 +19,24 @@ type BuildDTO struct {
 	Export            BuildExportDTO `json:"export"`
 	Secrets           BuildSecretDTO `json:"secrets"`
 	Warnings          []string       `json:"warnings"` // build check warnings; the build went on
+}
+
+// BuildToolDTO is what the agent's run_build tool returns: what is missing or went wrong, then the build. The order
+// matters, because a long tool result is cut at the end.
+type BuildToolDTO struct {
+	NotFinished  string           `json:"not_finished,omitempty"` // for a product that never ran: what is missing, and how to allow the install
+	Failure      *BuildFailureDTO `json:"failure,omitempty"`
+	TestStatus   string           `json:"test_status,omitempty"` // "tested" or "converted, not tested"
+	TestedFolder string           `json:"tested_folder,omitempty"`
+	BuildDTO
+}
+
+// BuildFailureDTO is the diagnosis of the step that stopped the build.
+type BuildFailureDTO struct {
+	Cause    string `json:"cause"`
+	NodeID   string `json:"node_id"`
+	Evidence string `json:"evidence"`
+	Fix      string `json:"fix"`
 }
 
 // BuildSecretDTO lists the secret names the user fills in .env after the build (feature 006). Never values.

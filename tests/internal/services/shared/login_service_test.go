@@ -313,3 +313,16 @@ func TestSavedFrameworkIsLowerCasedFromAHandEditedFile(t *testing.T) {
 		t.Errorf("expected crewai, got %q", framework)
 	}
 }
+
+// CF-4: the login service passes on what the model list says about a model, and says nothing without a list.
+func TestModelNoticeComesFromTheModelList(t *testing.T) {
+	withList := newTestLoginServiceWithPrices(storage.NewMemoryFileStore(), testutil.AcceptingKeyChecker(), &fakeModelPriceService{notice: "unknown: "})
+	withoutList := newTestLoginServiceWithPrices(storage.NewMemoryFileStore(), testutil.AcceptingKeyChecker(), nil)
+
+	if notice := withList.ModelNotice("no/such-model"); notice != "unknown: no/such-model" {
+		t.Errorf("expected the notice of the model list, got %q", notice)
+	}
+	if notice := withoutList.ModelNotice("no/such-model"); notice != "" {
+		t.Errorf("expected no notice without a model list, got %q", notice)
+	}
+}

@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,6 +17,7 @@ import (
 	"harness_cli/internal/adapters/eventadapters"
 	"harness_cli/internal/adapters/prompteradapters"
 	"harness_cli/internal/app"
+	"harness_cli/internal/apperrors/agenterrors"
 	"harness_cli/internal/cli"
 	"harness_cli/internal/cli/agentcommands"
 	"harness_cli/internal/config"
@@ -124,8 +126,13 @@ func TestForgePrintModeAsksAboutAChangedFramework(t *testing.T) {
 
 	err := rootCommand.Execute()
 
-	if err != nil || !strings.Contains(standardOutput.String(), frameworkQuestionText) {
-		t.Errorf("expected the framework question, got %v and\n%s", err, standardOutput.String())
+	if !strings.Contains(standardOutput.String(), frameworkQuestionText) {
+		t.Errorf("expected the framework question, got\n%s", standardOutput.String())
+	}
+	// The no stops run_research, so the run is no success for a script (013 HE-2).
+	var stageError *agenterrors.ErrStageNotFinished
+	if !errors.As(err, &stageError) || stageError.Stage != "research" {
+		t.Errorf("error = %v, want the research stage that did not finish", err)
 	}
 	if questions := frameworkQuestionsIn(t, application); questions != 1 {
 		t.Errorf("expected one waiting_for_user event for the question, got %d", questions)

@@ -138,9 +138,37 @@ func TestCoreJudgeVerdictRules(t *testing.T) {
 			t.Errorf("expected the same error, got %v", err)
 		}
 		if len(result.VerdictJSON) != 0 {
-			t.Errorf("expected an empty result, got %+v", result)
+			t.Errorf("expected no verdict, got %+v", result)
 		}
 	})
+}
+
+// 013 CB-3: a judge run that gave no usable verdict was still paid for, so its usage comes back with the error.
+func TestCoreJudgeReturnsTheUsageTogetherWithEveryError(t *testing.T) {
+	usage := types.Usage{Model: "judge-model", InputTokens: 900, OutputTokens: 30, CostUSD: 0.02}
+	testCases := []struct {
+		name     string
+		result   types.AgentRunResult
+		runError error
+	}{
+		{name: "the run failed", result: types.AgentRunResult{StopReason: coreadapters.StopReasonError, Usage: usage}, runError: sharederrors.NewErrCoreUpstream("503 overloaded")},
+		{name: "an empty answer at the output limit", result: types.AgentRunResult{StopReason: coreadapters.StopReasonLength, Usage: usage}},
+		{name: "no valid verdict", result: types.AgentRunResult{StopReason: coreadapters.StopReasonMaxTurns, Usage: usage}},
+	}
+	for _, testCase := range testCases {
+		t.Run(testCase.name, func(t *testing.T) {
+			core := &codexJudgeFakeCoreAdapter{Result: testCase.result, RunError: testCase.runError}
+
+			result, err := judgeadapters.NewCoreJudgeAdapter(core, codexJudgeProfile(), &testutil.RecordingEventSink{}).Judge(context.Background(), codexJudgeValidRequest())
+
+			if err == nil {
+				t.Fatal("expected an error")
+			}
+			if !reflect.DeepEqual(result, types.JudgeResult{Usage: usage}) {
+				t.Errorf("expected only the usage %+v, got %+v", usage, result)
+			}
+		})
+	}
 }
 
 // T38 (R15, E44): a core working folder that cannot be made is ErrPreparingJudge and the core never runs.

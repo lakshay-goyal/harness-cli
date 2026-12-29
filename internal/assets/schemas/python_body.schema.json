@@ -1,15 +1,19 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Forge python body",
-  "description": "The Python port of one verified TypeScript node body, for a python, crewai or langgraph export.",
+  "description": "The Python body of one workflow node, and its prompt for llm nodes, for a python, crewai or langgraph product.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["node_id", "body_py", "notes"],
+  "anyOf": [
+    {"required": ["unknown"]},
+    {"required": ["node_id", "body_py", "notes"]}
+  ],
   "properties": {
-    "node_id": { "type": "string", "description": "The id of the node you were asked to port, exactly." },
+    "node_id": { "type": "string", "description": "The id of the node you were asked to build, exactly." },
     "body_py": { "type": "string", "description": "The complete contents of nodes/<node_id>_body.py, at most 65536 bytes. Standard library only. Define the function the return contract names." },
     "prompt_md": { "type": "string", "description": "For llm nodes: the complete prompts/<node_id>.md, at most 32768 bytes. Omit or leave empty for other kinds." },
     "notes": { "type": "string", "description": "One short paragraph for the user, at most 2000 bytes." },
+    "unknown": { "type": "string", "description": "Legal way out when a value cannot be known: the reason, at most 300 bytes. Do not invent a value." },
     "problems": {
       "type": "array",
       "description": "Optional short hints about files or inputs that look wrong. Forge verifies each before acting.",

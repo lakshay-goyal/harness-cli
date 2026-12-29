@@ -1,0 +1,152 @@
+{
+  "schema_version": 1,
+  "id": "log-target-still-logs-when-the-failure-route-joins-the-normal-path",
+  "about": "A failed read goes to a backup read, and both reads lead to the same next step. The log.write step after that is on the normal path, so the built-in log target still writes the failure.",
+  "workflow": {
+    "trigger": {
+      "type": "schedule",
+      "every": "1h",
+      "time_zone": "UTC"
+    },
+    "notify_target": "log:",
+    "nodes": [
+      {
+        "id": "trigger",
+        "kind": "trigger"
+      },
+      {
+        "id": "fetch",
+        "kind": "action",
+        "effects": "read",
+        "connector": "news",
+        "operation": "list",
+        "on_fail": "route(read_backup)"
+      },
+      {
+        "id": "read_backup",
+        "kind": "transform"
+      },
+      {
+        "id": "has_news",
+        "kind": "branch"
+      },
+      {
+        "id": "send",
+        "kind": "transform"
+      },
+      {
+        "id": "nothing_new",
+        "kind": "action",
+        "effects": "write",
+        "block": "log.write",
+        "settings": {
+          "message": "nothing new",
+          "level": "info"
+        }
+      }
+    ],
+    "edges": [
+      [
+        "trigger",
+        "fetch"
+      ],
+      [
+        "fetch",
+        "has_news"
+      ],
+      [
+        "fetch",
+        "read_backup"
+      ],
+      [
+        "read_backup",
+        "has_news"
+      ],
+      [
+        "has_news",
+        "send"
+      ],
+      [
+        "has_news",
+        "nothing_new"
+      ]
+    ]
+  },
+  "answers": {
+    "connectors": {
+      "news.list": [
+        {
+          "fails": {
+            "status": 400
+          }
+        }
+      ]
+    },
+    "steps": {
+      "read_backup": [
+        {
+          "returns": {
+            "items": []
+          }
+        }
+      ],
+      "has_news": [
+        {
+          "returns": {
+            "take": [
+              "nothing_new"
+            ]
+          }
+        }
+      ]
+    }
+  },
+  "runs": [
+    {
+      "name": "the backup has no news",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "fetch",
+        "error_code": "connector_error",
+        "ran": [
+          "trigger",
+          "fetch",
+          "read_backup",
+          "has_news",
+          "nothing_new"
+        ],
+        "files": {
+          "logs/failures.log": {
+            "lines": 2,
+            "contains": [
+              "nothing_new log.write",
+              "fetch connector_error"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "name": "the same run again",
+      "run_id": "run-20261128T090000-3fa9c1",
+      "now": "2026-11-28T09:00:00.000Z",
+      "expect": {
+        "status": "failed",
+        "failed_node": "fetch",
+        "error_code": "connector_error",
+        "ran": [],
+        "files": {
+          "logs/failures.log": {
+            "lines": 2,
+            "contains": [
+              "nothing_new log.write",
+              "fetch connector_error"
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

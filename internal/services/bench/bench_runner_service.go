@@ -46,6 +46,7 @@ type benchRunnerService struct {
 	openTaskDirectory      func(absoluteDirectory string) types.BenchTaskRepository
 	loginService           types.LoginService
 	openTaskCredentials    func(absoluteForgeDirectory string) types.CredentialsRepository
+	openModelPrices        func(globalForgeDirectory string) types.ModelPriceRepository
 	logger                 *slog.Logger
 	clock                  func() time.Time
 	randomSource           io.Reader
@@ -71,6 +72,7 @@ func newBenchRunner(dependencies types.BenchRunnerDependencies, settings types.B
 		openTaskDirectory:      dependencies.OpenTaskDirectory,
 		loginService:           dependencies.LoginService,
 		openTaskCredentials:    dependencies.OpenTaskCredentials,
+		openModelPrices:        dependencies.OpenModelPrices,
 		logger:                 dependencies.Logger,
 		clock:                  dependencies.Clock,
 		randomSource:           dependencies.RandomSource,
@@ -416,9 +418,9 @@ func (service *benchRunnerService) runOneBenchJob(ctx context.Context, run *benc
 		return service.saveBenchTaskResult(options.OutputDirectory, taskRun, startedAt, outcome, environment, ablation)
 	}
 
-	// 3. Write persona.yaml, the workspace marker, tmp/.keep, the user's key and the framework config; when that
-	//    fails the child never starts (R13, R21, ADR 0008).
-	if err := service.prepareBenchWorkspace(options.OutputDirectory, task, job, taskRun.TaskFolder, workspace.ForgeFolder); err != nil {
+	// 3. Write persona.yaml, the workspace marker, tmp/.keep, the user's key and price list and the framework config; when
+	//    that fails the child never starts (R13, R21, ADR 0008).
+	if err := service.prepareBenchWorkspace(options.OutputDirectory, task, job, workspace); err != nil {
 		service.logger.Error("preparing a bench task folder failed", "run_id", run.RunID, "task_id", task.ID, "error", err)
 		outcome := newNotStartedBenchTaskOutcome(benchmodels.BenchTaskStatusErrorInfra, benchmodels.BenchInfraReasonWorkspaceFailed)
 		return service.saveBenchTaskResult(options.OutputDirectory, taskRun, startedAt, outcome, environment, ablation)
@@ -458,8 +460,9 @@ func newNotStartedBenchTaskOutcome(status benchmodels.BenchTaskStatus, reason be
 }
 
 // prepareBenchWorkspace writes persona.yaml beside the workspace, the workspace marker and tmp/.keep (R13),
-// the job's framework and model config, and copies the user's OpenRouter key into the task's own forge folder.
-func (service *benchRunnerService) prepareBenchWorkspace(outputDirectory string, task benchmodels.BenchTask, job BenchRunJob, taskFolder string, taskForgeFolder string) error {
+// the job's framework and model config, and copies the user's OpenRouter key and price list into the task's own folders.
+func (service *benchRunnerService) prepareBenchWorkspace(outputDirectory string, task benchmodels.BenchTask, job BenchRunJob, workspace types.BenchWorkspace) error {
+	taskFolder := workspace.TaskFolderRelative
 	if err := service.benchRunRepository.SaveBenchPersonaInFolder(outputDirectory, taskFolder, task.Persona); err != nil {
 		return err
 	}
@@ -474,7 +477,10 @@ func (service *benchRunnerService) prepareBenchWorkspace(outputDirectory string,
 	if err := service.saveBenchTaskConfig(outputDirectory, taskFolder, task, job); err != nil {
 		return err
 	}
-	return service.copySavedKeyIntoTask(taskForgeFolder, job)
+	if err := service.copyModelPricesIntoTask(workspace.ForgeHomeFolder); err != nil {
+		return err
+	}
+	return service.copySavedKeyIntoTask(workspace.ForgeFolder, job)
 }
 
 // saveBenchTaskConfig writes the job's framework and model config into the task's forge folder, in the new
@@ -486,6 +492,24 @@ func (service *benchRunnerService) saveBenchTaskConfig(outputDirectory string, t
 	}
 	config := BuildBenchTaskConfig(task, job)
 	return service.benchRunRepository.SaveBenchTaskConfigInFolder(outputDirectory, taskFolder, config)
+}
+
+// copyModelPricesIntoTask gives the task's own Forge home a copy of the user's price list, because a task without it
+// would report an unknown cost for every model that is not in the built-in Claude list. Without a usable list the task
+// runs with the built-in prices, as Forge does everywhere.
+func (service *benchRunnerService) copyModelPricesIntoTask(taskForgeHome string) error {
+	if service.settings.GlobalForgeDirectory == "" {
+		return nil
+	}
+	modelPrices, err := service.openModelPrices(service.settings.GlobalForgeDirectory).FindModelPrices()
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		service.logger.Warn("copying the model price list into a bench task was skipped: the list cannot be read", "error", err)
+		return nil // a broken list is treated as missing, like modelPriceService does
+	}
+	return service.openModelPrices(taskForgeHome).SaveModelPrices(modelPrices)
 }
 
 // copySavedKeyIntoTask gives the task's forge folder a copy of the user's OpenRouter key, so a child that calls a

@@ -17,12 +17,8 @@ const lockTryPause = 20 * time.Millisecond
 func lockFile(file *os.File) error {
 	lastTry := time.Now().Add(LockWaitLimit)
 	for {
-		err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-		if err == nil || MeansNoLocksHere(err) {
-			return nil
-		}
-		otherProcessHoldsIt := errors.Is(err, syscall.EWOULDBLOCK)
-		if !otherProcessHoldsIt && !errors.Is(err, syscall.EINTR) { // EINTR: a signal came in, so try again
+		err := tryLockFile(file)
+		if !errors.Is(err, ErrLockHeld) {
 			return err
 		}
 		if time.Now().After(lastTry) {
@@ -30,6 +26,31 @@ func lockFile(file *os.File) error {
 		}
 		time.Sleep(lockTryPause)
 	}
+}
+
+// tryLockFile tries once to get the exclusive lock, and returns ErrLockHeld when someone else has it.
+func tryLockFile(file *os.File) error {
+	err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	for errors.Is(err, syscall.EINTR) { // a signal came in, so try again
+		err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
+	}
+	if err == nil || MeansNoLocksHere(err) {
+		return nil
+	}
+	if errors.Is(err, syscall.EWOULDBLOCK) {
+		return ErrLockHeld
+	}
+	return err
+}
+
+// unlockFile gives the lock back at once. Closing the file is not enough: a program that Forge starts at this moment
+// shares the open file until it really runs.
+func unlockFile(file *os.File) error {
+	err := syscall.Flock(int(file.Fd()), syscall.LOCK_UN)
+	if err == nil || MeansNoLocksHere(err) {
+		return nil
+	}
+	return err
 }
 
 // MeansNoLocksHere reports whether the error says that this file system has no locks. Go's ErrUnsupported covers

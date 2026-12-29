@@ -120,16 +120,12 @@ func buildN8nSourceBlockNode(step BlockStep, definition definitions.BlockDefinit
 		params := map[string]any{"url": n8nSettingText(settings, "url")}
 		return blockN8nNode(step, definition, n8nTypeRssFeedRead, 1.2, params, nil, []string{n8nNoteSafeReadingPrefix}), nil
 	case "http.read":
-		method := n8nSettingText(settings, "method")
-		if method == "" {
-			method = "GET"
-		}
 		timeoutMilliseconds := 10000
 		if timeoutSeconds, ok := n8nNumberSetting(step.Node.Settings, "timeout_seconds"); ok {
 			timeoutMilliseconds = int(timeoutSeconds * 1000)
 		}
 		options := map[string]any{"timeout": timeoutMilliseconds, n8nOptionResponse: n8nFullTextResponse()}
-		params := map[string]any{"method": method, "url": n8nSettingText(settings, "url"), n8nParamOptions: options}
+		params := map[string]any{"method": "GET", "url": n8nSettingText(settings, "url"), n8nParamOptions: options}
 		result := blockN8nNode(step, definition, n8nTypeHTTPRequest, 4.2, params, nil, []string{n8nNoteSafeReadingPrefix, n8nNoteHTTPReadResult})
 		resultNode := newBlockN8nNode(step.Spec.ID, step.Node.ID+N8nHTTPReadResultNameSuffix, n8nTypeCode, n8nCodeVersion,
 			n8nAllItemsCodeParameters(n8nHTTPReadResultCode))

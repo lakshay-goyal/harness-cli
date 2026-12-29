@@ -100,6 +100,8 @@ class AgentRunResult(TypedDict):
     usage: RunUsage
     stop_reason: str
     num_turns: NotRequired[int]
+    # "answer_format" when the model used up the SDK's tries for an answer in the asked JSON form; left out otherwise.
+    error_reason: NotRequired[str]
 
 
 class ForgeEvent(TypedDict):

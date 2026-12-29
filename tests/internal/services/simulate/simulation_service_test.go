@@ -580,6 +580,8 @@ func TestSimulateChecksEveryFailureWasNotified(t *testing.T) {
 		{name: "no colon uses the whole text", specNotify: &designmodels.SpecErrorPolicy{Notify: "slack"}, failFire: true, notifyConnector: "slack", expectedStatus: sharedmodels.CheckStatusPass, expectedObserved: "1/1"},
 		{name: "no failures", specNotify: &designmodels.SpecErrorPolicy{Notify: "slack:#ops"}, expectedStatus: sharedmodels.CheckStatusPass, expectedObserved: "0/0"},
 		{name: "intent notify when the spec has none", intentNotify: "slack:#alerts", failFire: true, notifyConnector: "slack", expectedStatus: sharedmodels.CheckStatusPass, expectedObserved: "1/1"},
+		{name: "a design that refers to the contract's notice", specNotify: &designmodels.SpecErrorPolicy{Notify: "intent.failure_policy"}, intentNotify: "slack:#alerts", failFire: true, notifyConnector: "slack", expectedStatus: sharedmodels.CheckStatusPass, expectedObserved: "1/1"},
+		{name: "a design that refers to a contract notice without a colon", specNotify: &designmodels.SpecErrorPolicy{Notify: "intent.failure_policy"}, intentNotify: "email", failFire: true, expectedStatus: sharedmodels.CheckStatusFail},
 		{name: "blank fire run id", specNotify: &designmodels.SpecErrorPolicy{Notify: "slack:#ops"}, failFire: true, notifyConnector: "slack", blankFireRunID: true, expectedStatus: sharedmodels.CheckStatusFail},
 	}
 	for _, testCase := range testCases {

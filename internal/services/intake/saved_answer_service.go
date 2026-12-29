@@ -10,6 +10,7 @@ import (
 	"harness_cli/internal/apperrors/intakeerrors"
 	"harness_cli/internal/models/intakemodels"
 	"harness_cli/internal/models/sharedmodels"
+	"harness_cli/internal/services/shared"
 	"harness_cli/internal/types"
 )
 
@@ -97,8 +98,12 @@ func configAnswerFromSaved(answer intakemodels.SavedAnswer) sharedmodels.ConfigA
 	}
 }
 
-// RememberAnswer loads the answers, replaces or adds this one and saves them.
+// RememberAnswer loads the answers, replaces or adds this one and saves them. An answer that holds a key is not saved.
 func (service *savedAnswerService) RememberAnswer(answer intakemodels.SavedAnswer) error {
+	if savedAnswerHoldsKey(answer) {
+		service.logger.Warn("an answer that holds a key was not saved", "slot", answer.Slot)
+		return service.forgetEarlierAnswer(answer)
+	}
 	answers, err := service.LoadSavedAnswers()
 	if err != nil {
 		return err
@@ -117,6 +122,34 @@ func (service *savedAnswerService) RememberAnswer(answer intakemodels.SavedAnswe
 		return err
 	}
 	return service.mirrorAnswerToConfig(newAnswer)
+}
+
+// savedAnswerHoldsKey says whether the question or a value holds a key. A question that only mentions a password does
+// not count: the accounts question tells the person never to type one, and its answers must be saved.
+func savedAnswerHoldsKey(answer intakemodels.SavedAnswer) bool {
+	for _, text := range append([]string{answer.Question}, answer.Values...) {
+		if shared.HoldsKeyValue(text) {
+			return true
+		}
+	}
+	return false
+}
+
+// forgetEarlierAnswer drops the answer the person just replaced, so the old one does not come back.
+func (service *savedAnswerService) forgetEarlierAnswer(replaced intakemodels.SavedAnswer) error {
+	if replaced.Slot != "" {
+		return service.ForgetSlotAnswers([]string{replaced.Slot})
+	}
+	answers, err := service.LoadSavedAnswers()
+	if err != nil {
+		return err
+	}
+	keptAnswers := withoutMatchingAnswer(answers.Answers, replaced)
+	if len(keptAnswers) == len(answers.Answers) {
+		return nil
+	}
+	answers.Answers = keptAnswers
+	return service.saveAnswers(answers)
 }
 
 // mirrorAnswerToConfig keeps the same answer in .forge/config.json, the project's central configuration file.

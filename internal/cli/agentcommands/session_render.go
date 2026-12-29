@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/lipgloss"
 
 	"harness_cli/internal/adapters/eventadapters"
+	"harness_cli/internal/cli/sharedcommands"
 	"harness_cli/internal/commands"
 	"harness_cli/internal/config"
 	"harness_cli/internal/types"
@@ -107,14 +108,47 @@ func renderReasoning(styles sessionStyles, reasoning string, width int) string {
 	return header + "\n" + indentLines(body, "  ")
 }
 
-// renderAssistantText draws the agent's answer behind a white bullet.
-func renderAssistantText(styles sessionStyles, text string, width int) string {
-	trimmed := strings.TrimSpace(SanitizeScreenText(text))
-	if trimmed == "" {
+// renderAnswerPiece draws the agent's answer, or a piece of it. The first piece gets a white bullet; a later one starts
+// at the same column and keeps the blank lines and the spaces before its first word, because it can start inside a list
+// or a code block.
+func renderAnswerPiece(styles sessionStyles, text string, width int, isFirstPiece bool) string {
+	cleaned := strings.TrimRight(SanitizeScreenText(text), " \t\n")
+	if cleaned == "" {
 		return ""
 	}
-	body := styles.text.Width(safeWidth(width - 2)).Render(trimmed)
-	return hangingIndent(styles.bulletText.Render(glyphBullet)+" ", body)
+	margin, piece := "  ", cleaned
+	if isFirstPiece {
+		margin, piece = styles.bulletText.Render(glyphBullet)+" ", strings.TrimSpace(cleaned)
+	}
+	return hangingIndent(margin, styles.text.Width(safeWidth(width-2)).Render(piece))
+}
+
+// splitAtLastBlankLine returns the text before the last blank line and the text after it. Of several blank lines in a row
+// one is the split and the others stay in the second part, so code keeps its blank lines. Without a blank line the first
+// part is "". The last line does not count, because more text can still arrive for it.
+func splitAtLastBlankLine(text string) (string, string) {
+	lines := strings.Split(text, "\n")
+	for index := len(lines) - 2; index > 0; index-- {
+		if strings.TrimSpace(lines[index]) != "" {
+			continue
+		}
+		firstBlank := index
+		for firstBlank > 0 && strings.TrimSpace(lines[firstBlank-1]) == "" {
+			firstBlank--
+		}
+		return strings.Join(lines[:firstBlank], "\n"), strings.Join(lines[firstBlank+1:], "\n")
+	}
+	return "", text
+}
+
+// splitBeforeLastLine returns the text before its last line with words, and that line with what follows. The second part
+// is never blank, so a blank line that arrives next still ends the paragraph.
+func splitBeforeLastLine(text string) (string, string) {
+	lastBreak := strings.LastIndex(strings.TrimRight(text, " \t\n"), "\n")
+	if lastBreak < 0 {
+		return "", text
+	}
+	return text[:lastBreak], text[lastBreak+1:]
 }
 
 // renderToolCall draws one tool call: a bullet coloured by its state, the tool's title and its arguments.
@@ -264,7 +298,7 @@ func sortedMapKeys(values map[string]any) []string {
 
 // truncateText cuts text to at most limit characters on one line, ending with "…" when cut.
 func truncateText(text string, limit int) string {
-	oneLine := strings.Join(strings.Fields(SanitizeScreenText(text)), " ")
+	oneLine := screenLine(text)
 	runes := []rune(oneLine)
 	if limit < 2 || len(runes) <= limit {
 		return oneLine
@@ -309,7 +343,8 @@ func safeWidth(width int) int {
 }
 
 // SanitizeScreenText drops control characters (escape sequences included) that text from a model or a tool could
-// use to redraw the user's terminal. Line breaks and tabs stay.
+// use to redraw the user's terminal, and direction characters that make text read differently from what it says.
+// Line breaks and tabs stay.
 func SanitizeScreenText(text string) string {
 	var cleaned strings.Builder
 	for _, character := range text {
@@ -317,7 +352,15 @@ func SanitizeScreenText(text string) string {
 		if isControl && character != '\n' && character != '\t' {
 			continue
 		}
+		if sharedcommands.IsBidirectionalControl(character) {
+			continue
+		}
 		cleaned.WriteRune(character)
 	}
 	return cleaned.String()
+}
+
+// screenLine cleans text and puts it on one line, for places where a line break would look like the next row.
+func screenLine(text string) string {
+	return strings.Join(strings.Fields(SanitizeScreenText(text)), " ")
 }

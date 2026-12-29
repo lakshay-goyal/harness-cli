@@ -27,10 +27,11 @@ func RunHelperModel(ctx context.Context, coreAdapter types.CoreAdapter, request 
 // exactly one model_call event with the summed usage of every paying attempt. At the time limit it cancels the call,
 // tries once with a smaller task at the same level, then stops with ErrThinkingLimitReached. An empty answer with
 // finish_reason length is "thought too long". When a model refuses off it retries once at low, saves that per model
-// and logs it once. Answer size policy: a plain-text answer over the limit is split into AnswerParts (FinalText keeps
-// the whole text; callers that consume plain text must prefer AnswerParts when non-empty); structured JSON is never
-// cut and gets one smaller retry whose error (including cancellation and thought-too-long) is propagated. Every retry
-// runs under its own run id (RetryRunIdentifier); the model_call event keeps the original request.RunID.
+// and logs it once. An answer over the answer limit is never paid for again: a plain text is split into AnswerParts
+// (FinalText keeps the whole text; callers that consume plain text must prefer AnswerParts when non-empty), and
+// structured JSON is returned as it is. All attempts together get request.TokenBudget: a retry may use only the tokens
+// the attempts before it left. Every retry runs under its own run id (RetryRunIdentifier); the model_call event keeps
+// the original request.RunID.
 func RunModelCall(ctx context.Context, coreAdapter types.CoreAdapter, request types.AgentRunRequest, role string,
 	task string, sink types.EventSink, clock func() time.Time, phaseService types.PhaseService, logger *slog.Logger) (types.AgentRunResult, error) {
 	// 1. Name the task's fixed thinking level and its token limit.
@@ -48,11 +49,9 @@ func RunModelCall(ctx context.Context, coreAdapter types.CoreAdapter, request ty
 		runError = sharederrors.NewErrThoughtTooLong(task)
 	}
 
-	// 5. Apply the answer size policy: split a too-long plain answer, and retry a too-long structured answer
-	//    once with the smaller task line (never cut structured JSON in the middle). Full-spec calls (design and
-	//    update proposals) carry the whole workflow JSON by design, so they go straight to validation and repair.
-	if runError == nil && !fullSpecAnswerRole(role) && AnswerNeedsSplit(answerTextOf(result)) {
-		result, callRequest, runError = applyAnswerSizePolicy(ctx, coreAdapter, callRequest, sink, task, phaseService, logger, role, result)
+	// 5. Split a too-long plain answer. A too-long structured answer is complete and paid for, so it stays whole.
+	if runError == nil && AnswerNeedsSplit(answerTextOf(result)) {
+		result = splitOrKeepLongAnswer(result, role, logger)
 	}
 
 	// 6. Report the one finished call. A call that failed or was cancelled still writes its event.
@@ -82,7 +81,9 @@ func prepareModelCallRequest(request types.AgentRunRequest, task string, phaseSe
 	return callRequest, number
 }
 
-// retryModelCallOnTimeLimit retries once with a smaller task at the same level after a thinking time limit.
+// retryModelCallOnTimeLimit retries once with a smaller task at the same level after a thinking time limit. The attempt
+// that reached the limit was paid for too: its usage is added to the retry's, also when the retry fails, and the retry
+// gets only the tokens it left. Without tokens left there is no retry and the first attempt's error is returned.
 func retryModelCallOnTimeLimit(ctx context.Context, coreAdapter types.CoreAdapter, callRequest types.AgentRunRequest,
 	sink types.EventSink, task string, number int, phaseService types.PhaseService, logger *slog.Logger,
 	result types.AgentRunResult, runError error) (types.AgentRunResult, types.AgentRunRequest, error) {
@@ -90,23 +91,24 @@ func retryModelCallOnTimeLimit(ctx context.Context, coreAdapter types.CoreAdapte
 	if !errors.As(runError, &limitError) || limitError.ThoughtTooLong {
 		return result, callRequest, runError
 	}
+	firstUsage := result.Usage
 	smallerRequest := smallerTaskRequest(callRequest)
+	smallerRequest.TokenBudget = tokensLeft(callRequest.TokenBudget, firstUsage)
+	if callRequest.TokenBudget > 0 && smallerRequest.TokenBudget == 0 {
+		return result, callRequest, runError
+	}
 	smallerRequest.ThinkingTokenLimit = ThinkingTokenLimitFor(number, levelOf(callRequest.ThinkingLevel))
 	result, callRequest, runError = runCoreCallWithLimitAndFallback(ctx, coreAdapter, smallerRequest, sink, task, phaseService, logger)
+	result.Usage = addRunUsage(firstUsage, result.Usage)
 	if errors.As(runError, &limitError) && !limitError.ThoughtTooLong {
 		runError = limitError
 	}
 	return result, callRequest, runError
 }
 
-// fullSpecAnswerRole reports roles whose structured JSON is a complete workflow spec, not a small answer; the
-// answer-size retry would replace their validation/repair path and must not run for them.
-func fullSpecAnswerRole(role string) bool {
-	switch role {
-	case types.ModelRoleUpdate, types.ModelRoleDesign, types.ModelRoleDesignRepair, types.ModelRoleAdoptInference:
-		return true
-	}
-	return false
+// tokensLeft returns what an attempt with this usage left of a token budget, never below 0. No budget (0) stays 0.
+func tokensLeft(tokenBudget int, usage types.Usage) int {
+	return max(0, tokenBudget-usage.InputTokens-usage.OutputTokens)
 }
 
 // answerTextOf returns the answer Forge checks for size: structured JSON when present, else final text.
@@ -124,45 +126,23 @@ func hasStructuredAnswer(result types.AgentRunResult) bool {
 	return structured != "" && structured != "null"
 }
 
-// applyAnswerSizePolicy enforces the answer limit: plain text is split into AnswerParts; structured JSON is never
-// cut and gets one smaller-task retry. Both calls' usage is summed so the model_call event and caller keep the cost of
-// the paid first call, and a retry error (cancellation, thought-too-long or other) is returned unchanged.
-func applyAnswerSizePolicy(ctx context.Context, coreAdapter types.CoreAdapter, request types.AgentRunRequest,
-	sink types.EventSink, task string, phaseService types.PhaseService, logger *slog.Logger, role string,
-	result types.AgentRunResult) (types.AgentRunResult, types.AgentRunRequest, error) {
+// splitOrKeepLongAnswer handles an answer over the answer limit. A structured answer is kept whole, because each caller
+// checks its own real limits, and only its length is logged. A plain answer fills AnswerParts with its parts, and
+// FinalText keeps the whole text.
+func splitOrKeepLongAnswer(result types.AgentRunResult, role string, logger *slog.Logger) types.AgentRunResult {
 	answerText := answerTextOf(result)
-	tokens := EstimatePromptTokens(answerText)
-	if !hasStructuredAnswer(result) {
-		parts := SplitAnswer(answerText)
-		result.AnswerParts = parts
+	if hasStructuredAnswer(result) {
 		if logger != nil {
-			logger.Warn("plain model answer is over about 1500 tokens; split into parts", "role", role, "parts", len(parts), "tokens", tokens)
+			logger.Info("long structured model answer kept whole", "role", role, "tokens", EstimatePromptTokens(answerText))
 		}
-		return result, request, nil
+		return result
 	}
-	smallerRequest := smallerTaskRequest(request)
-	smallerRequest.Prompt = AnswerLimitPromptLine + "\n" + smallerRequest.Prompt
-	retryResult, retryRequest, retryError := runCoreCallWithLimitAndFallback(ctx, coreAdapter, smallerRequest, sink, task, phaseService, logger)
-	if retryError == nil && isThoughtTooLong(retryResult) {
-		retryError = sharederrors.NewErrThoughtTooLong(task)
-	}
-	retryResult.Usage = addRunUsage(result.Usage, retryResult.Usage)
-	if retryError != nil {
-		if logger != nil {
-			logger.Warn("the smaller retry for a long answer failed; returning its error with both calls' usage", "role", role, "error", retryError)
-		}
-		return retryResult, retryRequest, retryError
-	}
-	if !AnswerNeedsSplit(answerTextOf(retryResult)) {
-		if logger != nil {
-			logger.Info("model answer over the limit; the smaller retry fits", "role", role, "tokens", tokens)
-		}
-		return retryResult, retryRequest, nil
-	}
+	result.AnswerParts = SplitAnswer(answerText)
 	if logger != nil {
-		logger.Warn("structured model answer stayed over the answer limit after one smaller retry; keeping it whole", "role", role, "tokens", EstimatePromptTokens(answerTextOf(retryResult)))
+		logger.Warn("plain model answer is over about 1500 tokens; split into parts", "role", role,
+			"parts", len(result.AnswerParts), "tokens", EstimatePromptTokens(answerText))
 	}
-	return retryResult, retryRequest, nil
+	return result
 }
 
 // addRunUsage sums the tokens and cost of two paying calls of one task for the result and its one model_call event.
@@ -183,6 +163,7 @@ func addRunUsage(first types.Usage, second types.Usage) types.Usage {
 	combined.ThinkingMS += second.ThinkingMS
 	combined.ThinkingMSKnown = first.ThinkingMSKnown && second.ThinkingMSKnown
 	combined.CostSource = combinedCostSource(first, second)
+	combined.UnknownCostTokensKnown = combined.CostSource == types.CostSourceUnknown
 	return combined
 }
 

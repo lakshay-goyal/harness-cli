@@ -365,7 +365,8 @@ func (repository *eventRepository) cachedLastSequence(eventPath string, size int
 	return entry.seq, true
 }
 
-// rememberLastSequence keeps the last sequence of a log at the size it had before the last line was read.
+// rememberLastSequence keeps the last sequence of a log at the size it had before it was read. A log that grew while it
+// was read has another size the next time, so it is read again.
 func (repository *eventRepository) rememberLastSequence(eventPath string, size int64, sequence int64) {
 	if repository.sequenceByLog == nil {
 		repository.sequenceByLog = map[string]lastSequenceAtSize{}
@@ -373,9 +374,9 @@ func (repository *eventRepository) rememberLastSequence(eventPath string, size i
 	repository.sequenceByLog[eventPath] = lastSequenceAtSize{size: size, seq: sequence}
 }
 
-// FindLastSequence returns the highest seq of all event logs. It reads only the last line of each log, unless a
-// last line has no seq (an older Forge wrote it) or is only half there; then it looks through the log once.
-// A store that reports file sizes skips reading a log whose size did not change since its last line was read.
+// FindLastSequence returns the highest seq of all event logs. It reads only the last line of each log. When that line has
+// no seq (an older Forge wrote it) or is only half there, it reads that one log whole.
+// A store that reports file sizes skips reading a log whose size did not change since it was read.
 func (repository *eventRepository) FindLastSequence() (int64, error) {
 	paths, err := repository.sequenceLogFiles()
 	if err != nil {
@@ -383,23 +384,14 @@ func (repository *eventRepository) FindLastSequence() (int64, error) {
 	}
 	sizer, canSize := repository.baseFileStore.(fileSizer)
 	highestSequence := int64(0)
-	mustScan := false
 	for _, eventPath := range paths {
-		sequence, scan, sequenceErr := repository.lastSequenceInLog(eventPath, sizer, canSize)
+		sequence, sequenceErr := repository.lastSequenceInLog(eventPath, sizer, canSize)
 		if sequenceErr != nil {
 			return 0, sequenceErr
 		}
 		highestSequence = max(highestSequence, sequence)
-		if scan {
-			mustScan = true
-		}
 	}
-	if !mustScan {
-		return highestSequence, nil
-	}
-	// The last line has no number: an older Forge wrote it, or a process was stopped while it wrote it. So look through
-	// the whole log once.
-	return repository.highestReadableSequence(highestSequence)
+	return highestSequence, nil
 }
 
 // logSequenceLookup is the cached sequence state of one event log.
@@ -411,23 +403,48 @@ type logSequenceLookup struct {
 	exists         bool
 }
 
-// lastSequenceInLog returns the last sequence of one log and whether the whole log must be scanned.
-func (repository *eventRepository) lastSequenceInLog(eventPath string, sizer fileSizer, canSize bool) (int64, bool, error) {
+// lastSequenceInLog returns the last sequence of one log, and remembers it when the store can tell the log's size.
+func (repository *eventRepository) lastSequenceInLog(eventPath string, sizer fileSizer, canSize bool) (int64, error) {
 	lookup, err := repository.cachedLogSequence(eventPath, sizer, canSize)
 	if err != nil || !lookup.exists {
-		return 0, false, err
+		return 0, err
 	}
 	if lookup.cached {
-		return lookup.cachedSequence, false, nil
+		return lookup.cachedSequence, nil
 	}
-	lastLine, readErr := repository.fileStore.ReadLastLine(eventPath)
-	if errors.Is(readErr, fs.ErrNotExist) {
-		return 0, false, nil
+	sequence, err := repository.readLastSequence(eventPath)
+	if err != nil {
+		return 0, err
 	}
-	if readErr != nil {
-		return 0, false, readErr
+	if lookup.knownSize {
+		repository.rememberLastSequence(eventPath, lookup.size, sequence)
 	}
-	return repository.sequenceFromLastLine(eventPath, lookup.size, lookup.knownSize, lastLine)
+	return sequence, nil
+}
+
+// readLastSequence reads the number in the last line of a log. When that line has none (an older Forge wrote it, or a
+// process was stopped while it wrote it) it looks for the highest number in the whole log, which is 0 for an old log.
+func (repository *eventRepository) readLastSequence(eventPath string) (int64, error) {
+	lastLine, err := repository.fileStore.ReadLastLine(eventPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	var lastEvent types.Event
+	if json.Unmarshal(lastLine, &lastEvent) == nil && lastEvent.Seq > 0 {
+		return lastEvent.Seq, nil
+	}
+	eventLog, _, err := repository.decodeEventPath(eventPath, true)
+	if err != nil {
+		return 0, err
+	}
+	highestSequence := int64(0)
+	for _, event := range eventLog.Events {
+		highestSequence = max(highestSequence, event.Seq)
+	}
+	return highestSequence, nil
 }
 
 func (repository *eventRepository) cachedLogSequence(eventPath string, sizer fileSizer, canSize bool) (logSequenceLookup, error) {
@@ -443,28 +460,6 @@ func (repository *eventRepository) cachedLogSequence(eventPath string, sizer fil
 	}
 	cachedSequence, cached := repository.cachedLastSequence(eventPath, fileSize)
 	return logSequenceLookup{size: fileSize, knownSize: true, cachedSequence: cachedSequence, cached: cached, exists: true}, nil
-}
-
-func (repository *eventRepository) sequenceFromLastLine(eventPath string, size int64, knownSize bool, lastLine []byte) (int64, bool, error) {
-	var lastEvent types.Event
-	if err := json.Unmarshal(lastLine, &lastEvent); err == nil && lastEvent.Seq > 0 {
-		if knownSize {
-			repository.rememberLastSequence(eventPath, size, lastEvent.Seq)
-		}
-		return lastEvent.Seq, false, nil
-	}
-	return 0, true, nil
-}
-
-func (repository *eventRepository) highestReadableSequence(highestSequence int64) (int64, error) {
-	events, _, err := repository.ListReadableEvents()
-	if err != nil {
-		return 0, err
-	}
-	for _, event := range events {
-		highestSequence = max(highestSequence, event.Seq)
-	}
-	return highestSequence, nil
 }
 
 // decodeEventLine turns one line into an event, or ErrEventLogCorrupt naming the log and the 1-based line number.

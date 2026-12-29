@@ -63,12 +63,16 @@ async function checkTimeout(nodeModule: NodeModule, timeoutMilliseconds: number)
   await expectWorkflowError(nodeModule.run(testContext.context, testContext.inputs), "approval_rejected", "the run after the timeout");
 }
 
-// checkApprove approves the request: the next run must pass the inputs on.
+// checkApprove approves the request: the next run must pass the inputs on, or say who approved for an approval.ask block.
 async function checkApprove(nodeModule: NodeModule): Promise<void> {
   const testContext = await startWaitingRun(nodeModule);
 
   decide(nodeModule, testContext, "approved");
   const output = await nodeModule.run(testContext.context, testContext.inputs);
 
+  if (nodeModule.definition.block === "approval.ask") {
+    assert.deepEqual(output, { approved: true, decided_by: testDecider }, "an approved block says that a person approved, and who");
+    return;
+  }
   assert.deepEqual(output, testContext.inputs, "an approved node passes its inputs on");
 }

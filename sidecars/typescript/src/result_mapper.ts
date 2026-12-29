@@ -22,6 +22,9 @@ export function toAgentRunResult(resultMessage: SdkResultMessage | null, runStat
   if (resultMessage !== null) {
     result.num_turns = numTurnsOf(resultMessage);
   }
+  if (result.stop_reason === "error" && resultMessage?.subtype === "error_max_structured_output_retries") {
+    result.error_reason = "answer_format";
+  }
   const structuredOutput = resultMessage?.structured_output;
   if (structuredOutput !== undefined && structuredOutput !== null) {
     result.structured_output_json = structuredOutput;

@@ -28,6 +28,7 @@ export async function runBlockNode(definition: NodeDefinition, context: NodeCont
     surroundings: { trigger: context.surroundings.trigger, firedAt: context.surroundings.firedAt },
     fetchText: context.fetchText,
     resolveHost: context.resolveHost,
+    readOnce: context.readOnce,
   };
   try {
     if (definition.block === "text.write" || definition.block === "agent.task") {

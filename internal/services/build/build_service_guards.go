@@ -121,7 +121,7 @@ func l1StopFor(nodeID string, layer verifymodels.LayerResult) (string, error) {
 		reason := firstL1Note(layer)
 		return reason, builderrors.NewErrBuildInconclusive(nodeID, reason)
 	default:
-		return "", builderrors.NewErrBuildInfrastructure(nodeID, firstL1Note(layer))
+		return "", builderrors.NewErrBuildInfrastructure(nodeID, infrastructureReason(layer))
 	}
 }
 
@@ -131,6 +131,16 @@ func firstL1Failure(nodeResult verifymodels.NodeResult) sharedmodels.CheckFailur
 		return nodeResult.Failures[0]
 	}
 	return sharedmodels.CheckFailure{Assertion: "L1 tests", Message: "failed without a reported assertion", NodeID: nodeResult.ID}
+}
+
+// infrastructureReason is why the tests could not finish: the node's first failure, else the layer's first note. The
+// first note is often only the version of node.
+func infrastructureReason(layer verifymodels.LayerResult) string {
+	failures := layer.Nodes[0].Failures
+	if len(failures) > 0 {
+		return failures[0].Assertion + ": " + failures[0].Message
+	}
+	return firstL1Note(layer)
 }
 
 // firstL1Note is the layer's first note, else the node's first failure, else the bare status.
